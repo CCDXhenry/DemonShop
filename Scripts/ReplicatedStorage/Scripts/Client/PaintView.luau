@@ -1,4 +1,4 @@
--- 统一符文印记视图：本地等距落印、稳定 ID 增量和所有客户端同几何重建
+-- 统一符文印记视图：图腾笔刷圆点与魔法粒子池、完成 chest 爆发特效及非曲面兜底渲染
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
@@ -6,36 +6,111 @@ local Types = require(ReplicatedStorage.Scripts.Shared.GameTypes)
 local Surface = require(ReplicatedStorage.Scripts.Shared.PaintSurface)
 local Curve = require(ReplicatedStorage.Scripts.Shared.CurvedSurface)
 local RuneRules = require(ReplicatedStorage.Scripts.Shared.RuneStampRules)
+local MaskData = require(ReplicatedStorage.Scripts.Shared.RuneTotemMaskData)
 local CurvedView = require(script.Parent.CurvedPaintView)
 local UIManager = require(script.Parent.UIManager)
 
 local View = {}
 View.__index = View
 
-type CurvedTip = { part: string, point: Vector3, restPoint: Vector3, carry: number }
+type DotTip = { rx: number, ry: number }
+type DotSent = { x: number, y: number }
 type FlatTip = { part: string, face: number, point: Vector2, carry: number }
-type StampGrid = { [string]: { [number]: { Vector3 } } }
 type PulseSlot = {
 	attachment: Attachment,
+	spark: ParticleEmitter?,
+	mote: ParticleEmitter?,
+	part: BasePart?,
+	localPos: Vector3,
+	bornAt: number,
+	active: boolean,
+}
+type WorldTrail = {
+	att0: Attachment,
+	att1: Attachment,
+	trail: Trail,
+	lastPos: Vector3?,
+	lastTime: number,
+}
+type BurstSlot = {
+	attachment: Attachment,
 	gui: BillboardGui,
-	dot: Frame,
-	crossA: Frame,
-	crossB: Frame,
+	ring: Frame,
+	core: Frame,
 	stroke: UIStroke,
+	emitter: ParticleEmitter?,
 	part: BasePart?,
 	localPos: Vector3,
 	bornAt: number,
 	active: boolean,
 }
 
-local StampGridOffset = 64
-local StampGridBase = 128
-local PulsePoolSize = 8
-local PulseDuration = 0.18
-local PulseCooldown = 0.035
+local PulsePoolSize = 14
+local PulseDuration = 0.28
+local PulseCooldown = 0.028
+local BurstPoolSize = 3
+local WorldTrailFadeSeconds = 0.14
+local WorldTrailMaxJump = 0.85
 
-local function StampCellKey(gx: number, gy: number, gz: number): number
-	return ((gx + StampGridOffset) * StampGridBase + (gy + StampGridOffset)) * StampGridBase + (gz + StampGridOffset)
+local function TryCreateSparkEmitters(attachment: Attachment): (ParticleEmitter?, ParticleEmitter?)
+	local spark: ParticleEmitter? = nil
+	local mote: ParticleEmitter? = nil
+	local okSpark, emitter = pcall(function(): ParticleEmitter
+		local p = Instance.new("ParticleEmitter")
+		p.Name = "RuneBrushSpark"
+		p.Enabled = false
+		p.Rate = 0
+		p.Lifetime = NumberRange.new(0.20, 0.38)
+		p.Speed = NumberRange.new(1.8, 4.2)
+		p.SpreadAngle = Vector2.new(85, 85)
+		p.Acceleration = Vector3.new(0, 2.6, 0)
+		p.Drag = 3.5
+		p.RotSpeed = NumberRange.new(-180, 180)
+		p.LightEmission = 1
+		p.Color = ColorSequence.new(Color3.fromRGB(255, 246, 232), Config.RuneGlowColor)
+		p.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.18),
+			NumberSequenceKeypoint.new(0.45, 0.11),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		p.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.05),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		p.Parent = attachment
+		return p
+	end)
+	if okSpark then
+		spark = emitter
+	end
+	local okMote, moteEmitter = pcall(function(): ParticleEmitter
+		local p = Instance.new("ParticleEmitter")
+		p.Name = "RuneBrushMote"
+		p.Enabled = false
+		p.Rate = 0
+		p.Lifetime = NumberRange.new(0.32, 0.54)
+		p.Speed = NumberRange.new(0.55, 1.35)
+		p.SpreadAngle = Vector2.new(60, 60)
+		p.Acceleration = Vector3.new(0, 1.8, 0)
+		p.Drag = 2.5
+		p.LightEmission = 0.9
+		p.Color = ColorSequence.new(Config.RuneGlowColor, Color3.fromRGB(255, 224, 255))
+		p.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.09),
+			NumberSequenceKeypoint.new(0.5, 0.14),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		p.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		p.Parent = attachment
+		return p
+	end)
+	if okMote then
+		mote = moteEmitter
+	end
+	return spark, mote
 end
 
 export type View = typeof(setmetatable({} :: {
@@ -49,11 +124,15 @@ export type View = typeof(setmetatable({} :: {
 	glyphs: { [string]: number },
 	budgetReached: boolean,
 	curved: CurvedView.View?,
-	curvedTips: { [string]: CurvedTip }?,
-	stampGrids: { [string]: StampGrid },
+	totemIds: { [string]: string },
+	lastDotTips: { [string]: DotTip },
+	lastDotSent: { [string]: DotSent },
 	pulsePool: { PulseSlot }?,
 	pulseCursor: number,
 	lastPulse: number,
+	burstPool: { BurstSlot }?,
+	burstCursor: number,
+	worldTrail: WorldTrail?,
 }, View))
 
 function View.new(faces: UIManager.PaintFaceManager?, cells: UIManager.PaintCellManager?): View
@@ -67,11 +146,110 @@ function View.new(faces: UIManager.PaintFaceManager?, cells: UIManager.PaintCell
 		counts = {},
 		glyphs = {},
 		budgetReached = false,
-		stampGrids = {},
+		totemIds = {},
+		lastDotTips = {},
+		lastDotSent = {},
 		pulsePool = nil,
 		pulseCursor = 0,
 		lastPulse = 0,
+		burstPool = nil,
+		burstCursor = 0,
+		worldTrail = nil,
 	}, View)
+end
+
+local function EnsureWorldTrail(self: View): WorldTrail?
+	if self.worldTrail then
+		return self.worldTrail
+	end
+	local okTerrain, terrain = pcall(function(): Instance?
+		return workspace.Terrain
+	end)
+	if not okTerrain or not terrain then
+		return nil
+	end
+	local okTrail, created = pcall(function(): WorldTrail
+		local att0 = Instance.new("Attachment")
+		att0.Name = "RuneBrushTrailA"
+		att0.Parent = terrain
+		local att1 = Instance.new("Attachment")
+		att1.Name = "RuneBrushTrailB"
+		att1.Parent = terrain
+		local trail = Instance.new("Trail")
+		trail.Name = "RuneBrushWorldTrail"
+		trail.Attachment0 = att0
+		trail.Attachment1 = att1
+		trail.Enabled = false
+		trail.FaceCamera = true
+		trail.LightEmission = 1
+		trail.Lifetime = 0.24
+		trail.MinLength = 0.04
+		trail.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 245, 255)),
+			ColorSequenceKeypoint.new(0.4, Config.RuneGlowColor),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(148, 36, 245)),
+		})
+		trail.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.08),
+			NumberSequenceKeypoint.new(0.65, 0.42),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		trail.WidthScale = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		trail.Parent = att0
+		return {
+			att0 = att0,
+			att1 = att1,
+			trail = trail,
+			lastPos = nil,
+			lastTime = 0,
+		}
+	end)
+	if not okTrail then
+		return nil
+	end
+	self.worldTrail = created
+	return created
+end
+
+local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?): ()
+	if not worldPos then
+		return
+	end
+	local wt = EnsureWorldTrail(self)
+	if not wt then
+		return
+	end
+	local now = os.clock()
+	local needClear = not wt.lastPos
+		or (worldPos - (wt.lastPos :: Vector3)).Magnitude > WorldTrailMaxJump
+		or now - wt.lastTime > WorldTrailFadeSeconds
+	if needClear then
+		pcall(function()
+			wt.trail:Clear()
+		end)
+	end
+	local n = if normal and normal.Magnitude > 1e-4 then normal.Unit else Vector3.yAxis
+	local ref = if math.abs(n.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
+	local side = n:Cross(ref).Unit * 0.075
+	wt.att0.WorldPosition = worldPos + side
+	wt.att1.WorldPosition = worldPos - side
+	wt.trail.Enabled = true
+	wt.lastPos = worldPos
+	wt.lastTime = now
+end
+
+local function StepWorldTrail(self: View): ()
+	local wt = self.worldTrail
+	if not wt or not wt.lastPos then
+		return
+	end
+	if os.clock() - wt.lastTime > WorldTrailFadeSeconds then
+		wt.trail.Enabled = false
+		wt.lastPos = nil
+	end
 end
 
 local function EnsurePulsePool(self: View): { PulseSlot }?
@@ -90,55 +268,11 @@ local function EnsurePulsePool(self: View): { PulseSlot }?
 			local attachment = Instance.new("Attachment")
 			attachment.Name = "RuneAppearPulse_" .. tostring(i)
 			attachment.Parent = terrain
-			local gui = Instance.new("BillboardGui")
-			gui.Name = "RunePulseGui"
-			gui.AlwaysOnTop = false
-			gui.LightInfluence = 0
-			gui.MaxDistance = 40
-			gui.Size = UDim2.fromScale(0.22, 0.22)
-			gui.Enabled = false
-			gui.Adornee = attachment
-			gui.Parent = attachment
-			local crossA = Instance.new("Frame")
-			crossA.Name = "StarBeamH"
-			crossA.AnchorPoint = Vector2.new(0.5, 0.5)
-			crossA.Position = UDim2.fromScale(0.5, 0.5)
-			crossA.Size = UDim2.fromScale(1, 0.16)
-			crossA.BackgroundColor3 = Config.RuneAppearHighlightColor
-			crossA.BackgroundTransparency = 0.15
-			crossA.BorderSizePixel = 0
-			crossA.Parent = gui
-			local crossB = Instance.new("Frame")
-			crossB.Name = "StarBeamV"
-			crossB.AnchorPoint = Vector2.new(0.5, 0.5)
-			crossB.Position = UDim2.fromScale(0.5, 0.5)
-			crossB.Size = UDim2.fromScale(0.16, 1)
-			crossB.BackgroundColor3 = Config.RuneAppearHighlightColor
-			crossB.BackgroundTransparency = 0.15
-			crossB.BorderSizePixel = 0
-			crossB.Parent = gui
-			local dot = Instance.new("Frame")
-			dot.Name = "GlowDiamond"
-			dot.AnchorPoint = Vector2.new(0.5, 0.5)
-			dot.Position = UDim2.fromScale(0.5, 0.5)
-			dot.Size = UDim2.fromScale(0.56, 0.56)
-			dot.Rotation = 45
-			dot.BackgroundColor3 = Config.RuneAppearHighlightColor
-			dot.BackgroundTransparency = 0.1
-			dot.BorderSizePixel = 0
-			dot.Parent = gui
-			local stroke = Instance.new("UIStroke")
-			stroke.Color = Config.RuneBaseColor
-			stroke.Thickness = 1.5
-			stroke.Transparency = 0
-			stroke.Parent = dot
+			local spark, mote = TryCreateSparkEmitters(attachment)
 			return {
 				attachment = attachment,
-				gui = gui,
-				dot = dot,
-				crossA = crossA,
-				crossB = crossB,
-				stroke = stroke,
+				spark = spark,
+				mote = mote,
 				part = nil,
 				localPos = Vector3.zero,
 				bornAt = 0,
@@ -157,6 +291,111 @@ local function EnsurePulsePool(self: View): { PulseSlot }?
 	return pool
 end
 
+local function EnsureBurstPool(self: View): { BurstSlot }?
+	if self.burstPool then
+		return self.burstPool
+	end
+	local okTerrain, terrain = pcall(function(): Instance?
+		return workspace.Terrain
+	end)
+	if not okTerrain or not terrain then
+		return nil
+	end
+	local pool: { BurstSlot } = {}
+	for i = 1, BurstPoolSize do
+		local okSlot, slot = pcall(function(): BurstSlot
+			local attachment = Instance.new("Attachment")
+			attachment.Name = "RuneCompleteBurst_" .. tostring(i)
+			attachment.Parent = terrain
+			local gui = Instance.new("BillboardGui")
+			gui.Name = "RuneCompleteBurstGui"
+			gui.AlwaysOnTop = false
+			gui.LightInfluence = 0
+			gui.MaxDistance = 80
+			gui.Size = UDim2.fromScale(0.6, 0.6)
+			gui.Enabled = false
+			gui.Adornee = attachment
+			gui.Parent = attachment
+			local ring = Instance.new("Frame")
+			ring.Name = "SigilRing"
+			ring.AnchorPoint = Vector2.new(0.5, 0.5)
+			ring.Position = UDim2.fromScale(0.5, 0.5)
+			ring.Size = UDim2.fromScale(1, 1)
+			ring.BackgroundColor3 = Config.RuneGlowColor
+			ring.BackgroundTransparency = 0.45
+			ring.BorderSizePixel = 0
+			ring.Parent = gui
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(1, 0)
+			corner.Parent = ring
+			local stroke = Instance.new("UIStroke")
+			stroke.Color = Color3.fromRGB(255, 245, 230)
+			stroke.Thickness = 3
+			stroke.Transparency = 0
+			stroke.Parent = ring
+			local core = Instance.new("Frame")
+			core.Name = "SigilCore"
+			core.AnchorPoint = Vector2.new(0.5, 0.5)
+			core.Position = UDim2.fromScale(0.5, 0.5)
+			core.Size = UDim2.fromScale(0.45, 0.45)
+			core.Rotation = 45
+			core.BackgroundColor3 = Color3.fromRGB(255, 250, 242)
+			core.BackgroundTransparency = 0.05
+			core.BorderSizePixel = 0
+			core.Parent = gui
+			local emitter: ParticleEmitter? = nil
+			local okEmit, p = pcall(function(): ParticleEmitter
+				local pe = Instance.new("ParticleEmitter")
+				pe.Name = "CompleteRadialSparks"
+				pe.Enabled = false
+				pe.Rate = 0
+				pe.Lifetime = NumberRange.new(0.36, 0.62)
+				pe.Speed = NumberRange.new(3.8, 8.2)
+				pe.SpreadAngle = Vector2.new(88, 88)
+				pe.Acceleration = Vector3.new(0, 1.5, 0)
+				pe.Drag = 3.2
+				pe.LightEmission = 1
+				pe.Color = ColorSequence.new(Color3.fromRGB(255, 248, 255), Config.RuneGlowColor)
+				pe.Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.30),
+					NumberSequenceKeypoint.new(0.45, 0.18),
+					NumberSequenceKeypoint.new(1, 0),
+				})
+				pe.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.05),
+					NumberSequenceKeypoint.new(1, 1),
+				})
+				pe.Parent = attachment
+				return pe
+			end)
+			if okEmit then
+				emitter = p
+			end
+			return {
+				attachment = attachment,
+				gui = gui,
+				ring = ring,
+				core = core,
+				stroke = stroke,
+				emitter = emitter,
+				part = nil,
+				localPos = Vector3.zero,
+				bornAt = 0,
+				active = false,
+			}
+		end)
+		if not okSlot then
+			for _, created in pool do
+				created.attachment:Destroy()
+			end
+			return nil
+		end
+		table.insert(pool, slot)
+	end
+	self.burstPool = pool
+	return pool
+end
+
 local function SpawnPulse(self: View, part: BasePart, localPosition: Vector3): ()
 	local now = os.clock()
 	if now - self.lastPulse < PulseCooldown then
@@ -172,14 +411,18 @@ local function SpawnPulse(self: View, part: BasePart, localPosition: Vector3): (
 	slot.part = part
 	slot.localPos = localPosition
 	slot.attachment.WorldPosition = part.CFrame:PointToWorldSpace(localPosition)
-	slot.gui.Size = UDim2.fromScale(0.18, 0.18)
-	slot.dot.BackgroundTransparency = 0.1
-	slot.crossA.BackgroundTransparency = 0.15
-	slot.crossB.BackgroundTransparency = 0.15
-	slot.stroke.Transparency = 0
-	slot.gui.Enabled = true
 	slot.bornAt = now
 	slot.active = true
+	if slot.spark then
+		pcall(function()
+			(slot.spark :: ParticleEmitter):Emit(5)
+		end)
+	end
+	if slot.mote then
+		pcall(function()
+			(slot.mote :: ParticleEmitter):Emit(2)
+		end)
+	end
 end
 
 local function StepPulses(self: View): ()
@@ -197,85 +440,46 @@ local function StepPulses(self: View): ()
 		if not part or not part.Parent or alpha >= 1 then
 			slot.active = false
 			slot.part = nil
+		else
+			slot.attachment.WorldPosition = part.CFrame:PointToWorldSpace(slot.localPos)
+		end
+	end
+end
+
+local function StepBursts(self: View): ()
+	local pool = self.burstPool
+	if not pool then
+		return
+	end
+	local now = os.clock()
+	local duration = math.max(Config.RuneCompleteBurstSeconds, 0.1)
+	for _, slot in pool do
+		if not slot.active then
+			continue
+		end
+		local part = slot.part
+		local alpha = (now - slot.bornAt) / duration
+		if not part or not part.Parent or alpha >= 1 then
+			slot.active = false
+			slot.part = nil
 			slot.gui.Enabled = false
 		else
 			slot.attachment.WorldPosition = part.CFrame:PointToWorldSpace(slot.localPos)
 			local eased = 1 - (1 - alpha) * (1 - alpha)
-			local size = 0.18 + 0.30 * eased
+			local size = 0.45 + 3.2 * eased
 			slot.gui.Size = UDim2.fromScale(size, size)
-			slot.dot.BackgroundTransparency = 0.1 + 0.9 * eased
-			slot.crossA.BackgroundTransparency = 0.15 + 0.85 * eased
-			slot.crossB.BackgroundTransparency = 0.15 + 0.85 * eased
+			slot.ring.BackgroundTransparency = 0.45 + 0.55 * eased
 			slot.stroke.Transparency = eased
+			slot.core.BackgroundTransparency = 0.05 + 0.95 * eased
+			slot.core.Rotation = 45 + 90 * eased
 		end
 	end
 end
 
-local ModelStampBucket = "__model__"
-
-local function StampCoordAndBucket(partName: string, localPoint: Vector3): (string, Vector3)
-	local restPoint = Curve.ToModelRest(partName, localPoint)
-	if restPoint ~= localPoint then
-		return ModelStampBucket, restPoint
-	end
-	return partName, localPoint
-end
-
-local function HasNearbyCurvedStamp(self: View, id: string, partName: string, point: Vector3, cellSize: number, minDist: number): boolean
-	local bucketName, coord = StampCoordAndBucket(partName, point)
-	local idGrid = self.stampGrids[id]
-	if not idGrid then
-		return false
-	end
-	local partGrid = idGrid[bucketName]
-	if not partGrid then
-		return false
-	end
-	local safeCell = math.max(cellSize, 0.05)
-	local gx = math.floor(coord.X / safeCell)
-	local gy = math.floor(coord.Y / safeCell)
-	local gz = math.floor(coord.Z / safeCell)
-	local minDistSq = minDist * minDist
-	for dx = -1, 1 do
-		local baseX = (gx + dx + StampGridOffset) * StampGridBase
-		for dy = -1, 1 do
-			local baseXY = (baseX + gy + dy + StampGridOffset) * StampGridBase
-			for dz = -1, 1 do
-				local bucket = partGrid[baseXY + gz + dz + StampGridOffset]
-				if bucket then
-					for _, existing in bucket do
-						local diff = coord - existing
-						if diff:Dot(diff) < minDistSq then
-							return true
-						end
-					end
-				end
-			end
-		end
-	end
-	return false
-end
-
-local function RecordCurvedStamp(self: View, id: string, partName: string, point: Vector3, cellSize: number): ()
-	local bucketName, coord = StampCoordAndBucket(partName, point)
-	local idGrid = self.stampGrids[id]
-	if not idGrid then
-		idGrid = {}
-		self.stampGrids[id] = idGrid
-	end
-	local partGrid = idGrid[bucketName]
-	if not partGrid then
-		partGrid = {}
-		idGrid[bucketName] = partGrid
-	end
-	local safeCell = math.max(cellSize, 0.05)
-	local key = StampCellKey(math.floor(coord.X / safeCell), math.floor(coord.Y / safeCell), math.floor(coord.Z / safeCell))
-	local bucket = partGrid[key]
-	if not bucket then
-		bucket = {}
-		partGrid[key] = bucket
-	end
-	table.insert(bucket, coord)
+local function EnsureCurved(self: View): CurvedView.View
+	local curved: CurvedView.View = self.curved or CurvedView.new()
+	self.curved = curved
+	return curved
 end
 
 local function FlatGuiPoint(face: number, u: number, v: number, dimensions: Vector2): Vector2
@@ -289,15 +493,78 @@ local function NextGlyph(self: View, id: string): number
 	return current
 end
 
+function View.SetTotem(self: View, id: string, totemId: string?): ()
+	local resolved = totemId or Config.RuneTotemDefaultId
+	self.totemIds[id] = resolved
+	EnsureCurved(self):SetTotem(id, resolved)
+end
+
+function View.SetAlwaysVisible(self: View, id: string, visible: boolean): ()
+	EnsureCurved(self):SetAlwaysVisible(id, visible)
+end
+
+function View.ActivateAll(self: View, id: string, withFlash: boolean?): ()
+	local model = self.models[id]
+	if model and model:GetAttribute("SurfaceVersion") ~= Curve.Version then
+		return
+	end
+	if self.curved or (model and model:GetAttribute("SurfaceVersion") == Curve.Version) then
+		EnsureCurved(self):ActivateAll(id, withFlash)
+	end
+end
+
+function View.SetWaveProgress(self: View, id: string, progress: number): ()
+	local model = self.models[id]
+	if model and model:GetAttribute("SurfaceVersion") ~= Curve.Version then
+		return
+	end
+	if self.curved or (model and model:GetAttribute("SurfaceVersion") == Curve.Version) then
+		EnsureCurved(self):SetWaveProgress(id, progress)
+	end
+end
+
+function View.PlayCompleteBurst(self: View, id: string, model: Model?): ()
+	local targetModel = model or self.models[id]
+	if not targetModel or typeof(targetModel) ~= "Instance" then
+		return
+	end
+	local torso = targetModel:FindFirstChild("UpperTorso") or targetModel.PrimaryPart
+	if not torso or not torso:IsA("BasePart") then
+		return
+	end
+	local pool = EnsureBurstPool(self)
+	if not pool or #pool == 0 then
+		return
+	end
+	self.burstCursor = (self.burstCursor % #pool) + 1
+	local slot = pool[self.burstCursor]
+	local localPos = Vector3.new(0, 0.1, torso.Size.Z * 0.5 + 0.15)
+	slot.part = torso
+	slot.localPos = localPos
+	slot.attachment.WorldPosition = torso.CFrame:PointToWorldSpace(localPos)
+	slot.gui.Size = UDim2.fromScale(0.45, 0.45)
+	slot.ring.BackgroundTransparency = 0.45
+	slot.stroke.Transparency = 0
+	slot.core.BackgroundTransparency = 0.05
+	slot.core.Rotation = 45
+	slot.gui.Enabled = true
+	slot.bornAt = os.clock()
+	slot.active = true
+	if slot.emitter then
+		pcall(function()
+			(slot.emitter :: ParticleEmitter):Emit(24)
+		end)
+	end
+end
+
 function View.Render(self: View, id: string, segment: Types.VisualSegment): ()
 	local model = self.models[id]
 	local part = model and model:FindFirstChild(segment.part)
 	if not part or not part:IsA("BasePart") then
 		return
 	end
-	if Curve.IsPart(part) then
-		local curved: CurvedView.View = self.curved or CurvedView.new()
-		self.curved = curved
+	if Curve.IsPart(part) or segment.surfaceVersion == Curve.Version then
+		local curved = EnsureCurved(self)
 		curved:Bind(id, model :: Model, self.segments[id] or {})
 		curved:Apply(id, segment)
 		return
@@ -322,80 +589,80 @@ end
 function View.Apply(self: View, id: string, segments: { Types.VisualSegment }): ()
 	local records = self.segments[id] or {}
 	self.segments[id] = records
-	local model = self.models[id]
-	local dedupeDist = Config.RuneStampSpacing * 0.72
 	for _, segment in segments do
+		if segment.totemId and not self.totemIds[id] then
+			self:SetTotem(id, segment.totemId)
+		end
 		local old = records[segment.key]
 		if old and old.version >= segment.version then
 			continue
 		end
 		if not old then
 			self.counts[id] = (self.counts[id] or 0) + 1
-			if model and segment.surfaceVersion == Curve.Version and segment.triangle then
-				local part = model:FindFirstChild(segment.part)
-				if part and part:IsA("BasePart") and Curve.IsPart(part) then
-					local tri = Curve.Geometry(part).triangles[segment.triangle]
-					if tri then
-						local center = tri.a + (tri.b - tri.a) * segment.u + (tri.c - tri.a) * segment.v
-						if not HasNearbyCurvedStamp(self, id, segment.part, center, dedupeDist, 1e-4) then
-							RecordCurvedStamp(self, id, segment.part, center, dedupeDist)
-						end
-					end
-				end
-			end
 		end
 		records[segment.key] = table.clone(segment)
 		self:Render(id, segment)
 	end
 end
 
-function View.DrawLocal(self: View, id: string, session: string, gesture: number, samples: { Types.Sample }, flatSide: number?): ()
+function View.DrawLocal(self: View, id: string, session: string, gesture: number, samples: { Types.Sample }, flatSide: number?): (number, Vector3?)
 	local model = self.models[id]
 	if not model then
-		return
+		return 0, nil
 	end
 	local pathKey = id .. ":" .. session .. ":" .. tostring(gesture)
 	local changed = self.dirty[id] or {}
 	self.dirty[id] = changed
-	local spacing = Config.RuneStampSpacing
 	local count = self.counts[id] or 0
 
 	if model:GetAttribute("SurfaceVersion") == Curve.Version then
-		local tips = self.curvedTips or {}
-		self.curvedTips = tips
-		local tip: CurvedTip? = tips[pathKey]
-		local batch: { Types.VisualSegment } = {}
-		local dedupeDist = spacing * 0.72
+		local curved = EnsureCurved(self)
+		curved:Bind(id, model, self.segments[id] or {})
+		local totemId = self.totemIds[id] or Config.RuneTotemDefaultId
+		curved:SetTotem(id, totemId)
+		local mask = MaskData.Get(totemId)
+		local brushRadius = Config.BrushRadius
+		local stepLen = math.max(0.04, brushRadius * 0.45)
+		local minSendDist = math.max(0.03, brushRadius * 0.40)
+		local maxGap = brushRadius * 4.5
+		local tip: DotTip? = self.lastDotTips[pathKey]
+		local records = self.segments[id] or {}
+		self.segments[id] = records
+		local totalNewCore = 0
+		local lastHitWorld: Vector3? = nil
+		local lastSurfaceWorld: Vector3? = nil
+		local lastSurfaceNormal: Vector3? = nil
+		local texReady = curved:IsReady(id)
 
-		local function EmitCurved(part: BasePart, sample: Types.Sample, angle: number): boolean
+		local function EmitDotPoint(part: BasePart, localPoint: Vector3, normal: Vector3, sample: Types.Sample, rx: number, ry: number): ()
+			lastSurfaceWorld = part.CFrame:PointToWorldSpace(localPoint + normal * 0.04)
+			lastSurfaceNormal = part.CFrame:VectorToWorldSpace(normal)
+			local newlyCore = curved:ApplyDot(id, rx, ry, brushRadius, true)
+			local validHit = if texReady then newlyCore > 0 else MaskData.HasAnyValidCell(mask, rx, ry, brushRadius)
+			totalNewCore += newlyCore
+			if not validHit then
+				return
+			end
+			lastHitWorld = lastSurfaceWorld
+			SpawnPulse(self, part, localPoint + normal * 0.03)
+			local lastSent = self.lastDotSent[id]
+			if lastSent then
+				local dx = rx - lastSent.x
+				local dy = ry - lastSent.y
+				if dx * dx + dy * dy < minSendDist * minSendDist then
+					return
+				end
+			end
 			if count >= Config.PaintLocalSegmentBudget then
 				self.budgetReached = true
-				return false
+				return
 			end
-			local triIndex = sample.triangle
-			if not triIndex then
-				return false
-			end
-			local geometry = Curve.Geometry(part)
-			local triangle = geometry.triangles[triIndex]
-			if not triangle or not triangle.allowed then
-				return false
-			end
-			if flatSide ~= nil and Curve.FlatSideDot(triangle.normal, flatSide) < Curve.FlatVisualCenterMinDot then
-				return false
-			end
-			local center = Curve.Point(part, sample)
-			-- 部件级 3D 空间去重：旋转切片及连续滑动避开已有符文，防止重复调用 FitCurvedScale 与塞爆光栅化队列；主动首笔点击始终放行。
-			if (sample.slice or tip ~= nil) and HasNearbyCurvedStamp(self, id, sample.part, center, dedupeDist, dedupeDist) then
-				return false
-			end
-			local scale = RuneRules.FitCurvedScale(part, center, triangle.normal, angle, model, flatSide)
-			if not scale then
-				return false
-			end
-			RecordCurvedStamp(self, id, sample.part, center, dedupeDist)
-			SpawnPulse(self, part, center + triangle.normal * 0.03)
 			count += 1
+			self.counts[id] = count
+			local qx = math.floor(rx * 100 + 0.5) / 100
+			local qy = math.floor(ry * 100 + 0.5) / 100
+			local qr = math.clamp(math.floor(brushRadius * 100 + 0.5) / 100, 0.04, 1.0)
+			self.lastDotSent[id] = { x = qx, y = qy }
 			local key = session .. ":" .. tostring(gesture) .. ":" .. tostring(count)
 			local segment: Types.VisualSegment = {
 				key = key,
@@ -403,38 +670,20 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 				gesture = gesture,
 				part = sample.part,
 				face = 1,
-				u = sample.u,
-				v = sample.v,
-				glyph = NextGlyph(self, id),
-				angle = angle,
-				scale = scale,
-				triangle = triIndex,
+				u = math.clamp(sample.u, 0, 1),
+				v = math.clamp(sample.v, 0, 1),
+				glyph = 1,
+				angle = 0,
+				scale = 1,
 				surfaceVersion = Curve.Version,
-				side = flatSide,
+				mode = "Dot",
+				dotX = qx,
+				dotY = qy,
+				dotRadius = qr,
+				totemId = totemId,
 			}
-			table.insert(batch, segment)
+			records[key] = segment
 			changed[key] = segment
-			return true
-		end
-
-		local function ProjectInterp(partA: BasePart, partB: BasePart, interpRest: Vector3): (BasePart, Types.Sample)
-			if partA == partB then
-				local offset = Curve.ToModelRest(partA.Name, Vector3.zero)
-				return partA, Curve.ProjectLocal(partA, interpRest - offset)
-			end
-			local offsetA = Curve.ToModelRest(partA.Name, Vector3.zero)
-			local localA = interpRest - offsetA
-			local projA = Curve.ProjectLocal(partA, localA)
-			local distA = (Curve.Point(partA, projA) - localA).Magnitude
-
-			local offsetB = Curve.ToModelRest(partB.Name, Vector3.zero)
-			local localB = interpRest - offsetB
-			local projB = Curve.ProjectLocal(partB, localB)
-			local distB = (Curve.Point(partB, projB) - localB).Magnitude
-			if distA <= distB then
-				return partA, projA
-			end
-			return partB, projB
 		end
 
 		for _, sample in samples do
@@ -443,67 +692,47 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 				tip = nil
 				continue
 			end
-			local geometry = Curve.Geometry(part)
 			local triIndex = sample.triangle :: number
-			local triangle = geometry.triangles[triIndex]
-			if not triangle or not triangle.allowed then
+			local tri = Curve.Geometry(part).triangles[triIndex]
+			if not tri or not tri.allowed then
 				tip = nil
 				continue
 			end
-			local point = Curve.Point(part, sample)
-			local restPoint = Curve.ToModelRest(sample.part, point)
-			local isNeighbor = tip ~= nil and (tip.part == sample.part or Curve.AreNeighbors(tip.part, sample.part))
-			local tipPart = if isNeighbor and tip then model:FindFirstChild((tip :: CurvedTip).part) else nil
-			local jump = if isNeighbor and tip then (restPoint - (tip :: CurvedTip).restPoint).Magnitude else 0
-			if not tip or sample.breakBefore or not isNeighbor or not tipPart or not tipPart:IsA("BasePart") or jump > spacing * 3 then
-				local emitted = EmitCurved(part, sample, 0)
-				if emitted then
-					tip = { part = sample.part, point = point, restPoint = restPoint, carry = 0 }
-				else
-					tip = nil
+			local localPoint = Curve.Point(part, sample)
+			local restPoint = Curve.ToModelRest(sample.part, localPoint)
+			local rx, ry = restPoint.X, restPoint.Y
+			if tip and not sample.breakBefore then
+				local dx = rx - tip.rx
+				local dy = ry - tip.ry
+				local dist = math.sqrt(dx * dx + dy * dy)
+				if dist > 1e-4 and dist <= maxGap then
+					local steps = math.max(1, math.ceil(dist / stepLen))
+					for i = 1, steps do
+						local a = i / steps
+						EmitDotPoint(part, localPoint, tri.normal, sample, tip.rx + dx * a, tip.ry + dy * a)
+					end
+					tip = { rx = rx, ry = ry }
+					continue
 				end
-				continue
 			end
-			if jump < 1e-4 then
-				continue
-			end
-			local prevTip = tip :: CurvedTip
-			local delta = restPoint - prevTip.restPoint
-			local remaining = prevTip.carry + jump
-			local cursor = 0
-			local carry = prevTip.carry
-			while remaining >= spacing - 1e-5 do
-				local advance = spacing - carry
-				cursor += advance
-				local alpha = math.clamp(cursor / jump, 0, 1)
-				local interpRest = prevTip.restPoint:Lerp(restPoint, alpha)
-				local chosenPart, projected = ProjectInterp(tipPart :: BasePart, part, interpRest)
-				local projGeometry = Curve.Geometry(chosenPart)
-				local projTri = projGeometry.triangles[projected.triangle :: number]
-				if projTri and projTri.allowed then
-					local right, up = RuneRules.Basis(projTri.normal)
-					local angle = RuneRules.AngleFromDirection(delta, right, up)
-					EmitCurved(chosenPart, projected, angle)
-				end
-				remaining = math.max(0, remaining - spacing)
-				carry = 0
-			end
-			tip = { part = sample.part, point = point, restPoint = restPoint, carry = remaining }
+			EmitDotPoint(part, localPoint, tri.normal, sample, rx, ry)
+			tip = { rx = rx, ry = ry }
 		end
 
-		if #batch > 0 then
-			self:Apply(id, batch)
-		end
 		if tip then
-			tips[pathKey] = tip
+			self.lastDotTips[pathKey] = tip
 		else
-			tips[pathKey] = nil
+			self.lastDotTips[pathKey] = nil
 		end
-		return
+		if lastSurfaceWorld then
+			UpdateWorldTrail(self, lastSurfaceWorld, lastSurfaceNormal)
+		end
+		return totalNewCore, lastHitWorld
 	end
 
 	local tip: FlatTip? = self.tips[pathKey]
 	local batch: { Types.VisualSegment } = {}
+	local spacing = Config.RuneStampSpacing
 
 	local function EmitFlat(part: BasePart, face: number, u: number, v: number, dimensions: Vector2, angle: number): boolean
 		if flatSide ~= nil and face ~= (if flatSide == 1 then 2 else 1) then
@@ -584,16 +813,22 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 	else
 		self.tips[pathKey] = nil
 	end
+	return 0, nil
 end
 
 function View.Mirror(self: View, id: string, followers: { string }): ()
-	if #followers == 0 then return end
-	local curved: CurvedView.View = self.curved or CurvedView.new()
-	self.curved = curved
-	for _, follower in followers do curved:SetMirror(follower, id) end
+	if #followers == 0 then
+		return
+	end
+	local curved = EnsureCurved(self)
+	for _, follower in followers do
+		curved:SetMirror(follower, id)
+	end
 	local records = self.segments[id]
-	if not records then return end
-	local segments = {}
+	if not records then
+		return
+	end
+	local segments: { Types.VisualSegment } = {}
 	for _, segment in records do
 		table.insert(segments, segment)
 	end
@@ -608,37 +843,17 @@ function View.Drain(self: View, id: string): { [string]: Types.VisualSegment }
 	return changed
 end
 
-local function ReplayCurved(self: View, id: string): ()
-	local curved = self.curved
-	local records = self.segments[id]
-	if not curved or not records then
-		return
-	end
-	local seen: { [string]: boolean } = {}
-	local queues = curved.queue
-	local queue = if queues then queues[id] else nil
-	if queue then
-		for _, segment in queue do
-			seen[segment.key] = true
-		end
-	end
-	for _, segment in records do
-		if not seen[segment.key] then
-			seen[segment.key] = true
-			curved:Apply(id, segment)
-		end
-	end
-end
 function View.Bind(self: View, id: string, model: Model): ()
 	if self.models[id] == model then
 		return
 	end
 	self.models[id] = model
 	if model:GetAttribute("SurfaceVersion") == Curve.Version then
-		local curved: CurvedView.View = self.curved or CurvedView.new()
-		self.curved = curved
+		local curved = EnsureCurved(self)
+		if self.totemIds[id] then
+			curved:SetTotem(id, self.totemIds[id])
+		end
 		curved:Bind(id, model, self.segments[id] or {})
-		ReplayCurved(self, id)
 		return
 	end
 	for _, segment in pairs(self.segments[id] or {}) do
@@ -669,19 +884,20 @@ function View.Remove(self: View, id: string): ()
 			self.tips[key] = nil
 		end
 	end
-	self.models[id], self.segments[id], self.dirty[id], self.counts[id], self.glyphs[id], self.stampGrids[id] = nil, nil, nil, nil, nil, nil
-	local curvedTips = self.curvedTips
-	if curvedTips then
-		for key in curvedTips do
-			if string.sub(key, 1, #prefix) == prefix then
-				curvedTips[key] = nil
-			end
+	for key in self.lastDotTips do
+		if string.sub(key, 1, #prefix) == prefix then
+			self.lastDotTips[key] = nil
 		end
 	end
+	self.models[id], self.segments[id], self.dirty[id], self.counts[id], self.glyphs[id] = nil, nil, nil, nil, nil
+	self.lastDotSent[id] = nil
+	self.totemIds[id] = nil
 end
 
 function View.Update(self: View, active: string?): ()
 	StepPulses(self)
+	StepBursts(self)
+	StepWorldTrail(self)
 	if self.curved then
 		self.curved:Update(active)
 	end
@@ -692,8 +908,10 @@ function View.Warmup(self: View, id: string): ()
 	if not model or model:GetAttribute("SurfaceVersion") ~= Curve.Version then
 		return
 	end
-	local curved: CurvedView.View = self.curved or CurvedView.new()
-	self.curved = curved
+	local curved = EnsureCurved(self)
+	if self.totemIds[id] then
+		curved:SetTotem(id, self.totemIds[id])
+	end
 	curved:Bind(id, model, self.segments[id] or {})
 	curved:Warmup(id)
 end
@@ -720,6 +938,17 @@ function View.Destroy(self: View): ()
 			slot.attachment:Destroy()
 		end
 		self.pulsePool = nil
+	end
+	if self.burstPool then
+		for _, slot in self.burstPool do
+			slot.attachment:Destroy()
+		end
+		self.burstPool = nil
+	end
+	if self.worldTrail then
+		self.worldTrail.att0:Destroy()
+		self.worldTrail.att1:Destroy()
+		self.worldTrail = nil
 	end
 	if self.curved then
 		self.curved:Destroy()

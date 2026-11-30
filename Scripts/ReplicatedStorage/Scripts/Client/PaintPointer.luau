@@ -42,10 +42,129 @@ local function SetTilt(brush: ImageLabel, pressed: boolean): ()
 	tiltTween = created
 	created:Play()
 end
+local TIP_GLOW_DURATION = 0.16
+local TIP_GLOW_COLOR = Color3.fromRGB(255, 240, 255)
+local AMBIENT_CORE_COLOR = Color3.fromRGB(255, 244, 255)
+
+local function CleanupLegacyEffects(root: Frame): ()
+	local ambient = root:FindFirstChild("BrushTipAmbientGlow")
+	if ambient then
+		ambient:Destroy()
+	end
+	for _, child in root:GetChildren() do
+		if string.sub(child.Name, 1, 18) == "BrushTrailSegment_" then
+			child:Destroy()
+		end
+	end
+end
+
+local function EnsureTipDot(root: Frame, brush: ImageLabel?): Frame
+	local existing = root:FindFirstChild("BrushTipSoftDot")
+	if existing and existing:IsA("Frame") then
+		return existing
+	end
+	local dot = Instance.new("Frame")
+	dot.Name = "BrushTipSoftDot"
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Size = UDim2.fromOffset(10, 10)
+	dot.BackgroundColor3 = AMBIENT_CORE_COLOR
+	dot.BackgroundTransparency = 0.45
+	dot.BorderSizePixel = 0
+	dot.ZIndex = if brush then math.max(1, brush.ZIndex - 1) else 9
+	dot.Visible = false
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = dot
+	dot.Parent = root
+	return dot
+end
+
+local function EnsureTipGlow(root: Frame, brush: ImageLabel?): Frame
+	local existing = root:FindFirstChild("BrushTipGlow")
+	if existing and existing:IsA("Frame") then
+		local stroke = existing:FindFirstChild("GlowStroke")
+		if stroke then
+			stroke:Destroy()
+		end
+		local star = existing:FindFirstChild("StarCore")
+		if star then
+			star:Destroy()
+		end
+		return existing
+	end
+	local glow = Instance.new("Frame")
+	glow.Name = "BrushTipGlow"
+	glow.AnchorPoint = Vector2.new(0.5, 0.5)
+	glow.Size = UDim2.fromOffset(14, 14)
+	glow.BackgroundColor3 = TIP_GLOW_COLOR
+	glow.BackgroundTransparency = 1
+	glow.BorderSizePixel = 0
+	glow.ZIndex = if brush then math.max(1, brush.ZIndex - 1) else 9
+	glow.Visible = false
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = glow
+	glow.Parent = root
+	return glow
+end
+
+local function UpdateTipVisuals(root: Frame, brush: ImageLabel, point: Vector2, visible: boolean, pressed: boolean, now: number): ()
+	CleanupLegacyEffects(root)
+	local dot = EnsureTipDot(root, brush)
+	local glow = root:FindFirstChild("BrushTipGlow")
+	if not visible then
+		dot.Visible = false
+		if glow and glow:IsA("Frame") then
+			glow.Visible = false
+		end
+		return
+	end
+	local baseZ = math.max(1, brush.ZIndex - 1)
+	local dotSize = if pressed then 11 else 8
+	dot.ZIndex = baseZ
+	dot.Size = UDim2.fromOffset(dotSize, dotSize)
+	dot.Position = UDim2.fromOffset(point.X, point.Y)
+	dot.BackgroundTransparency = if pressed then 0.25 else 0.55
+	dot.Visible = true
+
+	if not glow or not glow:IsA("Frame") then
+		return
+	end
+	local started = glow:GetAttribute("GlowStarted")
+	if typeof(started) ~= "number" then
+		glow.Visible = false
+		return
+	end
+	local alpha = (now - started) / TIP_GLOW_DURATION
+	if alpha >= 1 or alpha < 0 then
+		glow.Visible = false
+		return
+	end
+	local eased = 1 - (1 - alpha) * (1 - alpha)
+	local size = 14 + 14 * eased
+	glow.ZIndex = baseZ
+	glow.Size = UDim2.fromOffset(size, size)
+	glow.Position = UDim2.fromOffset(point.X, point.Y)
+	glow.BackgroundTransparency = 0.45 + 0.55 * eased
+	glow.Visible = true
+end
+
+function Pointer.TriggerTipGlow(root: Frame): ()
+	local brushInst = root:FindFirstChild("PaintBrushCursorImage")
+	local brush = if brushInst and brushInst:IsA("ImageLabel") then brushInst else nil
+	local glow = EnsureTipGlow(root, brush)
+	glow:SetAttribute("GlowStarted", os.clock())
+end
+
 function Pointer.PlaceBrush(root: Frame, screen: Vector2, visible: boolean, pressed: boolean): ()
+	local now = os.clock()
 	local brush = root:FindFirstChild("PaintBrushCursorImage")
 	if not brush or not brush:IsA("ImageLabel") then
+		CleanupLegacyEffects(root)
 		return
+	end
+	if not visible then
+		UpdateTipVisuals(root, brush, Vector2.zero, false, false, now)
 	end
 	brush.Visible = visible
 	if not visible then
@@ -64,6 +183,7 @@ function Pointer.PlaceBrush(root: Frame, screen: Vector2, visible: boolean, pres
 	SetTilt(brush, pressed)
 	local position = TipOnPoint(brush, point, scale)
 	brush.Position = UDim2.fromOffset(position.X, position.Y)
+	UpdateTipVisuals(root, brush, point, visible, pressed, now)
 end
 function Pointer.HideLegacyCursor(root: Frame): ()
 	local cursor = root:FindFirstChild("PaintCursorFrame")

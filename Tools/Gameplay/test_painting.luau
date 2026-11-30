@@ -167,21 +167,14 @@ do
 	check(math.abs(flatItem.progress - math.min(flatItem.area / (flatItem.totalArea * Config.PaintFlatTarget), 1)) < 1e-6,
 		'flat mode computes progress against Config.PaintFlatTarget')
 
-	flatItem.totalArea = flatItem.area / (Config.PaintFlatTarget * 0.5)
-	local halfFlat = Painting.Apply(flatSession, flatItem, { sequence = 2, samples = {} }, pose, origin, .2)
-	check(halfFlat and not halfFlat.complete and math.abs(flatItem.progress - 0.5) < 1e-6,
-		'flat mode reports 50% progress at half of PaintFlatTarget')
-	check(flatItem.paintFlipped == true and flatSession.orientation == Rotation.FlipOrientation,
-		'flat mode automatically flips body at 50% progress')
-
-	flatItem.totalArea = (flatItem.area * 2) / Config.PaintFlatTarget
+	flatItem.totalArea = flatItem.area / Config.PaintFlatTarget
 	local doneFlat = Painting.Apply(flatSession, flatItem, {
 		sequence = 3,
-		orientation = Rotation.FlipOrientation,
-		samples = { { part = 'UpperTorso', face = 2, u = .5, v = .5 } },
+		orientation = C.identity,
+		samples = {},
 	}, pose, origin, .3)
-	check(doneFlat and doneFlat.complete and flatItem.progress == 1,
-		'flat mode completes when both front and back reach Config.PaintFlatTarget')
+	check(doneFlat and doneFlat.complete and flatItem.progress == 1 and not flatItem.paintFlipped,
+		'flat non-curved mode completes cleanly without auto-flip')
 
 	flatItem.totalArea = flatItem.area / (Config.PaintTarget * 0.5)
 	Config.PaintRotationEnabled = true
@@ -190,78 +183,154 @@ do
 		'rotation mode switches threshold back to Config.PaintTarget')
 	Config.PaintRotationEnabled = false
 
-	local flipSession = { token = 'flip-session', sequence = 0, last = 0, orientation = C.identity }
-	local flipItem = { model = model, covered = {}, area = 0, totalArea = 100, paintSeconds = 0, progress = 0, strokes = {}, strokePoints = 0 }
-	flipItem.area = flipItem.totalArea * Config.PaintFlatTarget * 0.10
-	flipItem.progress = 0.10
-	Painting.Apply(flipSession, flipItem, { sequence = 1, orientation = Rotation.FlipOrientation, samples = {} }, pose, origin, .1)
-	check(not flipItem.paintFlipped and flipSession.orientation == C.identity,
-		'flat mode rejects early flip prediction far below 50%')
-
-	flipItem.area = flipItem.totalArea * Config.PaintFlatTarget * 0.45
-	flipItem.progress = 0.45
-	Painting.Apply(flipSession, flipItem, { sequence = 2, orientation = Rotation.FlipOrientation, samples = {} }, pose, origin, .2)
-	check(flipItem.paintFlipped == true and flipSession.orientation == Rotation.FlipOrientation,
-		'flat mode accepts client flip prediction within tolerance near 50%')
-
-	-- 真实曲面部件在躺平模式下正反面各自独立计分：正面画满至 50% 翻面且不偷吃背面覆盖；背面再画 60% 即完成。
+	-- 真实曲面模型按 RuneTotemMaskData 96×96 图腾位图计分：画在图腾外进度为 0；覆盖率达 90% 时自动满格完成，全程不翻面。
+	local MaskData = require('./RuneTotemMaskData')
 	local Data = require('./BodySurfaceData')
-	local flatMesh = Roblox.Instance.new('Model')
-	local flatTorso = Roblox.Instance.new('Part')
-	flatTorso.Name, flatTorso.Size, flatTorso.CFrame = 'UpperTorso', Roblox.Vector3.one, C.identity
-	flatTorso.Parent = flatMesh
-	local flatLimb = Roblox.Instance.new('Part')
-	flatLimb.Name, flatLimb.Size = 'LeftLowerArm', Data.Parts.LeftLowerArm.size
-	flatLimb:SetAttribute('SurfaceVersion', Curve.Version)
-	flatLimb:SetAttribute('Paintable', true)
-	flatLimb.CFrame = C.identity
-	flatLimb.Parent = flatMesh
-	local fTotal, bTotal = Surface.FlatSideTotals(flatMesh)
-	local curvedFlatSession = { token = 'curved-flat', sequence = 0, last = 0, orientation = C.identity }
-	local curvedFlatItem = {
-		model = flatMesh,
+	local totemMesh = Roblox.Instance.new('Model')
+	totemMesh:SetAttribute('SurfaceVersion', Curve.Version)
+	local totemTorso = Roblox.Instance.new('Part')
+	totemTorso.Name, totemTorso.Size, totemTorso.CFrame = 'UpperTorso', Data.Parts.UpperTorso.size, C.identity
+	totemTorso:SetAttribute('SurfaceVersion', Curve.Version)
+	totemTorso:SetAttribute('Paintable', true)
+	totemTorso:SetAttribute('RestPose', C.Angles(0, math.pi, 0))
+	totemTorso.Parent = totemMesh
+	local footRest = Data.Parts.LeftFoot.restOffset - Data.Parts.UpperTorso.restOffset
+	local totemFoot = Roblox.Instance.new('Part')
+	totemFoot.Name, totemFoot.Size, totemFoot.CFrame = 'LeftFoot', Data.Parts.LeftFoot.size, C.new(footRest)
+	totemFoot:SetAttribute('SurfaceVersion', Curve.Version)
+	totemFoot:SetAttribute('Paintable', true)
+	totemFoot.Parent = totemMesh
+	local totemOrigin = Roblox.Vector3.new(0, 0, 10)
+	local totemSession = { token = 'totem-session', sequence = 0, last = 0, orientation = C.identity }
+	local totemItem = {
+		model = totemMesh,
 		covered = {},
+		totemId = Config.RuneTotemDefaultId,
+		totemCovered = {},
+		totemCoveredCount = 0,
 		area = 0,
-		frontArea = 0,
-		backArea = 0,
-		totalArea = Surface.Total(flatMesh),
-		frontTotalArea = fTotal,
-		backTotalArea = bTotal,
+		totalArea = 100,
 		paintSeconds = 0,
 		progress = 0,
 		strokes = {},
 		strokePoints = 0,
-		poseBody = { LeftLowerArm = C.identity },
+		poseBody = { UpperTorso = C.identity },
 	}
-	-- 在曲面肢体边缘多次刷正面采样：不应污染任何背面单元，且进度停在 50% 并自动翻面。
-	local rimFront = Curve.Intersect(flatLimb, Roblox.Vector3.new(flatLimb.Size.X * 0.25, 0, -4), Roblox.Vector3.zAxis, 10)
-	local centerFront = Curve.Intersect(flatLimb, Roblox.Vector3.new(0, 0, -4), Roblox.Vector3.zAxis, 10)
-	assert(rimFront and centerFront, 'curved flat front fixtures')
-	curvedFlatItem.frontArea = fTotal * Config.PaintFlatTarget * 0.99
-	Painting.Apply(curvedFlatSession, curvedFlatItem, { sequence = 1, samples = { rimFront, centerFront } }, pose, origin, .1)
-	local gLimb = Curve.Geometry(flatLimb)
-	local anyBackStained = false
-	for k in curvedFlatItem.covered do
-		local triIdx = tonumber(string.match(k, ':(%d+):%d+$'))
-		if triIdx and gLimb.triangles[triIdx].normal.Z >= Curve.FlatCoverageMinDot then
-			anyBackStained = true; break
+	World.part = totemTorso
+	local mask = MaskData.Get(Config.RuneTotemDefaultId)
+	local ox, oy = Data.Parts.UpperTorso.restOffset.X, Data.Parts.UpperTorso.restOffset.Y
+	local validX, validY = 0, 0
+	local foundValid = false
+	for gy = 0, mask.gridSize - 1 do
+		for gx = 0, mask.gridSize - 1 do
+			if MaskData.IsValidCell(mask, gx, gy) then
+				local rx = mask.minX + (gx + 0.5) / mask.gridSize * (mask.maxX - mask.minX)
+				local ry = mask.minY + (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
+				if math.abs(rx - ox) <= totemTorso.Size.X * 0.30 and math.abs(ry - oy) <= totemTorso.Size.Y * 0.30 then
+					validX, validY = rx, ry
+					foundValid = true
+					break
+				end
+			end
+		end
+		if foundValid then break end
+	end
+	assert(foundValid, 'totem mask fixture must intersect UpperTorso front bounds')
+	local hitInside = Curve.Intersect(totemTorso, Roblox.Vector3.new(validX - ox, validY - oy, 10), -Roblox.Vector3.zAxis, 20)
+	assert(hitInside, 'totem torso front intersect fixture')
+	local resInside = Painting.Apply(totemSession, totemItem, { sequence = 1, samples = { hitInside } }, pose, totemOrigin, .1)
+	check(resInside and (totemItem.totemCoveredCount or 0) > 0 and totemItem.progress > 0 and not totemItem.paintFlipped,
+		'curved totem mode scores hits inside totem grid without flipping')
+
+	-- 从 LeftFoot 正面三角面中找一处位于图腾之外的点，验证画在图腾外计数不增加
+	local outOfTotem = nil
+	local gFoot = Curve.Geometry(totemFoot)
+	for _, tri in gFoot.triangles do
+		if tri.allowed and tri.normal.Z >= 0.4 then
+			local cLocal = (tri.a + tri.b + tri.c) / 3
+			local rest = Curve.ToModelRest('LeftFoot', cLocal)
+			if not MaskData.HasAnyValidCell(mask, rest.X, rest.Y, Config.BrushRadius) then
+				local worldPoint = totemFoot.CFrame:PointToWorldSpace(cLocal)
+				local hitOrigin = Roblox.Vector3.new(worldPoint.X, worldPoint.Y, 10)
+				local cand = Curve.Intersect(totemFoot, totemFoot.CFrame:PointToObjectSpace(hitOrigin), -Roblox.Vector3.zAxis, 20)
+				if cand then
+					local restCand = Curve.ToModelRest('LeftFoot', Curve.Point(totemFoot, cand))
+					if not MaskData.HasAnyValidCell(mask, restCand.X, restCand.Y, Config.BrushRadius) then
+						outOfTotem = { sample = cand, origin = hitOrigin }
+						break
+					end
+				end
+			end
 		end
 	end
-	check(not anyBackStained, 'front flat-mode painting never stains back-facing coverage cells')
-	check(curvedFlatItem.backArea == 0 and curvedFlatItem.paintFlipped == true and math.abs(curvedFlatItem.progress - 0.5) < 1e-6,
-		'front completion caps cleanly at 50% with zero backArea and triggers flip')
-	-- 翻面后仅涂满背面可达面积的 60% 即完成 100%。
-	local backHit = Curve.FirstHit(Curve.BodyMesh(flatMesh), origin, Roblox.Vector3.zAxis, 20)
-	assert(backHit, 'curved flat back fixture')
-	curvedFlatItem.backArea = bTotal * Config.PaintFlatTarget * 0.99
-	local finishCurved = Painting.Apply(curvedFlatSession, curvedFlatItem, {
-		sequence = 2,
-		orientation = Rotation.FlipOrientation,
-		samples = { backHit },
-	}, pose, origin, .2)
-	check(finishCurved and finishCurved.complete and curvedFlatItem.progress == 1,
-		'back side completes independently at PaintFlatTarget * backTotalArea')
-	flatMesh:Destroy()
+	assert(outOfTotem ~= nil, 'out-of-totem fixture must be on limb outside totem')
+	local beforeCount = totemItem.totemCoveredCount
+	local beforeProg = totemItem.progress
+	Painting.Apply(totemSession, totemItem, { sequence = 2, samples = { outOfTotem.sample } }, pose, outOfTotem.origin, .2)
+	check(totemItem.totemCoveredCount == beforeCount and totemItem.progress == beforeProg,
+		'curved totem mode ignores strokes outside totem cells')
+
+	-- 验证：若总覆盖达标但任一独立部位（例如 RightLowerLeg）未达最低比例，不会提前完成，进度钳制在 0.99
+	local thresholdCount = math.ceil(mask.totalCells * Config.RuneCompleteThreshold)
+	local missingLegCovered = {}
+	for _, entry in mask.partCells do
+		if entry.id ~= 'RightLowerLeg' then
+			for _, idx in entry.cells do
+				missingLegCovered[idx] = true
+			end
+		end
+	end
+	check(not MaskData.ArePartsCovered(mask, missingLegCovered, Config.RunePartMinCoverage),
+		'leaving an entire limb uncovered fails per-part coverage check')
+	check(MaskData.ComputeProgress(thresholdCount, mask.totalCells, Config.RuneCompleteThreshold, mask, missingLegCovered, Config.RunePartMinCoverage) == 0.99,
+		'ComputeProgress clamps at 0.99 when total threshold is met but a limb is incomplete')
+
+	-- 模拟达到 97% 阈值且 10 个部位均达 >=85%：先填满所有非 UpperTorso 部位，再把余量留给 UpperTorso 最终落笔推过完成阈值
+	local finalTargetX, finalTargetY = validX, validY
+	local upperCells = nil
+	for _, entry in mask.partCells do
+		if entry.id == 'UpperTorso' then
+			upperCells = entry.cells
+		else
+			for _, idx in entry.cells do
+				if not totemItem.totemCovered[idx] and totemItem.totemCoveredCount < thresholdCount - 1 then
+					totemItem.totemCovered[idx] = true
+					totemItem.totemCoveredCount += 1
+				end
+			end
+		end
+	end
+	if upperCells then
+		for _, idx in upperCells do
+			local gy = math.floor(idx / mask.gridSize)
+			local gx = idx - gy * mask.gridSize
+			local rx = mask.minX + (gx + 0.5) / mask.gridSize * (mask.maxX - mask.minX)
+			local ry = mask.minY + (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
+			if math.abs(rx - ox) <= totemTorso.Size.X * 0.25 and math.abs(ry - oy) <= totemTorso.Size.Y * 0.25 then
+				finalTargetX, finalTargetY = rx, ry
+			elseif not totemItem.totemCovered[idx] and totemItem.totemCoveredCount < thresholdCount - 1 then
+				totemItem.totemCovered[idx] = true
+				totemItem.totemCoveredCount += 1
+			end
+		end
+		for _, idx in upperCells do
+			if totemItem.totemCoveredCount >= thresholdCount - 1 then break end
+			local gy = math.floor(idx / mask.gridSize)
+			local gx = idx - gy * mask.gridSize
+			local rx = mask.minX + (gx + 0.5) / mask.gridSize * (mask.maxX - mask.minX)
+			local ry = mask.minY + (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
+			if (math.abs(rx - finalTargetX) > 0.25 or math.abs(ry - finalTargetY) > 0.25) and not totemItem.totemCovered[idx] then
+				totemItem.totemCovered[idx] = true
+				totemItem.totemCoveredCount += 1
+			end
+		end
+	end
+	local finalHit = Curve.Intersect(totemTorso, Roblox.Vector3.new(finalTargetX - ox, finalTargetY - oy, 10), -Roblox.Vector3.zAxis, 20)
+	assert(finalHit, 'final totem hit fixture')
+	local finalRes = Painting.Apply(totemSession, totemItem, { sequence = 3, samples = { finalHit } }, pose, totemOrigin, .3)
+	check(finalRes and finalRes.complete and totemItem.progress == 1 and not totemItem.paintFlipped,
+		'curved totem completes at >=97% threshold and all parts >=85% with auto-fill to 100% and zero flipping')
+	totemMesh:Destroy()
 end
 local sourceInk=Curve.CopyInk(nil)
 Curve.MarkInk(sourceInk,.2,.2)

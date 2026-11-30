@@ -284,6 +284,9 @@ local function AdvanceAutoRuneVisual(self: Manager, now: number): ()
 		alpha = math.clamp((now - paintStart) / paintWindow, 0, 1)
 	end
 	local target = if alpha >= 1 then #pattern else math.floor(alpha * #pattern + 1e-6)
+	if #pattern == 1 and now < self.autoRuneEnds then
+		return
+	end
 	if target <= self.autoRuneCursor then
 		return
 	end
@@ -504,9 +507,10 @@ function Manager.SpawnAutoPaintedBody(self: Manager): Types.Item?
 	local pose = Scene.AutoOutputPose(#self.autoPaintedVisible + 1)
 	local item = CreateStationBody(self, "AutoOutput", "Painted", pose)
 	if item then
+		item.totemId = item.totemId or Config.RuneTotemDefaultId
 		MarkAutoPaintedAppearance(item)
 		Carry.Static(item, pose, false)
-		QueueAutoRuneSegments(self, item, AutoRunePattern.Build(item.model))
+		QueueAutoRuneSegments(self, item, AutoRunePattern.Build(item.model, item.totemId))
 	end
 	return item
 end
@@ -1070,9 +1074,10 @@ function Manager.StepAutomation(self: Manager, now: number): boolean
 				nextItem.chuteEnteredAt = nil
 				nextItem.chuteSettledSince = nil
 				nextItem.version += 1
+				nextItem.totemId = nextItem.totemId or Config.RuneTotemDefaultId
 				-- 先以绘画床平躺姿态生成符文落印点位，再恢复起点做滑入过渡。
 				Carry.Static(nextItem, bedPose, false)
-				self.autoRuneSegments = AutoRunePattern.Build(model)
+				self.autoRuneSegments = AutoRunePattern.Build(model, nextItem.totemId)
 				model:PivotTo(origin)
 				self.autoRuneIntake = { startedAt = now, origin = origin }
 				self.autoRuneCursor = 0
@@ -1204,6 +1209,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 			paintSlot = item.paintSlot,
 			visualCount = if item.visualState then item.visualState.count else 0,
 			paintFlipped = item.paintFlipped == true,
+			totemId = item.totemId,
 			flyEnds = item.flyEnds,
 			convertEnds = item.convertEnds,
 			toss = if item.poolToss then {
@@ -1546,7 +1552,8 @@ local function SyncBatchPose(session: PaintSession, item: Types.Item): ()
 			local slot = index + 1
 			local spec = Scene.TableSlot(slot)
 			if spec.bodyPose then
-				local slotGeo = PaintRotation.Create(body.model, spec.bodyPose)
+				local _, resolvedPose = BodyPlacementMarkers.ResolveForModel(body.model, spec)
+				local slotGeo = PaintRotation.Create(body.model, resolvedPose or spec.bodyPose)
 				BodyPlacementMarkers.ApplyToModel(body.model, spec, session.orientation, slotGeo)
 			else
 				local slotPivot = PaintRotation.Pose(spec.pose, session.geometry, session.orientation)
@@ -1641,6 +1648,7 @@ function Manager.EndPaint(self: Manager, player: Player): ()
 			body.paintSlot = nil
 			body.stage, body.progress = "Painted", 1
 			body.paintFlipped, body.paintOrientation = item.paintFlipped, item.paintOrientation
+			body.totemId, body.totemCovered, body.totemCoveredCount = item.totemId, item.totemCovered, item.totemCoveredCount
 			body.visualState = item.visualState
 			self:LaunchToAltar(body, started)
 		end
@@ -1656,7 +1664,7 @@ function Manager.EndPaint(self: Manager, player: Player): ()
 			}
 		end
 	elseif item then
-		local restOrientation = if Config.PaintRotationEnabled then CFrame.identity else PaintRotation.FlatOrientation(item.paintFlipped == true)
+		local restOrientation = CFrame.identity
 		Painting.SetPose(session, item, Scene.TablePose(), restOrientation)
 		item.stage = "Painting"
 		item.version += 1
@@ -1704,8 +1712,12 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item): bo
 	if not character or not root or not hum or hum.Health <= 0 then
 		return false
 	end
-	local initialFlipped = not Config.PaintRotationEnabled and item.paintFlipped == true
-	local initialOrientation = PaintRotation.FlatOrientation(initialFlipped)
+	local initialFlipped = false
+	local initialOrientation = CFrame.identity
+	item.paintFlipped = false
+	item.totemId = item.totemId or Config.RuneTotemDefaultId
+	item.totemCovered = item.totemCovered or {}
+	item.totemCoveredCount = item.totemCoveredCount or 0
 	local session: PaintSession = {
 		player = player,
 		batch = {},
@@ -1759,7 +1771,7 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item): bo
 	end
 	FillPaintBatch(self, session, item, if record then PersonalRules.GetRuneBatch(record.levels.runeBatch) else 1)
 	self:Restack(player)
-	Net.FireNotify(player, { kind = "BeginPaint", id = item.id, session = session.token, paintBatch = BatchIds(session), bodyPose = frames, orientation = initialOrientation, flipped = initialFlipped })
+	Net.FireNotify(player, { kind = "BeginPaint", id = item.id, session = session.token, paintBatch = BatchIds(session), bodyPose = frames, orientation = initialOrientation, flipped = initialFlipped, totemId = item.totemId })
 	return true
 end
 local function HasValidBatchItem(self: Manager, player: Player, batch: DepositBatch): boolean
@@ -2462,7 +2474,7 @@ function Manager.Paint(self: Manager, player: Player, request: Types.Request): (
 		return
 	end
 	if session.orientation ~= orientation or item.poseBody ~= frames then SyncBatchPose(session, item) end
-	Net.Broadcast({ kind = "PaintPose", id = item.id, session = session.token, sequence = request.sequence, orientation = session.orientation, flipped = item.paintFlipped == true, bodyPose = item.poseBody, progress = item.progress, started=workspace:GetServerTimeNow() })
+	Net.Broadcast({ kind = "PaintPose", id = item.id, session = session.token, sequence = request.sequence, orientation = session.orientation, flipped = item.paintFlipped == true, bodyPose = item.poseBody, progress = item.progress, totemId = item.totemId, started=workspace:GetServerTimeNow() })
 	if result.complete then
 		session.finishing=true
 		Net.FireNotify(player,{kind="FinishPaint",session=session.token,id=item.id})

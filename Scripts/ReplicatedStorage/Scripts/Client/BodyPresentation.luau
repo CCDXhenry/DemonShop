@@ -15,6 +15,7 @@ export type Presentation=typeof(setmetatable({} :: {
 	orientation: CFrame,targetOrientation: CFrame,
 	dynamic: boolean,spinning: boolean,
 	flipped: boolean,flipAnim: { started: number, duration: number }?,flipLift: number,
+	tremor: { started: number, duration: number, amplitude: number }?,
 	targetBodyPose: Types.BodyPose?,restBodyPose: Types.BodyPose?,
 	geometry: Rotation.Geometry?, center: Vector3?,
 	faceShellOffset: CFrame?,
@@ -166,7 +167,30 @@ function Presentation.CapturePose(self: Presentation): Types.BodyPose?
 	if not self.dynamic or not self.model then return nil end
 	return Pose.Capture(self.model)
 end
+function Presentation.StartTremor(self: Presentation, duration: number?, amplitude: number?): ()
+	self.tremor = {
+		started = os.clock(),
+		duration = math.max(0.05, duration or 0.30),
+		amplitude = math.max(0, amplitude or 0.045),
+	}
+end
+
 function Presentation.Update(self: Presentation,pose: CFrame,dt: number,immediate: boolean): ()
+	local tremor = self.tremor
+	if tremor then
+		local elapsed = os.clock() - tremor.started
+		if elapsed >= tremor.duration or immediate then
+			self.tremor = nil
+		else
+			local decay = 1 - elapsed / tremor.duration
+			local phase = elapsed * 55 * math.pi * 2
+			local amp = tremor.amplitude * decay * decay
+			local ox = math.sin(phase) * amp
+			local oz = math.cos(phase * 1.17) * amp * 0.65
+			local roll = math.sin(phase * 0.83) * amp * 0.45
+			pose = CFrame.new(ox, math.abs(oz) * 0.35, oz) * pose * CFrame.Angles(0, 0, roll)
+		end
+	end
 	local effectivePose=pose
 	local animatingFlip=false
 	local currentFlipLift=0

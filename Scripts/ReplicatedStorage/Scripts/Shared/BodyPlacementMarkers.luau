@@ -13,6 +13,7 @@ BodyPlacementMarkers.MaxSlots = 5
 
 local OriginalSizeAttr = "TableOriginalSize"
 local OriginalRestPoseAttr = "TableOriginalRestPose"
+local FlipY = CFrame.Angles(0, math.pi, 0)
 
 export type SlotSpec = {
 	pose: CFrame,
@@ -167,6 +168,50 @@ function BodyPlacementMarkers.ReadSlotPoses(tableModel: Instance?, fallbackAncho
 	return poses
 end
 
+local function NeedsFrontFlip(model: Model, spec: SlotSpec): boolean
+	if not spec.torsoOffset then
+		return false
+	end
+	local torso = model:FindFirstChild("UpperTorso")
+	if not torso or not torso:IsA("BasePart") then
+		return false
+	end
+	local origAttr = torso:GetAttribute(OriginalRestPoseAttr)
+	local origRest: CFrame? = nil
+	if typeof(origAttr) == "CFrame" then
+		origRest = origAttr
+	elseif origAttr == false then
+		return false
+	else
+		local curRest = torso:GetAttribute("RestPose")
+		if typeof(curRest) == "CFrame" then
+			origRest = curRest
+		end
+	end
+	if not origRest then
+		return false
+	end
+	local modelFrontPlusZ = origRest:VectorToObjectSpace(-Vector3.zAxis).Z > 0.5
+	local specFrontMinusZ = spec.torsoOffset:VectorToObjectSpace(-Vector3.zAxis).Z < -0.5
+	return modelFrontPlusZ and specFrontMinusZ
+end
+
+function BodyPlacementMarkers.ResolveForModel(model: Model, spec: SlotSpec): (CFrame?, Types.BodyPose?)
+	if not NeedsFrontFlip(model, spec) then
+		return spec.torsoOffset, spec.bodyPose
+	end
+	local effectiveTorso = if spec.torsoOffset then spec.torsoOffset * FlipY else nil
+	local effectivePose: Types.BodyPose? = nil
+	if spec.bodyPose then
+		local converted: Types.BodyPose = {}
+		for name, frame in spec.bodyPose do
+			converted[name] = FlipY * frame * FlipY
+		end
+		effectivePose = converted
+	end
+	return effectiveTorso, effectivePose
+end
+
 function BodyPlacementMarkers.ApplyToModel(
 	model: Model,
 	spec: SlotSpec,
@@ -187,22 +232,23 @@ function BodyPlacementMarkers.ApplyToModel(
 			end
 		end
 	end
-	if spec.torsoOffset then
+	local effectiveTorso, effectivePose = BodyPlacementMarkers.ResolveForModel(model, spec)
+	if effectiveTorso then
 		local torso = model:FindFirstChild("UpperTorso")
 		if torso and torso:IsA("BasePart") then
 			if torso:GetAttribute(OriginalRestPoseAttr) == nil then
 				local currentRest = torso:GetAttribute("RestPose")
 				torso:SetAttribute(OriginalRestPoseAttr, if typeof(currentRest) == "CFrame" then currentRest else false)
 			end
-			torso:SetAttribute("RestPose", spec.torsoOffset)
+			torso:SetAttribute("RestPose", effectiveTorso)
 		end
 	end
 	local base = if lift and lift ~= 0 then spec.pose + Vector3.yAxis * lift else spec.pose
 	if orientation then
 		base = PaintRotation.Pose(base, geometry, orientation)
 	end
-	if spec.bodyPose then
-		PaintBodyPose.Apply(model, base, spec.bodyPose)
+	if effectivePose then
+		PaintBodyPose.Apply(model, base, effectivePose)
 	else
 		SetModelPivot(model, base)
 	end

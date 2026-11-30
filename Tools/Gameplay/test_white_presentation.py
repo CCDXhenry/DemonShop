@@ -53,7 +53,7 @@ local CageGeometry={Contains=function() return false end,ApplySoftBounceToModel=
 local CageImpactView={Play=function() end,PlayAt=function() end}
 local Sound={Play=function() end}
 local Physics=require('./PhysicsConfig')
-local BodyPlacementMarkers={RestoreModel=function() end,ApplyToModel=function() end,TransformBatchPart=function(c) return c end}
+local BodyPlacementMarkers={RestoreModel=function() end,ApplyToModel=function() end,TransformBatchPart=function(c) return c end,ResolveForModel=function(_,spec) return spec.pose, spec.bodyPose end}
 local Input={TouchEnabled=false}
 local Players={LocalPlayer=nil,GetPlayers=function() return {} end,GetPlayerByUserId=function() return nil end}
 local Vector3,CFrame=require('@lune/roblox').Vector3,require('@lune/roblox').CFrame

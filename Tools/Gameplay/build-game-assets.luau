@@ -276,36 +276,38 @@ else
   local c=Instance.new("UICorner");c.CornerRadius=UDim.new(0,16);c.Parent=f
   local s=Instance.new("UIStroke");s.StrokeSizingMode=Enum.StrokeSizingMode.ScaledSize;s.Thickness=.012;s.Color=Color3.fromRGB(138,80,190);s.Parent=f;return f
  end
- label(root,"HintText","",400,900,1120,56,32)
- label(root,"NoticeText","",400,840,1120,48,28)
- local paint=panel("PaintFrame",550,90,820,170);paint.Visible=false
- label(paint,"TitleText","DRAW THE RUNE",20,8,780,44,32)
- label(paint,"ProgressText","0%",20,55,780,42,28)
- local bar=Instance.new("Frame");bar.Name="ProgressBarFrame";bar.Position=UDim2.fromOffset(40,115);bar.Size=UDim2.fromOffset(740,22);bar.BorderSizePixel=0;bar.BackgroundColor3=Color3.fromRGB(59,37,78);bar.Parent=paint
+ label(root,"HintText","",484,916,952,40,28)
+ label(root,"NoticeText","",460,860,1000,48,28)
+ local paint=panel("PaintFrame",680,24,560,82);paint.Visible=false
+ local titleLbl=label(paint,"TitleText","DRAW THE RUNE",22,8,360,34,26);titleLbl.TextXAlignment=Enum.TextXAlignment.Left
+ local progLbl=label(paint,"ProgressText","0%",400,8,138,34,26);progLbl.TextXAlignment=Enum.TextXAlignment.Right
+ local bar=Instance.new("Frame");bar.Name="ProgressBarFrame";bar.Position=UDim2.fromOffset(22,48);bar.Size=UDim2.fromOffset(516,20);bar.BorderSizePixel=0;bar.BackgroundColor3=Color3.fromRGB(59,37,78);bar.Parent=paint
+ local barCorner=Instance.new("UICorner");barCorner.CornerRadius=UDim.new(1,0);barCorner.Parent=bar
  local fill=Instance.new("Frame");fill.Name="FillFrame";fill.Size=UDim2.fromScale(0,1);fill.BorderSizePixel=0;fill.BackgroundColor3=Color3.fromRGB(180,85,255);fill.Parent=bar
+ local fillCorner=Instance.new("UICorner");fillCorner.CornerRadius=UDim.new(1,0);fillCorner.Parent=fill
  local function button(name,text,cx,cy,w,h)
   local b=Instance.new("ImageButton");b.Name=name;b.AnchorPoint=Vector2.new(.5,.5);b.Position=UDim2.fromOffset(cx,cy);b.Size=UDim2.fromOffset(w,h);b.Image="";b.BackgroundColor3=Color3.fromRGB(89,44,133);b.BorderSizePixel=0;b.AutoButtonColor=true;b.Parent=root
   local c=Instance.new("UICorner");c.CornerRadius=UDim.new(0,14);c.Parent=b
-  label(b,"LabelText",text,8,8,w-16,h-16,28);return b
+  label(b,"LabelText",text,8,8,w-16,h-16,26);return b
  end
- local exit=button("ExitPaintButton","EXIT",735,982,350,84);exit.Visible=false
- local reset=button("ResetViewButton","RESET VIEW",1185,982,350,84);reset.Visible=false
+ local exit=button("ExitPaintButton","EXIT",750,1002,320,68);exit.Visible=false
+ local reset=button("ResetViewButton","RESET VIEW",1170,1002,320,68);reset.Visible=false
 end
 if not root:FindFirstChildOfClass("UIScale") then
  local scale=Instance.new("UIScale");scale.Parent=root
 end
 if shopAssets then BuildCoinsOverlay(gui, root, shopAssets) end
-for _, info in { { name = "ExitPaintButton", cx = 735, cy = 982 }, { name = "ResetViewButton", cx = 1185, cy = 982 } } do
+for _, info in { { name = "ExitPaintButton", cx = 750, cy = 1002 }, { name = "ResetViewButton", cx = 1170, cy = 1002 } } do
  local b = root:FindFirstChild(info.name)
  if b and b:IsA("GuiButton") then
   b.AnchorPoint = Vector2.new(0.5, 0.5)
-  b.Size = UDim2.fromOffset(350, 84)
+  b.Size = UDim2.fromOffset(320, 68)
   b.Position = UDim2.fromOffset(info.cx, info.cy)
   local lbl = b:FindFirstChild("LabelText")
   if lbl and lbl:IsA("TextLabel") then
    lbl.Position = UDim2.fromOffset(8, 8)
-   lbl.Size = UDim2.fromOffset(334, 68)
-   lbl:SetAttribute("DesignTextSize", 28)
+   lbl.Size = UDim2.fromOffset(304, 52)
+   lbl:SetAttribute("DesignTextSize", 26)
   end
  end
 end

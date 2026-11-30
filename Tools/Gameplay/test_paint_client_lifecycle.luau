@@ -13,13 +13,19 @@ local function client()
  local log={}
  local textLog={}
  local sacrificed={}
- local view={curved=nil,budgetReached=false,sacrifices=sacrificed}
+ local view={curved=nil,budgetReached=false,sacrifices=sacrificed,activated={},bursts=0,drawReturn=1}
  function view:Update() table.insert(log,'raster') end
  function view:Drain() return {} end
  function view:IsReady() return true end
- function view:DrawLocal() end
+ function view:DrawLocal() return self.drawReturn end
+ function view:SetTotem() end
+ function view:SetAlwaysVisible() end
+ function view:ActivateAll(id,withFlash) self.activated[id]=withFlash; table.insert(log,'activate-all:'..tostring(id)) end
+ function view:PlayCompleteBurst(id) self.bursts+=1; table.insert(log,'complete-burst:'..tostring(id)) end
  function view:SetSacrifice(id,brightness,fade) sacrificed[id]={brightness=brightness,fade=fade} end
  function view:ClearSacrifice(id) sacrificed[id]=nil; table.insert(log,'clear-sacrifice:'..tostring(id)) end
+ local glowCount=0
+ local tremorCalls=0
  local c=setmetatable({
   paintId='body',session='session',visualClosing=false,visualUpload=Upload.new(),
   drawing=false,finishPaint=false,pointer=R.Vector2.new(800,900),paintSamples={},
@@ -33,12 +39,14 @@ local function client()
    Fly=function() end,
   },
   view=view,items={},synced=true,lastFrame=B.time,lastSync=B.time,lastHint=B.time,messageEnds=100,
-  localProgress=0,localArea=0,localTotalArea=0,localFrontArea=0,localBackArea=0,localFrontTotalArea=0,localBackTotalArea=0,paintFlipped=false,flipFlash=nil,
+  localProgress=0,localArea=0,localTotalArea=0,localTotemCovered={},localTotemCoveredCount=0,
+  paintTotemId=nil,completeRitualEnds=nil,sigilFlash=nil,paintFlipped=false,
   hiddenPlayerParts={},altarFx={Step=function() return false end},
   presentation={
-   flipped=false,flipping=false,
+   flipped=false,flipping=false,tremorCalls=0,
    CapturePose=function() return nil end,
    IsFlipping=function(p) return p.flipping==true end,
+   StartTremor=function(p) p.tremorCalls+=1; tremorCalls+=1; table.insert(log,'tremor') end,
    SetFlipped=function(p,f,anim) p.flipped=f; p.flipping=(f and anim==true); if not p.flipping then p.targetOrientation=Rotation.FlatOrientation(f) end end,
   },
   paintCamera={
@@ -48,7 +56,7 @@ local function client()
   },
   textLog=textLog,
   Text=function(_,name,desc) textLog[name]=desc end,
-  ui={SetPainting=function() end,UpdatePointer=function() end,SetProgress=function() end,Refresh=function() end},
+  ui={glows=0,SetPainting=function() end,UpdatePointer=function() end,SetProgress=function() end,Refresh=function() end,TriggerBrushGlow=function(u) u.glows+=1; glowCount+=1 end},
  },Client)
  c.visualUpload:Begin('session')
  function c:Paint() table.insert(log,'sample');self.finishPaint=false end
@@ -519,89 +527,117 @@ do
 	-- ActivePaintTarget 在非旋转下按 PaintFlatTarget 同步 PaintPose 面积。
 	Config.PaintRotationEnabled = false
 	flatCov.localTotalArea = 100
-	flatCov.localFrontTotalArea, flatCov.localBackTotalArea = 0, 0
-	flatCov.localFrontArea, flatCov.localBackArea = 0, 0
 	flatCov.localArea = 0
 	flatCov.localProgress = 0
 	flatCov:OnNotice({ kind = 'PaintPose', id = 'body', session = 'session', progress = 0.5 })
 	local expectedTarget = (Config :: any).PaintFlatTarget or Config.PaintTarget
 	check(math.abs(flatCov.localArea - 100 * expectedTarget * 0.5) < 1e-6,
-		'ActivePaintTarget uses PaintFlatTarget in non-rotation mode')
+		'ActivePaintTarget updates flat fallback localArea from server progress')
 	B.workspace.CurrentCamera = nil
 	flatModel:Destroy()
 end
 
--- 躺平模式客户端预测：真实曲面模型按正反各自可达总面积独立推进 localFrontArea / localBackArea 并隔离侧面/背面。
+-- 曲面图腾客户端预测与静默防误触：图腾区内点击推进 localTotemCoveredCount 并点亮笔尖光晕；图腾外返回 0 时不触发笔尖光晕或声音。
 do
 	local Curve = require('./CurvedSurface')
 	local Data = require('./BodySurfaceData')
-	local Surface = require('./PaintSurface')
-	local realModel = R.Instance.new('Model')
-	local realLimb = R.Instance.new('Part')
-	realLimb.Name, realLimb.Size = 'LeftLowerArm', Data.Parts.LeftLowerArm.size
-	realLimb:SetAttribute('Paintable', true)
-	realLimb:SetAttribute('SurfaceVersion', Curve.Version)
-	realLimb.CFrame = C.identity
-	realLimb.Parent = realModel
-	local fTotal, bTotal = Surface.FlatSideTotals(realModel)
-	local flatClient = client()
-	flatClient.Paint = nil
-	flatClient.orientation = C.identity
-	flatClient.presentation.orientation = C.identity
-	flatClient.bodies.GetPaintModel = function() return realModel end
-	flatClient.presentation.model = realModel
-	flatClient.presentation.geometry = { radius = 2, halfExtents = R.Vector3.new(1, 1, 0.5) }
-	flatClient.items.body = { id = 'body', model = realModel, progress = 0 }
-	flatClient.localTotalArea = Surface.Total(realModel)
-	flatClient.localFrontTotalArea, flatClient.localBackTotalArea = fTotal, bTotal
-	local rimHit = Curve.Intersect(realLimb, R.Vector3.new(realLimb.Size.X * 0.25, 0, -4), R.Vector3.zAxis, 10)
-	assert(rimHit, 'client flat rim fixture')
+	local MaskData = require('./RuneTotemMaskData')
+	local totemModel = R.Instance.new('Model')
+	totemModel:SetAttribute('SurfaceVersion', Curve.Version)
+	local torso = R.Instance.new('Part')
+	torso.Name, torso.Size = 'UpperTorso', Data.Parts.UpperTorso.size
+	torso:SetAttribute('Paintable', true)
+	torso:SetAttribute('SurfaceVersion', Curve.Version)
+	torso.CFrame = C.identity
+	torso.Parent = totemModel
+	local foot = R.Instance.new('Part')
+	foot.Name, foot.Size = 'LeftFoot', Data.Parts.LeftFoot.size
+	foot:SetAttribute('Paintable', true)
+	foot:SetAttribute('SurfaceVersion', Curve.Version)
+	foot.CFrame = C.identity
+	foot.Parent = totemModel
+
+	local mask = MaskData.Get(Config.RuneTotemDefaultId)
+	local ox, oy = Data.Parts.UpperTorso.restOffset.X, Data.Parts.UpperTorso.restOffset.Y
+	local validX, validY = 0, 0
+	local foundValid = false
+	for gy = 0, mask.gridSize - 1 do
+		for gx = 0, mask.gridSize - 1 do
+			if MaskData.IsValidCell(mask, gx, gy) then
+				local rx = mask.minX + (gx + 0.5) / mask.gridSize * (mask.maxX - mask.minX)
+				local ry = mask.minY + (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
+				if math.abs(rx - ox) <= torso.Size.X * 0.30 and math.abs(ry - oy) <= torso.Size.Y * 0.30 then
+					validX, validY = rx, ry
+					foundValid = true
+					break
+				end
+			end
+		end
+		if foundValid then break end
+	end
+	assert(foundValid, 'lifecycle fixture must find valid UpperTorso totem cell')
+	local inHit = Curve.Intersect(torso, R.Vector3.new(validX - ox, validY - oy, 4), -R.Vector3.zAxis, 10)
+	local outHit = Curve.ProjectLocal(foot, R.Vector3.new(0, 0, foot.Size.Z * 0.5))
+
+	local tc = client()
+	tc.Paint = nil
+	tc.orientation = C.identity
+	tc.presentation.orientation = C.identity
+	tc.bodies.GetPaintModel = function() return totemModel end
+	tc.presentation.model = totemModel
+	tc.presentation.geometry = { radius = 2, halfExtents = R.Vector3.new(1, 1, 0.5) }
+	tc.items.body = { id = 'body', model = totemModel, progress = 0, totemId = Config.RuneTotemDefaultId }
+	tc.paintTotemId = Config.RuneTotemDefaultId
 	B.workspace.CurrentCamera = {
 		CFrame = C.identity,
 		WorldToScreenPoint = function(_, p) return R.Vector3.new(p.X * 100, p.Y * 100, 10) end,
 		ViewportSize = R.Vector2.new(1920, 1080),
 	}
+	tc.drawing = true
+	-- 图腾外点击：DrawLocal 返回 0，ui.glows 保持 0，localTotemCoveredCount 保持 0
+	tc.view.drawReturn = 0
+	tc.pointer = R.Vector2.new(10, 10)
 	B.resolve = {
 		cast = function()
-			return { point = R.Vector2.new(20, 20), localPoint = Curve.Point(realLimb, rimHit), sample = table.clone(rimHit) }
+			return { point = R.Vector2.new(10, 10), localPoint = Curve.Point(foot, outHit), sample = table.clone(outHit) }
 		end,
 	}
-	Config.PaintRotationEnabled = false
-	flatClient.drawing = true
-	flatClient.pointer = R.Vector2.new(20, 20)
-	flatClient:SamplePaint(B.time)
-	local limbGeo = Curve.Geometry(realLimb)
-	local leaked = false
-	for k in flatClient.localCovered do
-		local triIdx = tonumber(string.match(k, ':(%d+):%d+$'))
-		if triIdx and limbGeo.triangles[triIdx].normal.Z >= Curve.FlatCoverageMinDot then
-			leaked = true; break
-		end
-	end
-	check(not leaked and flatClient.localFrontArea > 0 and flatClient.localBackArea == 0,
-		'client flat prediction isolates front strokes into localFrontArea without staining back cells')
-	flatClient.localFrontArea = fTotal * Config.PaintFlatTarget
-	flatClient.pointer = R.Vector2.new(22, 20)
-	local centerHit = Curve.Intersect(realLimb, R.Vector3.new(0, 0, -4), R.Vector3.zAxis, 10)
-	assert(centerHit, 'client flat center fixture')
+	tc:SamplePaint(B.time)
+	check(tc.localTotemCoveredCount == 0 and tc.ui.glows == 0,
+		'outside-totem stroke keeps localTotemCoveredCount=0 and stays silent without brush glow')
+
+	-- 图腾内有效命中：DrawLocal 返回 >0，触发 BrushGlow，并推进 localTotemCoveredCount
+	tc.view.drawReturn = 12
+	tc.pointer = R.Vector2.new(20, 20)
 	B.resolve = {
 		cast = function()
-			return { point = R.Vector2.new(22, 20), localPoint = Curve.Point(realLimb, centerHit), sample = table.clone(centerHit) }
+			return { point = R.Vector2.new(20, 20), localPoint = Curve.Point(torso, inHit), sample = table.clone(inHit) }
 		end,
 	}
-	flatClient:SamplePaint(B.time)
-	check(flatClient.paintFlipped == true and flatClient.localProgress >= Config.PaintAutoFlipProgress,
-		'client flat prediction triggers auto-flip once localFrontArea reaches target')
+	tc:SamplePaint(B.time)
+	check(tc.localTotemCoveredCount > 0 and tc.localProgress > 0 and tc.ui.glows == 1 and not tc.paintFlipped,
+		'inside-totem stroke advances bitmap count/progress, triggers brush glow, and never flips')
 	B.workspace.CurrentCamera = nil
-	realModel:Destroy()
+	totemModel:Destroy()
 end
 
 -- UpdateAltar 在 tossing 分支中不抹除活跃的 completeFlash 高光，过期后由 Update 清理。
 do
 	local flashClient, flashLog = client()
+	table.clear(Net.requests)
 	flashClient:OnNotice({ kind = 'FinishPaint', session = 'session' })
 	check(flashClient.completeFlash ~= nil and flashClient.completeFlash.id == 'body' and flashClient.view.sacrifices.body ~= nil,
 		'FinishPaint starts completeFlash sacrifice highlight')
+	check(flashClient.view.activated.body == true and flashClient.view.bursts == 1 and flashClient.presentation.tremorCalls == 1,
+		'FinishPaint triggers ActivateAll, chest burst, and body tremor completion ritual')
+	check(flashClient.completeRitualEnds ~= nil and flashClient.completeRitualEnds > B.time,
+		'FinishPaint sets completeRitualEnds dwell window')
+	flashClient:Update(1 / 60)
+	local sentEndBeforeRitual = false
+	for _, r in Net.requests do
+		if r.action == 'EndPaint' then sentEndBeforeRitual = true end
+	end
+	check(not sentEndBeforeRitual, 'EndPaint is held during completion tremor ritual')
 	flashClient.items.body = { id = 'body', kind = 'Body', location = 'Altar', flyEnds = B.time + 1 }
 	flashClient.items.other = { id = 'other', kind = 'Body', location = 'Altar', flyEnds = B.time + 1 }
 	flashClient.bodies.GetAltarModel = function() return {} end
@@ -613,8 +649,13 @@ do
 		'UpdateAltar preserves active completeFlash during altar toss')
 	check(table.find(flashLog, 'clear-sacrifice:other') ~= nil,
 		'UpdateAltar still clears sacrifice on tossing items without active completeFlash')
-	B.time += Config.RuneCompleteFlashSeconds + 0.05
+	B.time += Config.RuneCompleteFlashSeconds + Config.RuneCompleteTremorSeconds + 0.05
 	flashClient:Update(1 / 60)
+	local sentEndAfterRitual = false
+	for _, r in Net.requests do
+		if r.action == 'EndPaint' then sentEndAfterRitual = true end
+	end
+	check(sentEndAfterRitual, 'EndPaint fires once completion ritual dwell window expires')
 	check(flashClient.completeFlash == nil and flashClient.view.sacrifices.body == nil and table.find(flashLog, 'clear-sacrifice:body') ~= nil,
 		'Update clears completeFlash sacrifice after RuneCompleteFlashSeconds')
 end
@@ -683,27 +724,5 @@ do
 
 	B.player.Character = nil
 	charModel:Destroy()
-end
-do
-	local autoFlipClient = client()
-	autoFlipClient.Paint = nil
-	autoFlipClient.orientation = C.identity
-	autoFlipClient.sentOrientation = C.identity
-	autoFlipClient.drawing = true
-	autoFlipClient.brushFrame = { orientation = C.identity, pointer = R.Vector2.zero, tip = R.Vector2.zero, clamped = false }
-	autoFlipClient:TriggerAutoFlip(true)
-	check(autoFlipClient.paintFlipped == true and autoFlipClient.orientation == Rotation.FlipOrientation,
-		'TriggerAutoFlip switches client orientation to flipped back side')
-	check(autoFlipClient.presentation.flipped == true and autoFlipClient.presentation:IsFlipping() == true,
-		'TriggerAutoFlip starts flip presentation animation')
-	check(autoFlipClient.textLog.NoticeText and autoFlipClient.textLog.NoticeText.textId == 'PaintFlipped',
-		'TriggerAutoFlip shows flip notice text')
-	check(autoFlipClient.flipFlash ~= nil and autoFlipClient.flipFlash.id == 'body',
-		'TriggerAutoFlip triggers flip flash highlight')
-	autoFlipClient.SamplePaint = function() error('must not sample while flipping') end
-	autoFlipClient.brushFrame = { orientation = C.identity, pointer = R.Vector2.zero, tip = R.Vector2.zero, clamped = false }
-	autoFlipClient:Paint(B.time)
-	check(autoFlipClient.brushFrame == nil and autoFlipClient.drawing == true,
-		'Paint pauses stroke sampling and breaks stroke while flipping while preserving drawing state')
 end
 print('PASS: '..count..' production paint client lifecycle assertions')

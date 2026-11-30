@@ -1,4 +1,4 @@
--- 权威画符服务：会话序号、可见表面校验、面积覆盖和独立连续笔划预算
+-- 权威画符服务：会话序号、可见表面校验、正面图腾位图覆盖与 90% 自动吸满判定
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
@@ -8,6 +8,9 @@ local Surface = require(Shared.PaintSurface)
 local Curve = require(Shared.CurvedSurface)
 local Rotation = require(Shared.PaintRotation)
 local BodyPose = require(Shared.PaintBodyPose)
+local TotemConfig = require(Shared.RuneTotemConfig)
+local MaskData = require(Shared.RuneTotemMaskData)
+
 local Painting = {}
 export type Session = {
 	batch: { Types.Item }?,
@@ -20,6 +23,7 @@ export type Session = {
 }
 export type Result = { stroke: Types.Stroke?, complete: boolean }
 local CoveragePacketsPerSecond = 30
+
 local function SyncBodyMesh(session: Session, model: Model): ()
 	local mesh = session.bodyMesh
 	if not mesh then
@@ -34,6 +38,7 @@ local function SyncBodyMesh(session: Session, model: Model): ()
 		entry.frame = entry.part.CFrame
 	end
 end
+
 function Painting.SetPose(session: Session, item: Types.Item, base: CFrame, orientation: CFrame, forceApply: boolean?): ()
 	if orientation ~= session.orientation or forceApply then
 		local rotated = Rotation.Pose(base, session.geometry, orientation)
@@ -48,22 +53,17 @@ function Painting.SetPose(session: Session, item: Types.Item, base: CFrame, orie
 	item.paintOrientation = orientation
 end
 
-local function ResolveFlatTotals(item: Types.Item): (number, number)
-	local frontTotal = item.frontTotalArea
-	local backTotal = item.backTotalArea
-	if frontTotal and backTotal and frontTotal > 0 and backTotal > 0 then
-		return frontTotal, backTotal
+local function IsCurvedTotemModel(model: Model): boolean
+	if typeof(model) ~= "Instance" and type((model :: any).FindFirstChild) ~= "function" then
+		return false
 	end
-	local excluded = if item.area == 0 then item.covered else nil
-	local measuredFront, measuredBack = Surface.FlatSideTotals(item.model, excluded)
-	if measuredFront > 0 and measuredBack > 0 then
-		item.frontTotalArea = measuredFront
-		item.backTotalArea = measuredBack
-		return measuredFront, measuredBack
+	for _, name in { "UpperTorso", "LeftUpperArm", "LeftLowerArm", "Head" } do
+		local part = model:FindFirstChild(name)
+		if part and part:IsA("BasePart") and Curve.IsPart(part) then
+			return true
+		end
 	end
-	local flipAt = math.clamp(Config.PaintAutoFlipProgress, 0.05, 0.95)
-	local total = math.max(item.totalArea, 0.002)
-	return total * flipAt, total * (1 - flipAt)
+	return false
 end
 
 function Painting.Apply(session: Session, item: Types.Item, request: Types.Request, pose: CFrame, origin: Vector3, now: number): Result?
@@ -81,28 +81,17 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 	session.coveragePackets = (session.coveragePackets or 0) + 1
 	session.sequence = sequence
 	session.last = now
+
 	local poseChanged = false
 	if Config.PaintPhysicsEnabled and request.bodyPose and BodyPose.Validate(item.model, request.bodyPose) then
 		item.poseBody = table.clone(request.bodyPose)
 		poseChanged = true
 	end
-	local targetRatio = if Config.PaintRotationEnabled then Config.PaintTarget else (Config.PaintFlatTarget or Config.PaintTarget)
-	local targetArea = math.max(item.totalArea * targetRatio, 0.001)
-	local flatMode = not Config.PaintRotationEnabled
-	local frontTotal, backTotal = 0, 0
-	local frontArea, backArea = 0, 0
-	if flatMode then
-		frontTotal, backTotal = ResolveFlatTotals(item)
-		frontArea = item.frontArea or (if item.paintFlipped then frontTotal * targetRatio else item.area)
-		backArea = item.backArea or (if item.paintFlipped then math.max(0, item.area - frontArea) else 0)
-	end
-	local requestFlipped = flatMode and request.orientation ~= nil and Rotation.IsFlipped(request.orientation)
-	if requestFlipped and not item.paintFlipped and item.progress >= Config.PaintAutoFlipProgress * 0.85 then
-		item.paintFlipped = true
-	end
+
+	item.paintFlipped = false
 	local orientation = if Config.PaintRotationEnabled
 		then (request.orientation or session.orientation).Rotation
-		else Rotation.FlatOrientation(item.paintFlipped == true)
+		else CFrame.identity
 	local current = Rotation.Pose(pose, session.geometry, session.orientation)
 	if poseChanged and item.poseBody then
 		BodyPose.Apply(item.model, current, item.poseBody)
@@ -116,48 +105,63 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { item.model }
+
+	local useTotem = item.totemId ~= nil or (not Config.PaintRotationEnabled and IsCurvedTotemModel(item.model))
+	local totemCfg = TotemConfig.Get(item.totemId)
+	local totemMask = MaskData.Get(totemCfg.maskDataKey)
+	if useTotem then
+		item.totemId = totemCfg.id
+		if not item.totemCovered then
+			item.totemCovered = {}
+		end
+		item.totemCoveredCount = item.totemCoveredCount or 0
+	end
+
 	local accepted: { Types.Sample } = {}
 	local previous: Types.Sample? = nil
+	local previousRest: Vector3? = nil
 	local rayOrigin = origin
 	local rayOrientation = session.orientation
+
 	for _, sample in ipairs(request.samples or {}) do
-		if sample.breakBefore then previous = nil end
-		local part = item.model:FindFirstChild(sample.part)
-		if not part or not part:IsA("BasePart") or not Surface.IsBody(part) or not Surface.IsPaintSample(part, sample) then previous = nil; continue end
-		local curved=Curve.IsPart(part)
-		local sampledOrientation: CFrame
-		local sampleSide: number? = nil
-		local sampleIsBack = false
-		if Config.PaintRotationEnabled then
-			sampledOrientation = (sample.orientation or orientation).Rotation
-		else
-			local sampleFlipped = if sample.orientation ~= nil then Rotation.IsFlipped(sample.orientation) else (item.paintFlipped == true)
-			local currentProgress = Surface.FlatProgress(frontArea, backArea, frontTotal, backTotal, item.paintFlipped == true)
-			if not item.paintFlipped and sampleFlipped and currentProgress >= Config.PaintAutoFlipProgress * 0.85 then
-				item.paintFlipped = true
-				orientation = Rotation.FlipOrientation
-			end
-			sampleIsBack = sampleFlipped and item.paintFlipped == true
-			sampledOrientation = Rotation.FlatOrientation(sampleIsBack)
-			sampleSide = Curve.FlatSide(item.model, sampleIsBack)
+		if sample.breakBefore then
+			previous = nil
+			previousRest = nil
 		end
+		local part = item.model:FindFirstChild(sample.part)
+		if not part or not part:IsA("BasePart") or not Surface.IsBody(part) or not Surface.IsPaintSample(part, sample) then
+			previous = nil
+			previousRest = nil
+			continue
+		end
+		local curved = Curve.IsPart(part)
+		local sampledOrientation = if Config.PaintRotationEnabled
+			then (sample.orientation or orientation).Rotation
+			else CFrame.identity
+		local sampleSide: number? = if Config.PaintRotationEnabled then nil else Curve.FlatSide(item.model, false)
+
 		if sampledOrientation ~= rayOrientation then
-			-- 将历史视点换算到当前模型姿态，每批只移动实体一次；保留连续笔划 previous 供同面线段补采样。
 			local sampled = Rotation.Pose(pose, session.geometry, sampledOrientation)
 			rayOrigin = current:PointToWorldSpace(sampled:PointToObjectSpace(origin))
 			rayOrientation = sampledOrientation
 		end
-		local localPoint = if curved then Curve.Point(part,sample) else Surface.Point(part.Size, sample.face, sample.u, sample.v)
+
+		local localPoint = if curved then Curve.Point(part, sample) else Surface.Point(part.Size, sample.face, sample.u, sample.v)
 		local point = part.CFrame:PointToWorldSpace(localPoint)
 		local direction = point - rayOrigin
-		if direction.Magnitude < 0.001 then previous = nil; continue end
+		if direction.Magnitude < 0.001 then
+			previous = nil
+			previousRest = nil
+			continue
+		end
+
 		if curved then
 			if sample.slice and Config.PaintRotationEnabled then
-				-- 旋转横截面采样允许肢体凹处与内侧落墨，仅校验采样点位于旋转姿态的镜头侧有效半球，防止不旋转直涂背面。
 				local toCameraVec = rayOrigin - pivotAtCurrent
 				local toCamera = if toCameraVec.Magnitude > 0.001 then toCameraVec.Unit else Vector3.yAxis
 				if (point - pivotAtCurrent):Dot(toCamera) < Config.PaintSliceHemisphereMinDot then
 					previous = nil
+					previousRest = nil
 					continue
 				end
 			else
@@ -170,81 +174,105 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 					session.bodyMesh = parts
 					session.bodyMeshModel = item.model
 				end
-				local visible,depth = Curve.FirstHit(parts,rayOrigin,direction.Unit,direction.Magnitude+.015)
-				if not visible or visible.part~=sample.part or math.abs(depth-direction.Magnitude)>.015 then
-					previous=nil
+				local visible, depth = Curve.FirstHit(parts, rayOrigin, direction.Unit, direction.Magnitude + 0.015)
+				if not visible or visible.part ~= sample.part or math.abs(depth - direction.Magnitude) > 0.015 then
+					previous = nil
+					previousRest = nil
+					continue
+				end
+			end
+			if sampleSide ~= nil then
+				local tri = Curve.Geometry(part).triangles[sample.triangle :: number]
+				if not tri or Curve.FlatSideDot(tri.normal, sampleSide) < Curve.FlatCoverageMinDot then
+					previous = nil
+					previousRest = nil
 					continue
 				end
 			end
 		else
-			local hit = workspace:Raycast(rayOrigin,direction.Unit*(direction.Magnitude+.1),params)
-			if not hit or hit.Instance~=part or (hit.Position-point).Magnitude>.45 or Surface.Project(part,hit.Position,hit.Normal).face~=sample.face then
-				previous=nil
+			local hit = workspace:Raycast(rayOrigin, direction.Unit * (direction.Magnitude + 0.1), params)
+			if not hit or hit.Instance ~= part or (hit.Position - point).Magnitude > 0.45 or Surface.Project(part, hit.Position, hit.Normal).face ~= sample.face then
+				previous = nil
+				previousRest = nil
 				continue
 			end
 		end
-		local ink = sample
-		if curved and sample.packedInk then
-			ink = table.clone(sample)
-			ink.u,ink.v = Curve.InkCenter(sample.u,sample.v)
-		end
-		local _, area = Surface.Stamp(part, ink, item.covered, sampleSide)
-		local addedTotal = area
-		-- 批次内同面短段补采样，判定不依赖显示线段数量。
-		if previous and not previous.packedInk and not sample.packedInk and previous.part == sample.part and previous.face == sample.face then
-			if curved then
-				local start=Curve.Point(part,previous)
-				local finish=Curve.Point(part,sample)
-				local distance=(finish-start).Magnitude
-				if distance<Config.BrushRadius*3 then
-					for index=1,math.ceil(distance/(Config.BrushRadius*.5))-1 do
-						local alpha=index/math.ceil(distance/(Config.BrushRadius*.5))
-						local intermediate=Curve.ProjectLocal(part,start:Lerp(finish,alpha))
-						local _,added=Surface.Stamp(part,intermediate,item.covered,sampleSide)
-						addedTotal+=added
+
+		if useTotem and curved then
+			local restPoint = Curve.ToModelRest(sample.part, localPoint)
+			local covered = item.totemCovered :: { [number]: boolean }
+			local addedCells = MaskData.StampCircle(totemMask, restPoint.X, restPoint.Y, Config.BrushRadius, covered)
+			if previousRest and not sample.packedInk and (restPoint - previousRest).Magnitude < Config.BrushRadius * 3 then
+				addedCells += MaskData.StampSegment(totemMask, previousRest.X, previousRest.Y, restPoint.X, restPoint.Y, Config.BrushRadius, covered)
+			end
+			item.totemCoveredCount = (item.totemCoveredCount or 0) + addedCells
+			previousRest = restPoint
+		else
+			local ink = sample
+			if curved and sample.packedInk then
+				ink = table.clone(sample)
+				ink.u, ink.v = Curve.InkCenter(sample.u, sample.v)
+			end
+			local _, area = Surface.Stamp(part, ink, item.covered, sampleSide)
+			local addedTotal = area
+			if previous and not previous.packedInk and not sample.packedInk and previous.part == sample.part and previous.face == sample.face then
+				if curved then
+					local start = Curve.Point(part, previous)
+					local finish = Curve.Point(part, sample)
+					local distance = (finish - start).Magnitude
+					if distance < Config.BrushRadius * 3 then
+						local steps = math.ceil(distance / (Config.BrushRadius * 0.5))
+						for index = 1, steps - 1 do
+							local intermediate = Curve.ProjectLocal(part, start:Lerp(finish, index / steps))
+							local _, added = Surface.Stamp(part, intermediate, item.covered, sampleSide)
+							addedTotal += added
+						end
+					end
+				else
+					local dimensions = Surface.Dimensions(part.Size, sample.face)
+					local distance = Vector2.new((sample.u - previous.u) * dimensions.X, (sample.v - previous.v) * dimensions.Y).Magnitude
+					if distance < Config.BrushRadius * 3 then
+						local steps = math.ceil(distance / (Config.BrushRadius * 0.5))
+						for index = 1, steps - 1 do
+							local alpha = index / steps
+							local _, addedArea = Surface.Stamp(part, {
+								part = sample.part,
+								face = sample.face,
+								u = previous.u + (sample.u - previous.u) * alpha,
+								v = previous.v + (sample.v - previous.v) * alpha,
+							}, item.covered, sampleSide)
+							addedTotal += addedArea
+						end
 					end
 				end
-			else
-			local dimensions = Surface.Dimensions(part.Size, sample.face)
-			local distance = Vector2.new((sample.u - previous.u) * dimensions.X, (sample.v - previous.v) * dimensions.Y).Magnitude
-			if distance < Config.BrushRadius * 3 then
-				local steps = math.ceil(distance / (Config.BrushRadius * 0.5))
-				for index = 1, steps - 1 do
-					local alpha = index / steps
-					local _, addedArea = Surface.Stamp(part, { part = sample.part, face = sample.face, u = previous.u + (sample.u - previous.u) * alpha, v = previous.v + (sample.v - previous.v) * alpha }, item.covered, sampleSide)
-					addedTotal += addedArea
-				end
 			end
-			end
+			item.area += addedTotal
+			previousRest = nil
 		end
-		item.area += addedTotal
-		if flatMode and addedTotal > 0 then
-			if sampleIsBack then
-				backArea += addedTotal
-			else
-				frontArea += addedTotal
-			end
-		end
+
 		table.insert(accepted, sample)
 		previous = sample
 	end
+
 	if #accepted > 0 then
 		item.paintSeconds += math.min(elapsed, 0.15)
 	end
-	if flatMode then
-		item.frontArea = frontArea
-		item.backArea = backArea
-		item.progress = Surface.FlatProgress(frontArea, backArea, frontTotal, backTotal, item.paintFlipped == true)
-		if not item.paintFlipped then
-			if item.progress >= Config.PaintAutoFlipProgress or (requestFlipped and item.progress >= Config.PaintAutoFlipProgress * 0.85) then
-				item.paintFlipped = true
-				orientation = Rotation.FlipOrientation
-				item.progress = Surface.FlatProgress(frontArea, backArea, frontTotal, backTotal, true)
-			end
-		end
+
+	if useTotem then
+		item.progress = MaskData.ComputeProgress(
+			item.totemCoveredCount or 0,
+			totemMask.totalCells,
+			totemCfg.completeThreshold,
+			totemMask,
+			item.totemCovered,
+			Config.RunePartMinCoverage
+		)
 	else
+		local targetRatio = if Config.PaintRotationEnabled then Config.PaintTarget else (Config.PaintFlatTarget or Config.PaintTarget)
+		local targetArea = math.max(item.totalArea * targetRatio, 0.001)
 		item.progress = math.min(item.area / targetArea, 1)
 	end
+
 	Painting.SetPose(session, item, pose, orientation)
 	local stroke: Types.Stroke? = nil
 	if #accepted > 0 and item.strokePoints + #accepted <= Config.PaintStrokePointBudget then
@@ -255,4 +283,5 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 	end
 	return { stroke = stroke, complete = item.progress >= 1 }
 end
+
 return Painting

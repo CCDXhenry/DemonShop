@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
 local Types = require(Shared:WaitForChild("GameTypes"))
+local AutoRunePattern = require(Shared:WaitForChild("AutoRunePattern"))
 local Sound = require(Shared:WaitForChild("GameSoundTool"))
 local PaintView = require(script.Parent:WaitForChild("PaintView"))
 
@@ -368,6 +369,7 @@ function View.OnSnapshot(
 		if prior and prior.location == "AutoRune" and (item.location == "AutoOutput" or item.location == "AutoSmelter") then
 			self.eastFlashStarted = now
 			self.runeFlashes[id] = { id = id, started = now }
+			self.paintView:ActivateAll(id, true)
 			self.paintView:SetSacrifice(id, 1, 0)
 			if self.workBed then
 				PlayLocalAutoSound(self, "PaintComplete", self.workBed.Position, 0.30, now)
@@ -511,6 +513,16 @@ function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Typ
 	local runePos = if runeItem then BodyAnchorPos(runeItem) else nil
 	local isIntaking = runePos ~= nil and Vector3.new(runePos.X - bedPos.X, 0, runePos.Z - bedPos.Z).Magnitude > 1.25
 	local isEngraving = runePos ~= nil and not isIntaking and snapshot ~= nil and (snapshot.autoRuneEnds or 0) > serverNow
+	if runeItem and snapshot then
+		if runeItem.totemId then
+			self.paintView:SetTotem(runeItem.id, runeItem.totemId)
+		end
+		self.paintView:SetAlwaysVisible(runeItem.id, true)
+		if isEngraving then
+			local wave = AutoRunePattern.WaveProgress(serverNow, snapshot.autoRuneEnds :: number)
+			self.paintView:SetWaveProgress(runeItem.id, wave)
+		end
+	end
 
 	-- 1. 牵引光束（落料池 -> 绘画床）
 	if isIntaking and runePos then

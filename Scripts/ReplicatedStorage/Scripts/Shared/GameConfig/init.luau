@@ -240,8 +240,8 @@ GameConfig.RuneStampSize = 0.38 -- 单枚符文标准落印宽度，studs
 GameConfig.RuneMinScale = 0.38 -- 边缘处允许等比缩小的最小比例
 GameConfig.RuneBaseColor = Color3.fromRGB(148, 36, 245) -- 符文普通状态浓郁魔力紫
 GameConfig.RuneAppearHighlightColor = Color3.fromRGB(255, 28, 198) -- 新符文落印瞬间的高饱和霓虹品红高亮色
-GameConfig.RuneAppearSeconds = 0.28 -- 新符文高亮渐隐至常规紫的时长，秒
-GameConfig.RuneCompleteFlashSeconds = 0.32 -- 达成 100% 时全身体符文高亮闪烁时长，秒
+GameConfig.RuneAppearSeconds = 0.25 -- 新符文高亮渐隐至常规紫的时长，秒
+GameConfig.RuneCompleteFlashSeconds = 0.35 -- 达成 100% 时全身体符文高亮闪烁时长，秒
 GameConfig.PaintGrid = 8 -- 每个外露面划分为 8×8 个覆盖单元
 GameConfig.BrushRadius = 0.18 -- 笔迹物理半径，studs
 GameConfig.PaintSliceHemisphereMinDot = -0.45 -- 旋转横截面采样允许落墨的镜头侧半球下限，双端共用
@@ -362,5 +362,21 @@ GameConfig.NpcFaceTextures = {
 	Stunned = "rbxassetid://77684885960227",
 	Painting = "rbxassetid://131720148652101",
 }
+
+GameConfig.RuneTotemDefaultId = "DemonEye_01" -- 默认预制符文图腾 ID
+GameConfig.RuneGuideOpacity = 0.42 -- 未激活淡暗纹引导混合透明度
+GameConfig.RuneFillGuideOpacity = 0.11 -- 未激活内部填充区域淡暗纹底衬透明度
+GameConfig.RuneDarkGuideColor = Color3.fromRGB(72, 46, 98) -- 未激活淡暗纹引导颜色
+GameConfig.RuneGlowColor = Color3.fromRGB(220, 70, 255) -- 激活态粉紫柔和外晕颜色
+GameConfig.RuneGlowStrength = 0.85 -- 激活态外晕混合强度
+GameConfig.RuneFillColor = Color3.fromRGB(190, 52, 245) -- 激活态内部能量填充粉紫色
+GameConfig.RuneFillOpacity = 0.58 -- 激活态内部能量填充最大混合透明度
+GameConfig.RuneCoreColor = Color3.fromRGB(255, 232, 255) -- 激活态亮白紫芯颜色
+GameConfig.RuneCompleteThreshold = 0.97 -- 图腾有效区总覆盖达到该比例（且各部位均达标）自动吸满至 100%
+GameConfig.RunePartMinCoverage = 0.85 -- 10 个独立部位各自需达到的最低覆盖比例
+GameConfig.RuneCompleteTremorSeconds = 0.30 -- 100% 仪式身体微颤时长，秒
+GameConfig.RuneCompleteTremorAmplitude = 0.045 -- 100% 仪式身体微颤幅度，studs
+GameConfig.RuneCompleteSigilSeconds = 0.45 -- 100% 仪式桌面法阵亮起时长，秒
+GameConfig.RuneCompleteBurstSeconds = 0.42 -- 100% 仪式胸口强光爆发时长，秒
 
 return GameConfig

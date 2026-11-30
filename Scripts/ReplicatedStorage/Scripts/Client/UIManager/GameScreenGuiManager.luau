@@ -167,9 +167,14 @@ function Manager.ApplyBrushCursor(self: Manager, show: boolean): ()
 			self.savedMouseIcon = UserInputService.MouseIconEnabled
 		end
 		UserInputService.MouseIconEnabled = false
-	elseif self.savedMouseIcon ~= nil then
-		UserInputService.MouseIconEnabled = self.savedMouseIcon
-		self.savedMouseIcon = nil
+	else
+		if root then
+			PaintPointer.PlaceBrush(root, Vector2.zero, false, false)
+		end
+		if self.savedMouseIcon ~= nil then
+			UserInputService.MouseIconEnabled = self.savedMouseIcon
+			self.savedMouseIcon = nil
+		end
 	end
 end
 function Manager.UpdatePointer(self: Manager, pointer: Vector2?, drawing: boolean): ()
@@ -181,6 +186,14 @@ function Manager.UpdatePointer(self: Manager, pointer: Vector2?, drawing: boolea
 	local show = pointer ~= nil and self.painting and not GuiService.MenuIsOpen
 	self:ApplyBrushCursor(show)
 	PaintPointer.PlaceBrush(root, pointer or Vector2.zero, show, drawing)
+end
+
+function Manager.TriggerBrushGlow(self: Manager): ()
+	local root = self.root
+	if not root then
+		return
+	end
+	PaintPointer.TriggerTipGlow(root)
 end
 function Manager.UnbindActions(self: Manager): ()
 	self.actionScope:Destroy()

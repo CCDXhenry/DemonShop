@@ -9,7 +9,27 @@ export type PlayerConfigInfo = { gameVersion: string }
 export type BodyPose = { [string]: CFrame }
 export type Sample = { part: string, face: number, u: number, v: number, breakBefore: boolean?, packedInk: boolean?, slice: boolean?, triangle: number?, surfaceVersion: number?, orientation: CFrame? }
 export type Stroke = { key: string, samples: { Sample } }
-export type VisualSegment = { key: string, version: number, gesture: number, part: string, face: number, u: number, v: number, glyph: number, angle: number, scale: number, triangle: number?, surfaceVersion: number?, side: number? }
+export type VisualSegment = {
+	key: string,
+	version: number,
+	gesture: number,
+	part: string,
+	face: number,
+	u: number,
+	v: number,
+	glyph: number,
+	angle: number,
+	scale: number,
+	triangle: number?,
+	surfaceVersion: number?,
+	side: number?,
+	mode: ("Stamp" | "Dot" | "Wave")?,
+	dotX: number?,
+	dotY: number?,
+	dotRadius: number?,
+	waveProgress: number?,
+	totemId: string?,
+}
 export type VisualState = { segments: { [string]: VisualSegment }, count: number, revision: number }
 export type Request = { action: string, category: string?, expectedNextLevel: number?, facilityId: number?, sprint: boolean?, attackSequence: number?, target: string?, targets: { string }?, attackPose: CFrame?, version: number?, session: string?, samples: { Sample }?, orientation: CFrame?, sequence: number?, segments: { VisualSegment }?, started: number?, bodyPose: BodyPose?, direction: Vector3? }
 export type GroundFall = {target: CFrame, started: number, velocity: Vector3}
@@ -80,6 +100,9 @@ export type Item = {
 	paintSlot: number?,
 	paintOrientation: CFrame?,
 	paintFlipped: boolean?,
+	totemId: string?,
+	totemCovered: { [number]: boolean }?,
+	totemCoveredCount: number?,
 	poseBody: BodyPose?,
 	streetSlot: boolean,
 	nextWalk: number,
@@ -128,7 +151,7 @@ export type Item = {
 	altarHeld: boolean?,
 }
 export type ItemView =
-	{ id: string, kind: string, stage: string, location: string, version: number, model: Model, hits: number, hp: number?, maxHp: number?, progress: number, holder: number?, carryOrder: number?, paintSlot: number?, visualCount: number?, paintFlipped: boolean?, fall: GroundFall?, flyEnds: number?, convertEnds: number?, toss: PoolToss?, altarToss: AltarTossView?, altarTossStarted: number? }
+	{ id: string, kind: string, stage: string, location: string, version: number, model: Model, hits: number, hp: number?, maxHp: number?, progress: number, holder: number?, carryOrder: number?, paintSlot: number?, visualCount: number?, paintFlipped: boolean?, totemId: string?, fall: GroundFall?, flyEnds: number?, convertEnds: number?, toss: PoolToss?, altarToss: AltarTossView?, altarTossStarted: number? }
 export type Snapshot = {
 	bodyPose: BodyPose?,
 	revision: number,
@@ -153,5 +176,5 @@ export type Snapshot = {
 	autoSmelterEnds: number?,
 }
 export type AltarOutput = { bodyIds: { string }, shelfIds: { string } }
-export type Notice = { wall: BasePart?, altarOutput: AltarOutput?, kind: string, paintBatch: { string }?, personalLevels: { [string]: number }?, attackSequence: number?, hit: boolean?, version: number?, hits: number?, hp: number?, maxHp: number?, weaponLevel: number?, attackPose: CFrame?, direction: Vector3?, position: Vector3?, removed: { string }?, actor: number?, started: number?, altarToss: AltarTossView?, text: string?, textId: GameTexts.TextId?, textArgs: {string}?, snapshot: Snapshot?, id: string?, cells: { string }?, session: string?, orientation: CFrame?, flipped: boolean?, progress: number?, sequence: number?, stroke: Stroke?, strokes: { Stroke }?, segments: { VisualSegment }?, visualRevision: number?, bodyPose: BodyPose? }
+export type Notice = { wall: BasePart?, altarOutput: AltarOutput?, kind: string, paintBatch: { string }?, personalLevels: { [string]: number }?, attackSequence: number?, hit: boolean?, version: number?, hits: number?, hp: number?, maxHp: number?, weaponLevel: number?, attackPose: CFrame?, direction: Vector3?, position: Vector3?, removed: { string }?, actor: number?, started: number?, altarToss: AltarTossView?, text: string?, textId: GameTexts.TextId?, textArgs: {string}?, snapshot: Snapshot?, id: string?, totemId: string?, cells: { string }?, session: string?, orientation: CFrame?, flipped: boolean?, progress: number?, sequence: number?, stroke: Stroke?, strokes: { Stroke }?, segments: { VisualSegment }?, visualRevision: number?, bodyPose: BodyPose? }
 return {}

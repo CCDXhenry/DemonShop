@@ -1,4 +1,4 @@
--- 正式曲面符文渲染器回归：三枚字形光栅化、抗锯齿混合、献祭重着色、防背侧透印、UV 接缝、缓存与退出收尾
+-- 正式曲面图腾遮罩画层回归：暗纹引导、画外零响应、亮白粉紫激活与闪白衰减、64×64 脏块提交、波纹扫描、全点亮、镜像共享、LRU 与异常处理
 local R = require('@lune/roblox')
 local View = require('./CurvedPaintView')
 local Curve = require('./CurvedSurface')
@@ -8,10 +8,13 @@ local B = require('./CurvedRasterBoundary')
 local Upload = require('./VisualUpload')
 local Net = require('./VisualNet')
 local count = 0
-local function check(value, message) assert(value, message); count += 1 end
+local function check(value, message)
+	assert(value, message)
+	count += 1
+end
 
 local parts = {}
-for _, name in { 'UpperTorso', 'Head', 'LeftHand', 'LeftFoot' } do
+for _, name in { 'UpperTorso', 'LowerTorso', 'LeftHand', 'LeftFoot' } do
 	local part = R.Instance.new('Part')
 	part.Name, part.Size = name, Data.Parts[name].size
 	part:SetAttribute('Paintable', true)
@@ -22,11 +25,39 @@ local model = B.Model(parts)
 local records = {}
 local view = View.new()
 view.diagnostics = { submitted = 0, completed = 0, scanned = 0, commits = 0, commitSeconds = 0 }
+view:SetTotem('body', Config.RuneTotemDefaultId)
+view:SetAlwaysVisible('body', true)
 view:Bind('body', model, records)
 view:Update('body')
 local texture = view.textures.body
-check(view:IsReady('body') and #texture.image.writes == 1, 'empty active texture initialized and ready')
-check(texture.size == 1024 and model.meshes[1].TextureContent == texture.image, 'active texture attached at full resolution')
+check(texture ~= nil and view:IsReady('body') and #texture.image.writes == 1, 'empty active totem texture initialized with dark guide lines and ready')
+check(texture.size == 1024 and model.meshes[1].TextureContent == texture.image, 'active texture attached at full 1024 resolution')
+
+-- 验证未激活状态：显示淡暗纹引导（core / fill 均带暗纹底色），外晕 glow 保持透明白底
+local guidePixels, fillGuidePixels, pureWhitePixels = 0, 0, 0
+for i = 0, texture.size * texture.size - 1 do
+	local rMask = buffer.readu8(texture.totem.maskPixels, i * 4)
+	local gMask = buffer.readu8(texture.totem.maskPixels, i * 4 + 1)
+	local bMask = buffer.readu8(texture.totem.maskPixels, i * 4 + 2)
+	local act = buffer.readu8(texture.activated, i)
+	check(act == 0, 'initially all totem pixels start unactivated')
+	local pr = buffer.readu8(texture.pixels, i * 4)
+	local pg = buffer.readu8(texture.pixels, i * 4 + 1)
+	local pb = buffer.readu8(texture.pixels, i * 4 + 2)
+	if rMask > 0 then
+		guidePixels += 1
+		check(pr < 250 or pg < 250 or pb < 250, 'unactivated core pixel shows tinted dark guide')
+	elseif bMask > 0 then
+		fillGuidePixels += 1
+		check(pr < 255 or pg < 255 or pb < 255, 'unactivated fill pixel shows subtle tinted guide')
+	elseif gMask > 0 then
+		check(pr == 255 and pg == 255 and pb == 255, 'unactivated pure-glow halo remains transparent/white')
+	else
+		pureWhitePixels += 1
+		check(pr == 255 and pg == 255 and pb == 255, 'background outside totem remains white')
+	end
+end
+check(guidePixels > 200 and fillGuidePixels > 50 and pureWhitePixels > 1000, string.format('synthetic totem loaded cleanly (guide=%d, fill=%d, white=%d)', guidePixels, fillGuidePixels, pureWhitePixels))
 
 -- 副白膜共用中心图集。流送重绑和离开批次会重新绑定或解除引用。
 local follower = B.Model(parts)
@@ -41,328 +72,171 @@ view:ReleaseMirrors('body')
 check(rebound.meshes[1].TextureContent == B.Content.none and not texture.image.destroyed, 'unlink clears only the follower texture')
 view:Remove('follower')
 
-local serial = 0
-local function runeStamp(part, sample, glyph, angle, scale)
-	serial += 1
-	return {
-		key = 'session:1:' .. serial,
-		version = 1,
-		gesture = 1,
-		part = part.Name,
-		face = 1,
-		u = sample.u,
-		v = sample.v,
-		glyph = glyph or (((serial - 1) % Config.RuneGlyphCount) + 1),
-		angle = angle or 0,
-		scale = scale or 1,
-		triangle = sample.triangle,
-		surfaceVersion = Curve.Version,
-	}
-end
-local function projected(part, x, y, z)
-	return Curve.ProjectLocal(part, R.Vector3.new(x, y, z) * part.Size)
-end
-local function add(s)
-	records[s.key] = s
-	view:Apply('body', s)
-end
-
--- 在各部件正面、侧面及旋转角度放置三枚不同符文
-for _, part in parts do
-	add(runeStamp(part, projected(part, -0.15, 0.05, -0.49), 1, 0, 1))
-	add(runeStamp(part, projected(part, 0.15, 0.05, -0.49), 2, 0.6, 1))
-	add(runeStamp(part, projected(part, 0, -0.1, -0.49), 3, -0.8, 0.7))
-end
-
--- 从实际资产查找位置相同、UV 分离的接缝顶点，验证符文跨 UV 接缝两侧贴印不断裂
-local head = parts[2]
-local source = Data.Parts.Head
-local seamA, seamB
-for first, a in source.vertices do
-	for second = first + 1, #source.vertices do
-		if (a - source.vertices[second]).Magnitude < 1e-5 and (source.uvs[first] - source.uvs[second]).Magnitude > 0.1 then
-			seamA, seamB = first, second
-			break
-		end
-	end
-	if seamA then break end
-end
-check(seamA ~= nil and seamB ~= nil, 'fixture discovers a real duplicated-position UV seam')
-local seam = Curve.ProjectLocal(head, source.vertices[seamA] * head.Size)
-add(runeStamp(head, seam, 2, 0, 1))
-
-local function drain(target, active)
-	local frames = 0
-	repeat
-		target:Update(active)
-		frames += 1
-		assert(frames < 20000, 'raster queue failed to drain')
-	until target:IsReady('body')
-	return frames
-end
-
-B.step = 0.001
-local writes = #texture.image.writes
+-- 1. 画在图腾外（例如远离胸部的右下坐标）：必须返回 0 且不修改任何 activated / image 像素
+local beforeOutsideWrites = #texture.image.writes
+local beforePixels = buffer.tostring(texture.pixels)
+local outsideNew = view:ApplyDot('body', 2.8, -2.5, Config.BrushRadius, true)
 view:Update('body')
-local frames = drain(view, 'body')
-local liveWriteEnd = #texture.image.writes
-check(frames >= 1, 'curved rune batch completes cleanly')
-check(buffer.tostring(texture.image.pixels) == buffer.tostring(texture.pixels), 'partial GPU writes reproduce complete CPU image')
+check(outsideNew == 0 and #texture.image.writes == beforeOutsideWrites and buffer.tostring(texture.pixels) == beforePixels,
+	'stroking outside totem pattern produces zero activation and zero pixel writes')
 
--- 验证存在真实抗锯齿过渡像素（0 < alpha < 255）和饱和紫色核心像素（alpha == 255）
-local fullCount, aaCount = 0, 0
-for i = 0, texture.size * texture.size - 1 do
-	local a = buffer.readu8(texture.alpha, i)
-	if a == 255 then
-		fullCount += 1
-	elseif a > 0 then
-		aaCount += 1
-	end
-end
-check(fullCount > 200 and aaCount > 100, string.format('rendered runes have both solid core (%d) and anti-aliased edge pixels (%d)', fullCount, aaCount))
-
--- 验证 UV 接缝两侧均着色
-for _, vertex in { seamA, seamB } do
-	local uv = source.uvs[vertex]
-	local x, y = math.floor(uv.X * texture.size), math.floor((1 - uv.Y) * texture.size)
-	local painted = false
-	for dy = -12, 12 do
-		for dx = -12, 12 do
-			local cx = math.clamp(x + dx, 0, texture.size - 1)
-			local cy = math.clamp(y + dy, 0, texture.size - 1)
-			if buffer.readu8(texture.alpha, cy * texture.size + cx) > 0 then
-				painted = true
-				break
-			end
-		end
-		if painted then break end
-	end
-	check(painted, 'rune paints actual UV seam island ' .. vertex)
-end
-
--- 验证献祭高亮：按 alpha 缓冲重着色，非空白像素平滑变亮且纯白背景不变
-view:SetSacrifice('body', 1)
-local highlight = Config.AltarStrokeHighlight
-local hiR = math.floor(highlight.R * 255 + 0.5)
-local tintedMatches, backgroundUntouched = 0, true
-for i = 0, texture.size * texture.size - 1 do
-	local a = buffer.readu8(texture.alpha, i)
-	local r = buffer.readu8(texture.image.pixels, i * 4)
-	if a == 255 and r == hiR then
-		tintedMatches += 1
-	elseif a == 0 and r ~= 255 then
-		backgroundUntouched = false
-	end
-end
-check(tintedMatches == fullCount and backgroundUntouched, 'sacrifice tint highlights rune pixels cleanly without altering white background')
-view:SetSacrifice('body', 0)
-check(buffer.tostring(texture.image.pixels) == buffer.tostring(texture.pixels), 'clearing sacrifice restores base purple pixels')
-
--- 验证防背侧透印：仅在躯干正面印一枚符文时，背面对应 UV 必须保持空白
-local frontOnly = View.new()
-local frontRecords = {}
-frontOnly:Bind('body', model, frontRecords)
-frontOnly:Update('body')
-local frontSample = projected(parts[1], 0, 0, -0.49)
-local frontRune = runeStamp(parts[1], frontSample, 1, 0, 1)
-frontRecords[frontRune.key] = frontRune
-frontOnly:Apply('body', frontRune)
-drain(frontOnly, 'body')
-local backSample = projected(parts[1], 0, 0, 0.49)
-local backUv = Curve.UV(parts[1].Name, backSample.triangle, backSample.u, backSample.v)
-local bx = math.clamp(math.floor(backUv.X * 1024), 0, 1023)
-local by = math.clamp(math.floor((1 - backUv.Y) * 1024), 0, 1023)
-check(buffer.readu8(frontOnly.textures.body.alpha, by * 1024 + bx) == 0, 'front-face rune does not bleed onto the opposite backside')
-frontOnly:Destroy()
-
--- 验证躺平模式 side=2 (-Z) 印在曲面肢体边缘时，严格裁剪在 -Z 半球，+Z 对侧三角面像素保持 0
-do
-	local sideView = View.new()
-	local sideRecords = {}
-	local hand = parts[3]
-	sideView:Bind('side', model, sideRecords)
-	sideView:Update('side')
-	local edgeSample = Curve.ProjectLocal(hand, R.Vector3.new(hand.Size.X * 0.48, 0, -hand.Size.Z * 0.18))
-	local edgeRune = runeStamp(hand, edgeSample, 1, 0, 1)
-	edgeRune.side = 2
-	sideRecords[edgeRune.key] = edgeRune
-	sideView:Apply('side', edgeRune)
-	B.step = 0.001
-	repeat sideView:Update('side') until sideView:IsReady('side')
-	local tex = sideView.textures.side
-	local handGeo = Curve.Geometry(hand)
-	local activeInked, oppositeInked = 0, 0
-	for idx, tri in handGeo.triangles do
-		local uv = Curve.UV(hand.Name, idx, 1 / 3, 1 / 3)
-		local px = math.clamp(math.floor(uv.X * tex.size), 0, tex.size - 1)
-		local py = math.clamp(math.floor((1 - uv.Y) * tex.size), 0, tex.size - 1)
-		if buffer.readu8(tex.alpha, py * tex.size + px) > 0 then
-			if -tri.normal.Z >= Curve.FlatVisualClipMinDot then
-				activeInked += 1
-			elseif tri.normal.Z >= Curve.FlatVisualClipMinDot then
-				oppositeInked += 1
-			end
-		end
-	end
-	check(activeInked > 0 and oppositeInked == 0, 'side=2 (-Z) rim rune inks -Z triangles and leaves zero pixels on +Z triangles')
-	sideView:Destroy()
-end
-
--- 验证局部脏矩形提交（按 64×64 分块，跨多部位 UV 岛不合并为整图拷贝）、驻留缓存与驱逐后重建
-local partial, maxWriteDim = false, 0
-for index = writes + 1, liveWriteEnd do
-	local write = texture.image.writes[index]
-	if write.size.X < texture.size or write.size.Y < texture.size then partial = true end
-	maxWriteDim = math.max(maxWriteDim, write.size.X, write.size.Y)
-end
-check(partial and maxWriteDim <= 64, 'live runes submit bounded 64x64 dirty chunks instead of merging across UV islands')
-
-local oldImage = texture.image
-local replacement = B.Model(parts)
-view:Bind('body', replacement, records)
-check(replacement.meshes[1].TextureContent == oldImage, 'model replacement rebinds completed atlas')
-view:RemoveTexture('body')
-check(oldImage.destroyed, 'eviction destroys image')
-view:Update(nil)
-local rebuilt = view.textures.body
-check(rebuilt.rebuilding and #rebuilt.image.writes == 0, 'history rebuild has no partial image submission')
-drain(view, nil)
-check(#rebuilt.image.writes == 1 and rebuilt.size == 512, 'observer atlas restores at observer resolution after complete rebuild')
-view:Update('body'); drain(view, 'body')
-check(view.textures.body.size == 1024, 'observer texture upgrades when painting resumes')
-
--- 验证 rebuilding 期间持续追加实时新笔迹不会锁死历史重建完成与 Attach
-view:RemoveTexture('body')
+-- 2. 画在图腾正中（(0, 0) 眼眸中心）：立即激活 Core + Glow 并触发 0.25s 亮白瞬闪
 B.step = 0.001
+local writesBeforeDot = #texture.image.writes
+local insideNew = view:ApplyDot('body', 0, 0, Config.BrushRadius, true)
+check(insideNew > 50, 'stroking totem core activates >50 core pixels immediately, got ' .. tostring(insideNew))
 view:Update('body')
-local liveRebuilding = view.textures.body
-check(liveRebuilding ~= nil and liveRebuilding.rebuilding, 'rebuilding starts for existing history')
-local unlocked = false
-for frame = 1, 5000 do
-	if frame <= 10 then
-		local liveStamp = runeStamp(parts[1], projected(parts[1], 0, 0.1 + frame * 0.005, -0.49), 2, 0.2, 1)
-		records[liveStamp.key] = liveStamp
-		view:Apply('body', liveStamp)
-	end
-	view:Update('body')
-	if not liveRebuilding.rebuilding and replacement.meshes[1].TextureContent == liveRebuilding.image then
-		unlocked = true
+check(view:IsReady('body') and #texture.image.writes > writesBeforeDot, 'activated dot submits dirty chunks cleanly')
+
+-- 验证瞬时亮白高于基准 CoreColor，等待 RuneAppearSeconds 后平滑回落到标准亮白核心 + 粉紫光晕
+local corePxSample: number? = nil
+local fillPxSample: number? = nil
+local glowPxSample: number? = nil
+for _, idx in texture.totem.coreIndices do
+	if buffer.readu8(texture.activated, idx) > 0 and buffer.readu8(texture.totem.maskPixels, idx * 4) > 0 then
+		corePxSample = idx
 		break
 	end
 end
-check(unlocked, 'live strokes appended during history rebuild do not block rebuild completion or attach')
-drain(view, 'body')
-check(buffer.tostring(liveRebuilding.image.pixels) == buffer.tostring(liveRebuilding.pixels), 'live strokes after rebuild unlock commit cleanly to GPU')
+for i = 0, texture.size * texture.size - 1 do
+	local mOff = i * 4
+	if buffer.readu8(texture.activated, i) > 0 and buffer.readu8(texture.totem.maskPixels, mOff) == 0 then
+		if buffer.readu8(texture.totem.maskPixels, mOff + 2) > 0 and not fillPxSample then
+			fillPxSample = i
+		elseif buffer.readu8(texture.totem.maskPixels, mOff + 1) > 0 and buffer.readu8(texture.totem.maskPixels, mOff + 2) == 0 and not glowPxSample then
+			glowPxSample = i
+		end
+	end
+	if fillPxSample and glowPxSample then
+		break
+	end
+end
+check(corePxSample ~= nil and fillPxSample ~= nil and glowPxSample ~= nil, 'activated dot populates core, fill, and outer glow pixels')
+local flashG = buffer.readu8(texture.pixels, (corePxSample :: number) * 4 + 1)
+check(#texture.flashes > 0 and flashG >= math.floor(Config.RuneCoreColor.G * 255), 'newly activated pixels flash bright white/highlight initially')
 
--- 验证 Warmup 可在进入画符时立即预热 1024 活跃图集
-local warmupView = View.new()
-warmupView:Bind('warm', model, {})
+B.time += Config.RuneAppearSeconds + 0.08
+view:Update('body')
+check(#texture.flashes == 0, 'activation flash clears cleanly after RuneAppearSeconds')
+local settledR = buffer.readu8(texture.pixels, (corePxSample :: number) * 4)
+local settledG = buffer.readu8(texture.pixels, (corePxSample :: number) * 4 + 1)
+check(settledG <= flashG and settledR >= 230, 'activated core settles to RuneCoreColor')
+
+-- 验证再次在同一坐标重复覆盖返回 0（防止重复粒子和特效）
+local repeatNew = view:ApplyDot('body', 0, 0, Config.BrushRadius, true)
+check(repeatNew == 0, 'repainting already activated totem pixels returns 0 new core pixels')
+
+-- 3. 验证 64x64 脏矩形提交分块不合并整图
+local partial, maxWriteDim = false, 0
+for index = writesBeforeDot + 1, #texture.image.writes do
+	local w = texture.image.writes[index]
+	if w.size.X < texture.size or w.size.Y < texture.size then
+		partial = true
+	end
+	maxWriteDim = math.max(maxWriteDim, w.size.X, w.size.Y)
+end
+check(partial and maxWriteDim <= 64, 'live dot commits use bounded <=64x64 dirty chunks')
+
+-- 4. 验证献祭高亮 & 还原
+view:SetSacrifice('body', 1)
+local highlight = Config.AltarStrokeHighlight
+local hiR = math.floor(highlight.R * 255 + 0.5)
+check(buffer.readu8(texture.image.pixels, (corePxSample :: number) * 4) == hiR, 'sacrifice highlight tints activated pixels cleanly')
+view:SetSacrifice('body', 0)
+check(buffer.tostring(texture.image.pixels) == buffer.tostring(texture.pixels), 'clearing sacrifice restores composite buffer')
+
+-- 5. 验证 Wave 渐进波纹与 ActivateAll
+local waveView = View.new()
+local waveModel = B.Model(parts)
+waveView:SetTotem('wave', Config.RuneTotemDefaultId)
+waveView:SetAlwaysVisible('wave', true)
+waveView:Bind('wave', waveModel, {})
+waveView:Update('wave')
+local waveTex = waveView.textures.wave
+waveView:SetWaveProgress('wave', 0.12)
+local act12 = 0
+for _, idx in waveTex.totem.totemIndices do
+	if buffer.readu8(waveTex.activated, idx) > 0 then
+		act12 += 1
+	end
+end
+waveView:SetWaveProgress('wave', 0.35)
+local act35 = 0
+for _, idx in waveTex.totem.totemIndices do
+	if buffer.readu8(waveTex.activated, idx) > 0 then
+		act35 += 1
+	end
+end
+check(act12 > 0 and act35 > act12, string.format('SetWaveProgress sweeps monotonically outward (%d -> %d pixels)', act12, act35))
+waveView:ActivateAll('wave', true)
+local allAct = true
+for _, idx in waveTex.totem.coreIndices do
+	if buffer.readu8(waveTex.activated, idx) == 0 then
+		allAct = false
+		break
+	end
+end
+check(allAct, 'ActivateAll completes 100% of totem core and glow pixels')
+waveView:Destroy()
+
+-- 6. 验证缓存驱逐后重连、旁观者降维重放（512px）、及 Dot 队列重放
+view:Apply('body', {
+	key = 's:1:1',
+	version = 1,
+	gesture = 1,
+	part = 'UpperTorso',
+	face = 1,
+	u = 0.5,
+	v = 0.5,
+	glyph = 1,
+	angle = 0,
+	scale = 1,
+	surfaceVersion = Curve.Version,
+	mode = 'Dot',
+	dotX = 0,
+	dotY = 0.5,
+	dotRadius = Config.BrushRadius,
+	totemId = Config.RuneTotemDefaultId,
+})
+view:Update('body')
+local oldImage = texture.image
+view:RemoveTexture('body')
+check(oldImage.destroyed, 'eviction destroys editable image')
+view:Update(nil)
+local rebuilt = view.textures.body
+check(rebuilt ~= nil and rebuilt.size == 512, 'observer rebuild creates 512px atlas')
+repeat view:Update(nil) until view:IsReady('body')
+check(model.meshes[1].TextureContent == rebuilt.image, 'rebuilt observer atlas attaches cleanly')
+view:Update('body')
+repeat view:Update('body') until view:IsReady('body')
+check(view.textures.body.size == 1024, 'upgrades back to 1024px when active body returns')
+
+-- 7. 验证 Warmup 及未完成本地光栅拦截 EndPaint
+local warm = View.new()
+warm:SetTotem('w', Config.RuneTotemDefaultId)
+warm:Bind('w', B.Model(parts), {})
 B.step = 0
-warmupView:Warmup('warm')
-local warmed = warmupView.textures.warm
-check(warmed ~= nil and warmed.size == 1024 and not warmed.rebuilding and warmupView:IsReady('warm'), 'Warmup pre-initializes ready 1024 active texture')
--- 验证新符文高亮渐隐动画：实时落印初始呈现高亮色，经过 RuneAppearSeconds 后平滑回落为常规魔力紫。
-do
-	local appearSample = projected(parts[1], 0, 0, -0.49)
-	local appearStamp = runeStamp(parts[1], appearSample, 1, 0, 1)
-	warmupView.records.warm[appearStamp.key] = appearStamp
-	warmupView:Apply('warm', appearStamp)
-	B.step = 0.001
-	repeat warmupView:Update('warm') until warmupView:IsReady('warm')
-	local appearR = math.floor(Config.RuneAppearHighlightColor.R * 255 + 0.5)
-	local baseR = math.floor(Config.RuneBaseColor.R * 255 + 0.5)
-	local sawHighlight = false
-	for i = 0, warmed.size * warmed.size - 1 do
-		if buffer.readu8(warmed.alpha, i) == 255 and buffer.readu8(warmed.pixels, i * 4) == appearR then
-			sawHighlight = true
-			break
-		end
-	end
-	check(sawHighlight and #warmed.flashes > 0, 'newly stamped rune starts at bright appear highlight color')
-	B.time += Config.RuneAppearSeconds + 0.1
-	warmupView:Update('warm')
-	local allBase = true
-	for i = 0, warmed.size * warmed.size - 1 do
-		if buffer.readu8(warmed.alpha, i) == 255 and buffer.readu8(warmed.pixels, i * 4) ~= baseR then
-			allBase = false
-			break
-		end
-	end
-	check(allBase and #warmed.flashes == 0, 'appear highlight smoothly cools back to RuneBaseColor after RuneAppearSeconds')
-end
-warmupView:Destroy()
+warm:Warmup('w')
+check(warm.textures.w ~= nil and warm.textures.w.size == 1024 and warm:IsReady('w'), 'Warmup initializes ready 1024px mask texture')
+warm:Destroy()
 
--- 验证 R15 直连邻接跨缝投影与非邻接部位隔离：UpperTorso/LowerTorso 接缝处符文同时渲染到两部位，LeftUpperLeg 内侧不误染 RightUpperLeg
-do
-	local seamParts = {}
-	for _, name in { 'UpperTorso', 'LowerTorso', 'LeftUpperLeg', 'RightUpperLeg' } do
-		local p = R.Instance.new('Part')
-		p.Name, p.Size = name, Data.Parts[name].size
-		p:SetAttribute('Paintable', true)
-		p:SetAttribute('SurfaceVersion', Curve.Version)
-		table.insert(seamParts, p)
-	end
-	local seamModel = B.Model(seamParts)
-	local seamView = View.new()
-	local seamRecords = {}
-	seamView:Bind('seam', seamModel, seamRecords)
-	seamView:Update('seam')
-	local seamSample = Curve.ProjectLocal(seamParts[1], R.Vector3.new(0, -seamParts[1].Size.Y * 0.49, seamParts[1].Size.Z * 0.48))
-	local seamStamp = runeStamp(seamParts[1], seamSample, 1, 0, 1)
-	seamRecords[seamStamp.key] = seamStamp
-	seamView:Apply('seam', seamStamp)
-	B.step = 0.001
-	repeat seamView:Update('seam') until seamView:IsReady('seam')
-
-	local function TileHasInk(tex, tile)
-		local sz = tex.size
-		local x0 = math.floor(tile.X * sz / 4)
-		local x1 = math.floor((tile.X + 1) * sz / 4) - 1
-		local y0 = math.floor((3 - tile.Y) * sz / 4)
-		local y1 = math.floor((4 - tile.Y) * sz / 4) - 1
-		for py = y0, y1 do
-			for px = x0, x1 do
-				if buffer.readu8(tex.alpha, py * sz + px) > 0 then
-					return true
-				end
-			end
-		end
-		return false
-	end
-
-	local seamTex = seamView.textures.seam
-	check(TileHasInk(seamTex, Data.Parts.UpperTorso.tile) and TileHasInk(seamTex, Data.Parts.LowerTorso.tile), 'seam stamp projects seamlessly across UpperTorso and LowerTorso')
-	check(not TileHasInk(seamTex, Data.Parts.RightUpperLeg.tile), 'seam stamp does not bleed onto non-adjacent RightUpperLeg')
-
-	-- 单独测试 LeftUpperLeg 内侧落印不误染对侧 RightUpperLeg
-	local legView = View.new()
-	local legRecords = {}
-	legView:Bind('leg', seamModel, legRecords)
-	legView:Update('leg')
-	local legSample = Curve.ProjectLocal(seamParts[3], R.Vector3.new(-seamParts[3].Size.X * 0.49, 0, seamParts[3].Size.Z * 0.3))
-	local legStamp = runeStamp(seamParts[3], legSample, 2, 0, 1)
-	legRecords[legStamp.key] = legStamp
-	legView:Apply('leg', legStamp)
-	repeat legView:Update('leg') until legView:IsReady('leg')
-	check(TileHasInk(legView.textures.leg, Data.Parts.LeftUpperLeg.tile) and not TileHasInk(legView.textures.leg, Data.Parts.RightUpperLeg.tile), 'inner LeftUpperLeg stamp never bleeds across air to RightUpperLeg')
-
-	seamView:Destroy(); legView:Destroy()
-	for _, p in seamParts do p:Destroy() end
-end
-
--- 网络已确认但本地未画完时不能结束会话
 table.clear(Net.requests)
-local upload = Upload.new(); upload:Begin('session'); upload.closing = true
+local upload = Upload.new()
+upload:Begin('session')
+upload.closing = true
 upload:Update({}, 1, 1, true, nil, false)
-check(#Net.requests == 0, 'exit waits for local raster even with no pending network batches')
+check(#Net.requests == 0, 'exit waits for local raster/ritual readiness')
 upload:Update({}, 1.1, 1, true, nil, true)
-check(#Net.requests == 1 and Net.requests[1].action == 'EndPaint', 'raster completion permits final EndPaint')
+check(#Net.requests == 1 and Net.requests[1].action == 'EndPaint', 'readiness releases final EndPaint')
 
 view:Destroy()
 local failed = View.new()
 failed:Bind('body', model, records)
-B.failNext = true; failed:Update('body')
+B.failNext = true
+failed:Update('body')
 check(failed.failed and failed.textures.body == nil and failed:IsReady('body'), 'image API failure releases raster wait')
 failed:Destroy()
-for _, part in parts do part:Destroy() end
-print('PASS: ' .. count .. ' production curved rune raster assertions')
+for _, part in parts do
+	part:Destroy()
+end
+print('PASS: ' .. count .. ' production curved totem shader assertions')

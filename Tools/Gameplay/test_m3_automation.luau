@@ -516,27 +516,29 @@ do
 	local midIntakePos = nextInChute.model.WorldPivot.Position
 	check((midIntakePos - Scene.AutoRunePose().Position).Magnitude > 1.0, 'intake smoothly slides body toward WorkBed instead of teleporting')
 
-	-- 进床完成后进入画符阶段，在 1.9s 后（202.55s）仍未完工，且已开始打符
+	-- 进床完成后进入画符阶段，在 1.9s 后（202.55s）仍未完工，绑定 totemId 且波纹进度 > 0.8（不刷屏发送逐点增量）
 	B.now = 202.55
 	manager:Update()
 	check(manager:AutoPaintedCount() == 0, 'A03 does not finish before 2.0s')
 	local working = manager.items[manager.autoRuneItemId]
-	check(working ~= nil and working.location == 'AutoRune' and working.visualState ~= nil and working.visualState.count > 0, 'A03 stamps runes onto the membrane before completion')
-	local midCount = working.visualState.count
-	local sawStamp = false
-	for _, notice in B.broadcasts do
-		if notice.kind == 'VisualDelta' and notice.id == working.id and notice.segments and #notice.segments > 0 then
-			sawStamp = true
-		end
-	end
-	check(sawStamp, 'A03 broadcasts rune stamps for clients')
+	local AutoRunePattern = require('./AutoRunePattern')
+	check(working ~= nil and working.location == 'AutoRune' and working.totemId == Config.RuneTotemDefaultId, 'A03 binds totemId while engraving on WorkBed')
+	local waveProg = AutoRunePattern.WaveProgress(B.now, manager.autoRuneEnds)
+	check(waveProg > 0.8 and waveProg < 1, 'WaveProgress advances smoothly during 2.0s engraving window')
 
 	B.now = 202.65
 	manager:Update()
 	check(manager:AutoPaintedCount() == 1 and manager:ChuteCount() == 7, 'A03 completes 1 painted body at 2.0s and feeds next')
 	local firstOut = manager.items[manager.autoPaintedVisible[1]]
 	check(firstOut ~= nil and firstOut.stage == 'Painted' and firstOut.model:GetAttribute('AutoPainted') == true, 'autoPainted body has Painted stage & AutoPainted attribute')
-	check(firstOut.visualState ~= nil and firstOut.visualState.count > midCount, 'A03 finishes the remaining rune stamps')
+	check(firstOut.visualState ~= nil and firstOut.visualState.count == 1, 'A03 finalizes with single completion visual record')
+	local sawCompleteVisual = false
+	for _, notice in B.broadcasts do
+		if notice.kind == 'VisualDelta' and notice.id == firstOut.id and notice.segments and #notice.segments == 1 then
+			sawCompleteVisual = true
+		end
+	end
+	check(sawCompleteVisual, 'A03 broadcasts single completion VisualDelta at 2.0s')
 	check(firstOut.model.UpperTorso.Color ~= Config.AutoPaintedColor, 'auto rune keeps the membrane color')
 
 	-- 并行斜坡过渡验证：刚画完第 0 帧留在 WorkBed，0.4s 时沿斜坡上行，0.85s 到达摆放台槽位

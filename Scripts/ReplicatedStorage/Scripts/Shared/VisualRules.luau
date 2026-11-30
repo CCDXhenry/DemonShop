@@ -1,4 +1,4 @@
--- 符文视觉同步协议规则：有界校验、稳定标识、版本去重及全身体预算，供网络和服务端共用
+-- 符文视觉同步协议规则：有界校验、轻量笔刷圆点与图腾波纹协议校验、稳定标识与预算控制
 --!strict
 local GameTexts = require(script.Parent.GameTexts)
 local Types = require(script.Parent.GameTypes)
@@ -48,6 +48,36 @@ function Rules.Validate(raw: unknown): boolean
 	if not Surface.IsFinite(value.scale) or (value.scale :: number) < Config.RuneMinScale - 1e-5 or (value.scale :: number) > 1 + 1e-5 then
 		return false
 	end
+	if value.totemId ~= nil and (typeof(value.totemId) ~= "string" or #value.totemId == 0 or #value.totemId > 48) then
+		return false
+	end
+	local mode = value.mode
+	if mode == "Dot" then
+		if value.surfaceVersion ~= Curve.Version or value.triangle ~= nil then
+			return false
+		end
+		if not Surface.IsFinite(value.dotX) or math.abs(value.dotX :: number) > 4 then
+			return false
+		end
+		if not Surface.IsFinite(value.dotY) or (value.dotY :: number) < -5 or (value.dotY :: number) > 3 then
+			return false
+		end
+		if not Surface.IsFinite(value.dotRadius) or (value.dotRadius :: number) < 0.04 or (value.dotRadius :: number) > 1.0 then
+			return false
+		end
+		return true
+	elseif mode == "Wave" then
+		if value.surfaceVersion ~= Curve.Version or value.triangle ~= nil then
+			return false
+		end
+		if not Surface.IsFinite(value.waveProgress) or (value.waveProgress :: number) < 0 or (value.waveProgress :: number) > 1 then
+			return false
+		end
+		return true
+	elseif mode ~= nil and mode ~= "Stamp" then
+		return false
+	end
+
 	if value.surfaceVersion ~= nil then
 		if value.surfaceVersion ~= Curve.Version then
 			return false
@@ -95,6 +125,12 @@ function Rules.Apply(state: Types.VisualState, segments: { Types.VisualSegment }
 			or old.triangle ~= segment.triangle
 			or old.surfaceVersion ~= segment.surfaceVersion
 			or old.side ~= segment.side
+			or old.mode ~= segment.mode
+			or old.dotX ~= segment.dotX
+			or old.dotY ~= segment.dotY
+			or old.dotRadius ~= segment.dotRadius
+			or old.waveProgress ~= segment.waveProgress
+			or old.totemId ~= segment.totemId
 		) then
 			return nil, "SegmentOriginChanged"
 		end
@@ -123,6 +159,12 @@ function Rules.Apply(state: Types.VisualState, segments: { Types.VisualSegment }
 				triangle = segment.triangle,
 				surfaceVersion = segment.surfaceVersion,
 				side = segment.side,
+				mode = segment.mode,
+				dotX = segment.dotX,
+				dotY = segment.dotY,
+				dotRadius = segment.dotRadius,
+				waveProgress = segment.waveProgress,
+				totemId = segment.totemId,
 			}
 			state.segments[segment.key] = stored
 			if not old then

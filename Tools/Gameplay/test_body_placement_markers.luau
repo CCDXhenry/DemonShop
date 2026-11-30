@@ -263,4 +263,56 @@ do
 		'RestoreModel removes RestPose when it was originally absent')
 end
 
+-- 6. ResolveForModel：+Z 正面的 WhiteR15-People 放在 -Z 正面的旧 Slot1 标记上时自动绕 Y 旋转 180°，同朝向模型保持原样
+do
+	local function MakeFacingRig(upperTorsoRestPose: CFrame?): Instance
+		local rig = Instance.new('Model')
+		local root = Instance.new('Part')
+		root.Name = 'HumanoidRootPart'
+		root.Size = Vector3.new(2, 2, 1)
+		root.CFrame = CFrame.identity
+		root.Parent = rig
+
+		local torso = Instance.new('Part')
+		torso.Name = 'UpperTorso'
+		torso.Size = Vector3.new(2, 1.6, 1)
+		torso:SetAttribute('Paintable', true)
+		if upperTorsoRestPose then
+			torso:SetAttribute('RestPose', upperTorsoRestPose)
+		end
+		torso.CFrame = CFrame.new(0, 0.35, 0)
+		torso.Parent = rig
+
+		rig.PrimaryPart = root
+		rig.WorldPivot = CFrame.identity
+		return rig
+	end
+
+	local tableModel = Instance.new('Model')
+	local anchor = Instance.new('Part')
+	anchor.Name = 'BodyPlacementAnchor'
+	anchor.CFrame = CFrame.new(-16, 4.5, 15)
+	anchor.Parent = tableModel
+	local folder = Instance.new('Folder')
+	folder.Name = 'BodyPlacementMarkers'
+	folder.Parent = tableModel
+
+	local legacyMarker = MakeFacingRig(CFrame.identity)
+	legacyMarker.Name = 'Slot1'
+	legacyMarker:SetAttribute('PlacementSlot', 1)
+	legacyMarker.Parent = folder
+	local specs = BodyPlacementMarkers.ReadSlotSpecs(tableModel, anchor)
+
+	local peopleRig = MakeFacingRig(CFrame.Angles(0, math.pi, 0))
+	local resolvedTorso, resolvedBody = BodyPlacementMarkers.ResolveForModel(peopleRig :: any, specs[1])
+	check(resolvedTorso ~= nil and resolvedBody ~= nil, 'ResolveForModel resolves rotated torsoOffset and bodyPose for +Z WhiteR15-People')
+	local expectedFlippedTorso = (specs[1].torsoOffset :: CFrame) * CFrame.Angles(0, math.pi, 0)
+	check(nearCF(resolvedTorso :: CFrame, expectedFlippedTorso),
+		'WhiteR15-People (+Z front) flips 180 deg around Y onto -Z legacy table marker')
+
+	local sameRig = MakeFacingRig(CFrame.identity)
+	local sameTorso, _ = BodyPlacementMarkers.ResolveForModel(sameRig :: any, specs[1])
+	check(nearCF(sameTorso :: CFrame, specs[1].torsoOffset :: CFrame), 'same-facing rig keeps Slot1 torsoOffset unchanged without flip')
+end
+
 print(string.format('PASS: BodyPlacementMarkers (%d checks)', checks))

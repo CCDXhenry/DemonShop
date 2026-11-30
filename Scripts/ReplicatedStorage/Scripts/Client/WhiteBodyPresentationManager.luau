@@ -1398,7 +1398,8 @@ function Manager.SyncPaintBatch(self: Manager, slotSpecs: { [number]: BodyPlacem
 		if not slot or not model then continue end
 		local spec = if slotSpecs then slotSpecs[slot] else nil
 		if spec and spec.bodyPose then
-			local slotGeo = Rotation.Create(model, spec.bodyPose)
+			local _, effectivePose = BodyPlacementMarkers.ResolveForModel(model, spec)
+			local slotGeo = Rotation.Create(model, effectivePose or spec.bodyPose)
 			BodyPlacementMarkers.ApplyToModel(model, spec, self.tableView.orientation, slotGeo, self.tableView.flipLift)
 		elseif spec and primarySpec then
 			for _, part in model:GetChildren() do

@@ -138,4 +138,50 @@ check(not Protocol.Validate(packet), 'fractional wire sequence rejected')
 local extra = stamp(1); extra.unrecognized = 'must not be retained'
 local cleanState = Rules.New(); Rules.Apply(cleanState, { extra }, 'session')
 check(cleanState.segments[extra.key].unrecognized == nil, 'canonical storage strips fields outside visual protocol')
+
+-- 轻量笔刷圆点 (Dot) 与自动画符波纹 (Wave) 协议校验
+local Curve = require('./CurvedSurface')
+local dotSeg = {
+	key = 'session:2:1',
+	gesture = 2,
+	version = 1,
+	part = 'UpperTorso',
+	face = 1,
+	u = 0.5,
+	v = 0.5,
+	glyph = 1,
+	angle = 0,
+	scale = 1,
+	surfaceVersion = Curve.Version,
+	mode = 'Dot',
+	dotX = 0.25,
+	dotY = -0.35,
+	dotRadius = Config.BrushRadius,
+	totemId = Config.RuneTotemDefaultId,
+}
+check(Rules.Validate(dotSeg), 'valid Dot segment passes validation')
+local badDot = table.clone(dotSeg); badDot.dotX = 5
+check(not Rules.Validate(badDot), 'out-of-range dotX rejected')
+badDot = table.clone(dotSeg); badDot.triangle = 1
+check(not Rules.Validate(badDot), 'Dot segment with triangle field rejected')
+
+local waveSeg = {
+	key = 'session:3:1',
+	gesture = 3,
+	version = 1,
+	part = 'UpperTorso',
+	face = 1,
+	u = 0.5,
+	v = 0.5,
+	glyph = 1,
+	angle = 0,
+	scale = 1,
+	surfaceVersion = Curve.Version,
+	mode = 'Wave',
+	waveProgress = 1,
+	totemId = Config.RuneTotemDefaultId,
+}
+check(Rules.Validate(waveSeg), 'valid Wave completion segment passes validation')
+local badWave = table.clone(waveSeg); badWave.waveProgress = 1.5
+check(not Rules.Validate(badWave), 'out-of-range waveProgress rejected')
 print(string.format('PASS: %d rune visual protocol and queue assertions (production modules)', checks))

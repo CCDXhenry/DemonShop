@@ -9,6 +9,7 @@ local AssetWarmup = require(script.Parent.AssetWarmup)
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local GameData = require(ReplicatedStorage.Scripts.Shared.GameData)
 local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
+local RuneTotemConfig = require(ReplicatedStorage.Scripts.Shared.RuneTotemConfig)
 
 local Manager = {}
 
@@ -195,6 +196,9 @@ local function RegisterBusinessAssets(run: Session): ()
 	end
 	preloader:AddUri(Config.WeaponSlashSound, "Sound", { priority = 1 })
 	preloader:AddUri(Config.PotionIcon, "Image", { priority = 2, groups = { "Equipment:Potion" } })
+	for _, totem in RuneTotemConfig.List do
+		preloader:AddUri(totem.maskTextureUri, "Image", { priority = 2, groups = { "Processing" } })
+	end
 
 	-- 6. GameData 武器与搬运工具表资产
 	local shopGroup = { "Shop" }

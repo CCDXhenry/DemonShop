@@ -20,6 +20,7 @@ local Rotation = require(Shared.PaintRotation)
 local BodyPlacementMarkers = require(Shared:WaitForChild("BodyPlacementMarkers"))
 local Surface = require(Shared.PaintSurface)
 local Curve = require(Shared.CurvedSurface)
+local MaskData = require(Shared.RuneTotemMaskData)
 local Net = require(Shared:WaitForChild("ProcessingNet"))
 local Lifecycle = require(Shared:WaitForChild("LifecycleTool"))
 local PaintView = require(script.Parent:WaitForChild("PaintView"))
@@ -108,13 +109,12 @@ export type Client = typeof(setmetatable(
 		pendingCoverage: Types.Request?,
 		paintSamples: {Types.Sample},
 		localCovered: {[string]: boolean}?,
+		localTotemCovered: {[number]: boolean}?,
+		localTotemCoveredCount: number,
 		localProgress: number,
 		localArea: number,
 		localTotalArea: number,
-		localFrontArea: number,
-		localBackArea: number,
-		localFrontTotalArea: number,
-		localBackTotalArea: number,
+		paintTotemId: string?,
 		visualGesture: number,
 		orientation: CFrame,
 		sentOrientation: CFrame,
@@ -134,7 +134,8 @@ export type Client = typeof(setmetatable(
 		ignoreMouseMove: boolean,
 		catchHardwareOrigin: boolean,
 		completeFlash: { id: string, started: number, batch: { string }? }?,
-		flipFlash: { id: string, started: number, batch: { string }? }?,
+		completeRitualEnds: number?,
+		sigilFlash: { started: number, duration: number, entries: { { inst: Instance, prop: string, base: any } } }?,
 		initialized: boolean,
 		closeCameraHideWatch: (() -> ())?,
 		throw: ManualThrow.Controller?,
@@ -213,40 +214,20 @@ local function ActivePaintTarget(): number
 	local flatTarget: number? = (Config :: any).PaintFlatTarget
 	return if Config.PaintRotationEnabled then Config.PaintTarget else (flatTarget or Config.PaintTarget)
 end
-local function SyncLocalProgressFromServer(self: Client, progress: number, flipped: boolean): ()
+local function SyncLocalProgressFromServer(self: Client, progress: number, _flipped: boolean?): ()
 	local clamped = math.clamp(progress, 0, 1)
-	if not Config.PaintRotationEnabled and (self.localFrontTotalArea or 0) > 0 and (self.localBackTotalArea or 0) > 0 then
-		local ratio = ActivePaintTarget()
-		local frontTarget = math.max(self.localFrontTotalArea * ratio, 0.001)
-		local backTarget = math.max(self.localBackTotalArea * ratio, 0.001)
-		local flipAt = math.clamp(Config.PaintAutoFlipProgress, 0.05, 0.95)
-		if clamped >= 1 then
-			self.localProgress = 1
-			self.localFrontArea = math.max(self.localFrontArea or 0, frontTarget)
-			self.localBackArea = math.max(self.localBackArea or 0, backTarget)
-		else
-			if clamped > (self.localProgress or 0) then
-				self.localProgress = clamped
-			end
-			if flipped or clamped >= flipAt then
-				self.localFrontArea = math.max(self.localFrontArea or 0, frontTarget)
-				local backRatio = math.clamp((clamped - flipAt) / (1 - flipAt), 0, 1)
-				self.localBackArea = math.max(self.localBackArea or 0, backRatio * backTarget)
-			else
-				local frontRatio = math.clamp(clamped / flipAt, 0, 1)
-				self.localFrontArea = math.max(self.localFrontArea or 0, frontRatio * frontTarget)
-			end
-		end
-		self.localArea = (self.localFrontArea or 0) + (self.localBackArea or 0)
-		return
-	end
-	local targetArea = math.max((self.localTotalArea or 0) * ActivePaintTarget(), 0.001)
 	if clamped >= 1 then
 		self.localProgress = 1
-		self.localArea = math.max(self.localArea or 0, targetArea)
 	elseif clamped > (self.localProgress or 0) then
 		self.localProgress = clamped
-		self.localArea = math.max(self.localArea or 0, clamped * targetArea)
+	end
+	if (self.localTotalArea or 0) > 0 then
+		local targetArea = math.max(self.localTotalArea * ActivePaintTarget(), 0.001)
+		if clamped >= 1 then
+			self.localArea = math.max(self.localArea or 0, targetArea)
+		elseif clamped > 0 then
+			self.localArea = math.max(self.localArea or 0, clamped * targetArea)
+		end
 	end
 end
 function Client.new(): Client
@@ -294,13 +275,12 @@ function Client.new(): Client
 			rotationAnchor = nil,
 			paintSamples = {},
 			localCovered = {},
+			localTotemCovered = {},
+			localTotemCoveredCount = 0,
 			localProgress = 0,
 			localArea = 0,
 			localTotalArea = 0,
-			localFrontArea = 0,
-			localBackArea = 0,
-			localFrontTotalArea = 0,
-			localBackTotalArea = 0,
+			paintTotemId = nil,
 			visualGesture = 0,
 			orientation = CFrame.identity,
 			sentOrientation = CFrame.identity,
@@ -320,7 +300,8 @@ function Client.new(): Client
 			ignoreMouseMove = false,
 			catchHardwareOrigin = false,
 			completeFlash = nil,
-			flipFlash = nil,
+			completeRitualEnds = nil,
+			sigilFlash = nil,
 			closeCameraHideWatch = nil,
 			initialized = false,
 			throw = nil,
@@ -478,49 +459,94 @@ end
 
 local function FlashCompletion(self: Client, id: string, batch: { string }?): ()
 	if Config.RuneCompleteFlashSeconds <= 0 then return end
-	self.flipFlash = nil
 	self.completeFlash = { id = id, batch = batch, started = os.clock() }
 	SetBatchFlash(self.view, id, batch, 1)
 end
 
-function Client.TriggerAutoFlip(self: Client, animate: boolean): ()
-	if Config.PaintRotationEnabled or self.paintFlipped then
+local function RestoreTableSigilFlash(self: Client): ()
+	local flash = self.sigilFlash
+	if not flash then
 		return
 	end
-	self.paintFlipped = true
-	self.orientation = Rotation.FlipOrientation
-	self.brushFrame = nil
-	self.visualGesture += 1
-	self.localProgress = math.max(self.localProgress or 0, Config.PaintAutoFlipProgress)
-	if (self.localFrontTotalArea or 0) > 0 then
-		self.localFrontArea = math.max(self.localFrontArea or 0, self.localFrontTotalArea * ActivePaintTarget())
-		self.localArea = self.localFrontArea + (self.localBackArea or 0)
+	for _, entry in flash.entries do
+		pcall(function()
+			(entry.inst :: any)[entry.prop] = entry.base
+		end)
 	end
-	self.presentation:SetFlipped(true, animate)
-	if animate then
-		self:Text("NoticeText", { textId = "PaintFlipped" })
-		self.messageEnds = os.clock() + 2.2
-		if self.paintId and Config.PaintFlipFlashSeconds > 0 then
-			self.flipFlash = { id = self.paintId, batch = self.paintBatch, started = os.clock() }
+	self.sigilFlash = nil
+end
+
+local function StartTableSigilFlash(self: Client): ()
+	RestoreTableSigilFlash(self)
+	local tbl: Instance? = tableModel
+	if not tbl then
+		return
+	end
+	local entries: { { inst: Instance, prop: string, base: any } } = {}
+	local lightPart = tbl:FindFirstChild("WorkAreaLight")
+	if lightPart then
+		for _, desc in lightPart:GetDescendants() do
+			if desc:IsA("PointLight") then
+				local base = desc.Brightness
+				table.insert(entries, { inst = desc :: Instance, prop = "Brightness", base = base })
+				desc.Brightness = math.max(base * 2.8, base + 1.8)
+			end
 		end
-		if Sound then
-			Sound.Play("PaintFlip")
+	end
+	local visualFolder = tbl:FindFirstChild("Visual")
+	if visualFolder then
+		for _, desc in visualFolder:GetDescendants() do
+			if desc:IsA("BasePart") and desc.Material == Enum.Material.Neon then
+				local base = desc.Color
+				table.insert(entries, { inst = desc :: Instance, prop = "Color", base = base })
+				desc.Color = base:Lerp(Config.RuneCoreColor, 0.75)
+			end
 		end
+	end
+	if #entries > 0 then
+		self.sigilFlash = {
+			started = os.clock(),
+			duration = math.max(Config.RuneCompleteSigilSeconds, 0.1),
+			entries = entries,
+		}
 	end
 end
+
+local function TriggerCompletionRitual(self: Client, id: string, batch: { string }?, isOperator: boolean): ()
+	local viewAny = self.view :: any
+	if viewAny.ActivateAll then
+		viewAny:ActivateAll(id, true)
+		for _, follower in ipairs(batch or {}) do
+			viewAny:ActivateAll(follower, true)
+		end
+	end
+	if viewAny.PlayCompleteBurst then
+		local model = if self.bodies then self.bodies:GetPaintModel(id) else nil
+		viewAny:PlayCompleteBurst(id, model)
+	end
+	FlashCompletion(self, id, batch)
+	StartTableSigilFlash(self)
+	if Sound and Sound.Play then
+		Sound.Play("PaintComplete")
+	end
+	if isOperator then
+		local presAny = self.presentation :: any
+		if presAny.StartTremor then
+			presAny:StartTremor(Config.RuneCompleteTremorSeconds, Config.RuneCompleteTremorAmplitude)
+		end
+		self.completeRitualEnds = os.clock() + Config.RuneCompleteTremorSeconds
+	end
+end
+
 function Client.ExitView(self: Client, altarIntakeEnds: number?): ()
 	local id = self.paintId
 	if not id then
 		return
 	end
 	self.paintId, self.paintBatch = nil, nil
+	self.paintTotemId = nil
+	self.completeRitualEnds = nil
 	self.paintFlipped = false
-	if self.flipFlash then
-		if not self.completeFlash or self.completeFlash.id ~= self.flipFlash.id then
-			SetBatchFlash(self.view, self.flipFlash.id, self.flipFlash.batch, nil)
-		end
-		self.flipFlash = nil
-	end
 	self.visualUpload:Clear()
 	self.visualClosing = false
 	self.session = nil
@@ -531,8 +557,9 @@ function Client.ExitView(self: Client, altarIntakeEnds: number?): ()
 	self.ignoreMouseMove, self.catchHardwareOrigin = false, false
 	table.clear(self.paintSamples)
 	if self.localCovered then table.clear(self.localCovered) end
+	if self.localTotemCovered then table.clear(self.localTotemCovered) end
+	self.localTotemCoveredCount = 0
 	self.localProgress, self.localArea, self.localTotalArea = 0, 0, 0
-	self.localFrontArea, self.localBackArea, self.localFrontTotalArea, self.localBackTotalArea = 0, 0, 0, 0
 	self.pendingCoverage = nil
 	self.touch = nil
 	self.rotationAnchor = nil
@@ -564,7 +591,7 @@ function Client.ExitView(self: Client, altarIntakeEnds: number?): ()
 	self.touchGuiEnabled = nil
 	self.ui:SetPainting(false)
 end
-function Client.EnterView(self: Client, id: string, session: string, frames: Types.BodyPose?, initialFlipped: boolean?, batch: { string }?): ()
+function Client.EnterView(self: Client, id: string, session: string, frames: Types.BodyPose?, _initialFlipped: boolean?, batch: { string }?, totemId: string?): ()
 	ClientPreloadManager.Promote("Processing")
 	if self.paintId then
 		self:ExitView()
@@ -574,39 +601,41 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 		return
 	end
 	self:CancelHitFeedback()
+	local item = self.items[id]
 	self.paintId, self.session, self.paintBatch = id, session, batch
+	self.paintTotemId = totemId or (if item then item.totemId else nil) or Config.RuneTotemDefaultId
+	self.completeRitualEnds = nil
 	self.visualUpload:Begin(session)
 	self.visualClosing = false
 	self.paintSequence = 0
 	self.lastPaint = os.clock()
 	self.ignoreMouseMove, self.catchHardwareOrigin = false, false
 	if self.localCovered then table.clear(self.localCovered) else self.localCovered = {} end
-	local item = self.items[id]
+	if self.localTotemCovered then table.clear(self.localTotemCovered) else self.localTotemCovered = {} end
+	self.localTotemCoveredCount = 0
 	local initialProgress = if item then math.clamp(item.progress, 0, 1) else 0
 	local paintModel = self.bodies:GetPaintModel(id)
 	local totalArea = 0
-	local frontTotal, backTotal = 0, 0
-	if paintModel and typeof(paintModel) == "Instance" then
+	if paintModel and typeof(paintModel) == "Instance" and paintModel:GetAttribute("SurfaceVersion") ~= Curve.Version then
 		totalArea = Surface.Total(paintModel)
-		if paintModel:GetAttribute("SurfaceVersion") == Curve.Version then
-			totalArea = math.max(0.001, totalArea - Curve.ExcludeInterior(paintModel, self.localCovered :: { [string]: boolean }))
-		end
-		frontTotal, backTotal = Surface.FlatSideTotals(paintModel, self.localCovered :: { [string]: boolean })
 	end
 	self.localTotalArea = totalArea
-	self.localFrontTotalArea, self.localBackTotalArea = frontTotal, backTotal
-	self.localFrontArea, self.localBackArea = 0, 0
 	self.localProgress = 0
 	self.localArea = 0
-	local flipped = not Config.PaintRotationEnabled and (initialFlipped == true or (item ~= nil and item.paintFlipped == true))
-	SyncLocalProgressFromServer(self, initialProgress, flipped)
-	if self.view and self.view.Warmup then
-		self.view:Warmup(id)
+	SyncLocalProgressFromServer(self, initialProgress, false)
+	local viewAny = self.view :: any
+	if viewAny.SetTotem then
+		viewAny:SetTotem(id, self.paintTotemId)
 	end
-	local initialOrientation = if Config.PaintRotationEnabled then CFrame.identity else Rotation.FlatOrientation(flipped)
-	self.paintFlipped = flipped
-	self.orientation, self.sentOrientation = initialOrientation, initialOrientation
-	self.presentation:SetFlipped(flipped, false)
+	if viewAny.SetAlwaysVisible then
+		viewAny:SetAlwaysVisible(id, true)
+	end
+	if viewAny.Warmup then
+		viewAny:Warmup(id)
+	end
+	self.paintFlipped = false
+	self.orientation, self.sentOrientation = CFrame.identity, CFrame.identity
+	self.presentation:SetFlipped(false, false)
 	if UserInputService.MouseEnabled then
 		local inset = GuiService:GetGuiInset()
 		self.pointer = UserInputService:GetMouseLocation() - inset
@@ -983,21 +1012,28 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			end
 		end
 		self.bodies:UpdateState(nextItems,snapshot.bodyPose)
-		if snapshot.tableId and #addedFollowers > 0 then
-			self.view:Mirror(snapshot.tableId, addedFollowers)
+		do
+			local viewAny = self.view :: any
+			for id, current in nextItems do
+				if current.totemId and viewAny.SetTotem then
+					viewAny:SetTotem(id, current.totemId)
+				end
+				if (current.location == "Table" or current.location == "AutoRune") and viewAny.SetAlwaysVisible then
+					viewAny:SetAlwaysVisible(id, true)
+				end
+				if (current.stage == "Painted" or (current.progress or 0) >= 1) and viewAny.ActivateAll then
+					viewAny:ActivateAll(id, false)
+				end
+			end
 		end
 		if snapshot.painter ~= player.UserId then
 			if Config.PaintRotationEnabled then
 				self.presentation.targetOrientation = snapshot.paintOrientation or CFrame.identity
 			else
-				local tableItem = if snapshot.tableId then nextItems[snapshot.tableId] else nil
-				local wantFlipped = snapshot.paintFlipped == true
-					or (tableItem ~= nil and tableItem.paintFlipped == true)
-					or (snapshot.paintOrientation ~= nil and Rotation.IsFlipped(snapshot.paintOrientation))
-				self.presentation:SetFlipped(wantFlipped, false)
+				self.presentation:SetFlipped(false, false)
 			end
 		elseif not Config.PaintRotationEnabled and self.paintId ~= nil and self.paintId == snapshot.tableId then
-			self.presentation:SetFlipped(self.paintFlipped, false)
+			self.presentation:SetFlipped(false, false)
 		end
 		for _,item in nextItems do
 			if item.kind ~= "Body" and item.model then self.view:Bind(item.id,item.model) end
@@ -1110,19 +1146,20 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		local isCurrentTable = snapshot and notice.id == snapshot.tableId and notice.session == snapshot.session
 		if not isOperator and not isCurrentTable then return end
 		local item = self.items[notice.id]
+		if notice.totemId then
+			local viewAny = self.view :: any
+			if viewAny.SetTotem then
+				viewAny:SetTotem(notice.id, notice.totemId)
+			end
+		end
 		if item then
 			local before = item.progress
 			item.progress = notice.progress or before
 			if not isOperator and before < 1 and item.progress >= 1 then
-				FlashCompletion(self, notice.id, SnapshotBatch(self.items))
+				TriggerCompletionRitual(self, notice.id, SnapshotBatch(self.items), false)
 			end
 			if isOperator then
-				local flippedNow = self.paintFlipped or notice.flipped == true
-				SyncLocalProgressFromServer(self, item.progress, flippedNow)
-				if not Config.PaintRotationEnabled and not self.paintFlipped
-					and (notice.flipped == true or item.progress >= Config.PaintAutoFlipProgress) then
-					self:TriggerAutoFlip(true)
-				end
+				SyncLocalProgressFromServer(self, item.progress, false)
 			end
 		end
 		if isOperator and self.pendingCoverage and notice.sequence == self.pendingCoverage.sequence then self.pendingCoverage=nil end
@@ -1130,8 +1167,7 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			if Config.PaintRotationEnabled then
 				self.presentation.targetOrientation = notice.orientation or CFrame.identity
 			else
-				local wantFlipped = notice.flipped == true or (notice.orientation ~= nil and Rotation.IsFlipped(notice.orientation))
-				self.presentation:SetFlipped(wantFlipped, wantFlipped and not self.presentation.flipped)
+				self.presentation:SetFlipped(false, false)
 			end
 			if Config.PaintPhysicsEnabled and notice.bodyPose then
 				self.presentation.targetBodyPose = notice.bodyPose
@@ -1167,14 +1203,15 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		self:Notice(if notice.textId or notice.text then notice else {kind = "Message", textId = "PaintSyncFailed"})
 		self.messageEnds=os.clock()+10
 	elseif notice.kind == "FinishPaint" and notice.session == self.session then
-		if self.paintId then FlashCompletion(self, self.paintId, self.paintBatch) end
+		if self.paintId then
+			TriggerCompletionRitual(self, self.paintId, self.paintBatch, true)
+		end
 		self.pendingCoverage=nil
 		table.clear(self.paintSamples)
 		self.sentOrientation=self.orientation
 		self:RequestPaintEnd()
 	elseif notice.kind == "BeginPaint" and notice.id and notice.session then
-		local initialFlipped = notice.flipped == true or (notice.orientation ~= nil and Rotation.IsFlipped(notice.orientation))
-		self:EnterView(notice.id, notice.session, notice.bodyPose, initialFlipped, notice.paintBatch)
+		self:EnterView(notice.id, notice.session, notice.bodyPose, false, notice.paintBatch, notice.totemId)
 	elseif notice.kind == "EndPaint" and notice.session == self.session then
 		local id = notice.id or self.paintId
 		if id and (notice.altarToss or notice.started) then
@@ -1339,6 +1376,51 @@ local function FilterNewCoverageSamples(
 	if typeof(model) ~= "Instance" then
 		return samples, 0
 	end
+	if model:GetAttribute("SurfaceVersion") == Curve.Version then
+		local totemCovered: { [number]: boolean } = self.localTotemCovered or {}
+		self.localTotemCovered = totemCovered
+		local mask = MaskData.Get(self.paintTotemId)
+		local brushRadius = Config.BrushRadius
+		local maxGap = brushRadius * 4.5
+		local prevX: number? = nil
+		local prevY: number? = nil
+		local filtered: { Types.Sample } = {}
+		local totalAdded = 0
+		for _, sample in samples do
+			if sample.breakBefore then
+				prevX, prevY = nil, nil
+			end
+			local part = model:FindFirstChild(sample.part)
+			if not part or not part:IsA("BasePart") or not Surface.IsBody(part) or not Curve.Valid(part, sample) then
+				prevX, prevY = nil, nil
+				continue
+			end
+			local tri = Curve.Geometry(part).triangles[sample.triangle :: number]
+			if not tri or not tri.allowed then
+				prevX, prevY = nil, nil
+				continue
+			end
+			local restPoint = Curve.ToModelRest(sample.part, Curve.Point(part, sample))
+			local rx, ry = restPoint.X, restPoint.Y
+			local added: number
+			if prevX and prevY then
+				local dx, dy = rx - prevX, ry - prevY
+				if dx * dx + dy * dy <= maxGap * maxGap then
+					added = MaskData.StampSegment(mask, prevX, prevY, rx, ry, brushRadius, totemCovered)
+				else
+					added = MaskData.StampCircle(mask, rx, ry, brushRadius, totemCovered)
+				end
+			else
+				added = MaskData.StampCircle(mask, rx, ry, brushRadius, totemCovered)
+			end
+			if added > 0 then
+				totalAdded += added
+				table.insert(filtered, sample)
+			end
+			prevX, prevY = rx, ry
+		end
+		return filtered, totalAdded
+	end
 	local covered: { [string]: boolean } = self.localCovered or {}
 	self.localCovered = covered
 	local filtered: { Types.Sample } = {}
@@ -1469,55 +1551,70 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 	local samples, frame = PaintBrush.SamplePath(previous, pointer, display.orientation, geometry.radius, resolver, camera.ViewportSize, rotationAxis)
 	self.brushFrame = frame
 	if #samples > 0 then
-		local flatSide: number? = if Config.PaintRotationEnabled then nil else Curve.FlatSide(model, self.paintFlipped)
-		self.view:DrawLocal(id,session,self.visualGesture,samples,flatSide)
+		local flatSide: number? = if Config.PaintRotationEnabled then nil else Curve.FlatSide(model, false)
+		local newlyCore: number = (self.view :: any):DrawLocal(id, session, self.visualGesture, samples, flatSide) or 0
 		local cameraFrame = camera.CFrame
 		local cameraOrigin: Vector3? = if typeof(cameraFrame) == "CFrame" then cameraFrame.Position else nil
-		local queued, addedArea = FilterNewCoverageSamples(self, model, samples, basePose, geometry, display.orientation, cameraOrigin, flatSide)
-		if addedArea > 0 then
-			if (self.localTotalArea or 0) <= 0 and typeof(model) == "Instance" then
-				local total = Surface.Total(model)
-				if model:GetAttribute("SurfaceVersion") == Curve.Version then
-					total = math.max(0.001, total - Curve.ExcludeInterior(model, self.localCovered :: { [string]: boolean }))
-				end
-				self.localTotalArea = total
-				local frontTotal, backTotal = Surface.FlatSideTotals(model, self.localCovered :: { [string]: boolean })
-				self.localFrontTotalArea, self.localBackTotalArea = frontTotal, backTotal
-				local item = self.items[id]
-				local baseProgress = if item then math.clamp(item.progress, 0, 1) else 0
-				SyncLocalProgressFromServer(self, baseProgress, self.paintFlipped)
-			end
-			if not Config.PaintRotationEnabled and (self.localFrontTotalArea or 0) > 0 and (self.localBackTotalArea or 0) > 0 then
-				if self.paintFlipped then
-					self.localBackArea = (self.localBackArea or 0) + addedArea
-				else
-					self.localFrontArea = (self.localFrontArea or 0) + addedArea
-				end
-				self.localArea = (self.localFrontArea or 0) + (self.localBackArea or 0)
+		local isCurved = typeof(model) == "Instance" and model:GetAttribute("SurfaceVersion") == Curve.Version
+		local queued, addedValue = FilterNewCoverageSamples(self, model, samples, basePose, geometry, display.orientation, cameraOrigin, flatSide)
+		if isCurved then
+			if addedValue > 0 then
+				self.localTotemCoveredCount = (self.localTotemCoveredCount or 0) + addedValue
+				local mask = MaskData.Get(self.paintTotemId)
 				local predicted = math.min(
-					Surface.FlatProgress(self.localFrontArea or 0, self.localBackArea or 0, self.localFrontTotalArea, self.localBackTotalArea, self.paintFlipped),
+					MaskData.ComputeProgress(
+						self.localTotemCoveredCount,
+						mask.totalCells,
+						Config.RuneCompleteThreshold,
+						mask,
+						self.localTotemCovered,
+						Config.RunePartMinCoverage
+					),
 					0.99
 				)
 				self.localProgress = math.max(self.localProgress or 0, predicted)
-			elseif (self.localTotalArea or 0) > 0 then
-				self.localArea = (self.localArea or 0) + addedArea
-				local targetArea = math.max(self.localTotalArea * ActivePaintTarget(), 0.001)
-				local predicted = math.min(self.localArea / targetArea, 0.99)
-				self.localProgress = math.max(self.localProgress or 0, predicted)
 			end
-		end
-		for _, sample in queued do
-			if not Config.PaintRotationEnabled and not sample.orientation then
-				sample.orientation = display.orientation
+			for _, sample in queued do
+				if not Config.PaintRotationEnabled and not sample.orientation then
+					sample.orientation = display.orientation
+				end
+				table.insert(self.paintSamples, sample)
 			end
-			table.insert(self.paintSamples,sample)
-		end
-		if not Config.PaintRotationEnabled and not self.paintFlipped and (self.localProgress or 0) >= Config.PaintAutoFlipProgress then
-			self:TriggerAutoFlip(true)
-		end
-		if now - self.lastPaintSound >= 0.12 then
-			self.lastPaintSound = now
-			Sound.Play("PaintStroke")
+			if newlyCore > 0 then
+				local uiAny = self.ui :: any
+				if uiAny and uiAny.TriggerBrushGlow then
+					uiAny:TriggerBrushGlow()
+				end
+				if now - self.lastPaintSound >= 0.12 then
+					self.lastPaintSound = now
+					Sound.Play("PaintStroke")
+				end
+			end
+		else
+			if addedValue > 0 then
+				if (self.localTotalArea or 0) <= 0 and typeof(model) == "Instance" then
+					self.localTotalArea = Surface.Total(model)
+					local item = self.items[id]
+					local baseProgress = if item then math.clamp(item.progress, 0, 1) else 0
+					SyncLocalProgressFromServer(self, baseProgress, false)
+				end
+				if (self.localTotalArea or 0) > 0 then
+					self.localArea = (self.localArea or 0) + addedValue
+					local targetArea = math.max(self.localTotalArea * ActivePaintTarget(), 0.001)
+					local predicted = math.min(self.localArea / targetArea, 0.99)
+					self.localProgress = math.max(self.localProgress or 0, predicted)
+				end
+			end
+			for _, sample in queued do
+				if not Config.PaintRotationEnabled and not sample.orientation then
+					sample.orientation = display.orientation
+				end
+				table.insert(self.paintSamples, sample)
+			end
+			if now - self.lastPaintSound >= 0.12 then
+				self.lastPaintSound = now
+				Sound.Play("PaintStroke")
+			end
 		end
 	end
 	return frame.tip
@@ -1560,7 +1657,7 @@ end
 
 function Client.StepPaintRotation(self: Client, dt: number): ()
 	if not Config.PaintRotationEnabled then
-		self.orientation = Rotation.FlatOrientation(self.paintFlipped)
+		self.orientation = CFrame.identity
 		self.angularSpeed = 0
 		return
 	end
@@ -1631,23 +1728,25 @@ function Client.Update(self: Client, dt: number): ()
 			end
 		end
 	end
-	local flipFlash = self.flipFlash
-	if flipFlash then
-		if completeFlash and completeFlash.id == flipFlash.id then
-			self.flipFlash = nil
+	local sigilFlash = self.sigilFlash
+	if sigilFlash then
+		local elapsed = now - sigilFlash.started
+		if elapsed >= sigilFlash.duration then
+			for _, entry in sigilFlash.entries do
+				pcall(function()
+					(entry.inst :: any)[entry.prop] = entry.base
+				end)
+			end
+			self.sigilFlash = nil
 		else
-			local elapsed = now - flipFlash.started
-			local duration = math.max(Config.PaintFlipFlashSeconds, 0.05)
-			if elapsed >= duration then
-				if self.view and self.view.ClearSacrifice then
-					SetBatchFlash(self.view, flipFlash.id, flipFlash.batch, nil)
-				end
-				self.flipFlash = nil
-			else
-				local hold = duration * 0.25
-				local weight = if elapsed <= hold then 1 else math.clamp(1 - (elapsed - hold) / (duration - hold), 0, 1)
-				if self.view and self.view.SetSacrifice then
-					SetBatchFlash(self.view, flipFlash.id, flipFlash.batch, weight * Config.PaintFlipFlashBrightness)
+			local fade = 1 - elapsed / sigilFlash.duration
+			for _, entry in sigilFlash.entries do
+				if entry.prop == "Brightness" then
+					local base = entry.base :: number
+					(entry.inst :: PointLight).Brightness = base + (math.max(base * 2.8, base + 1.8) - base) * fade
+				elseif entry.prop == "Color" then
+					local base = entry.base :: Color3
+					(entry.inst :: BasePart).Color = base:Lerp(Config.RuneCoreColor, 0.75 * fade)
 				end
 			end
 		end
@@ -1660,7 +1759,8 @@ function Client.Update(self: Client, dt: number): ()
 			for _, segment in dirty do table.insert(segments, segment) end
 			for _, id in followers do self.view:Apply(id, segments) end
 		end
-		self.visualUpload:Update(dirty,now,workspace:GetServerTimeNow(),self.visualClosing or not self.drawing,self.presentation:CapturePose(),not self.finishPaint and self.view:IsReady(self.paintId))
+		local ritualDone = self.completeRitualEnds == nil or now >= (self.completeRitualEnds :: number)
+		self.visualUpload:Update(dirty,now,workspace:GetServerTimeNow(),self.visualClosing or not self.drawing,self.presentation:CapturePose(),not self.finishPaint and ritualDone and self.view:IsReady(self.paintId))
 		if self.view.budgetReached then
 			self:Text("NoticeText", {textId = "PaintSegmentLimit"})
 			self.messageEnds=now+3
@@ -2207,10 +2307,7 @@ function Client.Destroy(self: Client): ()
 		SetBatchFlash(self.view, self.completeFlash.id, self.completeFlash.batch, nil)
 		self.completeFlash = nil
 	end
-	if self.flipFlash then
-		SetBatchFlash(self.view, self.flipFlash.id, self.flipFlash.batch, nil)
-		self.flipFlash = nil
-	end
+	RestoreTableSigilFlash(self)
 	self.paintCamera:Destroy()
 	self.ui:UnbindActions()
 	self.padTexts:Destroy()
