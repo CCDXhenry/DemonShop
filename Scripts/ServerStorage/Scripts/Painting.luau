@@ -21,6 +21,7 @@ export type Session = {
 	visualSequence: number?, visualWindow: number?, visualPackets: number?, finishing: boolean?,
 	coverageWindow: number?, coveragePackets: number?,
 	readyAt: number?, releaseAt: number?,
+	lastBrushBroadcast: number?,
 }
 export type Result = { stroke: Types.Stroke?, complete: boolean }
 local CoveragePacketsPerSecond = 30

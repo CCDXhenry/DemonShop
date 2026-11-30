@@ -34,6 +34,7 @@ local Physics = require(Shared.PhysicsConfig)
 local FixedCamera = require(Shared:WaitForChild("FixedCamera"))
 local PaintCamera = require(script.Parent.PaintCamera)
 local PaintBrush = require(script.Parent.PaintBrushContact)
+local PaintBrush3DView = require(script.Parent.PaintBrush3DView)
 local VisualUpload = require(script.Parent.VisualUpload)
 local WorldInteractionManager = require(script.Parent.WorldInteractionManager)
 local ManualThrow = require(script.Parent.ManualThrowController)
@@ -133,6 +134,12 @@ export type Client = typeof(setmetatable(
 		throw: ManualThrow.Controller?,
 		touchJump: TouchJumpController.Controller?,
 		gun: ClientGunController.Controller?,
+		brush3D: PaintBrush3DView.Controller?,
+		remoteBrush3D: PaintBrush3DView.Controller?,
+		brushNetSentAt: number,
+		brushNetVisible: boolean,
+		brushNetPressed: boolean,
+		pendingBrushGlow: boolean,
 	},
 	Client
 ))
@@ -288,6 +295,12 @@ function Client.new(): Client
 			messageEnds = 0,
 			touchGuiEnabled = nil,
 			hiddenPlayerParts = {},
+			brush3D = PaintBrush3DView.new("LocalPaintBrush3D"),
+			remoteBrush3D = PaintBrush3DView.new("RemotePaintBrush3D"),
+			brushNetSentAt = 0,
+			brushNetVisible = false,
+			brushNetPressed = false,
+			pendingBrushGlow = false,
 			hidePlayersScope = nil,
 			ignoreMouseMove = false,
 			catchHardwareOrigin = false,
@@ -545,11 +558,80 @@ local function FollowAltarBatch(self: Client, id: string, altarIntakeEnds: numbe
 	end)
 end
 
+local function FlushLocalBrushHide(self: Client): ()
+	if self.brush3D then
+		self.brush3D:Hide()
+	end
+	if self.brushNetVisible and self.session then
+		Net.FireRequest({
+			action = "PaintBrush",
+			session = self.session,
+			brushVisible = false,
+		})
+	end
+	self.brushNetVisible = false
+	self.brushNetPressed = false
+	self.pendingBrushGlow = false
+end
+
+local function ResolveBrushAttachment(self: Client, pointer: Vector2): (Vector3?, Vector3?)
+	local id = self.paintId
+	local camera = workspace.CurrentCamera
+	local display = self.presentation
+	local model, geometry = display.model, display.geometry
+	if not id or not camera or not model or not geometry or self.bodies:GetPaintModel(id) ~= model then
+		return nil, nil
+	end
+
+	local basePose = TablePose()
+	local resolver = PaintBrush.Resolver(model, camera, basePose, geometry, display.orientation)
+	local tipWorld: Vector3? = nil
+	local frame = self.brushFrame
+	if frame and frame.orientation == display.orientation and (frame.pointer - pointer).Magnitude < 1e-3 and frame.contact and frame.contact.worldPoint then
+		tipWorld = frame.contact.worldPoint
+	else
+		local contact = resolver.cast(display.orientation, pointer)
+		if contact and contact.worldPoint then
+			tipWorld = contact.worldPoint
+		elseif resolver.ellipsoidPoint then
+			local _, clampedWorld = resolver.ellipsoidPoint(display.orientation, pointer)
+			tipWorld = clampedWorld
+		end
+	end
+	if not tipWorld then
+		return nil, nil
+	end
+
+	local camPos = camera.CFrame.Position
+	local toCamRaw = camPos - tipWorld
+	local toCam = if toCamRaw.Magnitude > 1e-4 then toCamRaw.Unit else Vector3.yAxis
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Include
+	rayParams.FilterDescendantsInstances = { model }
+	local hit = workspace:Raycast(tipWorld + toCam * 0.45, -toCam * 0.9, rayParams)
+	local normal: Vector3
+	if hit and hit.Normal.Magnitude > 1e-4 then
+		normal = hit.Normal.Unit
+	else
+		local pivot = resolver.pivotWorld or model:GetPivot().Position
+		local outward = tipWorld - pivot
+		normal = if outward.Magnitude > 1e-4 then outward.Unit else toCam
+	end
+	local camDot = normal:Dot(toCam)
+	if camDot < 0.2 then
+		normal = (normal + toCam * (0.25 - camDot))
+		normal = if normal.Magnitude > 1e-4 then normal.Unit else toCam
+	end
+	return tipWorld, normal
+end
+
 function Client.ExitView(self: Client, altarIntakeEnds: number?): ()
 	local id = self.paintId
 	if not id then
 		return
 	end
+	FlushLocalBrushHide(self)
 	self.paintId, self.paintBatch = nil, nil
 	self.paintReadyAt = nil
 	self.paintTotemId = nil
@@ -908,6 +990,24 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			local body = nextItems[self.paintId]
 			self:ExitView(if body and body.altarToss then body.altarToss.landEnds else nil)
 		end
+		if snapshot.painter == nil or snapshot.painter == player.UserId then
+			if self.remoteBrush3D then
+				self.remoteBrush3D:Hide()
+			end
+		end
+	elseif notice.kind == "PaintBrush" then
+		if notice.actor == player.UserId then
+			return
+		end
+		if self.remoteBrush3D then
+			self.remoteBrush3D:SetRemoteState(
+				notice.brushTip,
+				notice.brushNormal,
+				notice.brushPressed == true,
+				notice.brushVisible == true,
+				notice.brushGlow == true
+			)
+		end
 	elseif notice.kind == "SyncComplete" then
 		self.synced = true
 	elseif notice.kind == "PaintPose" and notice.id then
@@ -1016,6 +1116,7 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 end
 function Client.RequestPaintEnd(self: Client): ()
 	if not self.paintId or self.visualClosing then return end
+	FlushLocalBrushHide(self)
 	self.visualClosing=true
 	self.visualUpload.closing=true
 	-- 退出按钮只触发收尾，待发覆盖点已记录各自的落笔姿态。
@@ -1333,6 +1434,10 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 				if uiAny and uiAny.TriggerBrushGlow then
 					uiAny:TriggerBrushGlow()
 				end
+				if self.brush3D then
+					self.brush3D:TriggerGlow()
+					self.pendingBrushGlow = true
+				end
 				if now - self.lastPaintSound >= 0.12 then
 					self.lastPaintSound = now
 					Sound.Play("PaintStroke")
@@ -1452,11 +1557,58 @@ function Client.Update(self: Client, dt: number): ()
 		if item and item.model then self.ui:SetProgress(math.max(item.progress, self.localProgress or 0)) end
 		local point = self:Paint(now)
 		self.ui:UpdatePointer(point, self.drawing and not self.presentation:IsFlipping())
+		local pointerFor3D = point or self.pointer
+		local camera = workspace.CurrentCamera
+		local readyToShow = self.paintCamera.ready
+			and not self.presentation:IsFlipping()
+			and not self.visualClosing
+			and (not self.paintReadyAt or workspace:GetServerTimeNow() >= self.paintReadyAt)
+		if self.brush3D and pointerFor3D and camera and readyToShow then
+			local tipWorld, surfaceNormal = ResolveBrushAttachment(self, pointerFor3D)
+			local pressed = self.drawing and not self.presentation:IsFlipping()
+			local camFrame = camera.CFrame
+			self.brush3D:SetLocalState(tipWorld, surfaceNormal, pressed, tipWorld ~= nil, camFrame.RightVector, camFrame.UpVector)
+			if tipWorld and self.session then
+				local stateChanged = not self.brushNetVisible or self.brushNetPressed ~= pressed or self.pendingBrushGlow
+				if stateChanged or now - self.brushNetSentAt >= 0.048 then
+					Net.FireRequest({
+						action = "PaintBrush",
+						session = self.session,
+						brushTip = tipWorld,
+						brushNormal = surfaceNormal,
+						brushPressed = pressed,
+						brushVisible = true,
+						brushGlow = if self.pendingBrushGlow then true else nil,
+					})
+					self.brushNetSentAt = now
+					self.brushNetVisible = true
+					self.brushNetPressed = pressed
+					self.pendingBrushGlow = false
+				end
+			else
+				FlushLocalBrushHide(self)
+			end
+		else
+			FlushLocalBrushHide(self)
+		end
 		self.ignoreMouseMove = false
 		if self.catchHardwareOrigin and not self.drawing and self.hardwareOrigin then
 			self.catchHardwareOrigin = false
 			self.hardwareOrigin = HardwareNow(self.hardwareOrigin)
 		end
+	else
+		if self.brush3D then
+			self.brush3D:Hide()
+		end
+		self.brushNetVisible = false
+		self.brushNetPressed = false
+		self.pendingBrushGlow = false
+	end
+	if self.brush3D then
+		self.brush3D:Step(dt)
+	end
+	if self.remoteBrush3D then
+		self.remoteBrush3D:Step(dt)
 	end
 	-- 姿态和当前帧采样完成后再绘制，每帧统一消耗一次栅格化预算。
 	self.view:Update(self.paintId)
@@ -2173,6 +2325,12 @@ function Client.Destroy(self: Client): ()
 		self.altarLoopSound = nil
 	end
 	self.altarFx:Destroy()
+	if self.brush3D then
+		self.brush3D:Destroy()
+	end
+	if self.remoteBrush3D then
+		self.remoteBrush3D:Destroy()
+	end
 	self.ignoreMouseMove, self.catchHardwareOrigin = false, false
 	self.bodies:Destroy()
 	self.view:Destroy()

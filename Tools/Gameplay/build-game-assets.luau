@@ -419,7 +419,7 @@ local function touchControls()
   uiScale.Scale = 1
   uiScale.Parent = btn
   round(btn, UDim.new(0.5, 0))
-  for _, name in {"ActionText", "IconGroup", "SelectedImage"} do
+  for _, name in {"ActionText", "IconGroup", "IconImage", "SelectedImage"} do
    local child = btn:FindFirstChild(name)
    if child then child:Destroy() end
   end
@@ -427,50 +427,31 @@ local function touchControls()
  end
 
  local pale = Color3.fromRGB(242, 244, 250)
- local function iconGroup(btn: ImageButton, rotation: number): Frame
-  local group = Instance.new("Frame")
-  group.Name = "IconGroup"
-  group.AnchorPoint = Vector2.new(0.5, 0.5)
-  group.Position = UDim2.fromScale(0.5, 0.5)
-  group.Size = UDim2.fromScale(0.64, 0.64)
-  group.Rotation = rotation
-  group.BackgroundTransparency = 1
-  group.ZIndex = 11
-  group.Parent = btn
-  return group
- end
-
- local function iconPart(group: Frame, name: string, x: number, y: number, width: number, height: number, rotation: number)
-  local part = Instance.new("Frame")
-  part.Name = name
-  part.AnchorPoint = Vector2.new(0.5, 0.5)
-  part.Position = UDim2.fromScale(x, y)
-  part.Size = UDim2.fromScale(width, height)
-  part.Rotation = rotation
-  part.BorderSizePixel = 0
-  part.BackgroundColor3 = pale
-  part.ZIndex = 11
-  round(part, UDim.new(0.3, 0))
-  part.Parent = group
+ local function addIcon(btn: ImageButton, uri: string, size: number)
+  local icon = Instance.new("ImageLabel")
+  icon.Name = "IconImage"
+  icon.AnchorPoint = Vector2.new(0.5, 0.5)
+  icon.Position = UDim2.fromScale(0.5, 0.5)
+  icon.Size = UDim2.fromScale(size, size)
+  icon.BackgroundTransparency = 1
+  icon.Image = uri
+  icon.ImageColor3 = pale
+  icon.ScaleType = Enum.ScaleType.Fit
+  icon.ZIndex = btn.ZIndex + 1
+  icon.Parent = btn
  end
 
  local jumpSlot = ensureSlot("TouchJumpFrame", 1765, 920, 188, true)
  local jumpBtn = ensureActionButton(jumpSlot, "JumpButton")
  ring(jumpBtn, pale, 0.024, 0.27)
- local arrow = iconGroup(jumpBtn, 0)
- iconPart(arrow, "Stem", 0.5, 0.57, 0.18, 0.35, 0)
- iconPart(arrow, "LeftArrowhead", 0.415, 0.43, 0.32, 0.13, -45)
- iconPart(arrow, "RightArrowhead", 0.585, 0.43, 0.32, 0.13, 45)
+ addIcon(jumpBtn, "rbxassetid://81287590563159", 0.54)
 
  local attackSlot = ensureSlot("TouchAttackFrame", 1555, 790, 176, true)
  local attackBtn = ensureActionButton(attackSlot, "AttackButton")
  attackBtn:SetAttribute("AttackImage", nil)
  attackBtn:SetAttribute("AttackRectOffset", nil)
  ring(attackBtn, pale, 0.012, 0.62)
- local projectile = iconGroup(attackBtn, -45)
- iconPart(projectile, "Tip", 0.5, 0.26, 0.16, 0.29, 0)
- iconPart(projectile, "Body", 0.5, 0.56, 0.22, 0.34, 0)
- iconPart(projectile, "Base", 0.5, 0.79, 0.22, 0.09, 0)
+ addIcon(attackBtn, "rbxassetid://131504299932737", 0.72)
 
  local stickSlot = ensureSlot("ThrowStick", 1555, 790, 176, false)
  local stickNode = stickSlot:FindFirstChild("StickButton")
@@ -536,11 +517,7 @@ local function touchControls()
  local sprintBtn = ensureActionButton(sprintSlot, "SprintButton")
  sprintBtn:SetAttribute("IdleColor", pale)
  sprintBtn:SetAttribute("ActiveColor", Color3.fromRGB(255, 222, 148))
- local sprintIcon = iconGroup(sprintBtn, 0)
- iconPart(sprintIcon, "UpperLeft", 0.39, 0.40, 0.30, 0.12, 45)
- iconPart(sprintIcon, "LowerLeft", 0.39, 0.60, 0.30, 0.12, -45)
- iconPart(sprintIcon, "UpperRight", 0.64, 0.40, 0.30, 0.12, 45)
- iconPart(sprintIcon, "LowerRight", 0.64, 0.60, 0.30, 0.12, -45)
+ addIcon(sprintBtn, "rbxassetid://135258929001686", 0.92)
 
  local autoSlot = ensureSlot("TouchAutoShootFrame", 1590, 995, 126, true)
  local autoBtn = ensureActionButton(autoSlot, "AutoShootButton")

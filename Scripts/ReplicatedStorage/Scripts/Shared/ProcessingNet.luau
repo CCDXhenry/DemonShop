@@ -98,6 +98,29 @@ function Net.Validate(value: unknown): boolean
 		end
 		if count~=#segments then return false end
 	end
+	if r.action == "PaintBrush" then
+		if typeof(r.session) ~= "string" or #r.session == 0 or #r.session > 80 then
+			return false
+		end
+		if typeof(r.brushVisible) ~= "boolean" then
+			return false
+		end
+		if r.brushVisible == true then
+			if not ValidWorldVector3(r.brushTip, 100000) then
+				return false
+			end
+			if r.brushNormal ~= nil and not ValidWorldVector3(r.brushNormal, 4) then
+				return false
+			end
+			if typeof(r.brushPressed) ~= "boolean" then
+				return false
+			end
+			if r.brushGlow ~= nil and typeof(r.brushGlow) ~= "boolean" then
+				return false
+			end
+		end
+		return true
+	end
 	if r.action == "EndPaint" and r.sequence ~= nil and (not Surface.IsFinite(r.sequence) or (r.sequence :: number) < 0 or (r.sequence :: number) % 1 ~= 0) then return false end
 	if r.action == "EndPaint" and r.continuePaint ~= nil and typeof(r.continuePaint) ~= "boolean" then return false end
 	if r.action == "ShootingState" then

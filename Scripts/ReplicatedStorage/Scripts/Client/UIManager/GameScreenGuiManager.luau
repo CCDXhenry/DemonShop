@@ -199,16 +199,16 @@ function Manager.SetReticleActive(self: Manager, active: boolean): ()
 	SyncMouseIcon(self)
 end
 function Manager.ApplyBrushCursor(self: Manager, show: boolean): ()
+	local root = self.root
+	local brush = if root then root:FindFirstChild("PaintBrushCursorImage") else nil
+	if brush and brush:IsA("GuiObject") then
+		brush.Visible = false
+	end
 	if show == self.brushCursor then
 		return
 	end
 	self.brushCursor = show
-	local root = self.root
-	local brush = if root then root:FindFirstChild("PaintBrushCursorImage") else nil
-	if brush and brush:IsA("GuiObject") then
-		brush.Visible = show
-	end
-	if not show and root then
+	if root then
 		PaintPointer.PlaceBrush(root, Vector2.zero, false, false)
 	end
 	SyncMouseIcon(self)

@@ -1656,6 +1656,13 @@ function Manager.EndPaint(self: Manager, player: Player, allowContinuation: bool
 	if not session or session.player ~= player then
 		return
 	end
+	Net.Broadcast({
+		kind = "PaintBrush",
+		id = session.id,
+		session = session.token,
+		actor = session.player.UserId,
+		brushVisible = false,
+	})
 	local item = self.items[session.id]
 	local altarToss: Types.AltarTossView? = nil
 	local altarTossStarted: number? = nil
@@ -2714,6 +2721,31 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 		return
 	end
 	if request.action=="PaintVisual" then self:PaintVisual(player,request);return end
+	if request.action == "PaintBrush" then
+		local session = self.paint
+		if not session or session.player ~= player or request.session ~= session.token or session.releaseAt then
+			return
+		end
+		local visible = request.brushVisible == true
+		local glow = request.brushGlow == true
+		local last = session.lastBrushBroadcast or 0
+		if visible and not glow and now - last < 0.045 then
+			return
+		end
+		session.lastBrushBroadcast = now
+		Net.Broadcast({
+			kind = "PaintBrush",
+			id = session.id,
+			session = session.token,
+			actor = player.UserId,
+			brushTip = if visible then request.brushTip else nil,
+			brushNormal = if visible then request.brushNormal else nil,
+			brushPressed = if visible then request.brushPressed == true else nil,
+			brushVisible = visible,
+			brushGlow = if visible and glow then true else nil,
+		})
+		return
+	end
 	if request.action == "ResetView" then
 		local session = self.paint
 		local item = session and self.items[session.id]

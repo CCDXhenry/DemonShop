@@ -83,13 +83,13 @@ check(screen.labels.ProgressText.Text=='37%' and screen.fill.Size==R.UDim2.fromS
 local brush=root:WaitForChild('PaintBrushCursorImage')
 screen:UpdatePointer(nil,false)
 check(U.pointerRoot==root,'pointer uses the manager-owned root')
-check(not brush.Visible,'the brush requires a valid surface contact')
+check(not brush.Visible and not screen.brushCursor,'the brush requires a valid surface contact')
 screen:UpdatePointer(R.Vector2.zero,true)
-check(brush.Visible,'touch drawing shows the brush tip')
+check(not brush.Visible and screen.brushCursor,'3D brush keeps legacy 2D cursor hidden while active')
 screen:Refresh({painting=true,hasTarget=false})
-check(brush.Visible,'touch paint refresh keeps the brush while drawing')
+check(not brush.Visible and screen.brushCursor,'touch paint refresh keeps brushCursor active without 2D cursor')
 screen:UpdatePointer(R.Vector2.zero,false)
-check(brush.Visible,'lifting the finger leaves the brush attached')
+check(not brush.Visible and screen.brushCursor,'lifting the finger keeps brushCursor attached without 2D cursor')
 screen:SetPainting(false)
 U.UserInputService.TouchEnabled=false
 U.UserInputService.PreferredInput=R.Enum.PreferredInput.KeyboardAndMouse

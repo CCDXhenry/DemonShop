@@ -61,9 +61,15 @@ for _,button in {jumpSlot.JumpButton,attackSlot.AttackButton,sprintSlot.SprintBu
   and button.UICorner.BottomRightRadius==R.UDim.new(.5,0),
   'touch button uses a translucent circular background: '..button.Name)
 end
-for _,button in {jumpSlot.JumpButton,attackSlot.AttackButton,sprintSlot.SprintButton} do
- check(button:FindFirstChild('ActionText')==nil and #button.IconGroup:GetChildren()>0,
-  'button has an icon and no text: '..button.Name)
+for button, image in {
+ [jumpSlot.JumpButton]='rbxassetid://81287590563159',
+ [attackSlot.AttackButton]='rbxassetid://131504299932737',
+ [sprintSlot.SprintButton]='rbxassetid://135258929001686',
+} do
+ local icon=button:FindFirstChild('IconImage')
+ check(button:FindFirstChild('ActionText')==nil and button:FindFirstChild('IconGroup')==nil
+  and icon and icon:IsA('ImageLabel') and tostring(icon.ImageContent)==tostring(R.Content.fromUri(image)) and icon.ScaleType==R.Enum.ScaleType.Fit,
+  'button uses the uploaded image asset: '..button.Name)
 end
 check(jumpSlot.JumpButton.UIStroke.StrokeSizingMode==R.Enum.StrokeSizingMode.ScaledSize,'jump has a scaled ring')
 check(autoButton.ActionText.Text=='AUTO' and autoButton.ActionText:GetAttribute('DesignTextSize')==32,'auto attack keeps its fitted label')
