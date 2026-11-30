@@ -17,6 +17,19 @@ local function ValidOrientation(value: unknown): boolean
 	if typeof(value) ~= "CFrame" or value.Position.Magnitude > 0.00001 then return false end
 	return BodyPose.IsFiniteFrame(value)
 end
+local function ValidWorldVector3(value: unknown, maxMagnitude: number): boolean
+	if typeof(value) ~= "Vector3" then
+		return false
+	end
+	local vec = value :: Vector3
+	if vec.X ~= vec.X or vec.Y ~= vec.Y or vec.Z ~= vec.Z then
+		return false
+	end
+	if math.abs(vec.X) == math.huge or math.abs(vec.Y) == math.huge or math.abs(vec.Z) == math.huge then
+		return false
+	end
+	return vec.Magnitude <= maxMagnitude
+end
 local function ValidWorldCFrame(value: unknown): boolean
 	if value == nil then return true end
 	if typeof(value) ~= "CFrame" then return false end
@@ -87,6 +100,54 @@ function Net.Validate(value: unknown): boolean
 	end
 	if r.action == "EndPaint" and r.sequence ~= nil and (not Surface.IsFinite(r.sequence) or (r.sequence :: number) < 0 or (r.sequence :: number) % 1 ~= 0) then return false end
 	if r.action == "EndPaint" and r.continuePaint ~= nil and typeof(r.continuePaint) ~= "boolean" then return false end
+	if r.action == "ShootingState" then
+		return typeof(r.shooting) == "boolean"
+	end
+	if r.action == "FireBullets" then
+		if typeof(r.bullets) ~= "table" then
+			return false
+		end
+		local list = r.bullets :: { unknown }
+		if #list < 1 or #list > 9 then
+			return false
+		end
+		local count = 0
+		for index, rawBullet in list do
+			count += 1
+			if count > 9 or typeof(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #list then
+				return false
+			end
+			if typeof(rawBullet) ~= "table" then
+				return false
+			end
+			local bullet = rawBullet :: { [string]: unknown }
+			if not Surface.IsFinite(bullet.bulletId) or (bullet.bulletId :: number) < 1 or (bullet.bulletId :: number) % 1 ~= 0 then
+				return false
+			end
+			if not Surface.IsFinite(bullet.scatterIndex) or (bullet.scatterIndex :: number) < 0 or (bullet.scatterIndex :: number) > 8 or (bullet.scatterIndex :: number) % 1 ~= 0 then
+				return false
+			end
+			if not ValidWorldVector3(bullet.origin, 100000) or not ValidWorldVector3(bullet.direction, 4) then
+				return false
+			end
+			if (bullet.direction :: Vector3).Magnitude < 0.0001 then
+				return false
+			end
+		end
+		return count == #list
+	end
+	if r.action == "BulletHit" then
+		if not Surface.IsFinite(r.bulletId) or (r.bulletId :: number) < 1 or (r.bulletId :: number) % 1 ~= 0 then
+			return false
+		end
+		if typeof(r.target) ~= "string" or #r.target == 0 or #r.target > 80 then
+			return false
+		end
+		if r.hitPosition ~= nil and not ValidWorldVector3(r.hitPosition, 100000) then
+			return false
+		end
+		return true
+	end
 	if r.action == "Throw" then
 		if typeof(r.target) ~= "string" or not Surface.IsFinite(r.version) or (r.version :: number) % 1 ~= 0 then return false end
 		if typeof(r.direction) ~= "Vector3" then return false end
@@ -145,6 +206,15 @@ function Net.RequestPersonalUpgrade(category: string, expectedNextLevel: number)
 end
 function Net.RequestSprint(sprint: boolean): ()
 	Net.FireRequest({ action = "Sprint", sprint = sprint })
+end
+function Net.RequestShootingState(shooting: boolean): ()
+	Net.FireRequest({ action = "ShootingState", shooting = shooting })
+end
+function Net.FireBullets(bullets: { Types.FireBulletNetInfo }): ()
+	Net.FireRequest({ action = "FireBullets", bullets = bullets })
+end
+function Net.FireBulletHit(bulletId: number, targetId: string, hitPosition: Vector3?): ()
+	Net.FireRequest({ action = "BulletHit", bulletId = bulletId, target = targetId, hitPosition = hitPosition })
 end
 function Net.ConnectRequest(callback: (Player, Types.Request) -> ()): RBXScriptConnection
 	return requestEvent.OnServerEvent:Connect(function(player: Player, value: unknown): ()

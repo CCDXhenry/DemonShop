@@ -37,6 +37,7 @@ local PersonalRules = require(Shared.PersonalUpgradeRules)
 local PersonalMovement = require(script.Parent.PersonalMovement)
 local ModelTemplates = require(Shared.ModelTemplates)
 local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
+local ServerGunCombat = require(script.Parent.ServerGunCombat)
 type PlayerData = {
 	IsActive: (Player) -> boolean,
 	CanAddCoins: (Player, number) -> boolean,
@@ -119,6 +120,7 @@ export type Manager = typeof(setmetatable(
 		autoShelfVisible: { string },
 		autoShelfTakeSerial: number,
 		agents: AutomationAgents.State?,
+		gunCombat: ServerGunCombat.Controller?,
 		tableId: string?,
 		altarId: string?,
 		altarEnds: number,
@@ -183,6 +185,7 @@ function Manager.new(data: PlayerData?): Manager
 		autoShelfVisible = {},
 		autoShelfTakeSerial = 0,
 		agents = nil,
+		gunCombat = nil,
 		tableId = nil,
 		altarId = nil,
 		altarEnds = 0,
@@ -2385,127 +2388,52 @@ function Manager.Submit(self: Manager, player: Player): boolean
 	self.stationVersions.Sigil += 1
 	return true
 end
-function Manager.Attack(self: Manager, player: Player, request: Types.Request): ()
-	local function OnResult(hit: boolean): ()
-		Net.FireNotify(player, {kind = "AttackResult", attackSequence = request.attackSequence, hit = hit})
+local function EnsureGunCombat(self: Manager): ServerGunCombat.Controller
+	local existing = self.gunCombat
+	if existing then
+		return existing
 	end
-	local function LogAttack(fmt: string, ...: any): ()
-		if Config.DebugAttackLog then
-			print(string.format("[Attack][Server] " .. fmt, ...))
-		end
-	end
-	local actorName = player.Name or tostring(player.UserId)
-	local seqText = tostring(request.attackSequence)
-	local record = self.players[player]
-	local root = self:Root(player)
-	if not record or record.closing or self.closing or not root or self:ShoulderOccupied(player) or (self.paint and self.paint.player == player) then
-		local reason = if not record or record.closing or self.closing then "inactive_or_closing"
-			elseif not root then "no_root"
-			elseif self:ShoulderOccupied(player) then "shoulder_occupied"
-			else "painting"
-		LogAttack("Reject player=%s seq=%s reason=%s", actorName, seqText, reason)
-		OnResult(false)
-		return
-	end
-	local character = player.Character
-	local level = record.levels.weapon
-	local tier = PersonalRules.GetWeaponTier(level)
-	local weapon = character and character:FindFirstChild(tier.model)
-	if not weapon or not weapon:IsA("Tool") then
-		LogAttack("Reject player=%s seq=%s reason=weapon_mismatch expected=%s", actorName, seqText, tier.model)
-		OnResult(false)
-		return
-	end
-	local now = workspace:GetServerTimeNow()
-	local cooldown = if tier.attackCooldown > 0 then tier.attackCooldown else Config.AttackCooldown
-	local requiredCooldown = math.max(0, cooldown - Config.AttackCooldownTolerance)
-	if now - record.lastAttack < requiredCooldown then
-		LogAttack("Reject player=%s seq=%s reason=cooldown dt=%.3f need=%.3f", actorName, seqText, now - record.lastAttack, requiredCooldown)
-		OnResult(false)
-		return
-	end
-	record.lastAttack = now
-	Net.Broadcast({kind = "Swing", actor = player.UserId, weaponLevel = level, started = now})
-	local pose = request.attackPose or root.CFrame
-	if tier.shape ~= "Single" then
-		Net.Broadcast({kind = "WeaponEffect", actor = player.UserId, weaponLevel = level, attackPose = pose, started = now})
-	end
-	local reported: { string } = {}
-	if request.targets and #request.targets > 0 then
-		reported = request.targets
-	elseif request.target then
-		reported = { request.target }
-	end
-	local maxRange = tier.range + (Config.AttackServerRangeBuffer or 12)
-	local seen: { [string]: boolean } = {}
-	type Candidate = {item: Types.Item, part: BasePart, distance: number}
-	local accepted: {Candidate} = {}
-	for _, targetId in reported do
-		if #accepted >= tier.targets then
-			LogAttack("Reject target=%s seq=%s reason=target_limit limit=%d", targetId, seqText, tier.targets)
-			break
-		end
-		if seen[targetId] then
-			continue
-		end
-		seen[targetId] = true
-		local item = self.items[targetId]
-		if not item then
-			LogAttack("Reject target=%s seq=%s reason=missing_item", targetId, seqText)
-			continue
-		end
-		if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.StunHits then
-			LogAttack("Reject target=%s seq=%s reason=invalid_state kind=%s loc=%s hits=%d", targetId, seqText, item.kind, item.location, item.hits)
-			continue
-		end
-		local part = item.model.PrimaryPart
-		if not part then
-			LogAttack("Reject target=%s seq=%s reason=no_primary_part", targetId, seqText)
-			continue
-		end
-		local dist = (part.Position - root.Position).Magnitude
-		if dist > maxRange then
-			LogAttack("Reject target=%s seq=%s reason=out_of_range dist=%.2f max=%.2f weapon=%s", targetId, seqText, dist, maxRange, tier.model)
-			continue
-		end
-		table.insert(accepted, {item = item, part = part, distance = dist})
-	end
-	for index, candidate in accepted do
-		local item = candidate.item
-		local part = candidate.part
-		local position = part.Position
-		local direction = pose.LookVector
-		local travel: number? = nil
-		if tier.shape == "Slam" then
-			local delta = pose.Position - position
-			local horizontal = Vector3.new(delta.X, 0, delta.Z)
-			if horizontal.Magnitude > 0.01 then direction = horizontal.Unit end
-			travel = math.max(0, horizontal.Magnitude - 3)
-		end
-		local torso = item.model:FindFirstChild("UpperTorso")
-		if torso and torso:IsA("BasePart") then position = torso.Position - direction * torso.Size.Z * 0.5 end
-		local hpBefore = item.hp or (Config.StreetNpcMaxHp - item.hits * Config.BruteDamage)
-		NPC.Hit(item, direction, tier.damage, travel, pose.Position)
-		local hpAfter = item.hp or 0
-		LogAttack("Hit player=%s seq=%s weapon=%s target=%s dist=%.2f/%.2f hp=%d->%d hits=%d/%d",
-			actorName, seqText, tier.model, item.id, candidate.distance, maxRange, hpBefore, hpAfter, item.hits, Config.StunHits)
-		Net.Broadcast({kind = "Hit", actor = player.UserId, attackSequence = request.attackSequence,
-			id = item.id, version = item.version, hits = item.hits, hp = item.hp, maxHp = item.maxHp,
-			started = now, direction = direction, position = position})
-		if index == 1 then
-			if item.hits >= Config.StunHits then
-				self:Tell(player, "StunnedCarry")
-			else
-				self:Tell(player, "HitCount", {NumberExtension.FormatBigNumberAA(item.hits), NumberExtension.FormatBigNumberAA(Config.StunHits)})
-			end
-		end
-	end
-	OnResult(#accepted > 0)
-	if #accepted > 0 then
-		self:Changed()
-	else
-		LogAttack("Miss player=%s seq=%s weapon=%s reported=%d", actorName, seqText, tier.model, #reported)
-	end
+	local created = ServerGunCombat.new({
+		runtime = self.runtime,
+		items = self.items,
+		isClosing = function(): boolean
+			return self.closing
+		end,
+		isPlayerActive = function(player: Player): boolean
+			local record = self.players[player]
+			return record ~= nil and not record.closing and self.data.IsActive(player)
+		end,
+		isPainting = function(player: Player): boolean
+			return self.paint ~= nil and self.paint.player == player
+		end,
+		isShoulderOccupied = function(player: Player): boolean
+			return self:ShoulderOccupied(player)
+		end,
+		getWeaponLevel = function(player: Player): number?
+			local record = self.players[player]
+			return if record then record.levels.weapon else nil
+		end,
+		getRoot = function(player: Player): BasePart?
+			return self:Root(player)
+		end,
+		tell = function(player: Player, textId: any, args: { string }?): ()
+			self:Tell(player, textId, args)
+		end,
+		changed = function(): ()
+			self:Changed()
+		end,
+	})
+	self.gunCombat = created
+	return created
+end
+function Manager.FireBullets(self: Manager, player: Player, request: Types.Request): ()
+	EnsureGunCombat(self):OnFireBullets(player, request)
+end
+function Manager.BulletHit(self: Manager, player: Player, request: Types.Request): ()
+	EnsureGunCombat(self):OnBulletHit(player, request)
+end
+function Manager.SetShootingState(self: Manager, player: Player, request: Types.Request): ()
+	EnsureGunCombat(self):SetShootingState(player, request)
 end
 function Manager.Paint(self: Manager, player: Player, request: Types.Request): ()
 	local session = self.paint
@@ -2808,9 +2736,17 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 		end
 		return
 	end
-	-- Attack 有独立冷却校验，不参与通用 0.12s 请求节流，避免刚交互/放下后立刻挥棒被静默丢弃。
-	if request.action == "Attack" then
-		self:Attack(player, request)
+	-- 射击链路有独立冷却与命中校验，不参与通用 0.12s 请求节流。
+	if request.action == "FireBullets" then
+		self:FireBullets(player, request)
+		return
+	end
+	if request.action == "BulletHit" then
+		self:BulletHit(player, request)
+		return
+	end
+	if request.action == "ShootingState" then
+		self:SetShootingState(player, request)
 		return
 	end
 	if request.action == "Throw" then
@@ -2952,6 +2888,7 @@ function Manager.GiveWeapon(self: Manager, player: Player, level: number): ()
 	local template = ModelTemplates.FindWeapon(PersonalRules.GetWeaponTier(level).model)
 	if not character or not humanoid or humanoid.Health <= 0 or not backpack or not template then return end
 	local weapon = template:Clone()
+	EnsureGunCombat(self):BindWeaponTool(weapon)
 	local containers: {Instance} = {character, backpack}
 	for _, container in containers do
 		for _, child in container:GetChildren() do
@@ -3073,6 +3010,9 @@ function Manager.RemovePlayer(self: Manager, player: Player): ()
 	record.closing = true
 	self:ReleasePlayer(player)
 	self:ReleasePotions(player)
+	if self.gunCombat then
+		self.gunCombat:OnPlayerRemoving(player)
+	end
 	if record.characterScope then
 		record.characterScope:Destroy()
 		record.characterScope = nil

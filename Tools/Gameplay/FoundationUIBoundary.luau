@@ -134,6 +134,8 @@ touchControls.AnchorPoint=Roblox.Vector2.new(0.5,0.5)
 touchControls.Position=Roblox.UDim2.fromScale(0.5,0.5)
 touchControls.Visible=false
 touchControls.Parent=root
+local reticleFrame=U.Node('ReticleFrame','Frame');reticleFrame.Visible=false;reticleFrame.Parent=root
+local hitmarkerFrame=U.Node('HitmarkerFrame','Frame');hitmarkerFrame.Visible=false;hitmarkerFrame.Parent=root
 
 local function addSlot(name, cx, cy, sizePx, visible)
  local slot=U.Node(name,'Frame')
@@ -156,20 +158,25 @@ local function addAction(slot, btnName, textValue, designSize)
  btn:SetAttribute('PressTweenSeconds',0.1)
  btn.Parent=slot
  local btnScale=U.Node('UIScale','UIScale');btnScale.Scale=1;btnScale.Parent=btn
- local actionText=U.Node('ActionText','TextLabel');actionText.Text=textValue;actionText:SetAttribute('DesignTextSize',designSize);actionText.Parent=btn
+ if textValue then
+  local actionText=U.Node('ActionText','TextLabel');actionText.Text=textValue;actionText:SetAttribute('DesignTextSize',designSize);actionText.Parent=btn
+ end
  return btn
 end
 
-local jumpFrame=addSlot('TouchJumpFrame',1765,915,190,true)
-addAction(jumpFrame,'JumpButton','JUMP',26)
-local attackFrame=addSlot('TouchAttackFrame',1545,845,190,true)
-addAction(attackFrame,'AttackButton','ATTACK',26)
-local throwStick=addSlot('ThrowStick',1545,845,190,false)
+local jumpFrame=addSlot('TouchJumpFrame',1765,920,188,true)
+addAction(jumpFrame,'JumpButton')
+local attackFrame=addSlot('TouchAttackFrame',1555,790,176,true)
+addAction(attackFrame,'AttackButton')
+local throwStick=addSlot('ThrowStick',1555,790,176,false)
 local stickButton=U.Node('StickButton','ImageButton');stickButton:SetAttribute('HasInteractionEffect',true);stickButton:SetAttribute('HasClickSound',false);stickButton.Parent=throwStick
 local stickScale=U.Node('UIScale','UIScale');stickScale.Scale=1;stickScale.Parent=stickButton
 local knob=U.Node('KnobImage','ImageLabel');knob.Parent=stickButton
-local sprintFrame=addSlot('TouchSprintFrame',1765,695,156,true)
-addAction(sprintFrame,'SprintButton','SPRINT',24)
+local sprintFrame=addSlot('TouchSprintFrame',1796,710,126,true)
+addAction(sprintFrame,'SprintButton')
+local autoShootFrame=addSlot('TouchAutoShootFrame',1590,995,126,true)
+local autoBtn=addAction(autoShootFrame,'AutoShootButton','AUTO',32)
+local selectedImg=U.Node('SelectedImage','ImageLabel');selectedImg.Visible=false;selectedImg.Parent=autoBtn
 
 U.gui:Clone().Parent=U.templates
 local target=U.Node('TargetGui','BillboardGui');target.Parent=U.templates

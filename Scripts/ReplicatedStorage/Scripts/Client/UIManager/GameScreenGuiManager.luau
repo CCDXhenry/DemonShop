@@ -13,7 +13,9 @@ local PaintPointer = require(script.Parent.Parent.PaintPointer)
 local Manager = {}
 Manager.__index = Manager
 export type Actions = {
-	attack: () -> (),
+	attack: (() -> ())?,
+	setFireHeld: ((held: boolean) -> ())?,
+	toggleAutoShoot: (() -> ())?,
 	exitPaint: () -> (),
 	resetView: () -> (),
 }
@@ -37,18 +39,26 @@ export type Manager = typeof(setmetatable(
 		touchControls: Frame?,
 		touchJump: Frame?,
 		touchAttack: Frame?,
+		touchAutoShoot: Frame?,
 		touchSprint: Frame?,
 		throwStick: Frame?,
 		jumpControlButton: ImageButton?,
 		attackButton: ImageButton?,
+		autoShootButton: ImageButton?,
+		autoShootSelectedImage: ImageLabel?,
+		reticleFrame: Frame?,
+		hitmarkerFrame: Frame?,
 		canAttack: boolean,
 		canThrow: boolean,
 		painting: boolean,
 		windowOpen: boolean,
 		brushCursor: boolean,
+		reticleActive: boolean,
 		savedMouseIcon: boolean?,
 		paintFrame: Frame?,
 		fill: Frame?,
+		onFireHeld: ((held: boolean) -> ())?,
+		touchFireHeld: boolean,
 	},
 	Manager
 ))
@@ -66,16 +76,24 @@ function Manager.new(): Manager
 			touchControls = nil,
 			touchJump = nil,
 			touchAttack = nil,
+			touchAutoShoot = nil,
 			touchSprint = nil,
 			throwStick = nil,
 			jumpControlButton = nil,
 			attackButton = nil,
+			autoShootButton = nil,
+			autoShootSelectedImage = nil,
+			reticleFrame = nil,
+			hitmarkerFrame = nil,
 			painting = false,
 			windowOpen = false,
 			canAttack = false,
 			canThrow = false,
 			brushCursor = false,
+			reticleActive = false,
 			savedMouseIcon = nil,
+			onFireHeld = nil,
+			touchFireHeld = false,
 		},
 		Manager
 	)
@@ -108,6 +126,15 @@ function Manager.RefreshTouchVisibility(self: Manager): ()
 	end
 	if self.touchAttack then
 		self.touchAttack.Visible = show and self.canAttack
+	end
+	if self.touchAutoShoot then
+		self.touchAutoShoot.Visible = show and self.canAttack
+	end
+	if (not show or not self.canAttack) and self.touchFireHeld then
+		self.touchFireHeld = false
+		if self.onFireHeld then
+			self.onFireHeld(false)
+		end
 	end
 	if self.throwStick then
 		self.throwStick.Visible = show and self.canThrow
@@ -152,6 +179,25 @@ function Manager.SetProgress(self: Manager, progress: number): ()
 		fill.Size = UDim2.fromScale(progress, 1)
 	end
 end
+local function SyncMouseIcon(self: Manager): ()
+	local hide = self.brushCursor or self.reticleActive
+	if hide then
+		if self.savedMouseIcon == nil then
+			self.savedMouseIcon = UserInputService.MouseIconEnabled
+		end
+		UserInputService.MouseIconEnabled = false
+	elseif self.savedMouseIcon ~= nil then
+		UserInputService.MouseIconEnabled = self.savedMouseIcon
+		self.savedMouseIcon = nil
+	end
+end
+function Manager.SetReticleActive(self: Manager, active: boolean): ()
+	if active == self.reticleActive then
+		return
+	end
+	self.reticleActive = active
+	SyncMouseIcon(self)
+end
 function Manager.ApplyBrushCursor(self: Manager, show: boolean): ()
 	if show == self.brushCursor then
 		return
@@ -162,20 +208,10 @@ function Manager.ApplyBrushCursor(self: Manager, show: boolean): ()
 	if brush and brush:IsA("GuiObject") then
 		brush.Visible = show
 	end
-	if show then
-		if self.savedMouseIcon == nil then
-			self.savedMouseIcon = UserInputService.MouseIconEnabled
-		end
-		UserInputService.MouseIconEnabled = false
-	else
-		if root then
-			PaintPointer.PlaceBrush(root, Vector2.zero, false, false)
-		end
-		if self.savedMouseIcon ~= nil then
-			UserInputService.MouseIconEnabled = self.savedMouseIcon
-			self.savedMouseIcon = nil
-		end
+	if not show and root then
+		PaintPointer.PlaceBrush(root, Vector2.zero, false, false)
 	end
+	SyncMouseIcon(self)
 end
 function Manager.UpdatePointer(self: Manager, pointer: Vector2?, drawing: boolean): ()
 	local root = self.root
@@ -196,11 +232,14 @@ function Manager.TriggerBrushGlow(self: Manager): ()
 	PaintPointer.TriggerTipGlow(root)
 end
 function Manager.UnbindActions(self: Manager): ()
+	self.touchFireHeld = false
+	self.onFireHeld = nil
 	self.actionScope:Destroy()
 	self.actionScope = Lifecycle.new()
 end
 function Manager.BindActions(self: Manager, actions: Actions): ()
 	self:UnbindActions()
+	self.onFireHeld = actions.setFireHeld
 	local callbacks: { [string]: () -> () } = {
 		ExitPaintButton = actions.exitPaint,
 		ResetViewButton = actions.resetView,
@@ -218,14 +257,51 @@ function Manager.BindActions(self: Manager, actions: Actions): ()
 		end
 	end
 	local attack = self.attackButton
-	if not attack then
-		return
+	if attack then
+		local activeFireInput: InputObject? = nil
+		self.actionScope:Connect(attack.InputBegan:Connect(function(input: InputObject): ()
+			if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+				activeFireInput = input
+				self.touchFireHeld = true
+				if actions.setFireHeld then
+					actions.setFireHeld(true)
+				end
+				if actions.attack then
+					actions.attack()
+				end
+			end
+		end))
+		self.actionScope:Connect(attack.InputEnded:Connect(function(input: InputObject): ()
+			if input == activeFireInput or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				activeFireInput = nil
+				self.touchFireHeld = false
+				if actions.setFireHeld then
+					actions.setFireHeld(false)
+				end
+			end
+		end))
+		self.actionScope:Connect(UserInputService.InputEnded:Connect(function(input: InputObject): ()
+			if activeFireInput ~= nil and input == activeFireInput then
+				activeFireInput = nil
+				self.touchFireHeld = false
+				if actions.setFireHeld then
+					actions.setFireHeld(false)
+				end
+			end
+		end))
 	end
-	self.actionScope:Connect(attack.InputBegan:Connect(function(input: InputObject): ()
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			actions.attack()
-		end
-	end))
+	local autoBtn = self.autoShootButton
+	if autoBtn and actions.toggleAutoShoot then
+		self.actionScope:Connect(autoBtn.Activated:Connect(actions.toggleAutoShoot))
+	end
+end
+function Manager.SetAutoShootActive(self: Manager, active: boolean): ()
+	if self.autoShootSelectedImage then
+		self.autoShootSelectedImage.Visible = active
+	end
+end
+function Manager.GetReticleElements(self: Manager): (Frame?, Frame?, Frame?)
+	return self.reticleFrame, self.hitmarkerFrame, self.root
 end
 function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	if self.gui == gui then
@@ -247,12 +323,32 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	self.attackButton = touchAttack:WaitForChild("AttackButton") :: ImageButton
 	self.touchSprint = touchControls:WaitForChild("TouchSprintFrame") :: Frame
 	self.throwStick = touchControls:WaitForChild("ThrowStick") :: Frame
+	local touchAutoShoot = touchControls:FindFirstChild("TouchAutoShootFrame")
+	self.touchAutoShoot = if touchAutoShoot and touchAutoShoot:IsA("Frame") then touchAutoShoot else nil
+	if self.touchAutoShoot then
+		local autoBtn = self.touchAutoShoot:FindFirstChild("AutoShootButton")
+		self.autoShootButton = if autoBtn and autoBtn:IsA("ImageButton") then autoBtn else nil
+		if self.autoShootButton then
+			local selected = self.autoShootButton:FindFirstChild("SelectedImage")
+			self.autoShootSelectedImage = if selected and selected:IsA("ImageLabel") then selected else nil
+		end
+	end
+	local reticle = root:FindFirstChild("ReticleFrame")
+	self.reticleFrame = if reticle and reticle:IsA("Frame") then reticle else nil
+	local hitmarker = root:FindFirstChild("HitmarkerFrame")
+	self.hitmarkerFrame = if hitmarker and hitmarker:IsA("Frame") then hitmarker else nil
 	for _, node in gui:GetDescendants() do
 		if node:IsA("TextLabel") and node.Name ~= "ShadowText" then
 			self.texts:Watch(node)
 			if node:IsDescendantOf(root) or node:IsDescendantOf(overlay) then
 				self.labels[node.Name] = node
 			end
+		end
+	end
+	if self.autoShootButton then
+		local actionText = self.autoShootButton:FindFirstChild("ActionText")
+		if actionText and actionText:IsA("TextLabel") then
+			self.texts:Bind(actionText, { textId = "ShopAutoShoot" })
 		end
 	end
 	for _, name in { "ExitPaintButton", "ResetViewButton" } do
@@ -302,13 +398,15 @@ function Manager.Create(self: Manager): ScreenGui
 end
 function Manager.Destroy(self: Manager): ()
 	self:ApplyBrushCursor(false)
+	self:SetReticleActive(false)
 	self:UnbindActions()
 	self.scope:Destroy()
 	self.texts:Destroy()
 	local gui, owned = self.gui, self.owned
 	self.gui, self.root, self.paintFrame, self.fill = nil, nil, nil, nil
-	self.touchControls, self.touchJump, self.touchAttack, self.touchSprint, self.throwStick = nil, nil, nil, nil, nil
-	self.jumpControlButton, self.attackButton = nil, nil
+	self.touchControls, self.touchJump, self.touchAttack, self.touchAutoShoot, self.touchSprint, self.throwStick = nil, nil, nil, nil, nil, nil
+	self.jumpControlButton, self.attackButton, self.autoShootButton, self.autoShootSelectedImage = nil, nil, nil, nil
+	self.reticleFrame, self.hitmarkerFrame = nil, nil
 	self.painting, self.windowOpen, self.canAttack, self.canThrow = false, false, false, false
 	self.owned = false
 	table.clear(self.labels)

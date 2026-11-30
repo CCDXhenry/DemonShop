@@ -36,7 +36,7 @@ function Boundary.Character()
 	end
 	local humanoid = { Health = 100, RigType = Roblox.Enum.HumanoidRigType.R15, Died = Signal() }
 	function humanoid:FindFirstChildOfClass(class) return if class == "Animator" then animator else nil end
-	local tool = { Name = "W01_RustyPan", Unequipped = Signal() }
+	local tool = { Name = "Gun4_0", Unequipped = Signal() }
 	function tool:IsA(class) return class == "Tool" end
 	local character = { DescendantAdded = Signal(), humanoid = humanoid, tool = tool }
 	tool.Parent = character

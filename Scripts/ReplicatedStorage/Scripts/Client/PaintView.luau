@@ -7,6 +7,7 @@ local Surface = require(ReplicatedStorage.Scripts.Shared.PaintSurface)
 local Curve = require(ReplicatedStorage.Scripts.Shared.CurvedSurface)
 local RuneRules = require(ReplicatedStorage.Scripts.Shared.RuneStampRules)
 local MaskData = require(ReplicatedStorage.Scripts.Shared.RuneTotemMaskData)
+local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
 local CurvedView = require(script.Parent.CurvedPaintView)
 local UIManager = require(script.Parent.UIManager)
 
@@ -914,6 +915,36 @@ function View.Warmup(self: View, id: string): ()
 	end
 	curved:Bind(id, model, self.segments[id] or {})
 	curved:Warmup(id)
+end
+
+function View.Prewarm(self: View, baseTextureUris: { string }?): ()
+	local uris: { string } = {}
+	local seen: { [string]: boolean } = {}
+	if baseTextureUris then
+		for _, uri in baseTextureUris do
+			if type(uri) == "string" and uri ~= "" and not seen[uri] then
+				seen[uri] = true
+				table.insert(uris, uri)
+			end
+		end
+	else
+		local ok, characters = pcall(function()
+			return ModelTemplates.GetCategory("Characters")
+		end)
+		if ok and characters then
+			for _, child in characters:GetChildren() do
+				local baseTex = child:GetAttribute("PaintBaseTexture")
+				if type(baseTex) == "string" and baseTex ~= "" and not seen[baseTex] then
+					seen[baseTex] = true
+					table.insert(uris, baseTex)
+				end
+			end
+		end
+	end
+	EnsureCurved(self):Prewarm(uris)
+	EnsureWorldTrail(self)
+	EnsurePulsePool(self)
+	EnsureBurstPool(self)
 end
 
 function View.SetSacrifice(self: View, id: string, brightness: number, transparency: number): ()

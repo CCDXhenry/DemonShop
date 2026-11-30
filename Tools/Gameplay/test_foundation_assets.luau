@@ -39,20 +39,36 @@ check(slot.IconImage:IsA('ImageLabel') and slot.IconImage.ScaleType==R.Enum.Scal
 check(center.ExitPaintButton.Size==R.UDim2.fromOffset(350,84) and center.ResetViewButton.Size==R.UDim2.fromOffset(350,84),'shared paint buttons resized to 84px height')
 local tc=center:FindFirstChild('TouchControlsFrame')
 check(tc and tc:IsA('Frame') and tc.Size==R.UDim2.fromOffset(1920,1080) and tc.AnchorPoint==R.Vector2.new(.5,.5) and not tc.Visible,'TouchControlsFrame restored inside CenterFrame')
-local jumpSlot,attackSlot,stickSlot,sprintSlot=tc.TouchJumpFrame,tc.TouchAttackFrame,tc.ThrowStick,tc.TouchSprintFrame
-check(jumpSlot.Position==R.UDim2.fromOffset(1765,915) and jumpSlot.Size==R.UDim2.fromOffset(190,190) and jumpSlot.AnchorPoint==R.Vector2.new(.5,.5),'TouchJumpFrame layout restored')
-check(attackSlot.Position==R.UDim2.fromOffset(1545,845) and attackSlot.Size==R.UDim2.fromOffset(190,190) and attackSlot.AnchorPoint==R.Vector2.new(.5,.5),'TouchAttackFrame layout restored')
-check(stickSlot.Position==R.UDim2.fromOffset(1545,845) and stickSlot.Size==R.UDim2.fromOffset(190,190) and stickSlot.AnchorPoint==R.Vector2.new(.5,.5) and not stickSlot.Visible,'ThrowStick layout restored')
-check(sprintSlot.Position==R.UDim2.fromOffset(1765,695) and sprintSlot.Size==R.UDim2.fromOffset(156,156) and sprintSlot.AnchorPoint==R.Vector2.new(.5,.5),'TouchSprintFrame layout restored')
-for _,slot in {jumpSlot,attackSlot,stickSlot,sprintSlot} do
- check(slot:GetAttribute('MinimumTouchSize')==nil and slot:GetAttribute('JumpGap')==nil and slot:GetAttribute('JumpSizeRatio')==nil,'legacy dynamic layout attributes removed: '..slot.Name)
+local jumpSlot,attackSlot,stickSlot,sprintSlot,autoSlot=tc.TouchJumpFrame,tc.TouchAttackFrame,tc.ThrowStick,tc.TouchSprintFrame,tc:FindFirstChild('TouchAutoShootFrame')
+check(center:FindFirstChild('ReticleFrame')~=nil and center:FindFirstChild('HitmarkerFrame')~=nil,'CenterFrame includes ReticleFrame and HitmarkerFrame')
+check(autoSlot~=nil and autoSlot:FindFirstChild('AutoShootButton')~=nil,'TouchControlsFrame includes TouchAutoShootFrame')
+for _, entry in {
+ {jumpSlot,1765,920,188}, {attackSlot,1555,790,176}, {stickSlot,1555,790,176},
+ {sprintSlot,1796,710,126}, {autoSlot,1590,995,126},
+} do
+ local slot,x,y,diameter=table.unpack(entry)
+ check(slot.Position==R.UDim2.fromOffset(x,y) and slot.Size==R.UDim2.fromOffset(diameter,diameter)
+  and slot.AnchorPoint==R.Vector2.new(.5,.5),'fixed touch layout restored: '..slot.Name)
+ check(slot:GetAttribute('MinimumTouchSize')==nil and slot:GetAttribute('JumpGap')==nil
+  and slot:GetAttribute('JumpSizeRatio')==nil,'legacy dynamic layout attributes removed: '..slot.Name)
 end
-check(tostring(jumpSlot.JumpButton.ImageContent)==tostring(R.Content.fromUri('rbxassetid://138878448546121')),'jump button artwork restored')
-check(tostring(attackSlot.AttackButton.ImageContent)==tostring(R.Content.fromUri('rbxassetid://110366066946567')),'attack button artwork restored')
-check(tostring(sprintSlot.SprintButton.ImageContent)==tostring(R.Content.fromUri('rbxassetid://114836508163438'))
- and sprintSlot.SprintButton.ScaleType==attackSlot.AttackButton.ScaleType
- and sprintSlot.SprintButton.ImageRectSize==R.Vector2.zero and sprintSlot.SprintButton.ImageRectOffset==R.Vector2.zero,
- 'sprint shows its complete approved image in the fixed touch controls layout')
+check(not stickSlot.Visible,'ThrowStick is hidden by default')
+local autoButton=autoSlot.AutoShootButton
+for _,button in {jumpSlot.JumpButton,attackSlot.AttackButton,sprintSlot.SprintButton,autoButton} do
+ check(button.Size==R.UDim2.fromScale(1,1) and button.BackgroundTransparency>0
+  and button.BackgroundTransparency<1 and button.UICorner.TopLeftRadius==R.UDim.new(.5,0)
+  and button.UICorner.TopRightRadius==R.UDim.new(.5,0) and button.UICorner.BottomLeftRadius==R.UDim.new(.5,0)
+  and button.UICorner.BottomRightRadius==R.UDim.new(.5,0),
+  'touch button uses a translucent circular background: '..button.Name)
+end
+for _,button in {jumpSlot.JumpButton,attackSlot.AttackButton,sprintSlot.SprintButton} do
+ check(button:FindFirstChild('ActionText')==nil and #button.IconGroup:GetChildren()>0,
+  'button has an icon and no text: '..button.Name)
+end
+check(jumpSlot.JumpButton.UIStroke.StrokeSizingMode==R.Enum.StrokeSizingMode.ScaledSize,'jump has a scaled ring')
+check(autoButton.ActionText.Text=='AUTO' and autoButton.ActionText:GetAttribute('DesignTextSize')==32,'auto attack keeps its fitted label')
+check(not autoButton.SelectedImage.Visible and autoButton.SelectedImage.UIStroke.StrokeSizingMode==R.Enum.StrokeSizingMode.ScaledSize,
+ 'auto attack selection uses a scaled ring that starts hidden')
 
 local personal = load('Assets/UI/PersonalShopTemplates.rbxm')
 local shop, hud = personal.PersonalShopFrame, personal.PersonalHudFrame
@@ -130,13 +146,28 @@ for _, name in {'WhiteR15', 'HellBrute_1', 'HellBrute_2', 'AutoClerk'} do
 end
 
 local weapons = models.Weapons
-for _, name in {'W01_RustyPan', 'W02_IronCrowbar', 'W03_DemonScimitar', 'W04_ReaperScythe', 'W05_VoidCannon', 'W06_AbyssalHammer'} do
+local gunNames = {
+	'Gun4_0', 'Gun4_2', 'Gun4_3', 'Gun31_0', 'Gun30_0', 'Gun5_3',
+	'Gun9_2', 'Gun25_0', 'Gun8_2', 'Gun12_1', 'Gun19_1', 'Gun17_3',
+}
+for _, legacyName in {'W01_RustyPan', 'W02_IronCrowbar', 'W03_DemonScimitar', 'W04_ReaperScythe', 'W05_VoidCannon', 'W06_AbyssalHammer'} do
+	check(weapons:FindFirstChild(legacyName) == nil, 'legacy melee weapon excluded: ' .. legacyName)
+end
+for _, name in gunNames do
 	local tool = weapons:FindFirstChild(name)
-	check(tool and tool:IsA('Tool') and tool.Visual:IsA('Model') and tool.Handle:IsA('BasePart'), 'single restored tool template under Weapons: ' .. name)
-	for _, part in tool.Visual:GetChildren() do
-		local weld = tool.Handle:FindFirstChild("Weld_" .. part.Name)
-		check(weld and weld.Part0 == tool.Handle and weld.Part1 == part and not part.Anchored, 'equippable welded piece ' .. part.Name)
+	check(tool and tool:IsA('Tool') and not tool.CanBeDropped, 'restored gun tool template under Weapons: ' .. name)
+	check(tool:FindFirstChild('Handle') and tool.Handle:IsA('BasePart'), 'gun has Handle: ' .. name)
+	check(tool.Handle:FindFirstChild('SoundsAttachment') ~= nil, 'gun has SoundsAttachment: ' .. name)
+	check(tool:FindFirstChild('MuzzleAttachment', true) ~= nil, 'gun has MuzzleAttachment: ' .. name)
+	check(tool:FindFirstChild('Animations') ~= nil, 'gun has Animations: ' .. name)
+	local hasPackageLink = false
+	for _, desc in tool:GetDescendants() do
+		if desc:IsA('PackageLink') then
+			hasPackageLink = true
+			break
+		end
 	end
+	check(not hasPackageLink, 'gun has no PackageLink: ' .. name)
 end
 
 local carryRigs = models.CarryRigs
@@ -158,7 +189,9 @@ end
 local items = models.Items
 check(items:FindFirstChild('Potion') and items.Potion:IsA('Tool'), 'Potion tool template restores under Items')
 local effects = models.Effects
-check(effects:FindFirstChild('ThrowAim') and effects.ThrowAim:IsA('Model'), 'ThrowAim effect template restores under Effects')
+for _, fxName in {'ThrowAim', 'Bullet1', 'Bullet2', 'LivingOrganismImpact', 'NonLivingThingImpact', 'ExplosionEffect'} do
+	check(effects:FindFirstChild(fxName) ~= nil, 'effect template restores under Effects: ' .. fxName)
+end
 check(previews:FindFirstChild('T0') and previews.T0:IsA('Model'), 'T0 unarmed preview restores under Previews')
 check(previews.ViewportWorld:IsA('WorldModel') and #previews.ViewportWorld:GetChildren()==0, 'viewport containers clone the empty Previews.ViewportWorld template')
 for _, templates in {ui, personal} do

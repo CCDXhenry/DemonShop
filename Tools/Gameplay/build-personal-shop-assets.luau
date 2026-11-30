@@ -6,7 +6,6 @@ local ui = storage:WaitForChild("UI")
 local shopAssetJson, _, hitMaskJson = ...
 local hitMasks = game:GetService("HttpService"):JSONDecode(hitMaskJson)
 local assets: {[string]: string} = game:GetService("HttpService"):JSONDecode(assert(shopAssetJson, "Pass evil_shop_assets.json to the builder"))
-local sprintImage = "rbxassetid://114836508163438"
 assert(not RunService:IsRunning(), "Build personal shop in Edit mode")
 
 local function BuildTemplates(parent: Instance): ()
@@ -218,29 +217,6 @@ local function BuildTemplates(parent: Instance): ()
 	stamina.Visible = false
 	local oldRootSprint = parent:FindFirstChild("TouchSprintFrame")
 	if oldRootSprint then oldRootSprint:Destroy() end
-	local gameScreenGui = parent:FindFirstChild("GameScreenGui")
-	local center = if gameScreenGui then gameScreenGui:FindFirstChild("CenterFrame") else nil
-	local touchControls = if center then center:FindFirstChild("TouchControlsFrame") else nil
-	local touch = if touchControls then touchControls:FindFirstChild("TouchSprintFrame") else nil
-	assert(touch and touch:IsA("Frame"), "Build GameScreenGui.CenterFrame.TouchControlsFrame.TouchSprintFrame before personal shop assets")
-	local sprint = touch:FindFirstChild("SprintButton") :: ImageButton
-	assert(sprint and sprint:IsA("ImageButton"), "Missing TouchSprintFrame.SprintButton")
-	sprint.ImageContent = Content.fromUri(sprintImage)
-	sprint.ImageRectSize = Vector2.zero
-	sprint.ImageRectOffset = Vector2.zero
-	sprint:SetAttribute("AttackImage", nil)
-	sprint:SetAttribute("AttackRectOffset", nil)
-	sprint:SetAttribute("HasClickSound", false)
-	sprint:SetAttribute("HasInteractionEffect", true)
-	sprint:SetAttribute("ScaleWhilePressed", true)
-	sprint:SetAttribute("PressedScale", 0.86)
-	sprint:SetAttribute("PressTweenSeconds", 0.1)
-	sprint:SetAttribute("IdleColor", white)
-	sprint:SetAttribute("ActiveColor", rgb(255, 222, 148))
-	local action = sprint:FindFirstChild("ActionText") :: TextLabel
-	if action then
-		action.Text = "SPRINT"
-	end
 	mount(shop)
 	mount(hud)
 end

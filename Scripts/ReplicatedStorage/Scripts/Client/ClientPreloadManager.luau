@@ -47,6 +47,7 @@ local DefaultSounds: { [string]: Priority } = {
 	AttackSwing = 1,
 	HitImpact = 1,
 	BodyStun = 1,
+	ExplosionSound = 1,
 	BodyPickup = 2,
 	BodyDrop = 2,
 	PotionPickup = 2,
@@ -121,7 +122,13 @@ local function RegisterBusinessAssets(run: Session): ()
 				priority = if root.Name == starterWeapon then 1 else 2
 				groups = { "Shop", "Equipment:" .. root.Name }
 			elseif category == "Effects" then
-				priority = if root.Name == "ThrowAim" then 2 else 3
+				if root.Name == "Bullet1" or root.Name == "Bullet2" or root.Name == "LivingOrganismImpact" or root.Name == "NonLivingThingImpact" then
+					priority = 1
+				elseif root.Name == "ThrowAim" or root.Name == "ExplosionEffect" then
+					priority = 2
+				else
+					priority = 3
+				end
 				groups = { "Equipment:" .. root.Name }
 			elseif category == "Items" then
 				priority = 2
@@ -129,8 +136,14 @@ local function RegisterBusinessAssets(run: Session): ()
 			elseif category == "Previews" then
 				priority = 2
 				groups = { "Shop" }
-			elseif category == "Characters" and (root.Name == "WhiteR15" or root.Name == "WhiteR15-People") then
-				priority = 1
+			elseif category == "Characters" then
+				if root.Name == "WhiteR15" or root.Name == "WhiteR15-People" then
+					priority = 1
+				end
+				local baseTex = root:GetAttribute("PaintBaseTexture")
+				if type(baseTex) == "string" and baseTex ~= "" then
+					preloader:AddUri(baseTex, "Image", { priority = 1, groups = { "Processing" } })
+				end
 			end
 			local warmupKind: UnitWarmupKind? = ResolveModelWarmupKind(root)
 			if warmupKind == "Effect" then
@@ -197,7 +210,7 @@ local function RegisterBusinessAssets(run: Session): ()
 	preloader:AddUri(Config.WeaponSlashSound, "Sound", { priority = 1 })
 	preloader:AddUri(Config.PotionIcon, "Image", { priority = 2, groups = { "Equipment:Potion" } })
 	for _, totem in RuneTotemConfig.List do
-		preloader:AddUri(totem.maskTextureUri, "Image", { priority = 2, groups = { "Processing" } })
+		preloader:AddUri(totem.maskTextureUri, "Image", { priority = 1, groups = { "Processing" } })
 	end
 
 	-- 6. GameData 武器与搬运工具表资产
@@ -205,10 +218,20 @@ local function RegisterBusinessAssets(run: Session): ()
 	for _, weapon in GameData.GetAllWeapons() do
 		local weaponPriority = if weapon.level == 1 then 1 else 3
 		local weaponGroups = { "Equipment:" .. weapon.model }
-		local animUri = if weapon.slashAnimation then weapon.slashAnimation.AnimationId else weapon.slashAnim
-		local soundUri = if weapon.slashSoundTemplate then weapon.slashSoundTemplate.SoundId else weapon.slashSound
-		preloader:AddUri(animUri, "Animation", { priority = weaponPriority, groups = weaponGroups })
-		preloader:AddUri(soundUri, "Sound", { priority = weaponPriority, groups = weaponGroups })
+		if weapon.idleAnim ~= "" then
+			preloader:AddUri(weapon.idleAnim, "Animation", { priority = weaponPriority, groups = weaponGroups })
+		end
+		if weapon.shootAnim ~= "" then
+			preloader:AddUri(weapon.shootAnim, "Animation", { priority = weaponPriority, groups = weaponGroups })
+		end
+		if weapon.equipSound ~= "" then
+			preloader:AddUri(weapon.equipSound, "Sound", { priority = weaponPriority, groups = weaponGroups })
+		end
+		for _, soundUri in weapon.shootSounds do
+			if soundUri ~= "" then
+				preloader:AddUri(soundUri, "Sound", { priority = weaponPriority, groups = weaponGroups })
+			end
+		end
 		preloader:AddUri(weapon.icon, "Image", { priority = 2, groups = shopGroup })
 	end
 	for _, carryTool in GameData.GetAllCarryTools() do

@@ -469,13 +469,16 @@ potionHandle.Parent = potionTemplate
 potionTemplate.Parent = itemsFolder
 
 local clubTemplate = Instance.new('Tool')
-clubTemplate.Name = 'W01_RustyPan'
+clubTemplate.Name = 'Gun4_0'
 local clubHandle = Instance.new('Part')
 clubHandle.Name = 'Handle'
 clubHandle.Parent = clubTemplate
-local slashSound = Instance.new('Sound')
-slashSound.Name = 'SwordSlash'
-slashSound.Parent = clubHandle
+local soundsAttachment = Instance.new('Attachment')
+soundsAttachment.Name = 'SoundsAttachment'
+soundsAttachment.Parent = clubHandle
+local muzzleAttachment = Instance.new('Attachment')
+muzzleAttachment.Name = 'MuzzleAttachment'
+muzzleAttachment.Parent = clubHandle
 clubTemplate.Parent = weaponsFolder
 
 local whiteTemplate = Instance.new('Model')

@@ -115,7 +115,7 @@ local Vector2=R.Vector2
 local Random={new=function() return {} end}
 local Config=require('./PhysicsConfig')
 local GameConfig={PaintLiePitch=math.pi/2}
-local PersonalRules={FindWeapon=function(container) return container:FindFirstChild("W01_RustyPan") end}
+local PersonalRules={FindWeapon=function(container) return container:FindFirstChild("Gun4_0") end}
 local ThrowArc=require('./ThrowArc')
 local BodyPlacementMarkers={RestoreModel=function() end}
 local NPC={StopMotion=function() end}

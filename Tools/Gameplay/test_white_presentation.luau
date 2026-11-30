@@ -319,30 +319,25 @@ local function snapshot(h,rev)
 	local fall=if h==3 then {started=0,target=F.new(1,2,3),velocity=V.xAxis*3} else nil
 	return {revision=rev,shelfItems={},items={{id="body",kind="Body",location="Street",version=rev,hits=h,model=noticeRig,fall=fall}}}
 end
-for _,order in {"HRD","HDR","RDH","RHD","DHR","DRH"} do
+for _,order in {"HD","DH"} do
 	for _,level in {1,3} do
 		local client=noticeFixture()
 		client:OnNotice({kind="State",snapshot=snapshot(level-1,1)})
-		Rules.Begin(client.hitState,5,"body",0,2)
-		local prediction=client.hitState.pending[5]
-		client.bodies:TrackPrediction("body",5,prediction)
-		Rules.TakePrediction(client.hitState,5,0)
-		client.bodies:Hit("body",1,5,2,level,V.xAxis,V.zero,0,false,true)
 		local before=client.bodies.views.body
 		local display=before.visualModel
-		local pulse=before.impacts["1/5"]
-		check(before.mode=="Street" and not before.fall,"prediction cannot start a fall "..order)
+		check(before.mode=="Street" and not before.fall,"initial state stays standing "..order)
 		for action in order:gmatch(".") do
 			if action=="H" then client:OnNotice(hitNotice(level))
-			elseif action=="R" then client:OnNotice({kind="AttackResult",attackSequence=5,hit=true})
 			else client:OnNotice({kind="Delta",snapshot=snapshot(level,2)}) end
 		end
 		client:OnNotice(hitNotice(level))
-		check(client.hitState.versions.body==2 and client.hitView.bursts==0,"confirmation deduplicated "..order)
+		check(client.hitState.versions.body==2 and client.hitView.bursts==1,"confirmation deduplicated "..order)
 		local view=client.bodies.views.body
-		if level==1 then check(size(view.impacts)==1 and view.impacts["1/5"]==pulse and pulse.confirmed,"same confirmed spring "..order)
+		if level==1 then
+			local pulse=view.impacts["1/5"]
+			check(size(view.impacts)==1 and pulse~=nil and pulse.confirmed,"confirmed gun hit spring "..order)
 		else
-			check(view.mode=="Ground" and view.visualModel==display and view==before and not next(view.impacts) and client.hitView.upgrades==1,"one ground handoff "..order)
+			check(view.mode=="Ground" and view.visualModel==display and view==before and not next(view.impacts),"one ground handoff "..order)
 			check(view.fall and not view.fall.active and #view.fall.sockets==0,"distant fall opens no sockets")
 			client.bodies:Bind(snapshot(3,2).items[1])
 			check(client.bodies.views.body.fall==view.fall,"duplicate packet preserves solver")
@@ -355,6 +350,19 @@ for _,order in {"HRD","HDR","RDH","RHD","DHR","DRH"} do
 		client.bodies:Destroy()
 	end
 end
+do
+	B.camera = { CFrame = F.new(0, 5, 70) }
+	local gunClient = noticeFixture()
+	gunClient:OnNotice({ kind = "State", snapshot = snapshot(2, 1) })
+	gunClient:OnNotice({ kind = "Delta", snapshot = snapshot(3, 2) })
+	local gunView = gunClient.bodies.views.body
+	check(
+		gunView.mode == "Ground" and gunView.fall ~= nil and gunView.fall.sleepPose == nil and gunView.fall.active and #gunView.fall.sockets > 0,
+		"70-stud gunshot fall enters active ragdoll transition without snapping"
+	)
+	gunClient.bodies:Destroy()
+	B.camera = nil
+end
 local client=noticeFixture()
 local remote=hitNotice(1);remote.actor=2
 client:OnNotice(remote)
@@ -363,12 +371,12 @@ client:OnNotice({kind="State",snapshot=snapshot(1,2)})
 check(#client.waitingHits==0 and client.bodies.views.body.impacts["2/5"].confirmed,"state drains delayed remote once")
 Rules.Begin(client.hitState,5,"body",0,2)
 client.bodies:Hit("body",1,5,3,2,V.xAxis,V.zero,0,false,true)
-client:OnNotice({kind="AttackResult",attackSequence=5,hit=false})
-check(client.bodies.views.body.impacts["1/5"].rejected and not client.bodies.views.body.impacts["2/5"].rejected,"real notice rejects only local input")
+client.bodies:Reject("body",1,5)
+check(client.bodies.views.body.impacts["1/5"].rejected and not client.bodies.views.body.impacts["2/5"].rejected,"reject marks only target local input")
 client:OnNotice({kind="State",snapshot=snapshot(2,3)})
 Rules.Begin(client.hitState,6,"body",0,2)
 client.bodies:Hit("body",1,6,4,3,V.xAxis,V.zero,0,false,true)
-client:OnNotice({kind="AttackResult",attackSequence=6,hit=false})
+client.bodies:Reject("body",1,6)
 check(client.bodies.views.body.mode=="Street" and not client.bodies.views.body.fall and client.bodies.views.body.impacts["1/6"].rejected,"rejected final leaves no physics or sleep cache")
 client.bodies:Destroy();noticeRig:Destroy()
 local shoulder=rig(false)

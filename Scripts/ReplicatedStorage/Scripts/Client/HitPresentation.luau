@@ -3,34 +3,17 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local Rules = require(ReplicatedStorage.Scripts.Shared.HitFeedbackRules)
-local GameData = require(ReplicatedStorage.Scripts.Shared.GameData)
-local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
-local TweenService = game:GetService("TweenService")
 local Presentation = {}
 Presentation.__index = Presentation
 type Pose = { model: Model, joints: {Motor6D}, started: number, direction: Vector3, hits: number }
 type JointOffset = { base: CFrame, applied: CFrame, offset: CFrame }
 type JointCache = {model: Model, joints: {Motor6D}}
 type Effect = { id: string, model: Folder, parts: {BasePart}, started: number, frame: CFrame, final: boolean, flashSeconds: number, active: boolean }
-type AuthoredPart = { part: BasePart, relative: CFrame, size: Vector3, transparency: number }
-type WeaponSlot = {
-	model: Model,
-	parts: { AuthoredPart },
-	active: boolean,
-	token: number,
-	driver: NumberValue?,
-	connection: RBXScriptConnection?,
-	tween: Tween?,
-}
 export type Presentation = typeof(setmetatable({} :: {
 	poses: {[string]: Pose}, cache: {[string]: JointCache}, offsets: {[Motor6D]: JointOffset}, pool: {Effect},
-	weaponPools: { [string]: { WeaponSlot } },
 	managed: ((string, Model) -> boolean)?,
 	camera: Camera?, cameraOffset: CFrame, cameraApplied: CFrame?, shakeStarted: number?, shakeFinal: boolean,
 }, Presentation))
-local WeaponPoolSize = 3
-local SweepStart = 0.45
-local SweepSeconds = 0.32
 local function CreatePart(parent: Folder, name: string, color: Color3): Part
 	local part = Instance.new("Part")
 	part.Name, part.Color, part.Material = name, color, Enum.Material.Neon
@@ -41,7 +24,7 @@ local function CreatePart(parent: Folder, name: string, color: Color3): Part
 	return part
 end
 function Presentation.new(): Presentation
-	return setmetatable({poses={},cache={},offsets={},pool={},weaponPools={},camera=nil,cameraOffset=CFrame.identity,cameraApplied=nil,shakeStarted=nil,shakeFinal=false}, Presentation)
+	return setmetatable({poses={},cache={},offsets={},pool={},camera=nil,cameraOffset=CFrame.identity,cameraApplied=nil,shakeStarted=nil,shakeFinal=false}, Presentation)
 end
 function Presentation.Restore(self: Presentation): ()
 	for joint, offset in self.offsets do
@@ -218,145 +201,6 @@ function Presentation.ResetCamera(self: Presentation): ()
 	self:RestoreCamera()
 	self.shakeStarted=nil
 end
-local function StopWeaponSlot(slot: WeaponSlot): ()
-	if slot.connection then
-		slot.connection:Disconnect()
-		slot.connection = nil
-	end
-	if slot.tween then
-		slot.tween:Cancel()
-		slot.tween = nil
-	end
-	if slot.driver then
-		slot.driver:Destroy()
-		slot.driver = nil
-	end
-end
-local function ApplyWeaponSlot(slot: WeaponSlot, scaleX: number, scaleY: number, scaleZ: number, amount: number): ()
-	local pivot = slot.model:GetPivot()
-	local fade = math.clamp((amount - SweepStart) / (1 - SweepStart), 0, 1)
-	for _, item in slot.parts do
-		local pos = Vector3.new(item.relative.Position.X * scaleX, item.relative.Position.Y * scaleY, item.relative.Position.Z * scaleZ) * amount
-		local size = Vector3.new(item.size.X * scaleX * amount, item.size.Y * scaleY * amount, item.size.Z * scaleZ * amount)
-		item.part.Size = Vector3.new(math.max(size.X, 0.05), math.max(size.Y, 0.05), math.max(size.Z, 0.05))
-		item.part.CFrame = pivot:ToWorldSpace(CFrame.new(pos) * item.relative.Rotation)
-		item.part.Transparency = item.transparency + (1 - item.transparency) * fade
-	end
-end
-local function ResetWeaponSlot(slot: WeaponSlot): ()
-	StopWeaponSlot(slot)
-	local pivot = slot.model:GetPivot()
-	for _, item in slot.parts do
-		item.part.Size = item.size
-		item.part.Transparency = item.transparency
-		item.part.CFrame = pivot:ToWorldSpace(item.relative)
-	end
-	slot.model.Parent = nil
-	slot.active = false
-end
-local function CreateWeaponSlot(template: Model): WeaponSlot
-	local clone = template:Clone()
-	local pivot = clone:GetPivot()
-	local parts: { AuthoredPart } = {}
-	for _, descendant in clone:GetDescendants() do
-		if descendant:IsA("BasePart") then
-			descendant.Anchored = true
-			descendant.CanCollide = false
-			descendant.CanQuery = false
-			descendant.CanTouch = false
-			descendant.CastShadow = false
-			table.insert(parts, {
-				part = descendant,
-				relative = pivot:ToObjectSpace(descendant.CFrame),
-				size = descendant.Size,
-				transparency = descendant.Transparency,
-			})
-		end
-	end
-	return { model = clone, parts = parts, active = false, token = 0, driver = nil, connection = nil, tween = nil }
-end
-local function EnsureWeaponPool(self: Presentation, modelName: string): { WeaponSlot }?
-	local template = ModelTemplates.FindEffect(modelName)
-	if not template then
-		return nil
-	end
-	local pool = self.weaponPools[modelName]
-	if not pool then
-		pool = {}
-		self.weaponPools[modelName] = pool
-	end
-	while #pool < WeaponPoolSize do
-		table.insert(pool, CreateWeaponSlot(template))
-	end
-	return pool
-end
-function Presentation.PrepareWeaponEffects(self: Presentation): ()
-	for _, weapon in GameData.GetAllWeapons() do
-		EnsureWeaponPool(self, weapon.model)
-	end
-end
-function Presentation.WeaponEffect(self: Presentation, modelName: string, pose: CFrame, range: number, width: number?): ()
-	local template = ModelTemplates.FindEffect(modelName)
-	if not template then
-		return
-	end
-	local designRange = template:GetAttribute("DesignRange")
-	if typeof(designRange) ~= "number" or designRange <= 0 or range <= 0 then
-		return
-	end
-	local pool = EnsureWeaponPool(self, modelName)
-	if not pool then
-		return
-	end
-	local scale = range / designRange
-	local scaleX, scaleY, scaleZ = scale, scale, scale
-	local designWidth = template:GetAttribute("DesignWidth")
-	if typeof(designWidth) == "number" and designWidth > 0 then
-		local lane = if width and width > 0 then width else designWidth
-		scaleX = scale * (lane / designWidth)
-	end
-	local slot: WeaponSlot? = nil
-	for _, candidate in pool do
-		if not candidate.active then
-			slot = candidate
-			break
-		end
-	end
-	local playing = slot or pool[1]
-	if not playing then
-		return
-	end
-	if playing.active then
-		ResetWeaponSlot(playing)
-	end
-	StopWeaponSlot(playing)
-	playing.active = true
-	playing.token += 1
-	local token = playing.token
-	playing.model:PivotTo(pose * CFrame.new(0, -1.5, 0))
-	playing.model.Parent = workspace
-	ApplyWeaponSlot(playing, scaleX, scaleY, scaleZ, SweepStart)
-	local driver = Instance.new("NumberValue")
-	driver.Name = "Sweep"
-	driver.Value = SweepStart
-	driver.Parent = playing.model
-	playing.driver = driver
-	playing.connection = driver.Changed:Connect(function(value: number)
-		if playing.token ~= token then
-			return
-		end
-		ApplyWeaponSlot(playing, scaleX, scaleY, scaleZ, value)
-	end)
-	local tween = TweenService:Create(driver, TweenInfo.new(SweepSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Value = 1 })
-	playing.tween = tween
-	tween.Completed:Connect(function(state: Enum.PlaybackState)
-		if playing.token ~= token or state ~= Enum.PlaybackState.Completed then
-			return
-		end
-		ResetWeaponSlot(playing)
-	end)
-	tween:Play()
-end
 function Presentation.Clear(self: Presentation): ()
 	self:Restore()
 	table.clear(self.poses)
@@ -364,12 +208,5 @@ function Presentation.Clear(self: Presentation): ()
 	self:ResetCamera()
 	for _, effect in self.pool do effect.model:Destroy() end
 	table.clear(self.pool)
-	for _, slots in self.weaponPools do
-		for _, slot in slots do
-			StopWeaponSlot(slot)
-			slot.model:Destroy()
-		end
-	end
-	table.clear(self.weaponPools)
 end
 return Presentation

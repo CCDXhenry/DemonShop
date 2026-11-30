@@ -76,7 +76,7 @@ function StreetCrowd.new(rvoOverride: any?): Crowd
 		agentTimeHorizon = Config.NpcRvoTimeHorizon,
 		obstacleTimeHorizon = Config.NpcRvoTimeHorizon,
 		maxNeighbours = Config.NpcRvoMaxNeighbours,
-		maxSpeed = Config.NpcFleeSpeed,
+		maxSpeed = math.max(Config.NpcFleeSpeed, Config.NpcPanicSpeed),
 		priority = 0.5,
 		layer = rvo.RVOLayerDefaultAgent,
 		collidesWith = rvo.RVOLayerAll,

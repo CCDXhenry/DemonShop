@@ -88,6 +88,10 @@ function ModelTemplates.FindEffect(name: string): Model?
 	return if template and template:IsA("Model") then template else nil
 end
 
+function ModelTemplates.FindEffectInstance(name: string): Instance?
+	return ModelTemplates.Find("Effects", name)
+end
+
 function ModelTemplates.WaitEffect(name: string): Model
 	local template = ModelTemplates.Wait("Effects", name)
 	assert(template:IsA("Model"), "Effect template must be a Model: " .. name)

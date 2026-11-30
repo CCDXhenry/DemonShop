@@ -5,6 +5,7 @@ local Manager = require("./ClientPreloadManager")
 local Boundary = require("./ClientPreloadBoundary")
 local Config = require("./GameConfig")
 local GameData = require("./GameData")
+local RuneTotemConfig = require("./RuneTotemConfig")
 
 local assertions = 0
 local function Check(value, message)
@@ -176,10 +177,23 @@ for key, uri in Config.NpcFaceTextures do
 end
 Check(Boundary.renderedImages[Config.NpcFaceTextures.Normal], "same URI keeps separate image and decal warmups")
 for _, weapon in GameData.GetAllWeapons() do
-	Check(Boundary.preloadedUris[weapon.slashAnim] == 1, "weapon animation loaded: " .. weapon.id)
-	Check(Boundary.preloadedUris[weapon.slashSound] == 1, "weapon sound loaded: " .. weapon.id)
+	if weapon.idleAnim ~= "" then
+		Check(Boundary.preloadedUris[weapon.idleAnim] == 1, "weapon idle animation loaded: " .. weapon.id)
+	end
+	if weapon.shootAnim ~= "" then
+		Check(Boundary.preloadedUris[weapon.shootAnim] == 1, "weapon shoot animation loaded: " .. weapon.id)
+	end
+	if weapon.equipSound ~= "" then
+		Check(Boundary.preloadedUris[weapon.equipSound] == 1, "weapon equip sound loaded: " .. weapon.id)
+	end
+	for _, soundUri in weapon.shootSounds do
+		if soundUri ~= "" then
+			Check(Boundary.preloadedUris[soundUri] == 1, "weapon shoot sound loaded: " .. weapon.id)
+		end
+	end
 	Check(Boundary.preloadedUris[weapon.icon] == 1 and Boundary.renderedImages[weapon.icon], "weapon icon warmed: " .. weapon.id)
 end
+Check(Boundary.preloadedUris[Boundary.explosionSound] == 1, "explosion sound preloaded once")
 for _, carryTool in GameData.GetAllCarryTools() do
 	Check(Boundary.preloadedUris[carryTool.icon] == 1 and Boundary.renderedImages[carryTool.icon], "carry tool icon warmed: " .. carryTool.id)
 end
@@ -189,14 +203,16 @@ end
 for _, uri in { Config.PotionIcon, Boundary.sampleImage, Boundary.sampleAttributeImage, Boundary.sampleButtonImage, Boundary.addedImage } do
 	Check(Boundary.preloadedUris[uri] == 1 and Boundary.renderedImages[uri], "image loaded and drawn: " .. uri)
 end
+for _, totem in RuneTotemConfig.List do
+	Check(Boundary.preloadedUris[totem.maskTextureUri] == 1 and Boundary.renderedImages[totem.maskTextureUri], "totem mask preloaded and warmed: " .. totem.id)
+end
 Check(Boundary.preloadedUris[Boundary.guideImage] == nil, "layout guide image excluded")
 Check(Boundary.renderedModels[Boundary.template.Name], "character template rendered")
 Check(not Boundary.renderedModels[Boundary.hidden.Name], "non-archivable template excluded")
 Check(Boundary.preloadedUris[Boundary.newModelMesh] == 1 and Boundary.renderedModels[Boundary.newTemplate.Name], "new model contents automatically collected")
 Check(FindBatch(Boundary.sampleButtonImage) < FindBatch(Boundary.shopImage), "first screen outranks an early shop promotion")
 Check(FindBatch(Boundary.shopImage) < FindBatch(Config.NpcFaceTextures.Painting), "promoted shop precedes ordinary gameplay")
-local upgraded = GameData.GetAllWeapons()[#GameData.GetAllWeapons()]
-Check(FindBatch(upgraded.slashAnim) < FindBatch(Config.NpcFaceTextures.Painting), "promoted equipment precedes ordinary gameplay")
+Check(FindBatch(Boundary.upgradedGunAnim) < FindBatch(Config.NpcFaceTextures.Painting), "promoted equipment precedes ordinary gameplay")
 Check(Boundary.preloadedUris[Boundary.lateImage] == 2 and Boundary.renderedImages[Boundary.lateImage], "a transient failure retries and warms")
 Check(Boundary.preloadedUris[Boundary.alwaysFails] == 2, "permanent failure retries once")
 Check(Boundary.renderedImages[Boundary.alwaysFails] == nil, "permanent failure does not trigger warmup")

@@ -12,16 +12,40 @@ check(gui:FindFirstChild('TouchPaintFrame')==nil,'legacy TouchPaintFrame is remo
 local tc=root:WaitForChild('TouchControlsFrame')
 check(screen.touchControls==tc and tc.Size==R.UDim2.fromOffset(1920,1080),'TouchControlsFrame lives inside CenterFrame at 1920x1080')
 local calls=0
+local heldStates={}
+local autoShootToggles=0
 local function onAction() calls+=1 end
-local actions={attack=onAction,exitPaint=onAction,resetView=onAction}
+local actions={
+	attack=onAction,
+	setFireHeld=function(held) table.insert(heldStates,held) end,
+	toggleAutoShoot=function() autoShootToggles+=1 end,
+	exitPaint=onAction,
+	resetView=onAction,
+}
 local attack=screen.attackButton
 local baseAttackInputs=attack.InputBegan:Count()
 screen:BindActions(actions);screen:BindActions(actions)
 local button=root:WaitForChild('ExitPaintButton')
 button.Activated:Fire()
 check(calls==1 and button.Activated:Count()==1,'rebinding actions disconnects previous handlers')
-attack.InputBegan:Fire({UserInputType=R.Enum.UserInputType.MouseButton1})
-check(calls==2 and attack.InputBegan:Count()==baseAttackInputs+1,'touch attack presses once')
+local pressInput={UserInputType=R.Enum.UserInputType.MouseButton1}
+attack.InputBegan:Fire(pressInput)
+check(calls==2 and #heldStates==1 and heldStates[1]==true and attack.InputBegan:Count()==baseAttackInputs+1,'touch attack presses once and sets fire held')
+attack.InputEnded:Fire(pressInput)
+check(#heldStates==2 and heldStates[2]==false,'releasing touch attack clears fire held')
+screen.autoShootButton.Activated:Fire()
+check(autoShootToggles==1,'auto shoot button toggles callback')
+screen:SetAutoShootActive(true)
+check(screen.autoShootSelectedImage.Visible,'SetAutoShootActive shows selected indicator')
+screen:SetAutoShootActive(false)
+check(not screen.autoShootSelectedImage.Visible,'SetAutoShootActive hides selected indicator')
+local reticleNode,hitmarkerNode,reticleRoot=screen:GetReticleElements()
+check(reticleNode~=nil and hitmarkerNode~=nil and reticleRoot==root,'manager exposes reticle, hitmarker, and center root')
+U.UserInputService.MouseIconEnabled=true
+screen:SetReticleActive(true)
+check(not U.UserInputService.MouseIconEnabled,'active reticle hides system cursor')
+screen:SetReticleActive(false)
+check(U.UserInputService.MouseIconEnabled,'inactive reticle restores system cursor')
 local touchJump=tc:WaitForChild('TouchJumpFrame')
 local touchAttack=tc:WaitForChild('TouchAttackFrame')
 local touchSprint=tc:WaitForChild('TouchSprintFrame')
@@ -29,12 +53,19 @@ local throwStick=tc:WaitForChild('ThrowStick')
 check(screen:GetJumpButton()==touchJump:WaitForChild('JumpButton') and screen:GetSprintButton()==touchSprint:WaitForChild('SprintButton'),'manager exposes fixed jump and sprint buttons')
 local jumpPos,attackPos,sprintPos,stickPos=touchJump.Position,touchAttack.Position,touchSprint.Position,throwStick.Position
 local jumpSize,attackSize,sprintSize,stickSize=touchJump.Size,touchAttack.Size,touchSprint.Size,throwStick.Size
+local beforeRefreshHeld=#heldStates
 screen:Refresh({painting=false,hasTarget=true,canAttack=true})
 check(not tc.Visible and not screen.touchAttack.Visible,'desktop keeps TouchControlsFrame hidden')
+check(#heldStates==beforeRefreshHeld,'desktop Refresh does not clear mouse fireHeld when touch button was not pressed')
 U.UserInputService.TouchEnabled=true
 U.UserInputService.PreferredInput=R.Enum.PreferredInput.Touch
 U.UserInputService.PreferredInputChanged:Fire()
-check(tc.Visible and screen.touchJump.Visible and screen.touchAttack.Visible and screen.touchSprint.Visible and not screen.throwStick.Visible,'touch preferred input shows jump, attack and sprint and hides throw stick')
+check(tc.Visible and screen.touchJump.Visible and screen.touchAttack.Visible and screen.touchAutoShoot.Visible and screen.touchSprint.Visible and not screen.throwStick.Visible,'touch preferred input shows jump, attack, auto shoot and sprint and hides throw stick')
+attack.InputBegan:Fire({UserInputType=R.Enum.UserInputType.Touch})
+check(heldStates[#heldStates]==true,'touch press sets fireHeld')
+screen:Refresh({painting=false,hasTarget=false,windowOpen=true,canAttack=true})
+check(heldStates[#heldStates]==false,'hiding active touch attack releases touch fireHeld')
+screen:Refresh({painting=false,hasTarget=false,canAttack=true})
 check(touchJump.Position==jumpPos and touchAttack.Position==attackPos and touchSprint.Position==sprintPos and throwStick.Position==stickPos,'touch positions stay fixed in 1920x1080 canvas')
 check(touchJump.Size==jumpSize and touchAttack.Size==attackSize and touchSprint.Size==sprintSize and throwStick.Size==stickSize,'touch sizes stay fixed in 1920x1080 canvas')
 screen:Refresh({painting=false,hasTarget=false,canThrow=true})
@@ -132,7 +163,7 @@ guide:Create(root);guide:Destroy();guide:Destroy()
 check(next(guide.frames)==nil,'guide bulk teardown is idempotent')
 local textSignal=notice:GetPropertyChangedSignal('Text')
 screen:UnbindActions();button.Activated:Fire();attack.InputBegan:Fire({UserInputType=R.Enum.UserInputType.MouseButton1})
-check(calls==2 and button.Activated:Count()==0 and attack.InputBegan:Count()==baseAttackInputs,'stopped gameplay cannot receive UI actions')
+check(calls==3 and button.Activated:Count()==0 and attack.InputBegan:Count()==baseAttackInputs,'stopped gameplay cannot receive UI actions')
 UI.Destroy();UI.Destroy()
 check(gui.destroyed and textSignal:Count()==0 and notice.translationKey==nil,'main teardown releases GUI, text listeners and translation registration')
 U.UserInputService.TouchEnabled=false

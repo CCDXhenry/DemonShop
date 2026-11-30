@@ -28,10 +28,21 @@ local ToolCategories: {GameData.UpgradeCategory} = {"weapon", "carryTool"}
 local Titles: {[string]: GameTexts.TextId} = {
 	moveSpeed = "ShopMove", runeBatch = "ShopRunes", sellBonus = "ShopSales",
 }
-local WeaponShapes: {[string]: GameTexts.TextId} = {
-	Single = "ShopWeaponSingle", Cone = "ShopWeaponCone", Spin = "ShopWeaponSpin",
-	Line = "ShopWeaponLine", Slam = "ShopWeaponSlam",
+local WeaponTypeTexts: {[string]: GameTexts.TextId} = {
+	Pistol = "ShopWeaponPistol",
+	Shotgun = "ShopWeaponShotgun",
+	Rifle = "ShopWeaponRifle",
+	MachineGun = "ShopWeaponMachineGun",
+	GrenadeLauncher = "ShopWeaponGrenadeLauncher",
+	Gatling = "ShopWeaponGatling",
 }
+local function FormatFireRate(fireInterval: number): string
+	local rate = if fireInterval > 0 then 1 / fireInterval else 0
+	if rate >= 10 then
+		return tostring(math.round(rate))
+	end
+	return string.format("%.1f", rate)
+end
 local function Bind(text: Text.Controller, parent: Instance, name: string, id: GameTexts.TextId, ...: number): ()
 	local label = parent:FindFirstChild(name) :: TextLabel
 	local args: {string} = {}
@@ -74,18 +85,20 @@ local function RefreshComparison(text: Text.Controller, card: ImageLabel, catego
 			local now = Rules.GetWeaponTier(current)
 			icon.Image = now.icon
 			text:BindSource(title, now.name_t)
+			local nowTypeId: GameTexts.TextId = WeaponTypeTexts[now.weaponType] or ("ShopWeaponPistol" :: GameTexts.TextId)
 			text:Bind(primary, {
 				textId = "ShopCurrentWeapon",
-				args = { "", NumberExtension.FormatBigNumberAA(now.targets), NumberExtension.FormatBigNumberAA(now.damage) },
-				argTextIds = { WeaponShapes[now.shape] },
+				args = { "", NumberExtension.FormatBigNumberAA(now.damage), FormatFireRate(now.fireInterval) },
+				argTextIds = { nowTypeId },
 			})
 			if nextLevel then
 				local next = Rules.GetWeaponTier(nextLevel)
+				local nextTypeId: GameTexts.TextId = WeaponTypeTexts[next.weaponType] or ("ShopWeaponPistol" :: GameTexts.TextId)
 				text:Bind(secondary, {
 					textId = "ShopNextWeapon",
-					args = { next.name_t, "", NumberExtension.FormatBigNumberAA(next.targets), NumberExtension.FormatBigNumberAA(next.damage) },
+					args = { next.name_t, "", NumberExtension.FormatBigNumberAA(next.damage), FormatFireRate(next.fireInterval) },
 					argSources = { next.name_t },
-					argTextIds = { [2] = WeaponShapes[next.shape] },
+					argTextIds = { [2] = nextTypeId },
 				})
 			end
 		else
@@ -121,7 +134,10 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	scope:Own(hud)
 	local text = Text.new()
 	local modal = gui:FindFirstChild("ModalButton") :: GuiButton?
-	Bind(text, sprintButton, "ActionText", "ShopSprint")
+	local sprintLabel = sprintButton:FindFirstChild("ActionText")
+	if sprintLabel and sprintLabel:IsA("TextLabel") then
+		text:Bind(sprintLabel, { textId = "ShopSprint" })
+	end
 	Bind(text, hud:FindFirstChild("StaminaFrame") :: Frame, "TitleText", "ShopStamina")
 	local stopSprint = Sprint.Init(hud, sprintButton, modal, scope)
 	local levels = Rules.New()

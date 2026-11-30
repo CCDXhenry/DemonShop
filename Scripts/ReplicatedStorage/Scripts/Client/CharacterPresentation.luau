@@ -126,14 +126,7 @@ function Presentation.Swing(self: Presentation, userId: number, _started: number
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not character or not tool or not tool:IsA("Tool") or not humanoid or humanoid.Health <= 0
 		or player:GetAttribute("Painting") == true then return end
-	local resolvedAnimId: string
-	if animationId and animationId ~= "" then
-		resolvedAnimId = animationId
-	else
-		local weaponLevel = PersonalRules.WeaponLevel(tool.Name)
-		local candidate = if weaponLevel then PersonalRules.GetWeaponTier(weaponLevel).slashAnim else Config.WeaponSlashAnimation
-		resolvedAnimId = if candidate ~= "" then candidate else Config.WeaponSlashAnimation
-	end
+	local resolvedAnimId: string = if animationId and animationId ~= "" then animationId else Config.WeaponSlashAnimation
 	local attack = self.attack
 	if attack and attack.character ~= character then
 		self:StopSwing()

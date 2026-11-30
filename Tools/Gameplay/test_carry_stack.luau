@@ -25,7 +25,7 @@ local function part(parent, name, size, frame)
 	return value
 end
 B.unequip = function(humanoid)
-	local weapon = humanoid.Parent:FindFirstChild("W01_RustyPan")
+	local weapon = humanoid.Parent:FindFirstChild("Gun4_0")
 	if weapon then weapon.Parent = B.backpack end
 end
 B.equip = function(humanoid, weapon) weapon.Parent = humanoid.Parent end
@@ -38,7 +38,7 @@ local humanoid = R.Instance.new("Humanoid")
 humanoid.Health, humanoid.Parent = 100, character
 B.backpack = R.Instance.new("Backpack")
 local tool = R.Instance.new("Tool")
-tool.Name, tool.Parent = "W01_RustyPan", character
+tool.Name, tool.Parent = "Gun4_0", character
 local player = {Character=character, FindFirstChild=function(_, name) return if name == "Backpack" then B.backpack else nil end}
 local function take(layer)
 	local model = R.Instance.new("Model")

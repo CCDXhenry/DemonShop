@@ -1,6 +1,10 @@
 -- 受击流程离线边界：时间、网络发送与服务端物理命中由测试控制
-local B={now=10,notices={},broadcasts={},hits=0}
-B.workspace={GetServerTimeNow=function() return B.now end}
+local B={now=10,notices={},broadcasts={},hits=0,raycastResult=nil}
+B.workspace={
+	GetServerTimeNow=function() return B.now end,
+	Raycast=function(_self, _origin, _dir, _params) return B.raycastResult end,
+}
+B.RaycastParams={new=function() return {} end}
 B.task={wait=function() end}
 B.Net={
 	FireNotify=function(_,notice) table.insert(B.notices,notice) end,
@@ -22,6 +26,7 @@ B.Carry = {
 	end,
 }
 B.player={UserId=1}
+B.Players={GetPlayers=function() return {B.player} end}
 B.healthHits={}
 B.UIManager={GetTargetGuiManager=function()
 	return {ShowHit=function(_, id, version, hits) table.insert(B.healthHits, {id=id,version=version,hits=hits}) end}

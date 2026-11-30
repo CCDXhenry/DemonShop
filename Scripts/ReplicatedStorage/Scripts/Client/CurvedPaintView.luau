@@ -1,4 +1,4 @@
--- 曲面图腾遮罩画层：RGBA 彩色图腾原图合成、外围细边框引导（内部留白、随绘制隐去）、温和落笔提亮、64×64 脏块提交与同批镜像共享
+-- 曲面图腾遮罩画层：RGBA 彩色图腾原图合成、淡暗紫底色填充引导、温和落笔提亮、64×64 脏块提交与同批镜像共享
 --!strict
 local AssetService = game:GetService("AssetService")
 local Curve = require(script.Parent.Parent.Shared.CurvedSurface)
@@ -24,13 +24,11 @@ type QueuedOp = {
 type TotemLookup = {
 	size: number,
 	maskPixels: buffer,
-	outlineBuf: buffer,
 	rxBuf: buffer,
 	ryBuf: buffer,
 	hasPos: buffer,
 	totemIndices: { number },
 	coreIndices: { number },
-	outlineIndices: { number },
 	waveBuckets: { [number]: { number } },
 	grid: { [number]: { number } },
 	minX: number,
@@ -40,6 +38,7 @@ type TotemLookup = {
 }
 type Texture = {
 	image: EditableImage,
+	baseUri: string?,
 	basePixels: buffer?,
 	totem: TotemLookup,
 	totemId: string,
@@ -66,7 +65,6 @@ local FlashCoalesceWindow = 0.05
 local SacrificeSteps = 20
 local FrontNormalMinZ = 0.08
 local OpsPerBudgetSlice = 32
-local OutlineAlphaThreshold = 32
 
 local GuideRed = math.floor(Config.RuneDarkGuideColor.R * 255 + 0.5)
 local GuideGreen = math.floor(Config.RuneDarkGuideColor.G * 255 + 0.5)
@@ -93,7 +91,13 @@ export type View = typeof(setmetatable({} :: {
 	baseAtlasRetry: { [string]: number },
 	totemAssets: { [string]: { [number]: TotemLookup } },
 	totemAssetRetry: { [string]: number },
+	guideAtlases: { [string]: buffer },
+	prewarmBaseUris: { [string]: boolean },
+	prewarmRequested: boolean,
+	gpuWarmed: boolean,
 }, View))
+
+local PrerenderReadyGuides: (self: View) -> ()
 
 function View.new(): View
 	return setmetatable({
@@ -116,6 +120,10 @@ function View.new(): View
 		baseAtlasRetry = {},
 		totemAssets = {},
 		totemAssetRetry = {},
+		guideAtlases = {},
+		prewarmBaseUris = {},
+		prewarmRequested = false,
+		gpuWarmed = false,
 	}, View)
 end
 
@@ -182,6 +190,9 @@ local function GetBasePixels(self: View, uri: string, size: number): buffer?
 		end
 		self.baseAtlases[uri] = atlas
 		self.baseAtlasRetry[uri] = nil
+		if self.prewarmRequested then
+			PrerenderReadyGuides(self)
+		end
 	end)
 	local ready = self.baseAtlases[uri]
 	return if ready then ready[size] else nil
@@ -292,33 +303,6 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 		end
 	end
 
-	local outlineBuf = buffer.create(totalPixels)
-	local outlineIndices: { number } = {}
-	for idx = 0, totalPixels - 1 do
-		if buffer.readu8(maskPixels, idx * 4 + 3) > OutlineAlphaThreshold then
-			local y = math.floor(idx / size)
-			local x = idx - y * size
-			local xMin = math.max(0, x - 1)
-			local xMax = math.min(size - 1, x + 1)
-			local yMin = math.max(0, y - 1)
-			local yMax = math.min(size - 1, y + 1)
-			for ny = yMin, yMax do
-				local nRow = ny * size
-				for nx = xMin, xMax do
-					local nIdx = nRow + nx
-					if nIdx ~= idx
-						and buffer.readu8(outlineBuf, nIdx) == 0
-						and buffer.readu8(hasPos, nIdx) == 1
-						and buffer.readu8(maskPixels, nIdx * 4 + 3) <= OutlineAlphaThreshold
-					then
-						buffer.writeu8(outlineBuf, nIdx, 255)
-						table.insert(outlineIndices, nIdx)
-					end
-				end
-			end
-		end
-	end
-
 	local totemIndices: { number } = {}
 	local coreIndices: { number } = {}
 	local waveBuckets: { [number]: { number } } = {}
@@ -331,12 +315,9 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 	for idx = 0, totalPixels - 1 do
 		local off = idx * 4
 		local alpha = buffer.readu8(maskPixels, off + 3)
-		local isOutline = buffer.readu8(outlineBuf, idx) > 0
-		if alpha > 0 or isOutline then
+		if alpha > 0 then
 			table.insert(totemIndices, idx)
-			if alpha > 0 then
-				table.insert(coreIndices, idx)
-			end
+			table.insert(coreIndices, idx)
 			local wave = 255
 			if buffer.readu8(hasPos, idx) == 1 then
 				local rx = buffer.readf32(rxBuf, off)
@@ -366,13 +347,11 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 	return {
 		size = size,
 		maskPixels = maskPixels,
-		outlineBuf = outlineBuf,
 		rxBuf = rxBuf,
 		ryBuf = ryBuf,
 		hasPos = hasPos,
 		totemIndices = totemIndices,
 		coreIndices = coreIndices,
-		outlineIndices = outlineIndices,
 		waveBuckets = waveBuckets,
 		grid = grid,
 		minX = maskMeta.minX,
@@ -412,6 +391,9 @@ local function GetTotemLookup(self: View, totemId: string, size: number): TotemL
 		end
 		self.totemAssets[uri] = bySize
 		self.totemAssetRetry[uri] = nil
+		if self.prewarmRequested then
+			PrerenderReadyGuides(self)
+		end
 	end)
 	local ready = self.totemAssets[uri]
 	return if ready then ready[size] else nil
@@ -442,7 +424,6 @@ local function CompositePixel(
 	pixels: buffer,
 	basePixels: buffer?,
 	maskPixels: buffer,
-	outlineBuf: buffer,
 	pixelIndex: number,
 	act: number,
 	flashRatio: number,
@@ -452,11 +433,18 @@ local function CompositePixel(
 	local baseR = if basePixels then buffer.readu8(basePixels, off) else 255
 	local baseG = if basePixels then buffer.readu8(basePixels, off + 1) else 255
 	local baseB = if basePixels then buffer.readu8(basePixels, off + 2) else 255
+	local alpha = buffer.readu8(maskPixels, off + 3)
+
+	if alpha == 0 then
+		buffer.writeu8(pixels, off, baseR)
+		buffer.writeu8(pixels, off + 1, baseG)
+		buffer.writeu8(pixels, off + 2, baseB)
+		return
+	end
 
 	if act <= 0 then
-		local outline = buffer.readu8(outlineBuf, pixelIndex)
-		if outline > 0 and Config.RuneGuideOpacity > 0 then
-			local guideAlpha = (outline / 255) * Config.RuneGuideOpacity
+		if Config.RuneGuideOpacity > 0 then
+			local guideAlpha = (alpha / 255) * Config.RuneGuideOpacity
 			local r = baseR + (GuideRed - baseR) * guideAlpha
 			local g = baseG + (GuideGreen - baseG) * guideAlpha
 			local b = baseB + (GuideBlue - baseB) * guideAlpha
@@ -474,15 +462,6 @@ local function CompositePixel(
 	local maskR = buffer.readu8(maskPixels, off)
 	local maskG = buffer.readu8(maskPixels, off + 1)
 	local maskB = buffer.readu8(maskPixels, off + 2)
-	local alpha = buffer.readu8(maskPixels, off + 3)
-
-	if alpha == 0 then
-		buffer.writeu8(pixels, off, baseR)
-		buffer.writeu8(pixels, off + 1, baseG)
-		buffer.writeu8(pixels, off + 2, baseB)
-		return
-	end
-
 	local a = alpha / 255
 	local r = baseR + (maskR - baseR) * a
 	local g = baseG + (maskG - baseG) * a
@@ -501,21 +480,104 @@ local function CompositePixel(
 	buffer.writeu8(pixels, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
 end
 
-local function ApplyGuideBase(texture: Texture): ()
-	if texture.basePixels then
-		buffer.copy(texture.pixels, 0, texture.basePixels)
+local function MakeGuideKey(totemId: string, baseUri: string?, size: number): string
+	return totemId .. "|" .. (baseUri or "") .. "|" .. tostring(size)
+end
+
+local function GetOrBuildGuideBuffer(
+	self: View,
+	totemId: string,
+	totem: TotemLookup,
+	baseUri: string?,
+	basePixels: buffer?,
+	size: number
+): buffer
+	local key = MakeGuideKey(totemId, baseUri, size)
+	local cached = self.guideAtlases[key]
+	if cached then
+		return cached
+	end
+	local buf = buffer.create(size * size * 4)
+	if basePixels then
+		buffer.copy(buf, 0, basePixels)
 	else
-		buffer.fill(texture.pixels, 0, 255)
+		buffer.fill(buf, 0, 255)
 	end
-	local maskPixels = texture.totem.maskPixels
-	local outlineBuf = texture.totem.outlineBuf
-	local pixels = texture.pixels
-	local basePixels = texture.basePixels
-	for _, idx in texture.totem.outlineIndices do
-		CompositePixel(pixels, basePixels, maskPixels, outlineBuf, idx, 0, 0, 0)
+	local maskPixels = totem.maskPixels
+	for _, idx in totem.coreIndices do
+		CompositePixel(buf, basePixels, maskPixels, idx, 0, 0, 0)
 	end
+	self.guideAtlases[key] = buf
+	return buf
+end
+
+local function ApplyGuideBase(self: View, texture: Texture): ()
+	local guideBuf = GetOrBuildGuideBuffer(
+		self,
+		texture.totemId,
+		texture.totem,
+		texture.baseUri,
+		texture.basePixels,
+		texture.size
+	)
+	buffer.copy(texture.pixels, 0, guideBuf)
 	texture.fullDirty = true
 	texture.dirty = true
+end
+
+PrerenderReadyGuides = function(self: View): ()
+	local sizes = { Config.PaintActiveTextureSize, Config.PaintObserverTextureSize }
+	for _, entry in TotemConfig.List do
+		local bySize = self.totemAssets[entry.maskTextureUri]
+		if bySize then
+			for _, size in sizes do
+				local totem = bySize[size]
+				if totem then
+					GetOrBuildGuideBuffer(self, entry.id, totem, nil, nil, size)
+					for baseUri in self.prewarmBaseUris do
+						local baseBySize = self.baseAtlases[baseUri]
+						local basePixels = if baseBySize then baseBySize[size] else nil
+						if basePixels then
+							GetOrBuildGuideBuffer(self, entry.id, totem, baseUri, basePixels, size)
+						end
+					end
+				end
+			end
+		end
+	end
+	if not self.gpuWarmed then
+		local activeSize = Config.PaintActiveTextureSize
+		local defaultCfg = TotemConfig.Get(Config.RuneTotemDefaultId)
+		local defaultBySize = self.totemAssets[defaultCfg.maskTextureUri]
+		local defaultTotem = if defaultBySize then defaultBySize[activeSize] else nil
+		if defaultTotem then
+			local warmBuf: buffer? = nil
+			for baseUri in self.prewarmBaseUris do
+				local baseBySize = self.baseAtlases[baseUri]
+				if baseBySize and baseBySize[activeSize] then
+					warmBuf = self.guideAtlases[MakeGuideKey(defaultCfg.id, baseUri, activeSize)]
+					if warmBuf then
+						break
+					end
+				end
+			end
+			if not warmBuf then
+				warmBuf = self.guideAtlases[MakeGuideKey(defaultCfg.id, nil, activeSize)]
+			end
+			if warmBuf then
+				local ok, img = pcall(function(): EditableImage?
+					return AssetService:CreateEditableImage({ Size = Vector2.new(activeSize, activeSize) })
+				end)
+				if ok and img then
+					pcall(function()
+						img:WritePixelsBuffer(Vector2.zero, Vector2.new(activeSize, activeSize), warmBuf)
+					end)
+					img:Destroy()
+					self.gpuWarmed = true
+				end
+			end
+		end
+	end
 end
 
 local function RecordFlash(texture: Texture, flashPixels: { number }): ()
@@ -533,13 +595,12 @@ local function RecordFlash(texture: Texture, flashPixels: { number }): ()
 		if oldest then
 			local size = texture.size
 			local maskPixels = texture.totem.maskPixels
-			local outlineBuf = texture.totem.outlineBuf
 			local actBuf = texture.activated
 			local pixels = texture.pixels
 			local basePixels = texture.basePixels
 			for _, pixelIndex in oldest.pixels do
 				local act = buffer.readu8(actBuf, pixelIndex)
-				CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, act, 0, 0)
+				CompositePixel(pixels, basePixels, maskPixels, pixelIndex, act, 0, 0)
 				local y = math.floor(pixelIndex / size)
 				MarkDirtyPixel(texture, pixelIndex - y * size, y)
 			end
@@ -560,7 +621,6 @@ local function StepFlashes(texture: Texture, now: number): ()
 	local duration = math.max(Config.RuneAppearSeconds, 0.05)
 	local size = texture.size
 	local maskPixels = texture.totem.maskPixels
-	local outlineBuf = texture.totem.outlineBuf
 	local actBuf = texture.activated
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
@@ -573,7 +633,7 @@ local function StepFlashes(texture: Texture, now: number): ()
 			for _, pixelIndex in batch.pixels do
 				local act = buffer.readu8(actBuf, pixelIndex)
 				if act > 0 then
-					CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, act, flashRatio, 0)
+					CompositePixel(pixels, basePixels, maskPixels, pixelIndex, act, flashRatio, 0)
 					local y = math.floor(pixelIndex / size)
 					MarkDirtyPixel(texture, pixelIndex - y * size, y)
 				end
@@ -610,7 +670,6 @@ local function ActivateDotOnTexture(
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
 	local maskPixels = totem.maskPixels
-	local outlineBuf = totem.outlineBuf
 	local rxBuf = totem.rxBuf
 	local ryBuf = totem.ryBuf
 	local grid = totem.grid
@@ -635,7 +694,7 @@ local function ActivateDotOnTexture(
 				local dy = buffer.readf32(ryBuf, off) - restY
 				if dx * dx + dy * dy <= radiusSq then
 					buffer.writeu8(actBuf, pixelIndex, 255)
-					CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, 255, flashRatio, 0)
+					CompositePixel(pixels, basePixels, maskPixels, pixelIndex, 255, flashRatio, 0)
 					local py = math.floor(pixelIndex / size)
 					MarkDirtyPixel(texture, pixelIndex - py * size, py)
 					if buffer.readu8(maskPixels, off + 3) > 0 then
@@ -661,7 +720,6 @@ local function ActivateAllOnTexture(texture: Texture, withFlash: boolean): numbe
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
 	local maskPixels = texture.totem.maskPixels
-	local outlineBuf = texture.totem.outlineBuf
 	local useFlash = withFlash and not texture.rebuilding and Config.RuneAppearSeconds > 0
 	local flashRatio = if useFlash then 1 else 0
 	local flashPixels: { number }? = if useFlash then {} else nil
@@ -670,7 +728,7 @@ local function ActivateAllOnTexture(texture: Texture, withFlash: boolean): numbe
 	for _, pixelIndex in texture.totem.totemIndices do
 		if buffer.readu8(actBuf, pixelIndex) < 255 then
 			buffer.writeu8(actBuf, pixelIndex, 255)
-			CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, 255, flashRatio, 0)
+			CompositePixel(pixels, basePixels, maskPixels, pixelIndex, 255, flashRatio, 0)
 			local py = math.floor(pixelIndex / size)
 			MarkDirtyPixel(texture, pixelIndex - py * size, py)
 			if buffer.readu8(maskPixels, pixelIndex * 4 + 3) > 0 then
@@ -698,7 +756,6 @@ local function ApplyWaveOnTexture(texture: Texture, progress: number, withFlash:
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
 	local maskPixels = texture.totem.maskPixels
-	local outlineBuf = texture.totem.outlineBuf
 	local buckets = texture.totem.waveBuckets
 	local useFlash = withFlash and not texture.rebuilding and Config.RuneAppearSeconds > 0
 	local flashRatio = if useFlash then 1 else 0
@@ -712,7 +769,7 @@ local function ApplyWaveOnTexture(texture: Texture, progress: number, withFlash:
 		for _, pixelIndex in list do
 			if buffer.readu8(actBuf, pixelIndex) < 255 then
 				buffer.writeu8(actBuf, pixelIndex, 255)
-				CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, 255, flashRatio, 0)
+				CompositePixel(pixels, basePixels, maskPixels, pixelIndex, 255, flashRatio, 0)
 				local py = math.floor(pixelIndex / size)
 				MarkDirtyPixel(texture, pixelIndex - py * size, py)
 				if flashPixels and buffer.readu8(maskPixels, pixelIndex * 4 + 3) > 0 then
@@ -759,14 +816,13 @@ end
 local function UploadTint(texture: Texture, brightness: number): ()
 	local size = texture.size
 	local maskPixels = texture.totem.maskPixels
-	local outlineBuf = texture.totem.outlineBuf
 	local actBuf = texture.activated
 	local basePixels = texture.basePixels
 	local pixels = texture.pixels
 	for _, pixelIndex in texture.totem.totemIndices do
 		local act = buffer.readu8(actBuf, pixelIndex)
 		if act > 0 then
-			CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, act, 0, brightness)
+			CompositePixel(pixels, basePixels, maskPixels, pixelIndex, act, 0, brightness)
 			local py = math.floor(pixelIndex / size)
 			MarkDirtyPixel(texture, pixelIndex - py * size, py)
 		end
@@ -920,6 +976,7 @@ function View.Ensure(self: View, id: string): Texture?
 		end
 		local created: Texture = {
 			image = image,
+			baseUri = if type(uri) == "string" then uri else nil,
 			basePixels = basePixels,
 			totem = totem,
 			totemId = totemId,
@@ -936,7 +993,7 @@ function View.Ensure(self: View, id: string): Texture?
 			rebuilding = true,
 			waveCursor = -1,
 		}
-		ApplyGuideBase(created)
+		ApplyGuideBase(self, created)
 		texture = created
 		self.textures[id] = created
 		self.failed = false
@@ -1063,6 +1120,24 @@ end
 function View.Warmup(self: View, id: string): ()
 	self.alwaysShow[id] = true
 	self:Update(id)
+end
+
+function View.Prewarm(self: View, baseTextureUris: { string }?): ()
+	self.prewarmRequested = true
+	if baseTextureUris then
+		for _, uri in baseTextureUris do
+			if type(uri) == "string" and uri ~= "" then
+				self.prewarmBaseUris[uri] = true
+			end
+		end
+	end
+	for _, entry in TotemConfig.List do
+		GetTotemLookup(self, entry.id, Config.PaintActiveTextureSize)
+	end
+	for baseUri in self.prewarmBaseUris do
+		GetBasePixels(self, baseUri, Config.PaintActiveTextureSize)
+	end
+	PrerenderReadyGuides(self)
 end
 
 local function ProcessOps(self: View, id: string, texture: Texture, deadline: number): ()

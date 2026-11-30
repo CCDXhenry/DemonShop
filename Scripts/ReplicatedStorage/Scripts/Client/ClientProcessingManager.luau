@@ -45,22 +45,13 @@ local AutomationRules = require(Shared.AutomationRules)
 local ProcessingText = require(script.Parent.ProcessingTextTool)
 local PersonalShop = require(script.Parent.PersonalShop)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
+local BulletHitbox = require(Shared.BulletHitbox)
 local TouchJumpController = require(script.Parent.TouchJumpController)
 local ClientPreloadManager = require(script.Parent.ClientPreloadManager)
+local ClientGunController = require(script.Parent.ClientGunController)
 local Client = {}
 Client.__index = Client
 local player = Players.LocalPlayer
-local function PlayWeaponSlashSound(tier: GameData.WeaponConfig, position: Vector3): ()
-	if not Sound then return end
-	local template = tier.slashSoundTemplate
-	if template and Sound.PlayLocal then
-		Sound.PlayLocal(template, position)
-		return
-	end
-	if Sound.Play then
-		Sound.Play("AttackSwing", position)
-	end
-end
 export type Client = typeof(setmetatable(
 	{} :: {
 		scope: Lifecycle.Lifecycle,
@@ -141,6 +132,7 @@ export type Client = typeof(setmetatable(
 		closeCameraHideWatch: (() -> ())?,
 		throw: ManualThrow.Controller?,
 		touchJump: TouchJumpController.Controller?,
+		gun: ClientGunController.Controller?,
 	},
 	Client
 ))
@@ -233,7 +225,6 @@ local function SyncLocalProgressFromServer(self: Client, progress: number, _flip
 end
 function Client.new(): Client
 	local tableView, hitView, paint = Presentation.new(), HitPresentation.new(), PaintView.new()
-	hitView:PrepareWeaponEffects()
 	local bodies = WhiteBodies.new(tableView, hitView, function(id, model)
 		if model then paint:Bind(id,model) else paint:Detach(id) end
 	end)
@@ -307,6 +298,7 @@ function Client.new(): Client
 			initialized = false,
 			throw = nil,
 			touchJump = nil,
+			gun = nil,
 		},
 		Client
 	)
@@ -683,217 +675,15 @@ function Client.CancelHitFeedback(self: Client): ()
 	end
 	self.hitView:ResetCamera()
 end
-local function BodyVisualPosition(self: Client, item: Types.ItemView): (Vector3?, Vector3?)
-	local authPart = if item.model then item.model.PrimaryPart else nil
-	local authPos = if authPart then authPart.Position else nil
-	local visPart = if self.bodies and self.bodies.GetVisualPart then self.bodies:GetVisualPart(item.id, "HumanoidRootPart") else nil
-	local visPos = if visPart then visPart.Position else authPos
-	return visPos, authPos
-end
-local function NearestStreetBodyDebug(self: Client, pose: CFrame): string
-	local bestId: string? = nil
-	local bestVisDist = math.huge
-	local bestAuthDist = math.huge
-	local bestDot = 0
-	for _, item in self.items do
-		if item.kind == "Body" and item.location == "Street" and item.hits < Config.StunHits and item.model and item.model.PrimaryPart then
-			local visPos, authPos = BodyVisualPosition(self, item)
-			if visPos then
-				local delta = visPos - pose.Position
-				local dist = delta.Magnitude
-				if dist < bestVisDist then
-					bestId = item.id
-					bestVisDist = dist
-					bestAuthDist = if authPos then (authPos - pose.Position).Magnitude else dist
-					bestDot = if dist > 0.1 then pose.LookVector:Dot(delta.Unit) else 1
-				end
-			end
-		end
-	end
-	if not bestId then
-		return "nearest=none"
-	end
-	return string.format("nearest=%s visDist=%.2f authDist=%.2f dot=%.2f", bestId, bestVisDist, bestAuthDist, bestDot)
-end
-local function SelectHitTargets(self: Client, level: number, tier: GameData.WeaponConfig, pose: CFrame, now: number): { Types.ItemView }
-	if tier.shape == "Single" then
-		local best: Types.ItemView? = nil
-		local distance = tier.range
-		for _, item in self.items do
-			if item.kind == "Body" and item.location == "Street" and item.hits < Config.StunHits and item.model and item.model.PrimaryPart then
-				local visPos = BodyVisualPosition(self, item)
-				if visPos then
-					local delta = visPos - pose.Position
-					if delta.Magnitude <= distance and (delta.Magnitude < 0.1 or pose.LookVector:Dot(delta.Unit) > -0.1) then
-						distance = delta.Magnitude
-						best = item
-					end
-				end
-			end
-		end
-		local combo = if self.attackTarget and now < self.comboEnds then self.items[self.attackTarget] else nil
-		if combo and combo.kind == "Body" and combo.hits < Config.StunHits and combo.location == "Street" and combo.model and combo.model.PrimaryPart then
-			local visPos = BodyVisualPosition(self, combo)
-			if visPos then
-				local delta = visPos - pose.Position
-				if delta.Magnitude <= tier.range and (delta.Magnitude < 0.1 or pose.LookVector:Dot(delta.Unit) > -0.1) then
-					best = combo
-				end
-			end
-		end
-		self.attackTarget = if best then best.id else nil
-		self.comboEnds = now + Config.AttackComboSeconds
-		return if best then { best } else {}
-	end
-	self.attackTarget = nil
-	type Candidate = { item: Types.ItemView, distance: number }
-	local candidates: { Candidate } = {}
-	for _, item in self.items do
-		if item.kind == "Body" and item.location == "Street" and item.hits < Config.StunHits and item.model and item.model.PrimaryPart then
-			local visPos = BodyVisualPosition(self, item)
-			if visPos and PersonalRules.InWeaponArea(level, pose, visPos) then
-				table.insert(candidates, { item = item, distance = (visPos - pose.Position).Magnitude })
-			end
-		end
-	end
-	table.sort(candidates, function(a: Candidate, b: Candidate): boolean
-		if a.distance == b.distance then
-			return a.item.id < b.item.id
-		end
-		return a.distance < b.distance
-	end)
-	local matched: { Types.ItemView } = {}
-	local count = math.min(#candidates, tier.targets)
-	for index = 1, count do
-		table.insert(matched, candidates[index].item)
-	end
-	return matched
-end
 function Client.HitFeedback(self: Client, now: number, final: boolean, upgrade: boolean): ()
-	if now-self.lastAttack>Config.HitFeedbackWindow or self.paintId or self:ShoulderOccupied() then return end
+	if self.paintId or self:ShoulderOccupied() then return end
 	local character=player.Character
 	local humanoid=character and character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health<=0 or not character or not PersonalRules.FindWeapon(character) then return end
-	self.characterView:HitStop(now,final)
 	if not self.bodies.pureModel then self.hitView:Shake(now,final,upgrade) end
 	if Sound then
 		Sound.Play(if final then "BodyStun" else "HitImpact")
 	end
-end
-function Client.UpdateHits(self: Client, now: number): ()
-	local character=player.Character
-	local humanoid=character and character:FindFirstChildOfClass("Humanoid")
-	local root=character and character:FindFirstChild("HumanoidRootPart")
-	if self.paintId or self:ShoulderOccupied() or not humanoid or humanoid.Health<=0 or not character or not PersonalRules.FindWeapon(character) then
-		self:CancelHitFeedback()
-	else
-		for sequence, prediction in self.hitState.pending do
-			if prediction.resolved or prediction.played or now<prediction.due then continue end
-			if prediction.deferred then
-				local weapon = PersonalRules.FindWeapon(character)
-				local level = if weapon then PersonalRules.WeaponLevel(weapon.Name) else nil
-				if not weapon or not level or (prediction.weaponLevel ~= nil and level ~= prediction.weaponLevel)
-					or now > prediction.expires or not root or not root:IsA("BasePart")
-				then
-					if Config.DebugAttackLog then
-						local reason = if now > prediction.expires then "expired" elseif not weapon or not level then "no_weapon" elseif not root or not root:IsA("BasePart") then "no_root" else "weapon_changed"
-						print(string.format("[Attack][Client] Cancel seq=%d reason=%s", sequence, reason))
-					end
-					prediction.played = false
-					prediction.resolved = true
-					continue
-				end
-				prediction.played = true
-				local pose = root.CFrame
-				local tier = PersonalRules.GetWeaponTier(level)
-				local matched = SelectHitTargets(self, level, tier, pose, now)
-				if tier.shape ~= "Single" then
-					self.hitView:WeaponEffect(tier.model, pose, tier.range, tier.width)
-				end
-				local hitIds: { string } = {}
-				for _, item in matched do
-					table.insert(hitIds, item.id)
-				end
-				HitRules.SetTargets(self.hitState, sequence, hitIds)
-				if Config.DebugAttackLog then
-					local summary = if #matched > 0 then table.concat(hitIds, ",") else NearestStreetBodyDebug(self, pose)
-					print(string.format("[Attack][Client] HitFrame seq=%d weapon=%s(lv=%d,%s) range=%.1f hits=%d %s",
-						sequence, tier.model, level, tier.shape, tier.range, #matched, summary))
-				end
-				for _, item in matched do
-					if self.bodies.TrackPrediction then
-						self.bodies:TrackPrediction(item.id, sequence, prediction)
-					end
-					local visPos = BodyVisualPosition(self, item)
-					local bodyPos = visPos or (item.model.PrimaryPart :: BasePart).Position
-					local direction = pose.LookVector
-					if tier.shape == "Slam" then
-						local delta = pose.Position - bodyPos
-						local horizontal = Vector3.new(delta.X, 0, delta.Z)
-						if horizontal.Magnitude > 0.01 then
-							direction = horizontal.Unit
-						end
-					end
-					local torso = if self.bodies.GetVisualPart then self.bodies:GetVisualPart(item.id, "UpperTorso") else nil
-					if not torso then
-						local found = item.model:FindFirstChild("UpperTorso")
-						if found and found:IsA("BasePart") then
-							torso = found
-						end
-					end
-					local position = if torso then torso.Position - direction * torso.Size.Z * 0.5 else bodyPos
-					local hp = PersonalRules.RemainingNpcHp(item.hp, item.hits, tier.damage)
-					local hits = math.min(Config.StunHits - 1, Config.StunHits - math.ceil(hp / Config.BruteDamage))
-					if not self.bodies:Hit(item.id, player.UserId, sequence, item.version + 1, hits, direction, position, now, false, true) then
-						self.hitView:Play(item.id, item.model, hits, direction, now)
-					end
-					if not self.bodies.pureModel then
-						self.hitView:Burst(item.id, position, direction, false, now)
-					end
-				end
-				if #matched > 0 then
-					self:HitFeedback(now, false, false)
-				end
-				Net.FireRequest({
-					action = "Attack",
-					target = hitIds[1],
-					targets = if #hitIds > 0 then hitIds else nil,
-					attackPose = pose,
-					attackSequence = sequence,
-				})
-				continue
-			end
-			local id=HitRules.TakePrediction(self.hitState,sequence,now)
-			local item=if id then self.items[id] else nil
-			if not id or not item or item.kind~="Body" or item.location~="Street" or item.hits>=Config.StunHits
-				or not item.model or not item.model.Parent or not item.model.PrimaryPart or not root or not root:IsA("BasePart") then
-				prediction.played=false; prediction.resolved=true; continue
-			end
-			local weapon = PersonalRules.FindWeapon(character)
-			local level = if weapon then PersonalRules.WeaponLevel(weapon.Name) or 1 else 1
-			local tier = PersonalRules.GetWeaponTier(level)
-			local visPos = BodyVisualPosition(self, item) or item.model.PrimaryPart.Position
-			local delta=visPos-root.Position
-			if delta.Magnitude>tier.range or (delta.Magnitude>0.1 and root.CFrame.LookVector:Dot(delta.Unit)<=-0.1) then
-				prediction.played=false; prediction.resolved=true; continue
-			end
-			local torso = if self.bodies.GetVisualPart then self.bodies:GetVisualPart(id, "UpperTorso") else nil
-			if not torso then
-				local found = item.model:FindFirstChild("UpperTorso")
-				if found and found:IsA("BasePart") then torso = found end
-			end
-			local position = if torso then torso.Position - root.CFrame.LookVector * torso.Size.Z * 0.5 else visPos
-			local hp = PersonalRules.RemainingNpcHp(item.hp, item.hits, tier.damage)
-			local hits = math.min(Config.StunHits - 1, Config.StunHits - math.ceil(hp / Config.BruteDamage))
-			if not self.bodies:Hit(id,player.UserId,sequence,item.version+1,hits,root.CFrame.LookVector,position,now,false,true) then
-				self.hitView:Play(id,item.model,hits,root.CFrame.LookVector,now)
-			end
-			if not self.bodies.pureModel then self.hitView:Burst(id,position,root.CFrame.LookVector,false,now) end
-			self:HitFeedback(now,false,false)
-		end
-	end
-	HitRules.Prune(self.hitState,now)
-	self.hitView:Apply(now)
 end
 function Client.OnHit(self: Client, notice: Types.Notice): ()
 	local id,version,hits,started,direction,position=notice.id,notice.version,notice.hits,notice.started,notice.direction,notice.position
@@ -934,43 +724,22 @@ function Client.OnHit(self: Client, notice: Types.Notice): ()
 	if replay then
 		if not self.bodies.pureModel and age<(if final then Config.HitFinalEffectSeconds else Config.HitEffectSeconds) then self.hitView:Burst(id,position,direction,final,started) end
 	end
-	if localActor and notice.attackSequence==self.attackSequence then
-		if replay then self:HitFeedback(now,final,false)
-		elseif final then
-			self.hitView:UpgradeBurst(id)
-			if not prediction or not prediction.finalFeedbackPlayed then
-				self:HitFeedback(now,true,true)
-				if prediction then prediction.finalFeedbackPlayed = true end
-			end
-		end
+	if localActor and replay then
+		self:HitFeedback(now, final, false)
 	end
 end
 function Client.OnNotice(self: Client, notice: Types.Notice): ()
 	if notice.kind=="Hit" then self:OnHit(notice); return end
-	if notice.kind == "WeaponEffect" and notice.weaponLevel and notice.attackPose and notice.started then
-		if notice.actor == player.UserId then return end
-		local age = workspace:GetServerTimeNow() - notice.started
-		if age >= 0 and age < 0.4 then
-			local weapon = PersonalRules.GetWeaponTier(notice.weaponLevel)
-			self.hitView:WeaponEffect(weapon.model, notice.attackPose, weapon.range, weapon.width)
+	if notice.kind == "RemoteBulletsFired" then
+		if self.gun then
+			self.gun:OnRemoteBulletsFired(notice)
 		end
 		return
 	end
-	if notice.kind=="AttackResult" and notice.attackSequence then
-		local pending=self.hitState.pending[notice.attackSequence]
-		if Config.DebugAttackLog then
-			print(string.format("[Attack][Client] Result seq=%d hit=%s", notice.attackSequence, tostring(notice.hit == true)))
+	if notice.kind == "BulletExplosion" then
+		if self.gun then
+			self.gun:OnBulletExplosion(notice)
 		end
-		if pending and notice.hit~=true then
-			if pending.targets then
-				for targetId in pending.targets do
-					self.bodies:Reject(targetId,player.UserId,notice.attackSequence)
-				end
-			else
-				self.bodies:Reject(pending.target,player.UserId,notice.attackSequence)
-			end
-		end
-		HitRules.Result(self.hitState,notice.attackSequence,notice.hit==true)
 		return
 	end
 	if (notice.kind == "State" or notice.kind == "Delta") and notice.snapshot then
@@ -1139,20 +908,6 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			local body = nextItems[self.paintId]
 			self:ExitView(if body and body.altarToss then body.altarToss.landEnds else nil)
 		end
-	elseif notice.kind == "Swing" and notice.actor and notice.started then
-		-- 本地已即时预测；远端其他角色在对应空间位置播放挥舞音效，避免服务端广播延迟与回声
-		if notice.actor ~= player.UserId then
-			local otherPlayer = Players:GetPlayerByUserId(notice.actor)
-			local otherChar = otherPlayer and otherPlayer.Character
-			local otherRoot = otherChar and otherChar:FindFirstChild("HumanoidRootPart")
-			if otherRoot and otherRoot:IsA("BasePart") then
-				if notice.weaponLevel then
-					PlayWeaponSlashSound(PersonalRules.GetWeaponTier(notice.weaponLevel), otherRoot.Position)
-				elseif Sound.Play then
-					Sound.Play("AttackSwing", otherRoot.Position)
-				end
-			end
-		end
 	elseif notice.kind == "SyncComplete" then
 		self.synced = true
 	elseif notice.kind == "PaintPose" and notice.id then
@@ -1276,34 +1031,6 @@ function Client.TakeTable(self: Client): ()
 		return
 	end
 	Net.FireRequest({ action = "TakeTable" })
-end
-function Client.Attack(self: Client, inputTime: number?): ()
-	local now = workspace:GetServerTimeNow()
-	if self.worldInteraction and self.worldInteraction:IsInputBlocked() then return end
-	if self.paintId or self:ShoulderOccupied() then return end
-	local character = player.Character
-	local weapon = PersonalRules.FindWeapon(character)
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not weapon or not humanoid or humanoid.Health <= 0 then return end
-	local level = PersonalRules.WeaponLevel(weapon.Name)
-	if not level then return end
-	local tier = PersonalRules.GetWeaponTier(level)
-	local cooldown = if tier.attackCooldown > 0 then tier.attackCooldown else Config.AttackCooldown
-	if now - self.lastAttack < cooldown then return end
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not root or not root:IsA("BasePart") then
-		return
-	end
-	self.lastAttack = now
-	self.characterView:Swing(player.UserId, now, tier.slashAnim)
-	PlayWeaponSlashSound(tier, root.Position)
-	self.attackSequence += 1
-	local started = inputTime or now
-	HitRules.Begin(self.hitState, self.attackSequence, nil, started + Config.AttackWindup, now + Config.HitPredictionLifetime, true, level)
-	if Config.DebugAttackLog then
-		print(string.format("[Attack][Client] Swing seq=%d weapon=%s(lv=%d,%s) cooldown=%.2f windup=%.2f",
-			self.attackSequence, tier.model, level, tier.shape, cooldown, Config.AttackWindup))
-	end
 end
 local function PaintControl(anchor: Vector2, pointer: Vector2, viewport: Vector2): Vector2
 	return Rotation.Velocity(pointer - anchor, viewport)
@@ -1909,12 +1636,9 @@ function Client.OnInput(self: Client, input: InputObject, processed: boolean): (
 		if not PersonalRules.FindWeapon(player.Character) and self.throw and self.throw:OnMouseBegan(input) then
 			return
 		end
-		-- 先记录输入时间，原生提示仲裁占用的帧计入本地前摇。
-		local inputTime=workspace:GetServerTimeNow()
-		self.scope:Spawn(function(): ()
-			RunService.Heartbeat:Wait()
-			if self.initialized then self:Attack(inputTime) end
-		end)
+		if self.gun and PersonalRules.FindWeapon(player.Character) and not (self.worldInteraction and self.worldInteraction:IsInputBlocked()) then
+			self.gun:SetFireHeld(true)
+		end
 	end
 end
 function Client.OnMove(self: Client, input: InputObject): ()
@@ -1932,6 +1656,9 @@ function Client.OnMove(self: Client, input: InputObject): ()
 	self.pointer = if input == self.touch then hardware else PointerFromHardware(self, hardware)
 end
 function Client.OnRelease(self: Client, input: InputObject): ()
+	if input.UserInputType == Enum.UserInputType.MouseButton1 and self.gun then
+		self.gun:SetFireHeld(false)
+	end
 	if self.throw and self.throw:OnInputEnded(input) then
 		return
 	end
@@ -2209,8 +1936,69 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 			end,
 		})
 	end
+	self.gun = ClientGunController.new({
+		ui = self.ui,
+		getStreetTargets = function(): { BulletHitbox.TargetCandidate }
+			local list: { BulletHitbox.TargetCandidate } = {}
+			for id, item in self.items do
+				if item.kind == "Body" and item.location == "Street" and item.hits < Config.StunHits then
+					local part = if self.bodies then (self.bodies:GetVisualPart(id, "UpperTorso") or self.bodies:GetVisualPart(id, "HumanoidRootPart")) else nil
+					if not part and item.model then
+						local found = item.model:FindFirstChild("UpperTorso") or item.model.PrimaryPart
+						if found and found:IsA("BasePart") then
+							part = found
+						end
+					end
+					if part then
+						table.insert(list, { id = id, position = part.Position, radius = 1.6 })
+					end
+				end
+			end
+			return list
+		end,
+		getTargetPosition = function(id: string): Vector3?
+			local item = self.items[id]
+			if not item then
+				return nil
+			end
+			local part = if self.bodies then (self.bodies:GetVisualPart(id, "UpperTorso") or self.bodies:GetVisualPart(id, "HumanoidRootPart")) else nil
+			if part then
+				return part.Position
+			end
+			local primary = if item.model then item.model.PrimaryPart else nil
+			return if primary then primary.Position else nil
+		end,
+		getTargetModel = function(id: string): Model?
+			local item = self.items[id]
+			if not item then
+				return nil
+			end
+			return if self.bodies then self.bodies:GetVisualModel(id) else item.model
+		end,
+		isAimAllowed = function(): boolean
+			if not self.initialized or self.paintId ~= nil or self:ShoulderOccupied() then
+				return false
+			end
+			if UIManager.HasShowingWindow() or GuiService.MenuIsOpen then
+				return false
+			end
+			if modal and modal:IsA("GuiObject") and modal.Visible then
+				return false
+			end
+			return true
+		end,
+	})
 	self.ui:BindActions({
-		attack=function(): () self:Attack() end,
+		setFireHeld=function(held: boolean): ()
+			if self.gun then
+				self.gun:SetFireHeld(held)
+			end
+		end,
+		toggleAutoShoot=function(): ()
+			if self.gun then
+				self.gun:ToggleAutoShoot()
+			end
+		end,
 		exitPaint=function(): () self:RequestPaintEnd() end,
 		resetView=function(): () self:ResetPaintView() end,
 	})
@@ -2254,15 +2042,26 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 	end
 	self.scope:Connect(UserInputService.WindowFocusReleased:Connect(function(): ()
 		OnPaintInputInterrupted()
+		if self.gun then
+			self.gun:SetFireHeld(false)
+		end
 		if self.throw then
 			self.throw:Cancel()
 		end
 	end))
-	self.scope:Connect(GuiService.MenuOpened:Connect(OnPaintInputInterrupted))
+	self.scope:Connect(GuiService.MenuOpened:Connect(function(): ()
+		OnPaintInputInterrupted()
+		if self.gun then
+			self.gun:SetFireHeld(false)
+		end
+	end))
 	self.scope:Connect(player.CharacterAdded:Connect(function(): ()
 		self:CancelHitFeedback()
 		self:ExitView()
 		self.paintCamera:Exit(true)
+		if self.gun then
+			self.gun:SetFireHeld(false)
+		end
 		if self.throw then
 			self.throw:Cancel()
 		end
@@ -2277,7 +2076,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		Tuning.Commit()
 		self.characterView:Apply(workspace:GetServerTimeNow())
 		local now=workspace:GetServerTimeNow()
-		self:UpdateHits(now)
+		self.hitView:Apply(now)
 		self.bodies:Step(now,dt,self.paintId~=nil)
 		self:UpdateAltar(now)
 		if self.presentation.model then
@@ -2312,10 +2111,22 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		if self.automationView then
 			self.automationView:Step(self.snapshot, self.items, os.clock(), workspace:GetServerTimeNow())
 		end
+		if self.gun then
+			self.gun:Update(dt)
+		end
 		self:Update(dt)
 	end))
+	task.defer(function()
+		if self.scope.alive and self.view then
+			self.view:Prewarm()
+		end
+	end)
 end
 function Client.Destroy(self: Client): ()
+	if self.gun then
+		self.gun:Destroy()
+		self.gun = nil
+	end
 	if self.touchJump then
 		self.touchJump:Destroy()
 		self.touchJump = nil

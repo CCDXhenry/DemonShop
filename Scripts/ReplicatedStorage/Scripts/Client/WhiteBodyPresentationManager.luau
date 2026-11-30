@@ -370,12 +370,14 @@ local function BeginFall(self: Manager,v: BodyView,fall: Types.GroundFall,late: 
 	for _,other in self.views do if other.fall and other.fall.active then active+=1 end end
 	local camera=workspace.CurrentCamera
 	local root=assert(assert(v.visualModel).PrimaryPart)
-	local near=camera and math.min(
+	local dist=if camera then math.min(
 		(camera.CFrame.Position-fall.target.Position).Magnitude,
 		(camera.CFrame.Position-root.CFrame.Position).Magnitude
-	)<=cfg.Fall.NearStuds
-	local settled=late or near~=true or workspace:GetServerTimeNow()-fall.started>cfg.Fall.PhysicsSeconds
-	local state=Fall.Begin(root,v.jointMap,fall,v.history or {},v.sampleDt or 0,cfg,self.fallEnabled and active<cap,settled)
+	) else math.huge
+	local near=dist<=cfg.Fall.NearStuds
+	local visible=dist<=math.max(cfg.Fall.NearStuds,cfg.LOD.FarStuds)
+	local settled=late or not visible or workspace:GetServerTimeNow()-fall.started>cfg.Fall.PhysicsSeconds
+	local state=Fall.Begin(root,v.jointMap,fall,v.history or {},v.sampleDt or 0,cfg,self.fallEnabled and active<cap and near,settled)
 	v.fall,v.physicsMask=state,state.mask
 	v.history=nil
 	v.mode,v.requested="Ground","Ground"

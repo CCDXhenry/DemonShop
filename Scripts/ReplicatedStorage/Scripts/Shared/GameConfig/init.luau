@@ -162,7 +162,7 @@ GameConfig.AttackCooldownTolerance = 0.06 -- 服务端冷却的网络抖动宽�
 GameConfig.AttackWindup = 0.16 -- 前摇后进行一次服务端空间命中校验
 GameConfig.AttackComboSeconds = 1.4 -- 连续挥击保持有效范围内的同一目标
 GameConfig.NpcStrollSpeed = 4.5
-GameConfig.NpcFleeSpeed = 15.5
+GameConfig.NpcFleeSpeed = 10.5 -- 白膜受击后的逃跑速度，studs/秒
 GameConfig.NpcFleeDuration = 4.5
 GameConfig.NpcFleeReplanSeconds = 0.3
 GameConfig.NpcLookAroundChance = 0.45
@@ -216,7 +216,8 @@ GameConfig.PaintTextureResidentLimit = 8
 GameConfig.PaintTextureViewDistance = 80
 GameConfig.PaintRasterBudgetSeconds = 0.004
 GameConfig.PaintActiveRasterBudgetSeconds = 0.010 -- 活跃操作者画布优先帧预算，秒
-GameConfig.NpcHitStaggerSeconds = 0.12 -- 击退在短暂停步内完成，随后开始逃跑
+GameConfig.NpcHitPushSeconds = 0.12 -- 普通受击的物理击退时长
+GameConfig.NpcHitStaggerSeconds = 0.8 -- 从命中到开始逃跑的时间，留出近战补击窗口
 GameConfig.StunImpulseSpeed = 3 -- 最后一击的受控水平倒地冲量，studs/s
 GameConfig.StreetNpcMaxHp = 30
 GameConfig.BruteDamage = 10
@@ -364,7 +365,7 @@ GameConfig.NpcFaceTextures = {
 }
 
 GameConfig.RuneTotemDefaultId = "DemonEye_01" -- 默认预制符文图腾 ID
-GameConfig.RuneGuideOpacity = 0.45 -- 未激活外围细边框引导混合透明度
+GameConfig.RuneGuideOpacity = 0.40 -- 未激活淡暗紫底色填充引导不透明度
 GameConfig.RuneFillGuideOpacity = 0 -- 无底纹引导：未激活内部填充区域保持纯白模
 GameConfig.RuneDarkGuideColor = Color3.fromRGB(72, 46, 98) -- 未激活淡暗纹引导颜色
 GameConfig.RuneGlowColor = Color3.fromRGB(220, 70, 255) -- 激活态粉紫柔和外晕颜色
@@ -378,5 +379,19 @@ GameConfig.RuneCompleteTremorSeconds = 0.30 -- 100% 仪式身体微颤时长，�
 GameConfig.RuneCompleteTremorAmplitude = 0.045 -- 100% 仪式身体微颤幅度，studs
 GameConfig.RuneCompleteSigilSeconds = 0.45 -- 100% 仪式桌面法阵亮起时长，秒
 GameConfig.RuneCompleteBurstSeconds = 0.42 -- 100% 仪式胸口强光爆发时长，秒
+
+-- 枪械战斗与弹道配置
+GameConfig.BulletSpeed = 160 -- 子弹飞行速度，studs/s
+GameConfig.BulletHitboxHeight = 6 -- 弹道扫掠盒垂直高度，studs（避免跨楼层误击）
+GameConfig.BulletMaxLifetime = 2.5 -- 子弹最大存活时长，秒
+GameConfig.BulletFireIntervalTolerance = 0.85 -- 服务端射击冷却网络抖动容差系数
+GameConfig.BulletPendingLifetime = 4.0 -- 服务端待验证子弹记录保留时长，秒
+GameConfig.BulletServerRangeBuffer = 16 -- 服务端命中射程容差缓冲，studs
+GameConfig.BulletMuzzleOriginTolerance = 14 -- 服务端枪口起点距角色根节点允许最大偏差，studs
+GameConfig.ShootAimAssistAroundRadius = 5 -- 射击辅助瞄准：玩家周围全向半径，studs
+GameConfig.ShootAimAssistFanHalfAngleDegrees = 15 -- 射击辅助瞄准：前方扇形半角，度
+GameConfig.TouchGunCameraOffset = Vector3.new(2, 2, 0) -- 移动端持枪时本地相机偏移
+GameConfig.ShootSoundFadeOutSpeed = 5 -- 循环枪声松手淡出速率
+GameConfig.ExplosionEffectScaleDivisor = 10 -- 榴弹爆炸特效基准缩放半径，studs
 
 return GameConfig

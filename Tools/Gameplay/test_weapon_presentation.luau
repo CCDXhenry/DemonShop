@@ -25,26 +25,41 @@ CheckSword(single[1])
 Check(full[1]:FindFirstChild("Club") == nil, "retired Club excluded from GameModels.rbxm")
 local weapons = full[1]:FindFirstChild("Weapons")
 Check(weapons ~= nil and weapons:IsA("Folder"), "GameModels.rbxm contains Weapons folder")
-for _, name in { "W01_RustyPan", "W02_IronCrowbar", "W03_DemonScimitar", "W04_ReaperScythe", "W05_VoidCannon", "W06_AbyssalHammer" } do
+local gunNames = {
+	"Gun4_0", "Gun4_2", "Gun4_3", "Gun31_0", "Gun30_0", "Gun5_3",
+	"Gun9_2", "Gun25_0", "Gun8_2", "Gun12_1", "Gun19_1", "Gun17_3",
+}
+for _, legacyName in { "W01_RustyPan", "W02_IronCrowbar", "W03_DemonScimitar", "W04_ReaperScythe", "W05_VoidCannon", "W06_AbyssalHammer" } do
+	Check(weapons and weapons:FindFirstChild(legacyName) == nil, "legacy melee weapon removed: " .. legacyName)
+end
+for _, name in gunNames do
 	local tool = weapons and weapons:FindFirstChild(name)
-	Check(tool and tool:IsA("Tool") and not tool.CanBeDropped, "active weapon template exists under Weapons: " .. name)
-	local slash = tool and tool:FindFirstChild("Slash")
-	local slashSound = tool and tool:FindFirstChild("SlashSound")
-	Check(slash and slash:IsA("Animation") and tostring(slash.AnimationContent):find(Config.WeaponSlashAnimation, 1, true) ~= nil, "weapon slash animation is on the tool: " .. name)
-	Check(slashSound and slashSound:IsA("Sound") and tostring(slashSound.AudioContent):find(Config.WeaponSlashSound, 1, true) ~= nil, "weapon slash sound is on the tool: " .. name)
+	Check(tool and tool:IsA("Tool") and not tool.CanBeDropped, "active gun template exists under Weapons: " .. name)
+	local handle = tool and tool:FindFirstChild("Handle")
+	Check(handle and handle:IsA("BasePart"), "gun has Handle: " .. name)
+	Check(handle and handle:FindFirstChild("SoundsAttachment") ~= nil, "gun has SoundsAttachment: " .. name)
+	Check(tool and tool:FindFirstChild("MuzzleAttachment", true) ~= nil, "gun has MuzzleAttachment: " .. name)
+	local anims = tool and tool:FindFirstChild("Animations")
+	local idle = anims and anims:FindFirstChild("Idle")
+	local shoot = anims and anims:FindFirstChild("Shoot")
+	Check(idle and idle:IsA("Animation") and shoot and shoot:IsA("Animation"), "gun has Idle and Shoot animations: " .. name)
+	local hasPackageLink = false
+	for _, desc in (if tool then tool:GetDescendants() else {}) do
+		if desc:IsA("PackageLink") then
+			hasPackageLink = true
+			break
+		end
+	end
+	Check(not hasPackageLink, "gun has no PackageLink: " .. name)
 end
 local effects = full[1]:FindFirstChild("Effects")
 Check(effects and effects:IsA("Folder") and effects:FindFirstChild("ThrowAim"), "existing ThrowAim effect stays archived")
-for _, spec in {
-	{ name = "W03_DemonScimitar", range = 8, width = nil },
-	{ name = "W04_ReaperScythe", range = 10, width = nil },
-	{ name = "W05_VoidCannon", range = 20, width = 5 },
-	{ name = "W06_AbyssalHammer", range = 18, width = nil },
-} do
-	local effect = effects and effects:FindFirstChild(spec.name)
-	Check(effect and effect:IsA("Model") and effect.PrimaryPart ~= nil, "attack effect template exists: " .. spec.name)
-	Check(effect and effect:GetAttribute("DesignRange") == spec.range, "attack effect design range: " .. spec.name)
-	Check(effect and effect:GetAttribute("DesignWidth") == spec.width, "attack effect design width: " .. spec.name)
+for _, legacyEffect in { "W03_DemonScimitar", "W04_ReaperScythe", "W05_VoidCannon", "W06_AbyssalHammer" } do
+	Check(effects and effects:FindFirstChild(legacyEffect) == nil, "legacy slash effect removed: " .. legacyEffect)
+end
+for _, fxName in { "Bullet1", "Bullet2", "LivingOrganismImpact", "NonLivingThingImpact", "ExplosionEffect" } do
+	local fx = effects and effects:FindFirstChild(fxName)
+	Check(fx ~= nil, "gun effect template exists under Effects: " .. fxName)
 end
 
 local character = Boundary.Character()

@@ -594,16 +594,14 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
     uv_mask_path = TOTEM_DIR / f"{totem_id}_UVMask.png"
     Image.fromarray(uv_rgba, mode="RGBA").save(uv_mask_path)
 
-    # Save visual preview (left = unactivated outer thin border guide, right = activated source RGBA blend)
+    # Save visual preview (left = unactivated dark purple tint fill guide, right = activated source RGBA blend)
     template_img = Image.open(TOTEM_DIR / "_BodyFrontTemplate.png").convert("RGBA")
     tmpl_arr = np.array(template_img, dtype=np.float64)
 
     guide_arr = tmpl_arr.copy()
-    solid = alpha_2d > 32.0
-    outline_mask = binary_dilation(solid, iterations=2) & (~solid) & body_front_1024
-    outline_alpha = outline_mask.astype(np.float64) * 0.45
+    guide_alpha = a_norm_2d * 0.40
     for ch, val in enumerate((72.0, 46.0, 98.0)):
-        guide_arr[:, :, ch] = guide_arr[:, :, ch] * (1.0 - outline_alpha) + val * outline_alpha
+        guide_arr[:, :, ch] = guide_arr[:, :, ch] * (1.0 - guide_alpha) + val * guide_alpha
 
     lit_arr = tmpl_arr.copy()
     a_blend = a_norm_2d[:, :, None]

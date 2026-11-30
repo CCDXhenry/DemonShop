@@ -60,19 +60,38 @@ function Rules.FindWeapon(container: Instance?): Tool?
 	return nil
 end
 
-function Rules.InWeaponArea(level: number, pose: CFrame, position: Vector3): boolean
+function Rules.GetWeaponPelletCount(level: number): number
 	local tier = Rules.GetWeaponTier(level)
-	local offset = pose:PointToObjectSpace(position)
-	if tier.shape == "Line" then
-		local width = if tier.width > 0 then tier.width else 5
-		return offset.Z <= 0 and offset.Z >= -tier.range
-			and math.abs(offset.X) <= width / 2 and math.abs(offset.Y) <= 5
+	return 1 + math.max(0, tier.pelletHalfCount) * 2
+end
+
+function Rules.GetBulletDamage(level: number, scatterIndex: number): number
+	local tier = Rules.GetWeaponTier(level)
+	if scatterIndex <= 0 then
+		return tier.damage
 	end
-	if offset.Magnitude > tier.range then return false end
-	if tier.shape ~= "Cone" then return true end
-	local angle = if tier.angle > 0 then tier.angle else 120
-	local horizontal = Vector2.new(offset.X, offset.Z)
-	return horizontal.Magnitude < 0.01 or -offset.Z / horizontal.Magnitude >= math.cos(math.rad(angle / 2))
+	local ratio = if tier.extraDamageRatio > 0 then tier.extraDamageRatio else 1
+	return math.max(1, math.round(tier.damage * ratio))
+end
+
+function Rules.GetBulletLifetime(level: number): number
+	local tier = Rules.GetWeaponTier(level)
+	local speed = math.max(Config.BulletSpeed, 1)
+	return math.clamp(tier.range / speed, 0.1, Config.BulletMaxLifetime)
+end
+
+function Rules.RotateDirectionYaw(direction: Vector3, yawRadians: number): Vector3
+	local cosValue = math.cos(yawRadians)
+	local sinValue = math.sin(yawRadians)
+	local rotated = Vector3.new(
+		direction.X * cosValue - direction.Z * sinValue,
+		direction.Y,
+		direction.X * sinValue + direction.Z * cosValue
+	)
+	if rotated.Magnitude < 0.0001 then
+		return Vector3.new(0, 0, -1)
+	end
+	return rotated.Unit
 end
 
 function Rules.RemainingNpcHp(hp: number?, hits: number, damage: number): number

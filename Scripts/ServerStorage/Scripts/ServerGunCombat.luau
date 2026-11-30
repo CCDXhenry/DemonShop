@@ -1,0 +1,467 @@
+-- 服务端枪械战斗与装备绑定模块：管理枪械附件焊接、开火校验、防穿墙命中与榴弹爆炸
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
+local Shared = ReplicatedStorage.Scripts.Shared
+local Config = require(Shared.GameConfig)
+local Types = require(Shared.GameTypes)
+local Net = require(Shared.ProcessingNet)
+local PersonalRules = require(Shared.PersonalUpgradeRules)
+local NPC = require(script.Parent.NPC)
+
+local ServerGunCombat = {}
+ServerGunCombat.__index = ServerGunCombat
+
+type PendingBullet = {
+	weaponLevel: number,
+	origin: Vector3,
+	direction: Vector3,
+	scatterIndex: number,
+	firedAt: number,
+	consumed: boolean,
+}
+
+type ToolBinding = {
+	tool: Tool,
+	handle: BasePart,
+	playerEffectWeld: Weld?,
+	bagHandleWeld: Weld?,
+	baseWeld: Weld?,
+	baseIdleTrack: AnimationTrack?,
+	connections: { RBXScriptConnection },
+}
+
+export type Host = {
+	runtime: Folder,
+	items: { [string]: Types.Item },
+	isClosing: () -> boolean,
+	isPlayerActive: (player: Player) -> boolean,
+	isPainting: (player: Player) -> boolean,
+	isShoulderOccupied: (player: Player) -> boolean,
+	getWeaponLevel: (player: Player) -> number?,
+	getRoot: (player: Player) -> BasePart?,
+	tell: (player: Player, textId: any, args: { string }?) -> (),
+	changed: () -> (),
+}
+
+export type Controller = typeof(setmetatable({} :: {
+	host: Host,
+	lastFireTimeByUser: { [number]: number },
+	pendingBulletsByUser: { [number]: { [number]: PendingBullet } },
+	toolBindings: { [Tool]: ToolBinding },
+}, ServerGunCombat))
+
+local function FlatDirection(dir: Vector3): Vector3?
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	if flat.Magnitude < 0.0001 then
+		return nil
+	end
+	return flat.Unit
+end
+
+local function TargetPosition(item: Types.Item): Vector3?
+	local torso = item.model:FindFirstChild("UpperTorso")
+	if torso and torso:IsA("BasePart") then
+		return torso.Position
+	end
+	local primary = item.model.PrimaryPart
+	return if primary then primary.Position else nil
+end
+
+local function BuildStaticLineOfSightParams(runtime: Folder): RaycastParams
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true
+	local excluded: { Instance } = { runtime }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(excluded, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = excluded
+	return params
+end
+
+local function HasClearLineOfSight(origin: Vector3, targetPos: Vector3, runtime: Folder): boolean
+	local delta = targetPos - origin
+	local dist = delta.Magnitude
+	if dist <= 1.5 then
+		return true
+	end
+	local params = BuildStaticLineOfSightParams(runtime)
+	local hit = workspace:Raycast(origin, delta, params)
+	if not hit then
+		return true
+	end
+	return hit.Distance >= dist - 1.5
+end
+
+local function CollectToolBinding(tool: Tool): ToolBinding?
+	local handle = tool:FindFirstChild("Handle")
+	if not handle or not handle:IsA("BasePart") then
+		return nil
+	end
+	local binding: ToolBinding = {
+		tool = tool,
+		handle = handle,
+		playerEffectWeld = nil,
+		bagHandleWeld = nil,
+		baseWeld = nil,
+		baseIdleTrack = nil,
+		connections = {},
+	}
+	local playerEffect = tool:FindFirstChild("PlayerEffect")
+	if playerEffect then
+		local weld = playerEffect:FindFirstChild("Weld")
+		if weld and weld:IsA("Weld") then
+			binding.playerEffectWeld = weld
+		end
+	end
+	local bag = tool:FindFirstChild("Bag")
+	if bag then
+		local bagHandle = bag:FindFirstChild("Handle")
+		local weld = if bagHandle then bagHandle:FindFirstChild("Weld") else nil
+		if weld and weld:IsA("Weld") then
+			binding.bagHandleWeld = weld
+		end
+	end
+	local base = tool:FindFirstChild("Base")
+	if base then
+		local baseRoot = base:FindFirstChild("RootPart")
+		local weld = if baseRoot then baseRoot:FindFirstChild("Weld") else nil
+		if weld and weld:IsA("Weld") then
+			binding.baseWeld = weld
+		end
+		local animController = base:FindFirstChild("AnimationController")
+		local animator = if animController then animController:FindFirstChild("Animator") else nil
+		local anims = base:FindFirstChild("Animations")
+		local idle = if anims then anims:FindFirstChild("IdleAnimation") else nil
+		if animator and animator:IsA("Animator") and idle and idle:IsA("Animation") then
+			local ok, track = pcall(function(): AnimationTrack
+				return animator:LoadAnimation(idle)
+			end)
+			if ok then
+				binding.baseIdleTrack = track
+			end
+		end
+	end
+	return binding
+end
+
+local function ApplyEquippedWelds(character: Model, binding: ToolBinding): ()
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local upperTorso = character:FindFirstChild("UpperTorso")
+	if binding.playerEffectWeld and humanoid and root and root:IsA("BasePart") then
+		binding.playerEffectWeld.C0 = CFrame.new(0, humanoid.HipHeight + root.Size.Y * 0.5, 0)
+		binding.playerEffectWeld.Part1 = root
+	end
+	if binding.bagHandleWeld and upperTorso and upperTorso:IsA("BasePart") then
+		binding.bagHandleWeld.Part1 = upperTorso
+	end
+	if binding.baseWeld and humanoid and root and root:IsA("BasePart") then
+		binding.baseWeld.C1 = CFrame.new(0, -root.Size.Y * 0.5 - humanoid.HipHeight, 0)
+		binding.baseWeld.Part1 = root
+		if binding.baseIdleTrack then
+			binding.baseIdleTrack:Play()
+		end
+	end
+end
+
+local function ApplyUnequippedWelds(binding: ToolBinding): ()
+	if binding.playerEffectWeld then
+		binding.playerEffectWeld.Part1 = binding.handle
+	end
+	if binding.bagHandleWeld then
+		binding.bagHandleWeld.Part1 = binding.handle
+	end
+	if binding.baseIdleTrack and binding.baseIdleTrack.IsPlaying then
+		binding.baseIdleTrack:Stop()
+	end
+	if binding.baseWeld then
+		binding.baseWeld.Part1 = binding.handle
+	end
+end
+
+function ServerGunCombat.new(host: Host): Controller
+	return setmetatable({
+		host = host,
+		lastFireTimeByUser = {},
+		pendingBulletsByUser = {},
+		toolBindings = {},
+	}, ServerGunCombat)
+end
+
+function ServerGunCombat.BindWeaponTool(self: Controller, tool: Tool): ()
+	if self.toolBindings[tool] then
+		return
+	end
+	local binding = CollectToolBinding(tool)
+	if not binding then
+		return
+	end
+	self.toolBindings[tool] = binding
+	table.insert(binding.connections, tool.Equipped:Connect(function(): ()
+		local character = tool.Parent
+		if character and character:IsA("Model") then
+			ApplyEquippedWelds(character, binding)
+		end
+	end))
+	table.insert(binding.connections, tool.Unequipped:Connect(function(): ()
+		tool:SetAttribute("IsShooting", false)
+		ApplyUnequippedWelds(binding)
+	end))
+	table.insert(binding.connections, tool.Destroying:Connect(function(): ()
+		for _, conn in binding.connections do
+			conn:Disconnect()
+		end
+		table.clear(binding.connections)
+		if binding.baseIdleTrack then
+			if binding.baseIdleTrack.IsPlaying then
+				binding.baseIdleTrack:Stop()
+			end
+			binding.baseIdleTrack:Destroy()
+			binding.baseIdleTrack = nil
+		end
+		self.toolBindings[tool] = nil
+	end))
+end
+
+function ServerGunCombat.SetShootingState(self: Controller, player: Player, request: Types.Request): ()
+	local character = player.Character
+	local level = self.host.getWeaponLevel(player)
+	if not character or not level or self.host.isClosing() or not self.host.isPlayerActive(player) then
+		return
+	end
+	local tier = PersonalRules.GetWeaponTier(level)
+	local tool = character:FindFirstChild(tier.model)
+	if not tool or not tool:IsA("Tool") then
+		return
+	end
+	local shooting = request.shooting == true
+		and not self.host.isPainting(player)
+		and not self.host.isShoulderOccupied(player)
+	tool:SetAttribute("IsShooting", shooting)
+end
+
+local function PruneExpiredBullets(bucket: { [number]: PendingBullet }, now: number): ()
+	local cutoff = now - Config.BulletPendingLifetime
+	for bulletId, info in bucket do
+		if info.firedAt < cutoff then
+			bucket[bulletId] = nil
+		end
+	end
+end
+
+function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request: Types.Request): ()
+	if self.host.isClosing() or not self.host.isPlayerActive(player) then
+		return
+	end
+	if self.host.isPainting(player) or self.host.isShoulderOccupied(player) then
+		return
+	end
+	local root = self.host.getRoot(player)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local level = self.host.getWeaponLevel(player)
+	if not root or not character or not humanoid or humanoid.Health <= 0 or not level then
+		return
+	end
+	local tier = PersonalRules.GetWeaponTier(level)
+	local weapon = character:FindFirstChild(tier.model)
+	if not weapon or not weapon:IsA("Tool") then
+		return
+	end
+	local bullets = request.bullets
+	if not bullets or #bullets == 0 then
+		return
+	end
+	local maxPellets = PersonalRules.GetWeaponPelletCount(level)
+	if #bullets > maxPellets then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	local lastFire = self.lastFireTimeByUser[player.UserId] or 0
+	local minInterval = tier.fireInterval * Config.BulletFireIntervalTolerance
+	if now - lastFire < minInterval then
+		return
+	end
+	local bucket = self.pendingBulletsByUser[player.UserId]
+	if not bucket then
+		bucket = {}
+		self.pendingBulletsByUser[player.UserId] = bucket
+	end
+	PruneExpiredBullets(bucket, now)
+	local sanitized: { Types.FireBulletNetInfo } = {}
+	for _, info in bullets do
+		if info.bulletId <= 0 or info.bulletId % 1 ~= 0 or bucket[info.bulletId] ~= nil then
+			return
+		end
+		if info.scatterIndex < 0 or info.scatterIndex >= maxPellets or info.scatterIndex % 1 ~= 0 then
+			return
+		end
+		if (info.origin - root.Position).Magnitude > Config.BulletMuzzleOriginTolerance then
+			return
+		end
+		if info.direction.Magnitude < 0.0001 then
+			return
+		end
+		local unitDir = info.direction.Unit
+		bucket[info.bulletId] = {
+			weaponLevel = level,
+			origin = info.origin,
+			direction = unitDir,
+			scatterIndex = info.scatterIndex,
+			firedAt = now,
+			consumed = false,
+		}
+		table.insert(sanitized, {
+			bulletId = info.bulletId,
+			origin = info.origin,
+			direction = unitDir,
+			scatterIndex = info.scatterIndex,
+		})
+	end
+	self.lastFireTimeByUser[player.UserId] = now
+	Net.Broadcast({
+		kind = "RemoteBulletsFired",
+		actor = player.UserId,
+		weaponLevel = level,
+		started = now,
+		bullets = sanitized,
+	})
+end
+
+local function ApplyHitToItem(
+	self: Controller,
+	player: Player,
+	item: Types.Item,
+	direction: Vector3?,
+	damage: number,
+	attackerPos: Vector3,
+	now: number,
+	showToast: boolean
+): ()
+	local hitPos = TargetPosition(item) or attackerPos
+	local pushDir = if direction then FlatDirection(direction) else nil
+	NPC.Hit(item, pushDir, damage, nil, attackerPos, self.host.items)
+	Net.Broadcast({
+		kind = "Hit",
+		actor = player.UserId,
+		id = item.id,
+		version = item.version,
+		hits = item.hits,
+		hp = item.hp,
+		maxHp = item.maxHp,
+		started = now,
+		direction = pushDir or Vector3.zAxis,
+		position = hitPos,
+	})
+	if showToast then
+		if item.hits >= Config.StunHits then
+			self.host.tell(player, "StunnedCarry", nil)
+		else
+			self.host.tell(player, "HitCount", {
+				NumberExtension.FormatBigNumberAA(item.hits),
+				NumberExtension.FormatBigNumberAA(Config.StunHits),
+			})
+		end
+	end
+end
+
+function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: Types.Request): ()
+	if self.host.isClosing() or not self.host.isPlayerActive(player) then
+		return
+	end
+	if self.host.isPainting(player) or self.host.isShoulderOccupied(player) then
+		return
+	end
+	local root = self.host.getRoot(player)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local bulletId = request.bulletId
+	local targetId = request.target
+	if not root or not character or not humanoid or humanoid.Health <= 0 or not bulletId or not targetId then
+		return
+	end
+	local bucket = self.pendingBulletsByUser[player.UserId]
+	local pending = if bucket then bucket[bulletId] else nil
+	if not pending or pending.consumed then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	if now - pending.firedAt > Config.BulletPendingLifetime then
+		if bucket then
+			bucket[bulletId] = nil
+		end
+		return
+	end
+	local item = self.host.items[targetId]
+	if not item or item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.StunHits then
+		return
+	end
+	local targetPos = TargetPosition(item)
+	if not targetPos then
+		return
+	end
+	local tier = PersonalRules.GetWeaponTier(pending.weaponLevel)
+	if (targetPos - pending.origin).Magnitude > tier.range + Config.BulletServerRangeBuffer then
+		return
+	end
+	local losStart = if HasClearLineOfSight(root.Position + Vector3.new(0, 1.5, 0), pending.origin, self.host.runtime)
+		then pending.origin
+		else root.Position + Vector3.new(0, 1.5, 0)
+	if not HasClearLineOfSight(losStart, targetPos, self.host.runtime) then
+		return
+	end
+	pending.consumed = true
+
+	local damage = PersonalRules.GetBulletDamage(pending.weaponLevel, pending.scatterIndex)
+	local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage) <= 0
+	local knockDir = if tier.knockback > 0 or willStun then pending.direction else nil
+	ApplyHitToItem(self, player, item, knockDir, damage, root.Position, now, true)
+
+	if tier.explosionRadius > 0 then
+		local explosionCenter = targetPos
+		if request.hitPosition and (request.hitPosition - targetPos).Magnitude <= 12 then
+			explosionCenter = request.hitPosition
+		end
+		Net.Broadcast({
+			kind = "BulletExplosion",
+			actor = player.UserId,
+			position = explosionCenter,
+			explosionRadius = tier.explosionRadius,
+		})
+		local radiusSq = tier.explosionRadius * tier.explosionRadius
+		local aoeTargets: { Types.Item } = {}
+		for _, candidate in self.host.items do
+			if candidate ~= item and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.StunHits then
+				local candidatePos = TargetPosition(candidate)
+				if candidatePos then
+					local dx = candidatePos.X - explosionCenter.X
+					local dz = candidatePos.Z - explosionCenter.Z
+					if dx * dx + dz * dz <= radiusSq and math.abs(candidatePos.Y - explosionCenter.Y) <= Config.BulletHitboxHeight then
+						if HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), candidatePos, self.host.runtime) then
+							table.insert(aoeTargets, candidate)
+						end
+					end
+				end
+			end
+		end
+		for _, aoeItem in aoeTargets do
+			local aoePos = TargetPosition(aoeItem) or explosionCenter
+			local aoeDir = FlatDirection(aoePos - explosionCenter)
+			ApplyHitToItem(self, player, aoeItem, aoeDir, tier.damage, explosionCenter, now, false)
+		end
+	end
+
+	self.host.changed()
+end
+
+function ServerGunCombat.OnPlayerRemoving(self: Controller, player: Player): ()
+	self.lastFireTimeByUser[player.UserId] = nil
+	self.pendingBulletsByUser[player.UserId] = nil
+end
+
+return ServerGunCombat

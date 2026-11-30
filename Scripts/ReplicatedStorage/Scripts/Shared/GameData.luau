@@ -13,18 +13,21 @@ export type WeaponConfig = {
 	level: number,
 	name_t: string,
 	model: string,
+	weaponType: string,
 	cost: number,
 	damage: number,
-	targets: number,
-	shape: string,
+	fireInterval: number,
 	range: number,
-	angle: number,
-	width: number,
-	attackCooldown: number,
-	slashAnim: string,
-	slashSound: string,
-	slashAnimation: Animation?,
-	slashSoundTemplate: Sound?,
+	bulletModel: string,
+	knockback: number,
+	pelletHalfCount: number,
+	spreadAngle: number,
+	extraDamageRatio: number,
+	explosionRadius: number,
+	idleAnim: string,
+	shootAnim: string,
+	equipSound: string,
+	shootSounds: { string },
 	icon: string,
 }
 
@@ -139,39 +142,47 @@ local function AsBoolean(row: { [string]: unknown }, key: string, context: strin
 	return value
 end
 
--- 离线测试没有 DataModel；缺模板或资产 ID 时回退到 GameConfig。
-local function ReadWeaponPresentation(modelName: string): (string, string, Animation?, Sound?)
-	local animId = Config.WeaponSlashAnimation
-	local soundId = Config.WeaponSlashSound
-	local ok, foundAnim, foundSound = pcall(function(): (Animation?, Sound?)
+-- 离线测试没有 DataModel；缺模板或资产 ID 时返回空列表由预加载跳过。
+local function ReadGunPresentation(modelName: string): (string, string, string, { string })
+	local idleAnim, shootAnim, equipSound = "", "", ""
+	local shootSounds: { string } = {}
+	local ok = pcall(function(): ()
 		local replicated = game:GetService("ReplicatedStorage")
 		local models = replicated:FindFirstChild("Models")
 		local weapons = if models then models:FindFirstChild("Weapons") else nil
 		local tool = if weapons then weapons:FindFirstChild(modelName) else nil
 		if not tool then
-			return nil, nil
+			return
 		end
-		local animation = tool:FindFirstChild("Slash")
-		local sound = tool:FindFirstChild("SlashSound")
-		return if animation and animation:IsA("Animation") then animation else nil,
-			if sound and sound:IsA("Sound") then sound else nil
+		local animFolder = tool:FindFirstChild("Animations")
+		if animFolder then
+			local idle = animFolder:FindFirstChild("Idle")
+			if idle and idle:IsA("Animation") and idle.AnimationId ~= "" then
+				idleAnim = idle.AnimationId
+			end
+			local shoot = animFolder:FindFirstChild("Shoot")
+			if shoot and shoot:IsA("Animation") and shoot.AnimationId ~= "" then
+				shootAnim = shoot.AnimationId
+			end
+		end
+		local handle = tool:FindFirstChild("Handle")
+		local soundsAttachment = if handle then handle:FindFirstChild("SoundsAttachment") else nil
+		if soundsAttachment then
+			local equip = soundsAttachment:FindFirstChild("EquipSound")
+			if equip and equip:IsA("Sound") and equip.SoundId ~= "" then
+				equipSound = equip.SoundId
+			end
+			for _, child in soundsAttachment:GetChildren() do
+				if child:IsA("Sound") and child ~= equip and child.SoundId ~= "" then
+					table.insert(shootSounds, child.SoundId)
+				end
+			end
+		end
 	end)
 	if not ok then
-		return animId, soundId, nil, nil
+		return "", "", "", table.freeze({})
 	end
-	local slashAnimation = if typeof(foundAnim) == "Instance" and (foundAnim :: Instance):IsA("Animation") then foundAnim :: Animation else nil
-	local slashSoundTemplate = if typeof(foundSound) == "Instance" and (foundSound :: Instance):IsA("Sound") then foundSound :: Sound else nil
-	if slashAnimation and slashAnimation.AnimationId ~= "" then
-		animId = slashAnimation.AnimationId
-	else
-		slashAnimation = nil
-	end
-	if slashSoundTemplate and slashSoundTemplate.SoundId ~= "" then
-		soundId = slashSoundTemplate.SoundId
-	else
-		slashSoundTemplate = nil
-	end
-	return animId, soundId, slashAnimation, slashSoundTemplate
+	return idleAnim, shootAnim, equipSound, table.freeze(shootSounds)
 end
 
 -- 武器表索引
@@ -181,26 +192,37 @@ local weaponLevelByModel: { [string]: number } = {}
 for index, row in rawWeapons do
 	local context = "WeaponData[" .. tostring(index) .. "]"
 	local id = AsPositiveInt(row, "id", context)
-	local rawCooldown = AsNumber(row, "attackCooldown", context)
 	local modelName = AsString(row, "model", context)
-	local slashAnim, slashSound, slashAnimation, slashSoundTemplate = ReadWeaponPresentation(modelName)
+	local weaponType = AsString(row, "weaponType", context)
+	local fireInterval = AsNumber(row, "fireInterval", context)
+	local range = AsNumber(row, "range", context)
+	local bulletModel = AsString(row, "bulletModel", context)
+	local pelletHalfCount = AsNonNegativeInt(row, "pelletHalfCount", context)
+	assert(weaponType ~= "", context .. ".weaponType must not be empty")
+	assert(fireInterval > 0, context .. ".fireInterval must be > 0")
+	assert(range > 0, context .. ".range must be > 0")
+	assert(bulletModel ~= "", context .. ".bulletModel must not be empty")
+	local idleAnim, shootAnim, equipSound, shootSounds = ReadGunPresentation(modelName)
 	local item: WeaponConfig = {
 		id = id,
 		level = AsPositiveInt(row, "level", context),
 		name_t = AsString(row, "name_t", context),
 		model = modelName,
+		weaponType = weaponType,
 		cost = AsNumber(row, "cost", context),
 		damage = AsNumber(row, "damage", context),
-		targets = AsNumber(row, "targets", context),
-		shape = AsString(row, "shape", context),
-		range = AsNumber(row, "range", context),
-		angle = AsNumber(row, "angle", context),
-		width = AsNumber(row, "width", context),
-		attackCooldown = if rawCooldown > 0 then rawCooldown else Config.AttackCooldown,
-		slashAnim = slashAnim,
-		slashSound = slashSound,
-		slashAnimation = slashAnimation,
-		slashSoundTemplate = slashSoundTemplate,
+		fireInterval = fireInterval,
+		range = range,
+		bulletModel = bulletModel,
+		knockback = AsNumber(row, "knockback", context),
+		pelletHalfCount = pelletHalfCount,
+		spreadAngle = AsNumber(row, "spreadAngle", context),
+		extraDamageRatio = AsNumber(row, "extraDamageRatio", context),
+		explosionRadius = AsNumber(row, "explosionRadius", context),
+		idleAnim = idleAnim,
+		shootAnim = shootAnim,
+		equipSound = equipSound,
+		shootSounds = shootSounds,
 		icon = AsAssetId(row, "icon", context),
 	}
 	assert(weaponsById[item.id] == nil, context .. ".id duplicate")

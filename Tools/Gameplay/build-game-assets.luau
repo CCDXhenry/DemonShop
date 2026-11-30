@@ -371,7 +371,22 @@ local function touchControls()
   return frame
  end
 
- local function ensureActionButton(slot: Frame, btnName: string, imageUri: string, textValue: string, fontSize: number): ImageButton
+ local function round(guiObject: GuiObject, radius: UDim)
+  local corner = guiObject:FindFirstChildOfClass("UICorner") or Instance.new("UICorner")
+  corner.CornerRadius = radius
+  corner.Parent = guiObject
+ end
+
+ local function ring(guiObject: GuiObject, color: Color3, thickness: number, transparency: number)
+  local stroke = guiObject:FindFirstChildOfClass("UIStroke") or Instance.new("UIStroke")
+  stroke.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
+  stroke.Color = color
+  stroke.Thickness = thickness
+  stroke.Transparency = transparency
+  stroke.Parent = guiObject
+ end
+
+ local function ensureActionButton(slot: Frame, btnName: string): ImageButton
   local existingBtn = slot:FindFirstChild(btnName)
   if not (existingBtn and existingBtn:IsA("ImageButton")) then
    if existingBtn then existingBtn:Destroy() end
@@ -384,12 +399,12 @@ local function touchControls()
   btn.AnchorPoint = Vector2.new(0.5, 0.5)
   btn.Position = UDim2.fromScale(0.5, 0.5)
   btn.Size = UDim2.fromScale(1, 1)
-  btn.BackgroundTransparency = 1
+  btn.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+  btn.BackgroundTransparency = 0.47
   btn.BorderSizePixel = 0
-  btn.ImageContent = Content.fromUri(imageUri)
+  btn.Image = ""
   btn.ImageRectSize = Vector2.zero
   btn.ImageRectOffset = Vector2.zero
-  btn.ScaleType = Enum.ScaleType.Fit
   btn.ZIndex = 10
   btn.AutoButtonColor = true
   btn.Active = true
@@ -400,58 +415,64 @@ local function touchControls()
   btn:SetAttribute("ScaleWhilePressed", true)
   btn:SetAttribute("PressedScale", 0.86)
   btn:SetAttribute("PressTweenSeconds", 0.1)
-  local uiScale = btn:FindFirstChildOfClass("UIScale")
-  if not uiScale then
-   local s = Instance.new("UIScale")
-   s.Parent = btn
-   uiScale = s
-  end
+  local uiScale = btn:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
   uiScale.Scale = 1
-  local textNode = btn:FindFirstChild("ActionText")
-  if not (textNode and textNode:IsA("TextLabel")) then
-   if textNode then textNode:Destroy() end
-   local t = Instance.new("TextLabel")
-   t.Name = "ActionText"
-   t.Parent = btn
-   textNode = t
+  uiScale.Parent = btn
+  round(btn, UDim.new(0.5, 0))
+  for _, name in {"ActionText", "IconGroup", "SelectedImage"} do
+   local child = btn:FindFirstChild(name)
+   if child then child:Destroy() end
   end
-  local text = textNode :: TextLabel
-  text.BackgroundTransparency = 1
-  text.BorderSizePixel = 0
-  text.Position = UDim2.fromScale(0, 0.65)
-  text.Size = UDim2.fromScale(1, 0.25)
-  text.Font = Enum.Font.GothamBold
-  text.Text = textValue
-  text.TextColor3 = Color3.new(1, 1, 1)
-  text.TextSize = fontSize
-  text.TextScaled = false
-  text.TextWrapped = false
-  text.TextXAlignment = Enum.TextXAlignment.Center
-  text.TextYAlignment = Enum.TextYAlignment.Center
-  text.ZIndex = 11
-  text.AutoLocalize = true
-  text:SetAttribute("DesignTextSize", fontSize)
-  local stroke = text:FindFirstChildOfClass("UIStroke")
-  if not stroke then
-   local s = Instance.new("UIStroke")
-   s.Parent = text
-   stroke = s
-  end
-  stroke.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
-  stroke.Thickness = 0.05
-  stroke.Color = Color3.fromRGB(25, 37, 43)
   return btn
  end
 
- local jumpSlot = ensureSlot("TouchJumpFrame", 1765, 915, 190, true)
- ensureActionButton(jumpSlot, "JumpButton", "rbxassetid://138878448546121", "JUMP", 26)
+ local pale = Color3.fromRGB(242, 244, 250)
+ local function iconGroup(btn: ImageButton, rotation: number): Frame
+  local group = Instance.new("Frame")
+  group.Name = "IconGroup"
+  group.AnchorPoint = Vector2.new(0.5, 0.5)
+  group.Position = UDim2.fromScale(0.5, 0.5)
+  group.Size = UDim2.fromScale(0.64, 0.64)
+  group.Rotation = rotation
+  group.BackgroundTransparency = 1
+  group.ZIndex = 11
+  group.Parent = btn
+  return group
+ end
 
- local attackSlot = ensureSlot("TouchAttackFrame", 1545, 845, 190, true)
- local attackBtn = ensureActionButton(attackSlot, "AttackButton", "rbxassetid://110366066946567", "ATTACK", 26)
- attackBtn:SetAttribute("AttackImage", "rbxassetid://110366066946567")
- attackBtn:SetAttribute("AttackRectOffset", Vector2.zero)
+ local function iconPart(group: Frame, name: string, x: number, y: number, width: number, height: number, rotation: number)
+  local part = Instance.new("Frame")
+  part.Name = name
+  part.AnchorPoint = Vector2.new(0.5, 0.5)
+  part.Position = UDim2.fromScale(x, y)
+  part.Size = UDim2.fromScale(width, height)
+  part.Rotation = rotation
+  part.BorderSizePixel = 0
+  part.BackgroundColor3 = pale
+  part.ZIndex = 11
+  round(part, UDim.new(0.3, 0))
+  part.Parent = group
+ end
 
- local stickSlot = ensureSlot("ThrowStick", 1545, 845, 190, false)
+ local jumpSlot = ensureSlot("TouchJumpFrame", 1765, 920, 188, true)
+ local jumpBtn = ensureActionButton(jumpSlot, "JumpButton")
+ ring(jumpBtn, pale, 0.024, 0.27)
+ local arrow = iconGroup(jumpBtn, 0)
+ iconPart(arrow, "Stem", 0.5, 0.57, 0.18, 0.35, 0)
+ iconPart(arrow, "LeftArrowhead", 0.415, 0.43, 0.32, 0.13, -45)
+ iconPart(arrow, "RightArrowhead", 0.585, 0.43, 0.32, 0.13, 45)
+
+ local attackSlot = ensureSlot("TouchAttackFrame", 1555, 790, 176, true)
+ local attackBtn = ensureActionButton(attackSlot, "AttackButton")
+ attackBtn:SetAttribute("AttackImage", nil)
+ attackBtn:SetAttribute("AttackRectOffset", nil)
+ ring(attackBtn, pale, 0.012, 0.62)
+ local projectile = iconGroup(attackBtn, -45)
+ iconPart(projectile, "Tip", 0.5, 0.26, 0.16, 0.29, 0)
+ iconPart(projectile, "Body", 0.5, 0.56, 0.22, 0.34, 0)
+ iconPart(projectile, "Base", 0.5, 0.79, 0.22, 0.09, 0)
+
+ local stickSlot = ensureSlot("ThrowStick", 1555, 790, 176, false)
  local stickNode = stickSlot:FindFirstChild("StickButton")
  if not (stickNode and stickNode:IsA("ImageButton")) then
   if stickNode then stickNode:Destroy() end
@@ -511,10 +532,48 @@ local function touchControls()
   local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(1, 0); c.Parent = knob
  end
 
- local sprintSlot = ensureSlot("TouchSprintFrame", 1765, 695, 156, true)
- local sprintBtn = ensureActionButton(sprintSlot, "SprintButton", "rbxassetid://114836508163438", "SPRINT", 24)
- sprintBtn:SetAttribute("IdleColor", Color3.fromRGB(255, 255, 255))
+ local sprintSlot = ensureSlot("TouchSprintFrame", 1796, 710, 126, true)
+ local sprintBtn = ensureActionButton(sprintSlot, "SprintButton")
+ sprintBtn:SetAttribute("IdleColor", pale)
  sprintBtn:SetAttribute("ActiveColor", Color3.fromRGB(255, 222, 148))
+ local sprintIcon = iconGroup(sprintBtn, 0)
+ iconPart(sprintIcon, "UpperLeft", 0.39, 0.40, 0.30, 0.12, 45)
+ iconPart(sprintIcon, "LowerLeft", 0.39, 0.60, 0.30, 0.12, -45)
+ iconPart(sprintIcon, "UpperRight", 0.64, 0.40, 0.30, 0.12, 45)
+ iconPart(sprintIcon, "LowerRight", 0.64, 0.60, 0.30, 0.12, -45)
+
+ local autoSlot = ensureSlot("TouchAutoShootFrame", 1590, 995, 126, true)
+ local autoBtn = ensureActionButton(autoSlot, "AutoShootButton")
+ autoBtn:SetAttribute("ScaleWhilePressed", nil)
+ autoBtn:SetAttribute("PressedScale", nil)
+ autoBtn:SetAttribute("PressTweenSeconds", nil)
+ local text = Instance.new("TextLabel")
+ text.Name = "ActionText"
+ text.AnchorPoint = Vector2.new(0.5, 0.5)
+ text.Position = UDim2.fromScale(0.5, 0.5)
+ text.Size = UDim2.fromScale(0.84, 0.42)
+ text.BackgroundTransparency = 1
+ text.Font = Enum.Font.GothamBold
+ text.Text = "AUTO"
+ text.TextColor3 = pale
+ text.TextSize = 32
+ text.TextScaled = false
+ text.TextWrapped = false
+ text.ZIndex = 12
+ text.AutoLocalize = true
+ text:SetAttribute("DesignTextSize", 32)
+ text.Parent = autoBtn
+ ring(text, Color3.fromRGB(15, 15, 20), 0.05, 0)
+
+ local selected = Instance.new("ImageLabel")
+ selected.Name = "SelectedImage"
+ selected.Size = UDim2.fromScale(1, 1)
+ selected.BackgroundTransparency = 1
+ selected.ZIndex = 11
+ selected.Visible = false
+ round(selected, UDim.new(0.5, 0))
+ ring(selected, Color3.fromRGB(102, 233, 196), 0.025, 0)
+ selected.Parent = autoBtn
 end
 touchControls()
 local function throwAim()

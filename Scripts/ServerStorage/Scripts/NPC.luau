@@ -17,6 +17,7 @@ local NPC = {}
 local random = Random.new()
 local RootHeight = 3.2
 local WalkCadenceSpeed = 7
+local RunCadenceSpeed = 15.5
 local RunLoadGrace = 0.25
 local RecoveryTolerance = 1
 local FleeAngles = { 0, 45, -45, 90, -90, 135, -135, 180 }
@@ -65,7 +66,7 @@ local function PlayLocomotion(item: Types.Item, speed: number, running: boolean,
 			run:Play(Config.MotionFadeSeconds)
 		end
 		if run.Length > 0 then
-			track, cadence = run, Config.NpcFleeSpeed
+			track, cadence = run, RunCadenceSpeed
 			StopTrack(item.walkTrack)
 		elseif now - requestedAt >= RunLoadGrace then
 			StopTrack(run)
@@ -677,7 +678,7 @@ local function Push(item: Types.Item, root: BasePart, direction: Vector3)
 		if part and part:IsA("BasePart") then table.insert(parts, part) end
 	end
 	local elapsed = 0
-	local duration = Config.NpcHitStaggerSeconds
+	local duration = Config.NpcHitPushSeconds
 	local function SetHorizontalVelocity(velocity: Vector3): ()
 		root.AssemblyLinearVelocity = velocity + Vector3.yAxis * root.AssemblyLinearVelocity.Y
 	end
@@ -745,9 +746,9 @@ function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundT
 		local away = if attackerPosition then Flat(root.Position - attackerPosition) else push
 		if away.Magnitude <= 0.01 then away = if push.Magnitude > 0.01 then push else Flat(root.CFrame.LookVector) end
 		item.fleeHeading = if away.Magnitude > 0.01 then away.Unit else Vector3.xAxis
-		item.fleeUntil = now + Config.NpcFleeDuration
 		local staggerEnds = now + Config.NpcHitStaggerSeconds
 		item.staggerEnds, item.nextWalk = staggerEnds, staggerEnds
+		item.fleeUntil = staggerEnds + Config.NpcFleeDuration
 		SetMotion(item, "Hit")
 		humanoid.WalkSpeed = 0
 		if push.Magnitude > 0.01 then Push(item, root, push.Unit) end

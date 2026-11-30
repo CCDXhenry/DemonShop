@@ -1006,6 +1006,13 @@ local entries: { Entry } = {
 	},
 	{
 		Key = "",
+		Source = "AUTO",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "تلقائي", ["de"] = "AUTO", ["es"] = "AUTO", ["fr"] = "AUTO", ["id"] = "OTOMATIS", ["it"] = "AUTO", ["ja"] = "自動", ["ko"] = "자동", ["pl"] = "AUTO", ["pt"] = "AUTO", ["ru"] = "АВТО", ["th"] = "อัตโนมัติ", ["tr"] = "OTO", ["vi"] = "TỰ ĐỘNG", ["zh-cn"] = "自动", ["zh-hans"] = "自动", ["zh-hant"] = "自動", ["zh-tw"] = "自動"},
+	},
+	{
+		Key = "",
 		Source = "STAMINA",
 		Context = "",
 		Example = "",

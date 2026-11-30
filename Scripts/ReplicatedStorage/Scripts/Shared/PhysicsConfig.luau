@@ -6,7 +6,7 @@ local Presentation = table.freeze({
 	Contact = table.freeze({WaistDegrees=13, StrongDegrees=23, FrequencyHz=5.2, DampingRatio=0.88, DelaySeconds=0.028, EnterPad=0.32, ExitPad=0.52}),
 	-- 频率 Hz，阻尼为临界阻尼比，传播延时单位为秒。
 	Hit = table.freeze({FrequencyHz=3.5, DampingRatio=0.82, FirstDegrees=22, SecondDegrees=36, DelaySeconds=0.045}),
-	Fall = table.freeze({PhysicsSeconds=0.65, TipSeconds=0.49, HoldSeconds=0.16, NearStuds=24, DesktopBodies=2, MobileBodies=1, JointLimit=6}),
+	Fall = table.freeze({PhysicsSeconds=0.65, TipSeconds=0.49, HoldSeconds=0.16, NearStuds=100, DesktopBodies=4, MobileBodies=2, JointLimit=6}),
 	Carry = table.freeze({LiftSeconds = 0.44}),
 	LOD = table.freeze({NearStuds = 40, FarStuds = 100}),
 	-- 合成层角速度上限（rad/s）。长帧的线性权重不超过一次受控过渡。

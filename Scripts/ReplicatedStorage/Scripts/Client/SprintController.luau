@@ -20,6 +20,13 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 	local fill = track:FindFirstChild("FillFrame") :: Frame
 	local idleColor = button:GetAttribute("IdleColor") :: Color3
 	local activeColor = button:GetAttribute("ActiveColor") :: Color3
+	local icon = button:FindFirstChild("IconGroup")
+	local iconParts: {Frame} = {}
+	if icon then
+		for _, part in icon:GetChildren() do
+			if part:IsA("Frame") then table.insert(iconParts, part) end
+		end
+	end
 	local characterScope = Lifecycle.new()
 	local requested = false
 	local humanoid: Humanoid? = nil
@@ -44,7 +51,11 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 		local energy = if character then character:GetAttribute("PersonalStamina") :: number? else nil
 		local level = if character then character:GetAttribute("Upgrade_moveSpeed") :: number? else nil
 		button.Visible = canSprint and UserInputService.PreferredInput == Enum.PreferredInput.Touch
-		button.ImageColor3 = if active then activeColor else idleColor
+		local buttonColor = if active then activeColor else idleColor
+		button.ImageColor3 = buttonColor
+		for _, part in iconParts do
+			part.BackgroundColor3 = buttonColor
+		end
 		stamina.Visible = canSprint and energy ~= nil and not Rules.GetMoveTier(level or 1).unlimited
 			and (active or energy < Config.Sprint.stamina)
 		fill.Size = UDim2.fromScale(math.clamp((energy or Config.Sprint.stamina) / Config.Sprint.stamina, 0, 1), 1)

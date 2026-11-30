@@ -1,6 +1,6 @@
 -- 加工多语言文案：业务分组、TextId 查询、插件扁平采集及旧通知解析
 --!strict
-export type TextId = "ShopTitle" | "ShopAbilities" | "ShopTools" | "ShopMove" | "ShopRunes" | "ShopSales" | "ShopSprint" | "ShopStamina" | "ShopEquipped" | "ShopMax" | "ShopPrice" | "ShopMoveCompare" | "ShopMoveUnlimitedCompare" | "ShopMoveUnlimitedValue" | "ShopRuneCompare" | "ShopRuneValue" | "ShopSellCompare" | "ShopSellValue" | "ShopCurrentWeapon" | "ShopNextWeapon" | "ShopCurrentCarry" | "ShopNextCarry" | "ShopWeaponSingle" | "ShopWeaponCone" | "ShopWeaponSpin" | "ShopWeaponLine" | "ShopWeaponSlam" | "ToolbarPotion" | "PromptPickUp" | "PromptPool" | "PromptTable" | "PromptAltar" | "PromptShelf" | "PromptSigil" | "PromptBody" | "PromptPotion" | "PromptOffer" | "PromptChute" | "PromptChuteLanding" | "PromptAutoOutput" | "PromptAutoShelf" | "DepositBodies" | "TakeChuteBody" | "TakeAutoRuneBody" | "CollectAutoPotion" | "TakePotion" | "TakeRuneBody" | "TakeBody" | "PotionReady" | "AltarWorking" | "ReturnTable" | "FetchPool" | "StunNpc" | "PoolUnfinishedOnly" | "StoreBody" | "TakeSharedBody" | "PoolEmpty" | "TableOtherPainter" | "TableOccupied" | "PlaceBody" | "TableNeedsBody" | "CollectRuneBody" | "ContinuePainting" | "FetchAndPaint" | "TableEmpty" | "ShelfFull" | "AltarBusy" | "InsertRuneBody" | "AltarNeedsRuneBody" | "HandsFullHint" | "CollectPotion" | "NoPotion" | "OfferPotion" | "EquipPotion" | "BringPotion" | "CarryBody" | "ChuteLocked" | "ChuteUnfinishedOnly" | "ChuteNeedsBody" | "ChuteEmpty" | "AutoOutputEmpty" | "NoAutoPotion" | "TableInUse" | "StoreUnfinished" | "PoolFull" | "PoolIsEmpty" | "TableIsOccupied" | "BringUnfinished" | "BringStunned" | "AltarOccupied" | "AltarNeedsCompleted" | "HandsFull" | "PotionsNotReady" | "BringPotionSigil" | "CoinLimit" | "RuneComplete" | "StationChanged" | "StationTooFar" | "ItemChanged" | "ItemUnavailable" | "PaintOutOfSequence" | "PaintRateExceeded" | "InvalidPaintPart" | "PaintVersionMismatch" | "PaintRejected" | "InvalidVisualSegment" | "DuplicateVisualSegment" | "SegmentOriginChanged" | "PaintBudgetReached" | "Coins" | "Stock" | "AltarCountdown" | "AltarShelfFull" | "CarryingPotion" | "CarryingRuneBody" | "CarryingBody" | "CarryingBodies" | "HandsEmpty" | "Painting" | "PaintingFlat" | "PaintFlipped" | "TakeTableBody" | "ThrowAim" | "HolsterToThrow" | "TargetStunned" | "HitCount" | "StunnedCarry" | "CoinsAwarded" | "FacilityUnlocked" | "PaintSyncFailed" | "PaintSurfaceUnavailable" | "PaintSegmentLimit" | "UnknownNotice" | "PadPrereqNone" | "PadPrereqUnlocked" | "PadPrereqRequires" | "PadPrice"
+export type TextId = "ShopTitle" | "ShopAbilities" | "ShopTools" | "ShopMove" | "ShopRunes" | "ShopSales" | "ShopSprint" | "ShopStamina" | "ShopAutoShoot" | "ShopEquipped" | "ShopMax" | "ShopPrice" | "ShopMoveCompare" | "ShopMoveUnlimitedCompare" | "ShopMoveUnlimitedValue" | "ShopRuneCompare" | "ShopRuneValue" | "ShopSellCompare" | "ShopSellValue" | "ShopCurrentWeapon" | "ShopNextWeapon" | "ShopCurrentCarry" | "ShopNextCarry" | "ShopWeaponPistol" | "ShopWeaponShotgun" | "ShopWeaponRifle" | "ShopWeaponMachineGun" | "ShopWeaponGrenadeLauncher" | "ShopWeaponGatling" | "ToolbarPotion" | "PromptPickUp" | "PromptPool" | "PromptTable" | "PromptAltar" | "PromptShelf" | "PromptSigil" | "PromptBody" | "PromptPotion" | "PromptOffer" | "PromptChute" | "PromptChuteLanding" | "PromptAutoOutput" | "PromptAutoShelf" | "DepositBodies" | "TakeChuteBody" | "TakeAutoRuneBody" | "CollectAutoPotion" | "TakePotion" | "TakeRuneBody" | "TakeBody" | "PotionReady" | "AltarWorking" | "ReturnTable" | "FetchPool" | "StunNpc" | "PoolUnfinishedOnly" | "StoreBody" | "TakeSharedBody" | "PoolEmpty" | "TableOtherPainter" | "TableOccupied" | "PlaceBody" | "TableNeedsBody" | "CollectRuneBody" | "ContinuePainting" | "FetchAndPaint" | "TableEmpty" | "ShelfFull" | "AltarBusy" | "InsertRuneBody" | "AltarNeedsRuneBody" | "HandsFullHint" | "CollectPotion" | "NoPotion" | "OfferPotion" | "EquipPotion" | "BringPotion" | "CarryBody" | "ChuteLocked" | "ChuteUnfinishedOnly" | "ChuteNeedsBody" | "ChuteEmpty" | "AutoOutputEmpty" | "NoAutoPotion" | "TableInUse" | "StoreUnfinished" | "PoolFull" | "PoolIsEmpty" | "TableIsOccupied" | "BringUnfinished" | "BringStunned" | "AltarOccupied" | "AltarNeedsCompleted" | "HandsFull" | "PotionsNotReady" | "BringPotionSigil" | "CoinLimit" | "RuneComplete" | "StationChanged" | "StationTooFar" | "ItemChanged" | "ItemUnavailable" | "PaintOutOfSequence" | "PaintRateExceeded" | "InvalidPaintPart" | "PaintVersionMismatch" | "PaintRejected" | "InvalidVisualSegment" | "DuplicateVisualSegment" | "SegmentOriginChanged" | "PaintBudgetReached" | "Coins" | "Stock" | "AltarCountdown" | "AltarShelfFull" | "CarryingPotion" | "CarryingRuneBody" | "CarryingBody" | "CarryingBodies" | "HandsEmpty" | "Painting" | "PaintingFlat" | "PaintFlipped" | "TakeTableBody" | "ThrowAim" | "HolsterToThrow" | "TargetStunned" | "HitCount" | "StunnedCarry" | "CoinsAwarded" | "FacilityUnlocked" | "PaintSyncFailed" | "PaintSurfaceUnavailable" | "PaintSegmentLimit" | "UnknownNotice" | "PadPrereqNone" | "PadPrereqUnlocked" | "PadPrereqRequires" | "PadPrice"
 export type Description = { textId: TextId, args: {string}?, argTextIds: {[number]: TextId}?, argSources: {[number]: string}? }
 export type Entry = { source: string, key: string }
 
@@ -140,6 +140,7 @@ local GameTexts = {
 		ShopSales = { source = "SALE BONUS", key = "" },
 		ShopSprint = { source = "SPRINT", key = "" },
 		ShopStamina = { source = "STAMINA", key = "" },
+		ShopAutoShoot = { source = "AUTO", key = "" },
 		ShopEquipped = { source = "EQUIPPED", key = "" },
 		ShopMax = { source = "MAX", key = "" },
 		ShopPrice = { source = "{1}", key = "Processing.ShopPrice" },
@@ -150,15 +151,16 @@ local GameTexts = {
 		ShopRuneValue = { source = "{1} BODIES", key = "Processing.ShopRuneValue" },
 		ShopSellCompare = { source = "+{1}% → +{2}%", key = "Processing.ShopSellCompare" },
 		ShopSellValue = { source = "+{1}%", key = "Processing.ShopSellValue" },
-		ShopCurrentWeapon = { source = "CURRENT: {1} / {2} TARGETS / {3} DAMAGE", key = "Processing.ShopCurrentWeapon" },
-		ShopNextWeapon = { source = "NEXT: {1} | {2} / {3} TARGETS / {4} DAMAGE", key = "Processing.ShopNextWeapon" },
+		ShopCurrentWeapon = { source = "CURRENT: {1} / {2} DMG / {3}/s", key = "Processing.ShopCurrentWeapon" },
+		ShopNextWeapon = { source = "NEXT: {1} | {2} / {3} DMG / {4}/s", key = "Processing.ShopNextWeapon" },
 		ShopCurrentCarry = { source = "CURRENT: HOLDS {1}", key = "Processing.ShopCurrentCarry" },
 		ShopNextCarry = { source = "NEXT: {1} | HOLDS {2}", key = "Processing.ShopNextCarry" },
-		ShopWeaponSingle = { source = "MELEE", key = "" },
-		ShopWeaponCone = { source = "WIDE SWEEP", key = "" },
-		ShopWeaponSpin = { source = "SPIN ATTACK", key = "" },
-		ShopWeaponLine = { source = "PIERCING WAVE", key = "" },
-		ShopWeaponSlam = { source = "SLAM AND PULL", key = "" },
+		ShopWeaponPistol = { source = "PISTOL", key = "" },
+		ShopWeaponShotgun = { source = "SHOTGUN", key = "" },
+		ShopWeaponRifle = { source = "RIFLE", key = "" },
+		ShopWeaponMachineGun = { source = "MG", key = "" },
+		ShopWeaponGrenadeLauncher = { source = "GRENADE", key = "" },
+		ShopWeaponGatling = { source = "GATLING", key = "" },
 	},
 }
 

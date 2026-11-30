@@ -32,6 +32,8 @@ local Boundary = {
 	newModelMesh = "rbxassetid://9007",
 	lateImage = "rbxassetid://9008",
 	alwaysFails = "rbxassetid://9009",
+	upgradedGunAnim = "rbxassetid://9010",
+	explosionSound = "rbxassetid://9011",
 }
 
 local task = require("@lune/task")
@@ -230,6 +232,34 @@ Boundary.template = template
 Boundary.hidden = hidden
 Boundary.newTemplate = newTemplate
 
+local weaponsFolder = Instance.new("Folder")
+weaponsFolder.Name = "Weapons"
+weaponsFolder.Parent = models
+local starterGun = Instance.new("Tool")
+starterGun.Name = "Gun4_0"
+starterGun.TextureId = ""
+starterGun.Parent = weaponsFolder
+local upgradedGun = Instance.new("Tool")
+upgradedGun.Name = "Gun17_3"
+upgradedGun.TextureId = ""
+upgradedGun.Parent = weaponsFolder
+local upgradedAnims = Instance.new("Folder")
+upgradedAnims.Name = "Animations"
+upgradedAnims.Parent = upgradedGun
+local upgradedIdle = Instance.new("Animation")
+upgradedIdle.Name = "Idle"
+upgradedIdle.AnimationId = Boundary.upgradedGunAnim
+upgradedIdle.Parent = upgradedAnims
+
+local effectsFolder = Instance.new("Folder")
+effectsFolder.Name = "Effects"
+effectsFolder.Parent = models
+for _, fxName in { "Bullet1", "Bullet2", "LivingOrganismImpact", "NonLivingThingImpact", "ExplosionEffect" } do
+	local fx = Instance.new("Part")
+	fx.Name = fxName
+	fx.Parent = effectsFolder
+end
+
 local ui = Instance.new("Folder")
 ui.Name = "UI"
 ui.Parent = replicatedStorage
@@ -269,6 +299,10 @@ local sound = Instance.new("Sound")
 sound.Name = "Click"
 sound.SoundId = "rbxassetid://1"
 sound.Parent = sounds
+local explosionSound = Instance.new("Sound")
+explosionSound.Name = "ExplosionSound"
+explosionSound.SoundId = Boundary.explosionSound
+explosionSound.Parent = sounds
 
 function Boundary.Reset()
 	table.clear(Boundary.batches)

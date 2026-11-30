@@ -8,7 +8,7 @@ type Range = {number}
 local ranges: {[string]: {[string]: Range}} = {
 	Contact={WaistDegrees={0,45},StrongDegrees={0,45},FrequencyHz={0.1,30},DampingRatio={0.1,3},DelaySeconds={0,0.08},EnterPad={0,1},ExitPad={0,1.5}},
 	Hit={FrequencyHz={0.1,30},DampingRatio={0.1,3},FirstDegrees={0,45},SecondDegrees={0,60},DelaySeconds={0,0.1}},
-	Fall={PhysicsSeconds={0,0.65},TipSeconds={0.18,0.65},HoldSeconds={0,.25},NearStuds={1,60},DesktopBodies={0,2},MobileBodies={0,1},JointLimit={0,6}}, Carry={LiftSeconds={0.01,2}},
+	Fall={PhysicsSeconds={0,0.65},TipSeconds={0.18,0.65},HoldSeconds={0,.25},NearStuds={1,150},DesktopBodies={0,6},MobileBodies={0,3},JointLimit={0,6}}, Carry={LiftSeconds={0.01,2}},
 	LOD={NearStuds={1,500}, FarStuds={1,2000}}, Limits={MaxStepSeconds={1/240,0.1}, AngularSpeed={1,60}},
 }
 local effective = Physics.Presentation

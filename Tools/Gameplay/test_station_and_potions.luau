@@ -707,7 +707,7 @@ do
 	for i = 4, 15 do pickUp('m7-tier3-' .. i) end
 	check(#m1:Carried(p1) == 8 and m1.players[p1].carryOverflowCount == 7, 'T3 stores seven virtual bodies after eight visible')
 	local top = m1:Carried(p1)[1]
-	local weapon = p1Char:FindFirstChild('W01_RustyPan')
+	local weapon = p1Char:FindFirstChild('Gun4_0')
 	check(weapon ~= nil, 'pickup and stack preserve the equipped weapon')
 	local previousThrow = m1.players[p1].lastThrow
 	sendM1(p1, {action = 'Throw', target = top.id, version = top.version, direction = Vector3.zAxis})
