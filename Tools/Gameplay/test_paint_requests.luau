@@ -42,5 +42,22 @@ check(#B.broadcasts == 2, 'accepted completion broadcasts final pose')
 check(session.finishing and #B.notices == 1 and B.notices[1].notice.kind == 'FinishPaint', 'completion still notifies painter once')
 send(1003)
 check(#B.broadcasts == 2 and #B.notices == 1, 'finishing session ignores later requests')
+
+local continued
+manager.EndPaint = function(_, _, allowContinuation) continued = allowContinuation end
+manager.Tell = function() end
+manager.Changed = function() end
+session.visualSequence = 2
+manager:OnRequest(player, {action = 'EndPaint', session = session.token, sequence = 1, continuePaint = true})
+check(continued == nil, 'continuation waits for the final visual acknowledgement')
+manager:OnRequest(player, {action = 'EndPaint', session = session.token, sequence = 2, continuePaint = true})
+check(continued == true, 'a completed visual upload allows the server to continue painting')
+manager:OnRequest(player, {action = 'EndPaint', session = session.token, sequence = 2})
+check(continued == false, 'ordinary exit does not request another batch')
+
+session.finishing, session.readyAt = false, B.now + 1
+B.now += Config.PaintBatchInterval
+send(1004)
+check(#B.broadcasts == 2 and session.sequence == 1002, 'a body inbound from the pool cannot be painted before arrival')
 Config.PaintRotationEnabled = false
 print('PASS: '..checks..' production paint request assertions (clock/scene/network boundaries mocked)')

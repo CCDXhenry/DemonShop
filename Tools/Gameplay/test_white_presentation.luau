@@ -5,6 +5,7 @@ local B = require("./Boundary")
 local Adapter = require("./JointAdapter")
 local Manager = require("./WhiteBodyPresentationManager")
 local Tuning = require("./PresentationTuning")
+local Altar = require("./PhysicsConfig").AltarToss
 local template = R.deserializeModel(fs.readFile("Assets/Models/GameModels.rbxm"))[1].Characters["WhiteR15-People"]
 local count = 0
 local function check(value, message)
@@ -421,6 +422,8 @@ shoulders:Bind(down)
 check(shoulders.views.shoulder.mode=="Authority" and shoulders.views.shoulder.diagnostic==nil and shoulders.views.shoulder.visualModel==nil,"carried motion skips joint parse")
 shoulders:Destroy();shoulder:Destroy()
 local offering=rig(false)
+local paintedRotation=F.Angles(0,.37,0)*F.Angles(math.pi/2,0,0)
+B.PivotTo(offering, paintedRotation + offering.PrimaryPart.CFrame.Position)
 local displayCalls=0
 local altar=Manager.new(tableView,{Remove=function() end},function() displayCalls+=1 end)
 local painting={id="offering",kind="Body",location="Table",version=1,hits=3,model=offering}
@@ -429,22 +432,54 @@ local paintingClone=altar:GetVisualModel("offering")
 local tableGeneration=altar.views.offering.bindGeneration
 local tableDisplays=displayCalls
 local targetRest=offering.PrimaryPart.CFrame+V.new(-10,1,-6)
+local function matchesPaintedHeading(frame)
+	local up=frame.UpVector
+	return V.new(up.X,0,up.Z).Unit:Dot(paintedRotation.UpVector) > .999
+end
 local flying=table.clone(painting)
 flying.location,flying.version,flying.altarTossStarted="Altar",2,0
-flying.altarToss={from=paintingClone.PrimaryPart.CFrame,mouth=R.CFrame.new(targetRest.Position+R.Vector3.yAxis*2.2),rest=targetRest,started=0,flightStarts=.25,landEnds=1.52}
+local flightEnd = Altar.LiftSeconds + Altar.FlightSeconds
+local tableLandEnds = flightEnd + Altar.TableLandingSeconds
+flying.altarToss={from=paintingClone.PrimaryPart.CFrame,mouth=R.CFrame.new(targetRest.Position+R.Vector3.yAxis*2.2),rest=targetRest,started=0,flightStarts=Altar.LiftSeconds,landEnds=tableLandEnds}
 altar:UpdateState({offering=flying})
 check(altar.views.offering.mode=="Altar" and not tableView.model and paintingClone.Parent==B.world,"table display transitions in-place to altar without destroying clone")
 check(altar:GetAltarModel("offering")==paintingClone and altar.views.offering.bindGeneration==tableGeneration and displayCalls==tableDisplays,"in-place transition avoids re-cloning or re-binding rune textures")
 check(offering.Head.LocalTransparencyModifier==1 and altar:IsAltarTossing("offering",.1),"authority stays hidden while client drives altar toss")
 local start=paintingClone.PrimaryPart.CFrame.Position
-altar:Step(.125,1/60)
-check((paintingClone.PrimaryPart.CFrame.Position-start-V.yAxis*(.85*.5)).Magnitude<1e-4,"client lift phase elevates smoothly from table pose")
-altar:Step(.25+.95*.5,1/60)
-check(paintingClone.PrimaryPart.CFrame.Position.Y>targetRest.Position.Y+2.5 and altar:IsAltarTossing("offering",.25+.95*.5),"client flight phase follows parabolic arc above drop clearance")
-altar:Step(1.20+.32*.7,1/60)
-check(paintingClone.PrimaryPart.CFrame.Position.Y>=targetRest.Position.Y and paintingClone.Head.LocalTransparencyModifier > 0.5 and altar:IsAltarTossing("offering",1.20+.32*.7),"furnace descent fades the body during intake")
-altar:Step(1.52,1/60)
-check(not altar:IsAltarTossing("offering",1.52) and (paintingClone.PrimaryPart.CFrame.Position-targetRest.Position).Magnitude<1e-4 and paintingClone.Head.LocalTransparencyModifier == 1,"client toss fully conceals the body at the rest pose")
+local beforeLift = paintingClone.UpperTorso.CFrame:ToObjectSpace(paintingClone.LeftLowerArm.CFrame)
+altar:Step(Altar.LiftSeconds * 0.5,1/60)
+check((paintingClone.PrimaryPart.CFrame.Position-start-V.yAxis*(Altar.LiftHeight*.5)).Magnitude<1e-4,"client lift phase elevates smoothly from table pose")
+check(beforeLift ~= paintingClone.UpperTorso.CFrame:ToObjectSpace(paintingClone.LeftLowerArm.CFrame), "limbs articulate independently of the torso during lift")
+local midFlight = Altar.LiftSeconds + Altar.FlightSeconds *.5
+altar:Step(midFlight,1/60)
+check(paintingClone.PrimaryPart.CFrame.Position.Y>targetRest.Position.Y+2.5 and altar:IsAltarTossing("offering",midFlight),"client flight phase follows parabolic arc above drop clearance")
+local seamStep = 1/240
+altar:Step(flightEnd - seamStep, seamStep)
+local approachY = paintingClone.PrimaryPart.CFrame.Position.Y
+altar:Step(flightEnd,1/60)
+local contactY = paintingClone.PrimaryPart.CFrame.Position.Y
+local contactRotation = paintingClone.PrimaryPart.CFrame.Rotation
+check(matchesPaintedHeading(contactRotation), "body turns into the painted head-to-foot direction by the furnace mouth")
+altar:Step(flightEnd + seamStep, seamStep)
+local afterContactY = paintingClone.PrimaryPart.CFrame.Position.Y
+local approachDrop, intakeDrop = approachY - contactY, contactY - afterContactY
+check(approachDrop > .01 and intakeDrop > .01 and math.abs(approachDrop - intakeDrop) < intakeDrop * .2,
+	"downward speed carries through the furnace mouth without a pause")
+local previousY = math.huge
+for sample = -5, math.floor(60 * Altar.TableLandingSeconds) do
+	altar:Step(flightEnd + sample / 60, 1/60)
+	local y = paintingClone.PrimaryPart.CFrame.Position.Y
+	check(y < previousY, "the offering keeps descending throughout the final approach and intake without an upward rebound")
+	previousY = y
+end
+local midLanding = flightEnd + Altar.TableLandingSeconds * .75
+altar:Step(midLanding,1/60)
+check(paintingClone.PrimaryPart.CFrame.Rotation ~= contactRotation
+	and paintingClone.Head.LocalTransparencyModifier > 0.5 and altar:IsAltarTossing("offering",midLanding),
+	"furnace descent continues tumbling before fading into the intake")
+check(matchesPaintedHeading(paintingClone.PrimaryPart.CFrame), "the body keeps its painted heading as it settles into the furnace")
+altar:Step(tableLandEnds,1/60)
+check(not altar:IsAltarTossing("offering",tableLandEnds) and (paintingClone.PrimaryPart.CFrame.Position-targetRest.Position).Magnitude<1e-4 and paintingClone.Head.LocalTransparencyModifier == 1,"client toss fully conceals the body at the rest pose")
 local landed=table.clone(flying)
 landed.version,landed.altarToss,landed.altarTossStarted,landed.convertEnds=3,nil,nil,8
 altar:UpdateState({offering=landed})
@@ -467,6 +502,30 @@ observer:Step(1.27,1/60)
 check(not observer:IsAltarTossing("remote",1.27) and (observerClone.PrimaryPart.CFrame.Position-targetRest.Position).Magnitude<1e-4,"other client settles smoothly inside the furnace")
 observer:Destroy();remoteOffering:Destroy()
 altar:Destroy();offering:Destroy()
+
+local incoming = rig(false)
+local intake = Manager.new(tableView, {Remove=function() end}, function() end)
+local target = incoming.PrimaryPart.CFrame
+local origin = target + V.new(12, -2, 0)
+local incomingItem = {id="incoming", kind="Body", location="Table", version=1, hits=3, model=incoming,
+	paintArrival={from=origin, target=target, started=1, ends=2}}
+intake:UpdateState({incoming=incomingItem})
+local flightClone = intake:GetVisualModel("incoming")
+check(intake.views.incoming.mode == "TableArrival" and tableView.model == nil
+	and (flightClone.PrimaryPart.CFrame.Position - origin.Position).Magnitude < 1e-4,
+	"incoming body is visible in the pool before takeoff and has no paint controller")
+B.now = 1.5
+intake:Step(B.now, 1/60)
+local flightPosition = flightClone.PrimaryPart.CFrame.Position
+check(math.abs(flightPosition.X - (origin.Position.X + target.Position.X) * .5) < 1e-4
+	and flightPosition.Y > target.Position.Y, "incoming display follows an arc from pool to table")
+B.now = 2
+intake:Step(B.now, 1/60)
+check(intake.views.incoming.mode == "Table" and flightClone.Parent == nil and tableView.model == intake:GetPaintModel("incoming"),
+	"the body becomes the active paint model when the arrival ends")
+B.now = nil
+intake:Destroy();incoming:Destroy()
+
 local waiting=rig(false)
 local waits=Manager.new(tableView,{Remove=function() end,Sample=function() return F.identity end},function() end)
 local pending={id="wait",kind="Body",location="Street",version=1,hits=0,model=waiting}

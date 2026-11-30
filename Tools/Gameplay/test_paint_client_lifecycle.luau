@@ -653,11 +653,38 @@ do
 	flashClient:Update(1 / 60)
 	local sentEndAfterRitual = false
 	for _, r in Net.requests do
-		if r.action == 'EndPaint' then sentEndAfterRitual = true end
+		if r.action == 'EndPaint' then sentEndAfterRitual = r.continuePaint == true end
 	end
-	check(sentEndAfterRitual, 'EndPaint fires once completion ritual dwell window expires')
+	check(sentEndAfterRitual, 'EndPaint requests continuation once the completion ritual dwell window expires')
 	check(flashClient.completeFlash == nil and flashClient.view.sacrifices.body == nil and table.find(flashLog, 'clear-sacrifice:body') ~= nil,
 		'Update clears completeFlash sacrifice after RuneCompleteFlashSeconds')
+end
+
+-- 自动换批留在画符镜头中，飞行时忽略落笔，新的批次使用独立的覆盖率与上传序号。
+do
+	local continuing, continuingLog = client()
+	continuing.CancelHitFeedback = function() end
+	continuing.paintSequence = 9
+	continuing.visualUpload.sequence = 4
+	continuing.visualClosing = true
+	continuing.paintSamples = {{}}
+	B.workspace.CurrentCamera = {}
+	local arrival = B.time + 0.8
+	continuing:OnNotice({kind = 'BeginPaint', id = 'next', session = 'next-session', readyAt = arrival, paintBatch = {'follower'}})
+	check(continuing.paintId == 'next' and continuing.session == 'next-session' and continuing.paintReadyAt == arrival
+		and continuing.paintBatch[1] == 'follower' and not table.find(continuingLog, 'camera-exit'),
+		'continuation switches batches without leaving the paint camera')
+	check(continuing.paintSequence == 0 and continuing.visualUpload.sequence == 0 and #continuing.paintSamples == 0
+		and not continuing.visualClosing, 'the new batch starts with fresh local gesture and upload state')
+	local touch = {UserInputType = R.Enum.UserInputType.Touch, Position = R.Vector3.zero}
+	continuing:OnInput(touch, false)
+	check(not continuing.drawing, 'touch input during the incoming flight is ignored')
+	local priorTime = B.time
+	B.time = arrival
+	continuing:OnInput(touch, false)
+	check(continuing.drawing and continuing.touch == touch, 'touch input is accepted when the next batch reaches the table')
+	B.time = priorTime
+	B.workspace.CurrentCamera = nil
 end
 
 -- 绘画提示随旋转开关切换 PaintingFlat / Painting；带跟随退出先清 HintText 且延后恢复玩家显隐。

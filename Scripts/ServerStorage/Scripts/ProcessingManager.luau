@@ -1207,6 +1207,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 			holder = if item.holder then item.holder.UserId else nil,
 			carryOrder = item.carryOrder,
 			paintSlot = item.paintSlot,
+			paintArrival = item.paintArrival,
 			visualCount = if item.visualState then item.visualState.count else 0,
 			paintFlipped = item.paintFlipped == true,
 			totemId = item.totemId,
@@ -1573,7 +1574,7 @@ local function ReturnBatchBody(self: Manager, body: Types.Item): ()
 	Carry.RecoverPool(body)
 end
 
-local function TakePoolBody(self: Manager, freshOnly: boolean): Types.Item?
+local function TakePoolBody(self: Manager, freshOnly: boolean, settledOnly: boolean?): Types.Item?
 	self:ReplenishPoolVisible()
 	local index = 1
 	while index <= #self.pool do
@@ -1581,7 +1582,8 @@ local function TakePoolBody(self: Manager, freshOnly: boolean): Types.Item?
 		if not item then
 			table.remove(self.pool, index)
 			self:ReplenishPoolVisible()
-		elseif not freshOnly or (item.progress == 0 and item.visualState == nil and item.stage ~= "Painted") then
+		elseif (not settledOnly or item.poolToss == nil)
+			and (not freshOnly or (item.progress == 0 and item.visualState == nil and item.stage ~= "Painted")) then
 			local removedPos = BodyPosition(item)
 			table.remove(self.pool, index)
 			if removedPos then
@@ -1601,12 +1603,22 @@ local function TakePoolBody(self: Manager, freshOnly: boolean): Types.Item?
 	return nil
 end
 
-local function FillPaintBatch(self: Manager, session: PaintSession, center: Types.Item, limit: number): ()
+local function SetPaintArrival(body: Types.Item, from: CFrame, started: number): ()
+	body.paintArrival = {
+		from = from,
+		target = body.model:GetPivot(),
+		started = started,
+		ends = started + Physics.PaintArrival.Seconds,
+	}
+end
+
+local function FillPaintBatch(self: Manager, session: PaintSession, center: Types.Item, limit: number, arrivalStarts: number?): ()
 	local batch = session.batch or {}
 	session.batch = batch
 	if limit <= 1 then return end
-	local stack = self:Carried(session.player)
+	local origins: { [Types.Item]: CFrame } = {}
 	local function Place(body: Types.Item): ()
+		if arrivalStarts then origins[body] = body.model:GetPivot() end
 		table.insert(batch, body)
 		local slot = #batch + 1
 		body.paintSlot = slot
@@ -1617,21 +1629,26 @@ local function FillPaintBatch(self: Manager, session: PaintSession, center: Type
 		Carry.Static(body, Scene.TablePose(slot), false)
 		BodyPlacementMarkers.ApplyToModel(body.model, Scene.TableSlot(slot))
 	end
-	for _, body in stack do
-		if #batch >= limit - 1 then break end
-		if body.progress == 0 and body.visualState == nil and body.stage ~= "Painted" then
-			Place(body)
+	if not arrivalStarts then
+		for _, body in self:Carried(session.player) do
+			if #batch >= limit - 1 then break end
+			if body.progress == 0 and body.visualState == nil and body.stage ~= "Painted" then
+				Place(body)
+			end
 		end
 	end
 	while #batch < limit - 1 do
-		local body = TakePoolBody(self, true)
+		local body = TakePoolBody(self, true, arrivalStarts ~= nil)
 		if not body then break end
 		Place(body)
 	end
 	SyncBatchPose(session, center)
+	if arrivalStarts then
+		for body, from in origins do SetPaintArrival(body, from, arrivalStarts) end
+	end
 end
 
-function Manager.EndPaint(self: Manager, player: Player): ()
+function Manager.EndPaint(self: Manager, player: Player, allowContinuation: boolean?): ()
 	local session = self.paint
 	if not session or session.player ~= player then
 		return
@@ -1639,18 +1656,26 @@ function Manager.EndPaint(self: Manager, player: Player): ()
 	local item = self.items[session.id]
 	local altarToss: Types.AltarTossView? = nil
 	local altarTossStarted: number? = nil
-	if item and item.progress >= 1 then
+	if session.releaseAt then
+		-- 完成批次已经发射。这里只释放玩家，避免重复发射或结算。
+	elseif item and item.progress >= 1 then
 		SyncBatchPose(session, item)
 		item.stage = "Painted"
 		local started = workspace:GetServerTimeNow()
 		self:LaunchToAltar(item, started)
-		for _, body in ipairs(session.batch or {}) do
+		local tableClearAt = if item.altarToss then item.altarToss.flightStarts else started
+		local batchEnds = if item.altarToss then item.altarToss.landEnds else started
+		for index, body in ipairs(session.batch or {}) do
 			body.paintSlot = nil
 			body.stage, body.progress = "Painted", 1
 			body.paintFlipped, body.paintOrientation = item.paintFlipped, item.paintOrientation
 			body.totemId, body.totemCovered, body.totemCoveredCount = item.totemId, item.totemCovered, item.totemCoveredCount
 			body.visualState = item.visualState
-			self:LaunchToAltar(body, started)
+			self:LaunchToAltar(body, started + index * Physics.AltarToss.BatchStaggerSeconds)
+			if body.altarToss then
+				tableClearAt = math.max(tableClearAt, body.altarToss.flightStarts)
+				batchEnds = math.max(batchEnds, body.altarToss.landEnds)
+			end
 		end
 		if item.altarToss then
 			altarTossStarted = item.altarToss.started
@@ -1663,14 +1688,29 @@ function Manager.EndPaint(self: Manager, player: Player): ()
 				landEnds = item.altarToss.landEnds,
 			}
 		end
+		if allowContinuation then
+			local nextBody = TakePoolBody(self, false, true)
+			if nextBody then
+				if self:BeginPaint(player, nextBody, tableClearAt) then return end
+				table.insert(self.pool, 1, nextBody.id)
+			elseif altarToss and self:Root(player) then
+				session.releaseAt = batchEnds
+				Net.FireNotify(player, {
+					kind = "PaintDepart", session = session.token, id = item.id,
+					started = altarTossStarted, altarToss = altarToss, altarBatchEnds = batchEnds,
+				})
+				return
+			end
+		end
 	elseif item then
+		item.paintArrival = nil
 		local restOrientation = CFrame.identity
 		Painting.SetPose(session, item, Scene.TablePose(), restOrientation)
 		item.stage = "Painting"
 		item.version += 1
 	end
 	if not item and self.tableId == session.id then self.tableId = nil end
-	if not item or item.progress < 1 then
+	if not session.releaseAt and (not item or item.progress < 1) then
 		for _, body in ipairs(session.batch or {}) do
 			ReturnBatchBody(self, body)
 		end
@@ -1701,8 +1741,9 @@ function Manager.EndPaint(self: Manager, player: Player): ()
 	self.paint = nil
 	Net.FireNotify(player, { kind = "EndPaint", session = session.token, id = session.id, started = altarTossStarted, altarToss = altarToss })
 end
-function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item): boolean
-	if self.paint then
+function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arrivalStarts: number?): boolean
+	local previous = self.paint
+	if previous and (not arrivalStarts or previous.player ~= player) then
 		self:Tell(player, "TableInUse")
 		return false
 	end
@@ -1726,8 +1767,9 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item): bo
 		last = workspace:GetServerTimeNow(),
 		sequence = 0,
 		orientation = initialOrientation,
-		jumpPower = hum.JumpPower,
-		jumpHeight = hum.JumpHeight,
+		jumpPower = if previous then previous.jumpPower else hum.JumpPower,
+		jumpHeight = if previous then previous.jumpHeight else hum.JumpHeight,
+		readyAt = if arrivalStarts then arrivalStarts + Physics.PaintArrival.Seconds else nil,
 	}
 	self.paint = session
 	item.paintOrientation = initialOrientation
@@ -1736,18 +1778,21 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item): bo
 	item.streetSlot = false
 	item.version += 1
 	self.tableId = item.id
-	hum:UnequipTools()
-	hum.WalkSpeed = 0
 	local record = self.players[player]
-	if record then
-		record.movement.wanted = false
-		record.movement.lastPosition = nil
-		PersonalMovement.Publish(record.movement, character, 0, false)
+	if not previous then
+		hum:UnequipTools()
+		hum.WalkSpeed = 0
+		if record then
+			record.movement.wanted = false
+			record.movement.lastPosition = nil
+			PersonalMovement.Publish(record.movement, character, 0, false)
+		end
+		hum.JumpPower = 0
+		hum.JumpHeight = 0
+		root.Anchored = true
+		player:SetAttribute("Painting", true)
 	end
-	hum.JumpPower = 0
-	hum.JumpHeight = 0
-	root.Anchored = true
-	player:SetAttribute("Painting", true)
+	local arrivalFrom = if arrivalStarts then item.model:GetPivot() else nil
 	Carry.Static(item, Scene.TablePose(), false)
 	BodyPlacementMarkers.ApplyToModel(item.model, Scene.TableSlot(1))
 	local frames = BodyPose.Capture(item.model)
@@ -1769,9 +1814,13 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item): bo
 	if initialFlipped then
 		Painting.SetPose(session, item, Scene.TablePose(), initialOrientation, true)
 	end
-	FillPaintBatch(self, session, item, if record then PersonalRules.GetRuneBatch(record.levels.runeBatch) else 1)
-	self:Restack(player)
-	Net.FireNotify(player, { kind = "BeginPaint", id = item.id, session = session.token, paintBatch = BatchIds(session), bodyPose = frames, orientation = initialOrientation, flipped = initialFlipped, totemId = item.totemId })
+	FillPaintBatch(self, session, item, if record then PersonalRules.GetRuneBatch(record.levels.runeBatch) else 1, arrivalStarts)
+	if arrivalStarts and arrivalFrom then
+		SetPaintArrival(item, arrivalFrom, arrivalStarts)
+	else
+		self:Restack(player)
+	end
+	Net.FireNotify(player, { kind = "BeginPaint", id = item.id, session = session.token, paintBatch = BatchIds(session), bodyPose = frames, orientation = initialOrientation, flipped = initialFlipped, totemId = item.totemId, readyAt = session.readyAt })
 	return true
 end
 local function HasValidBatchItem(self: Manager, player: Player, batch: DepositBatch): boolean
@@ -2463,12 +2512,14 @@ function Manager.Paint(self: Manager, player: Player, request: Types.Request): (
 	if not session or session.player ~= player or request.session ~= session.token then
 		return
 	end
+	local now = workspace:GetServerTimeNow()
+	if session.readyAt and now < session.readyAt then return end
 	local item = self.items[session.id]
 	if not item or item.stage ~= "Painting" or session.finishing then
 		return
 	end
 	local orientation, frames = session.orientation, item.poseBody
-	local result = Painting.Apply(session, item, request, Scene.TablePose(), Scene.CameraPose(1 + #(session.batch or {})).Position, workspace:GetServerTimeNow())
+	local result = Painting.Apply(session, item, request, Scene.TablePose(), Scene.CameraPose(1 + #(session.batch or {})).Position, now)
 	-- 重复或过快的请求已被规则层拒绝，不再向全服放大广播。
 	if not result then
 		return
@@ -2483,6 +2534,8 @@ end
 function Manager.PaintVisual(self: Manager,player: Player,request: Types.Request): ()
 	local session=self.paint
 	if not session or session.player~=player or request.session~=session.token then return end
+	local now = workspace:GetServerTimeNow()
+	if session.releaseAt or (session.readyAt and now < session.readyAt) then return end
 	local item=self.items[session.id]
 	local sequence=request.sequence
 	if not item or not sequence or not request.segments then return end
@@ -2492,7 +2545,6 @@ function Manager.PaintVisual(self: Manager,player: Player,request: Types.Request
 		return
 	end
 	local reason: GameTexts.TextId?=nil
-	local now=workspace:GetServerTimeNow()
 	if now-(session.visualWindow or 0)>=1 then session.visualWindow=now;session.visualPackets=0 end
 	if sequence~=previous+1 then reason="PaintOutOfSequence"
 	elseif (session.visualPackets or 0)>=Config.PaintVisualPacketsPerSecond then reason="PaintRateExceeded" end
@@ -2738,6 +2790,7 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 		local session = self.paint
 		local item = session and self.items[session.id]
 		if Config.PaintRotationEnabled and session and item and session.player == player and request.session == session.token and not session.finishing
+			and (not session.readyAt or now >= session.readyAt)
 			and session.orientation ~= CFrame.identity then
 			Painting.SetPose(session, item, Scene.TablePose(), CFrame.identity)
 			SyncBatchPose(session, item)
@@ -2747,9 +2800,9 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 	end
 	if request.action=="EndPaint" then
 		local session=self.paint
-		if session and session.player==player and session.token==request.session and (request.sequence or 0)==(session.visualSequence or 0) then
+		if session and not session.releaseAt and session.player==player and session.token==request.session and (request.sequence or 0)==(session.visualSequence or 0) then
 			local complete=session.finishing
-			self:EndPaint(player)
+			self:EndPaint(player, complete == true and request.continuePaint == true)
 			if complete then self:Tell(player,"RuneComplete") end
 			self:Changed()
 		end
@@ -3101,6 +3154,11 @@ function Manager.Update(self: Manager): ()
 				end
 			end
 		end
+	end
+	local painting = self.paint
+	if painting and painting.releaseAt and now >= painting.releaseAt then
+		self:EndPaint(painting.player)
+		changedMotion = true
 	end
 	if Manager.StepAutomation and self:StepAutomation(now) then
 		changedMotion = true

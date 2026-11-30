@@ -17,13 +17,16 @@ local function near(a, b)
 	return (a - b).Magnitude < 1e-4
 end
 
-local function body(id, fromTable)
+local function body(id, fromTable, tablePose)
 	local model = R.Instance.new("Model")
-	for _, name in {"HumanoidRootPart", "UpperTorso", "Head"} do
+	local offsets = {
+		HumanoidRootPart = F.identity, UpperTorso = F.identity, Head = F.new(0, 1, 0),
+		LeftFoot = F.new(-0.5, -2, 0), RightFoot = F.new(0.5, -2, 0),
+	}
+	for name, offset in offsets do
 		local part = R.Instance.new("Part")
 		part.Name, part.Size, part.Parent = name, V.new(1, 1, 1), model
-		local offset = if name == "Head" then F.new(0, 1, 0) else F.identity
-		part.CFrame = F.new(4, 2, 1) * offset
+		part.CFrame = (tablePose or F.new(4, 2, 1)) * offset
 		part:SetAttribute("RestPose", offset)
 	end
 	model.PrimaryPart = model.HumanoidRootPart
@@ -49,7 +52,7 @@ local function step(now)
 end
 
 local landSeconds = Config.LandSeconds or 0.32
-check(automatic.altarToss.landEnds == Config.LiftSeconds + Config.FlightSeconds + landSeconds, "table toss schedules deterministic landing time")
+check(automatic.altarToss.landEnds == Config.LiftSeconds + Config.FlightSeconds + Config.TableLandingSeconds, "table toss schedules a separate landing window for the full ragdoll animation")
 check(manual.altarToss.landEnds == Config.FlightSeconds + landSeconds, "manual toss schedules deterministic landing time without lift")
 
 step(Config.LiftSeconds / 2)
@@ -75,13 +78,13 @@ check(manualModel:GetAttribute("PhysicsMode") == "AltarAnchored" and near(manual
 check(automatic.altarToss ~= nil and not automatic.convertEnds and model.PrimaryPart.CFrame == initialAutoCFrame, "table toss continues its own clock without per-frame PivotTo")
 
 local tableFlightEnd = Config.LiftSeconds + Config.FlightSeconds
-step(tableFlightEnd + landSeconds * 0.5)
+step(tableFlightEnd + Config.TableLandingSeconds * 0.5)
 check(model.PrimaryPart.CFrame == initialAutoCFrame, "server skips per-frame PivotTo during landing cushion before landEnds")
 check(model.UpperTorso.Anchored and not automatic.convertEnds, "body remains anchored while client animates descent")
 
 local tableRest = automatic.altarToss.rest
 local headRest = tableRest * model.Head:GetAttribute("RestPose")
-local tableLandedAt = tableFlightEnd + landSeconds
+local tableLandedAt = tableFlightEnd + Config.TableLandingSeconds
 step(tableLandedAt)
 check(automatic.altarToss == nil and automatic.convertEnds == tableLandedAt + 5 and automatic.version == 2, "table toss completes landing and starts conversion once")
 check(near(model.PrimaryPart.CFrame.Position, tableRest.Position) and near(model.Head.CFrame.Position, headRest.Position), "landing aligns root and limbs to altar rest pose")
@@ -92,6 +95,16 @@ check(model.UpperTorso.Transparency == 1 and not model.UpperTorso.CanCollide and
 local conversion = automatic.convertEnds
 step(tableLandedAt + 1)
 check(automatic.convertEnds == conversion and automatic.version == 2, "subsequent server ticks never restart conversion")
+
+for _, yaw in {math.pi, math.pi / 4} do
+	local mouth = Scene.AltarMouth.WorldCFrame
+	local tablePose = F.Angles(0, yaw, 0) * mouth.Rotation * F.Angles(math.pi / 2, 0, 0) + V.new(4, 2, 1)
+	local item, offering = body("headed-table", true, tablePose)
+	local rest = item.altarToss.rest
+	check(rest.UpVector:Dot(tablePose.UpVector) > 0.999, "the furnace intake matches the painted head-to-foot direction")
+	check(rest.LookVector:Dot(tablePose.LookVector) > 0.999, "correcting the heading keeps the painted offering face-up")
+	offering:Destroy()
+end
 
 do
 	local unflippedModel = R.Instance.new("Model")

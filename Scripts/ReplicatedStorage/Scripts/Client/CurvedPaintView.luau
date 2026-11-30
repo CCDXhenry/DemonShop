@@ -1,4 +1,4 @@
--- 曲面图腾遮罩画层：三层缓冲合成、淡暗纹引导、亮白粉紫激活、64×64 脏块提交与同批镜像共享
+-- 曲面图腾遮罩画层：RGBA 彩色图腾原图合成、外围细边框引导（内部留白、随绘制隐去）、温和落笔提亮、64×64 脏块提交与同批镜像共享
 --!strict
 local AssetService = game:GetService("AssetService")
 local Curve = require(script.Parent.Parent.Shared.CurvedSurface)
@@ -24,11 +24,13 @@ type QueuedOp = {
 type TotemLookup = {
 	size: number,
 	maskPixels: buffer,
+	outlineBuf: buffer,
 	rxBuf: buffer,
 	ryBuf: buffer,
 	hasPos: buffer,
 	totemIndices: { number },
 	coreIndices: { number },
+	outlineIndices: { number },
 	waveBuckets: { [number]: { number } },
 	grid: { [number]: { number } },
 	minX: number,
@@ -64,19 +66,11 @@ local FlashCoalesceWindow = 0.05
 local SacrificeSteps = 20
 local FrontNormalMinZ = 0.08
 local OpsPerBudgetSlice = 32
+local OutlineAlphaThreshold = 32
 
 local GuideRed = math.floor(Config.RuneDarkGuideColor.R * 255 + 0.5)
 local GuideGreen = math.floor(Config.RuneDarkGuideColor.G * 255 + 0.5)
 local GuideBlue = math.floor(Config.RuneDarkGuideColor.B * 255 + 0.5)
-local GlowRed = math.floor(Config.RuneGlowColor.R * 255 + 0.5)
-local GlowGreen = math.floor(Config.RuneGlowColor.G * 255 + 0.5)
-local GlowBlue = math.floor(Config.RuneGlowColor.B * 255 + 0.5)
-local FillRed = math.floor(Config.RuneFillColor.R * 255 + 0.5)
-local FillGreen = math.floor(Config.RuneFillColor.G * 255 + 0.5)
-local FillBlue = math.floor(Config.RuneFillColor.B * 255 + 0.5)
-local CoreRed = math.floor(Config.RuneCoreColor.R * 255 + 0.5)
-local CoreGreen = math.floor(Config.RuneCoreColor.G * 255 + 0.5)
-local CoreBlue = math.floor(Config.RuneCoreColor.B * 255 + 0.5)
 
 export type View = typeof(setmetatable({} :: {
 	textures: { [string]: Texture },
@@ -266,7 +260,7 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 		for idx = 0, totalPixels - 1 do
 			if buffer.readu8(hasPos, idx) == 0 then
 				local off = idx * 4
-				if buffer.readu8(maskPixels, off) > 0 or buffer.readu8(maskPixels, off + 1) > 0 or buffer.readu8(maskPixels, off + 2) > 0 then
+				if buffer.readu8(maskPixels, off + 3) > 0 then
 					local y = math.floor(idx / size)
 					local x = idx - y * size
 					local nIdx: number? = nil
@@ -298,6 +292,33 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 		end
 	end
 
+	local outlineBuf = buffer.create(totalPixels)
+	local outlineIndices: { number } = {}
+	for idx = 0, totalPixels - 1 do
+		if buffer.readu8(maskPixels, idx * 4 + 3) > OutlineAlphaThreshold then
+			local y = math.floor(idx / size)
+			local x = idx - y * size
+			local xMin = math.max(0, x - 1)
+			local xMax = math.min(size - 1, x + 1)
+			local yMin = math.max(0, y - 1)
+			local yMax = math.min(size - 1, y + 1)
+			for ny = yMin, yMax do
+				local nRow = ny * size
+				for nx = xMin, xMax do
+					local nIdx = nRow + nx
+					if nIdx ~= idx
+						and buffer.readu8(outlineBuf, nIdx) == 0
+						and buffer.readu8(hasPos, nIdx) == 1
+						and buffer.readu8(maskPixels, nIdx * 4 + 3) <= OutlineAlphaThreshold
+					then
+						buffer.writeu8(outlineBuf, nIdx, 255)
+						table.insert(outlineIndices, nIdx)
+					end
+				end
+			end
+		end
+	end
+
 	local totemIndices: { number } = {}
 	local coreIndices: { number } = {}
 	local waveBuckets: { [number]: { number } } = {}
@@ -309,12 +330,11 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 
 	for idx = 0, totalPixels - 1 do
 		local off = idx * 4
-		local core = buffer.readu8(maskPixels, off)
-		local glow = buffer.readu8(maskPixels, off + 1)
-		local fill = buffer.readu8(maskPixels, off + 2)
-		if core > 0 or glow > 0 or fill > 0 then
+		local alpha = buffer.readu8(maskPixels, off + 3)
+		local isOutline = buffer.readu8(outlineBuf, idx) > 0
+		if alpha > 0 or isOutline then
 			table.insert(totemIndices, idx)
-			if core > 0 or fill > 0 then
+			if alpha > 0 then
 				table.insert(coreIndices, idx)
 			end
 			local wave = 255
@@ -346,11 +366,13 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 	return {
 		size = size,
 		maskPixels = maskPixels,
+		outlineBuf = outlineBuf,
 		rxBuf = rxBuf,
 		ryBuf = ryBuf,
 		hasPos = hasPos,
 		totemIndices = totemIndices,
 		coreIndices = coreIndices,
+		outlineIndices = outlineIndices,
 		waveBuckets = waveBuckets,
 		grid = grid,
 		minX = maskMeta.minX,
@@ -420,6 +442,7 @@ local function CompositePixel(
 	pixels: buffer,
 	basePixels: buffer?,
 	maskPixels: buffer,
+	outlineBuf: buffer,
 	pixelIndex: number,
 	act: number,
 	flashRatio: number,
@@ -429,73 +452,50 @@ local function CompositePixel(
 	local baseR = if basePixels then buffer.readu8(basePixels, off) else 255
 	local baseG = if basePixels then buffer.readu8(basePixels, off + 1) else 255
 	local baseB = if basePixels then buffer.readu8(basePixels, off + 2) else 255
-	local core = buffer.readu8(maskPixels, off)
-	local glow = buffer.readu8(maskPixels, off + 1)
-	local fill = buffer.readu8(maskPixels, off + 2)
 
-	if core == 0 and glow == 0 and fill == 0 then
+	if act <= 0 then
+		local outline = buffer.readu8(outlineBuf, pixelIndex)
+		if outline > 0 and Config.RuneGuideOpacity > 0 then
+			local guideAlpha = (outline / 255) * Config.RuneGuideOpacity
+			local r = baseR + (GuideRed - baseR) * guideAlpha
+			local g = baseG + (GuideGreen - baseG) * guideAlpha
+			local b = baseB + (GuideBlue - baseB) * guideAlpha
+			buffer.writeu8(pixels, off, math.clamp(math.floor(r + 0.5), 0, 255))
+			buffer.writeu8(pixels, off + 1, math.clamp(math.floor(g + 0.5), 0, 255))
+			buffer.writeu8(pixels, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
+			return
+		end
 		buffer.writeu8(pixels, off, baseR)
 		buffer.writeu8(pixels, off + 1, baseG)
 		buffer.writeu8(pixels, off + 2, baseB)
 		return
 	end
 
-	if act <= 0 then
-		if core == 0 and fill == 0 then
-			buffer.writeu8(pixels, off, baseR)
-			buffer.writeu8(pixels, off + 1, baseG)
-			buffer.writeu8(pixels, off + 2, baseB)
-			return
-		end
-		local r = baseR
-		local g = baseG
-		local b = baseB
-		if fill > 0 then
-			local fillGuideAlpha = (fill / 255) * Config.RuneFillGuideOpacity
-			r = r + (GuideRed - r) * fillGuideAlpha
-			g = g + (GuideGreen - g) * fillGuideAlpha
-			b = b + (GuideBlue - b) * fillGuideAlpha
-		end
-		if core > 0 then
-			local guideAlpha = (core / 255) * Config.RuneGuideOpacity
-			r = r + (GuideRed - r) * guideAlpha
-			g = g + (GuideGreen - g) * guideAlpha
-			b = b + (GuideBlue - b) * guideAlpha
-		end
-		buffer.writeu8(pixels, off, math.floor(r + 0.5))
-		buffer.writeu8(pixels, off + 1, math.floor(g + 0.5))
-		buffer.writeu8(pixels, off + 2, math.floor(b + 0.5))
+	local maskR = buffer.readu8(maskPixels, off)
+	local maskG = buffer.readu8(maskPixels, off + 1)
+	local maskB = buffer.readu8(maskPixels, off + 2)
+	local alpha = buffer.readu8(maskPixels, off + 3)
+
+	if alpha == 0 then
+		buffer.writeu8(pixels, off, baseR)
+		buffer.writeu8(pixels, off + 1, baseG)
+		buffer.writeu8(pixels, off + 2, baseB)
 		return
 	end
 
-	local r = baseR
-	local g = baseG
-	local b = baseB
-	if glow > 0 then
-		local glowAlpha = math.clamp((glow / 255) * Config.RuneGlowStrength, 0, 1)
-		r = r + (GlowRed - r) * glowAlpha
-		g = g + (GlowGreen - g) * glowAlpha
-		b = b + (GlowBlue - b) * glowAlpha
-	end
-	if fill > 0 then
-		local fillAlpha = math.clamp((fill / 255) * Config.RuneFillOpacity, 0, 1)
-		r = r + (FillRed - r) * fillAlpha
-		g = g + (FillGreen - g) * fillAlpha
-		b = b + (FillBlue - b) * fillAlpha
-	end
-	if core > 0 then
-		local coreAlpha = core / 255
-		r = r + (CoreRed - r) * coreAlpha
-		g = g + (CoreGreen - g) * coreAlpha
-		b = b + (CoreBlue - b) * coreAlpha
-	end
-	local boost = math.clamp(math.max(flashRatio * 0.72, pulseBrightness * 0.82), 0, 1)
+	local a = alpha / 255
+	local r = baseR + (maskR - baseR) * a
+	local g = baseG + (maskG - baseG) * a
+	local b = baseB + (maskB - baseB) * a
+
+	local boost = math.clamp(math.max(flashRatio * 0.42, pulseBrightness * 0.72), 0, 1)
 	if boost > 0 then
-		local strength = math.clamp((core / 255) * 0.95 + (fill / 255) * 0.65 + (glow / 255) * 0.40, 0, 1) * boost
+		local strength = a * boost
 		r = r + (255 - r) * strength
 		g = g + (255 - g) * strength
 		b = b + (255 - b) * strength
 	end
+
 	buffer.writeu8(pixels, off, math.clamp(math.floor(r + 0.5), 0, 255))
 	buffer.writeu8(pixels, off + 1, math.clamp(math.floor(g + 0.5), 0, 255))
 	buffer.writeu8(pixels, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
@@ -508,10 +508,11 @@ local function ApplyGuideBase(texture: Texture): ()
 		buffer.fill(texture.pixels, 0, 255)
 	end
 	local maskPixels = texture.totem.maskPixels
+	local outlineBuf = texture.totem.outlineBuf
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
-	for _, idx in texture.totem.coreIndices do
-		CompositePixel(pixels, basePixels, maskPixels, idx, 0, 0, 0)
+	for _, idx in texture.totem.outlineIndices do
+		CompositePixel(pixels, basePixels, maskPixels, outlineBuf, idx, 0, 0, 0)
 	end
 	texture.fullDirty = true
 	texture.dirty = true
@@ -532,12 +533,13 @@ local function RecordFlash(texture: Texture, flashPixels: { number }): ()
 		if oldest then
 			local size = texture.size
 			local maskPixels = texture.totem.maskPixels
+			local outlineBuf = texture.totem.outlineBuf
 			local actBuf = texture.activated
 			local pixels = texture.pixels
 			local basePixels = texture.basePixels
 			for _, pixelIndex in oldest.pixels do
 				local act = buffer.readu8(actBuf, pixelIndex)
-				CompositePixel(pixels, basePixels, maskPixels, pixelIndex, act, 0, 0)
+				CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, act, 0, 0)
 				local y = math.floor(pixelIndex / size)
 				MarkDirtyPixel(texture, pixelIndex - y * size, y)
 			end
@@ -558,6 +560,7 @@ local function StepFlashes(texture: Texture, now: number): ()
 	local duration = math.max(Config.RuneAppearSeconds, 0.05)
 	local size = texture.size
 	local maskPixels = texture.totem.maskPixels
+	local outlineBuf = texture.totem.outlineBuf
 	local actBuf = texture.activated
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
@@ -570,7 +573,7 @@ local function StepFlashes(texture: Texture, now: number): ()
 			for _, pixelIndex in batch.pixels do
 				local act = buffer.readu8(actBuf, pixelIndex)
 				if act > 0 then
-					CompositePixel(pixels, basePixels, maskPixels, pixelIndex, act, flashRatio, 0)
+					CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, act, flashRatio, 0)
 					local y = math.floor(pixelIndex / size)
 					MarkDirtyPixel(texture, pixelIndex - y * size, y)
 				end
@@ -607,6 +610,7 @@ local function ActivateDotOnTexture(
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
 	local maskPixels = totem.maskPixels
+	local outlineBuf = totem.outlineBuf
 	local rxBuf = totem.rxBuf
 	local ryBuf = totem.ryBuf
 	local grid = totem.grid
@@ -631,13 +635,13 @@ local function ActivateDotOnTexture(
 				local dy = buffer.readf32(ryBuf, off) - restY
 				if dx * dx + dy * dy <= radiusSq then
 					buffer.writeu8(actBuf, pixelIndex, 255)
-					CompositePixel(pixels, basePixels, maskPixels, pixelIndex, 255, flashRatio, 0)
+					CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, 255, flashRatio, 0)
 					local py = math.floor(pixelIndex / size)
 					MarkDirtyPixel(texture, pixelIndex - py * size, py)
-					if flashPixels then
-						table.insert(flashPixels, pixelIndex)
-					end
-					if buffer.readu8(maskPixels, off) > 0 or buffer.readu8(maskPixels, off + 2) > 0 then
+					if buffer.readu8(maskPixels, off + 3) > 0 then
+						if flashPixels then
+							table.insert(flashPixels, pixelIndex)
+						end
 						newlyActivatedCore += 1
 					end
 				end
@@ -657,6 +661,7 @@ local function ActivateAllOnTexture(texture: Texture, withFlash: boolean): numbe
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
 	local maskPixels = texture.totem.maskPixels
+	local outlineBuf = texture.totem.outlineBuf
 	local useFlash = withFlash and not texture.rebuilding and Config.RuneAppearSeconds > 0
 	local flashRatio = if useFlash then 1 else 0
 	local flashPixels: { number }? = if useFlash then {} else nil
@@ -665,13 +670,13 @@ local function ActivateAllOnTexture(texture: Texture, withFlash: boolean): numbe
 	for _, pixelIndex in texture.totem.totemIndices do
 		if buffer.readu8(actBuf, pixelIndex) < 255 then
 			buffer.writeu8(actBuf, pixelIndex, 255)
-			CompositePixel(pixels, basePixels, maskPixels, pixelIndex, 255, flashRatio, 0)
+			CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, 255, flashRatio, 0)
 			local py = math.floor(pixelIndex / size)
 			MarkDirtyPixel(texture, pixelIndex - py * size, py)
-			if flashPixels then
-				table.insert(flashPixels, pixelIndex)
-			end
-			if buffer.readu8(maskPixels, pixelIndex * 4) > 0 or buffer.readu8(maskPixels, pixelIndex * 4 + 2) > 0 then
+			if buffer.readu8(maskPixels, pixelIndex * 4 + 3) > 0 then
+				if flashPixels then
+					table.insert(flashPixels, pixelIndex)
+				end
 				newlyActivatedCore += 1
 			end
 		end
@@ -693,6 +698,7 @@ local function ApplyWaveOnTexture(texture: Texture, progress: number, withFlash:
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
 	local maskPixels = texture.totem.maskPixels
+	local outlineBuf = texture.totem.outlineBuf
 	local buckets = texture.totem.waveBuckets
 	local useFlash = withFlash and not texture.rebuilding and Config.RuneAppearSeconds > 0
 	local flashRatio = if useFlash then 1 else 0
@@ -706,10 +712,10 @@ local function ApplyWaveOnTexture(texture: Texture, progress: number, withFlash:
 		for _, pixelIndex in list do
 			if buffer.readu8(actBuf, pixelIndex) < 255 then
 				buffer.writeu8(actBuf, pixelIndex, 255)
-				CompositePixel(pixels, basePixels, maskPixels, pixelIndex, 255, flashRatio, 0)
+				CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, 255, flashRatio, 0)
 				local py = math.floor(pixelIndex / size)
 				MarkDirtyPixel(texture, pixelIndex - py * size, py)
-				if flashPixels then
+				if flashPixels and buffer.readu8(maskPixels, pixelIndex * 4 + 3) > 0 then
 					table.insert(flashPixels, pixelIndex)
 				end
 			end
@@ -753,13 +759,14 @@ end
 local function UploadTint(texture: Texture, brightness: number): ()
 	local size = texture.size
 	local maskPixels = texture.totem.maskPixels
+	local outlineBuf = texture.totem.outlineBuf
 	local actBuf = texture.activated
 	local basePixels = texture.basePixels
 	local pixels = texture.pixels
 	for _, pixelIndex in texture.totem.totemIndices do
 		local act = buffer.readu8(actBuf, pixelIndex)
 		if act > 0 then
-			CompositePixel(pixels, basePixels, maskPixels, pixelIndex, act, 0, brightness)
+			CompositePixel(pixels, basePixels, maskPixels, outlineBuf, pixelIndex, act, 0, brightness)
 			local py = math.floor(pixelIndex / size)
 			MarkDirtyPixel(texture, pixelIndex - py * size, py)
 		end

@@ -502,6 +502,7 @@ pm_body = re.sub(r"\b([A-Za-z_]\w*):UnequipTools\(\)", r"B.UnequipTools(\1)", pm
 pm_body = re.sub(r"\b([A-Za-z_]\w*)\.(CharacterRemoving|CharacterAdded|Died|Unequipped|Touched):Connect\(", r'B.Signal(\1, "\2"):Connect(', pm_body)
 pm_body = pm_body.replace("wall:GetClosestPointOnSurface(other.Position)", "other.Position")
 pm_body = pm_body.replace("self.runtime.Parent = workspace", "self.runtime.Parent = B.district")
+pm_body = pm_body.replace("item.model:IsDescendantOf(workspace)", "item.model:IsDescendantOf(B.district)")
 # Lune instances lack Destroying. Keep scope ownership for runtime teardown.
 pm_body = pm_body.replace("self.scope:Own(self.runtime)", "self.scope.instances[self.runtime] = true")
 pm_body = pm_body.replace("slash:Stop()", "B.StopSound(slash)")

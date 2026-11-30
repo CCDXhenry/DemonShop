@@ -282,12 +282,70 @@ do
 	manager:EndPaint(playerA)
 	check(manager.tableId == nil and rawBody.location == 'Altar' and carried.location == 'Altar' and pooled.location == 'Altar', 'completion launches every body to the altar')
 	check(carried.progress == 1 and pooled.visualState == rawBody.visualState and manager:PoolCount() == 0, 'finish retains center ink on every body')
-	check(carried.altarToss.started == rawBody.altarToss.started and pooled.altarToss.started == rawBody.altarToss.started, 'batch shares one altar launch timestamp')
+	check(rawBody.altarToss.started < carried.altarToss.started and carried.altarToss.started < pooled.altarToss.started,
+		'batch staggers individual launches and landings')
 	manager.players[playerA].levels.runeBatch = 1
 	manager.items[carried.id], manager.items[pooled.id], manager.items[rawBody.id] = nil, nil, nil
 	carried.model:Destroy()
 	pooled.model:Destroy()
 	rawBody.model:Destroy()
+end
+
+-- 连续画符只消耗地下池白膜，并在最后一批入炉后才解除操作者锁定。
+do
+	local first = makeBodyItem('continue-first', 'Unpainted', 'Pool')
+	table.insert(manager.pool, first.id)
+	local human = playerA.Character:FindFirstChildOfClass('Humanoid')
+	local originalJumpPower, originalJumpHeight = human.JumpPower, human.JumpHeight
+	manager.players[playerA].levels.runeBatch = 3
+	check(manager:Table(playerA) and manager.tableId == first.id, 'initial action begins painting the first batch')
+	local nextCenter = makeBodyItem('continue-center', 'Unpainted', 'Pool')
+	local nextFollower = makeBodyItem('continue-follower', 'Unpainted', 'Pool')
+	local spare = makeBodyItem('continue-carried', 'Unpainted', 'Carried')
+	local inTransit = makeBodyItem('continue-deposit', 'Unpainted', 'Pool')
+	inTransit.poolToss = {kind = 'Pool'}
+	spare.holder = playerA
+	nextCenter.model.WorldPivot = CFrame.new(15, 3, -4)
+	nextFollower.model.WorldPivot = CFrame.new(16, 3, -4)
+	table.insert(manager.pool, inTransit.id)
+	table.insert(manager.pool, nextCenter.id)
+	table.insert(manager.pool, nextFollower.id)
+	local oldSession = manager.paint
+	first.progress, oldSession.finishing = 1, true
+	sendRequest(playerA, {action = 'EndPaint', session = oldSession.token, sequence = 0, continuePaint = true})
+	local continued = manager.paint
+	check(continued.token ~= oldSession.token and manager.tableId == nextCenter.id and rootA.Anchored
+		and playerA:GetAttribute('Painting'), 'new token replaces the session without releasing the player')
+	check(continued.jumpPower == originalJumpPower and continued.jumpHeight == originalJumpHeight, 'handoff preserves jumping settings from before painting')
+	check(#continued.batch == 1 and continued.batch[1] == nextFollower and spare.holder == playerA
+		and #manager.pool == 1 and manager.pool[1] == inTransit.id, 'continuation takes only the two settled bodies from the pool')
+	check(nextCenter.paintArrival.from.Position == Vector3.new(15, 3, -4) and nextCenter.paintArrival.ends == continued.readyAt
+		and nextFollower.paintArrival.ends == continued.readyAt, 'both bodies fly from their pool origins to a shared input-ready timestamp')
+	check(nextCenter.paintArrival.started == first.altarToss.flightStarts and nextCenter.paintArrival.started < first.altarToss.landEnds,
+		'incoming flight starts after the outgoing lift and overlaps travel to the altar')
+	sendRequest(playerA, {action = 'EndPaint', session = oldSession.token, sequence = 0, continuePaint = true})
+	check(manager.paint == continued and manager.tableId == nextCenter.id, 'repeating the old request cannot close the new batch')
+
+	local originalNow = B.now
+	B.now = continued.readyAt
+	nextCenter.progress, continued.finishing = 1, true
+	sendRequest(playerA, {action = 'EndPaint', session = continued.token, sequence = 0, continuePaint = true})
+	check(manager.paint == continued and continued.releaseAt == nextFollower.altarToss.landEnds and rootA.Anchored
+		and B.notices[#B.notices - 1].notice.kind == 'PaintDepart', 'empty pool holds the player until the final offering reaches the altar')
+	B.now = continued.releaseAt - 0.01
+	manager:Update()
+	check(manager.paint == continued and rootA.Anchored, 'the player stays locked until the last landing time')
+	B.now = continued.releaseAt
+	manager:Update()
+	check(not manager.paint and not rootA.Anchored and not playerA:GetAttribute('Painting') and human.JumpPower == originalJumpPower
+		and human.JumpHeight == originalJumpHeight and nextFollower.location == 'Altar', 'release restores controls without launching the batch twice')
+	B.now = originalNow
+	manager.players[playerA].levels.runeBatch = 1
+	table.clear(manager.pool)
+	for _, body in { first, nextCenter, nextFollower, spare, inTransit } do
+		manager.items[body.id] = nil
+		body.model:Destroy()
+	end
 end
 
 -- Shelf 在 4.5 studs (<= 5) 领取成品药水

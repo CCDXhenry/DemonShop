@@ -74,6 +74,7 @@ export type Client = typeof(setmetatable(
 		paintCamera: PaintCamera.Controller,
 		visualUpload: VisualUpload.Upload,
 		visualClosing: boolean,
+		paintReadyAt: number?,
 		hitView: HitPresentation.Presentation,
 		hitState: HitRules.State,
 		waitingHits: {Types.Notice},
@@ -538,12 +539,27 @@ local function TriggerCompletionRitual(self: Client, id: string, batch: { string
 	end
 end
 
+local function FollowAltarBatch(self: Client, id: string, altarIntakeEnds: number, batchEnds: number?): ()
+	local ends = (batchEnds or altarIntakeEnds) + Physics.AltarToss.CameraPulseSeconds
+	self.paintCamera:FollowToss(ends, function(): Vector3
+		local mouth = furnaceMouth.WorldPosition
+		local torso = self.bodies:GetVisualPart(id, "UpperTorso")
+		local now = workspace:GetServerTimeNow()
+		if torso and torso:IsDescendantOf(workspace) and now < altarIntakeEnds then
+			local blend = math.clamp(1 - (altarIntakeEnds - now) / Physics.AltarToss.TableLandingSeconds, 0, 1)
+			return torso.Position:Lerp(mouth, blend)
+		end
+		return mouth
+	end)
+end
+
 function Client.ExitView(self: Client, altarIntakeEnds: number?): ()
 	local id = self.paintId
 	if not id then
 		return
 	end
 	self.paintId, self.paintBatch = nil, nil
+	self.paintReadyAt = nil
 	self.paintTotemId = nil
 	self.completeRitualEnds = nil
 	self.paintFlipped = false
@@ -565,18 +581,8 @@ function Client.ExitView(self: Client, altarIntakeEnds: number?): ()
 	self.rotationAnchor = nil
 	self.angularSpeed = 0
 	if altarIntakeEnds then
-		local ends = altarIntakeEnds + Physics.AltarToss.CameraPulseSeconds
-		self.paintCamera:FollowToss(ends, function(): Vector3
-			local mouth = furnaceMouth.WorldPosition
-			local torso = self.bodies:GetVisualPart(id, "UpperTorso")
-			local now = workspace:GetServerTimeNow()
-			if torso and torso:IsDescendantOf(workspace) and now < altarIntakeEnds then
-				local blend = math.clamp(1 - (altarIntakeEnds - now) / Physics.AltarToss.LandSeconds, 0, 1)
-				return torso.Position:Lerp(mouth, blend)
-			end
-			return mouth
-		end)
-	else
+		FollowAltarBatch(self, id, altarIntakeEnds)
+	elseif not self.paintCamera.follow then
 		self.paintCamera:Exit()
 	end
 	if not self.paintCamera.follow then
@@ -591,9 +597,11 @@ function Client.ExitView(self: Client, altarIntakeEnds: number?): ()
 	self.touchGuiEnabled = nil
 	self.ui:SetPainting(false)
 end
-function Client.EnterView(self: Client, id: string, session: string, frames: Types.BodyPose?, _initialFlipped: boolean?, batch: { string }?, totemId: string?): ()
+function Client.EnterView(self: Client, id: string, session: string, frames: Types.BodyPose?, batch: { string }?, totemId: string?, readyAt: number?): ()
+	if self.session == session then return end
 	ClientPreloadManager.Promote("Processing")
-	if self.paintId then
+	local continuing = self.paintId ~= nil and readyAt ~= nil
+	if self.paintId and not continuing then
 		self:ExitView()
 	end
 	local camera = workspace.CurrentCamera
@@ -603,10 +611,17 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 	self:CancelHitFeedback()
 	local item = self.items[id]
 	self.paintId, self.session, self.paintBatch = id, session, batch
+	self.paintReadyAt = readyAt
 	self.paintTotemId = totemId or (if item then item.totemId else nil) or Config.RuneTotemDefaultId
 	self.completeRitualEnds = nil
 	self.visualUpload:Begin(session)
 	self.visualClosing = false
+	self.pendingCoverage = nil
+	table.clear(self.paintSamples)
+	self.drawing, self.finishPaint = false, false
+	self.pointer, self.brushFrame, self.touch = nil, nil, nil
+	self.pointerOrigin, self.hardwareOrigin = nil, nil
+	self.rotationAnchor, self.angularSpeed = nil, 0
 	self.paintSequence = 0
 	self.lastPaint = os.clock()
 	self.ignoreMouseMove, self.catchHardwareOrigin = false, false
@@ -635,7 +650,7 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 	end
 	self.paintFlipped = false
 	self.orientation, self.sentOrientation = CFrame.identity, CFrame.identity
-	self.presentation:SetFlipped(false, false)
+	if not continuing then self.presentation:SetFlipped(false, false) end
 	if UserInputService.MouseEnabled then
 		local inset = GuiService:GetGuiInset()
 		self.pointer = UserInputService:GetMouseLocation() - inset
@@ -643,6 +658,7 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 	if frames and self.presentation.model == self.bodies:GetPaintModel(id) then
 		self.presentation.targetBodyPose = frames
 	end
+	if continuing then return end
 	local touchGui = player:WaitForChild("PlayerGui"):FindFirstChild("TouchGui")
 	if touchGui and touchGui:IsA("ScreenGui") then
 		self.touchGuiEnabled = touchGui.Enabled
@@ -1209,10 +1225,11 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		self.pendingCoverage=nil
 		table.clear(self.paintSamples)
 		self.sentOrientation=self.orientation
+		if not self.visualClosing then self.visualUpload.continuePaint = true end
 		self:RequestPaintEnd()
 	elseif notice.kind == "BeginPaint" and notice.id and notice.session then
-		self:EnterView(notice.id, notice.session, notice.bodyPose, false, notice.paintBatch, notice.totemId)
-	elseif notice.kind == "EndPaint" and notice.session == self.session then
+		self:EnterView(notice.id, notice.session, notice.bodyPose, notice.paintBatch, notice.totemId, notice.readyAt)
+	elseif (notice.kind == "EndPaint" or notice.kind == "PaintDepart") and notice.session == self.session then
 		local id = notice.id or self.paintId
 		if id and (notice.altarToss or notice.started) then
 			local item = self.items[id]
@@ -1227,7 +1244,11 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 				end
 			end
 		end
-		self:ExitView(if notice.altarToss then notice.altarToss.landEnds else nil)
+		if notice.kind == "PaintDepart" then
+			if id and notice.altarToss then FollowAltarBatch(self, id, notice.altarToss.landEnds, notice.altarBatchEnds) end
+		else
+			self:ExitView(if notice.altarToss then notice.altarToss.landEnds else nil)
+		end
 	elseif notice.kind == "Message" and (notice.textId or notice.text) then
 		self:Notice(notice)
 		self.messageEnds = os.clock() + 3
@@ -1623,6 +1644,7 @@ end
 function Client.Paint(self: Client, now: number): Vector2?
 	local session = self.session
 	if not self.paintId or not session then return nil end
+	if self.paintReadyAt and workspace:GetServerTimeNow() < self.paintReadyAt then return nil end
 	local flipping = self.presentation:IsFlipping()
 	if flipping then
 		self.brushFrame = nil
@@ -1760,7 +1782,10 @@ function Client.Update(self: Client, dt: number): ()
 			for _, id in followers do self.view:Apply(id, segments) end
 		end
 		local ritualDone = self.completeRitualEnds == nil or now >= (self.completeRitualEnds :: number)
-		self.visualUpload:Update(dirty,now,workspace:GetServerTimeNow(),self.visualClosing or not self.drawing,self.presentation:CapturePose(),not self.finishPaint and ritualDone and self.view:IsReady(self.paintId))
+		local serverNow = workspace:GetServerTimeNow()
+		if not self.paintReadyAt or serverNow >= self.paintReadyAt then
+			self.visualUpload:Update(dirty,now,serverNow,self.visualClosing or not self.drawing,self.presentation:CapturePose(),not self.finishPaint and ritualDone and self.view:IsReady(self.paintId))
+		end
 		if self.view.budgetReached then
 			self:Text("NoticeText", {textId = "PaintSegmentLimit"})
 			self.messageEnds=now+3
@@ -1863,6 +1888,7 @@ function Client.OnInput(self: Client, input: InputObject, processed: boolean): (
 		return
 	end
 	if self.paintId and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+		if self.paintReadyAt and workspace:GetServerTimeNow() < self.paintReadyAt then return end
 		if self.drawing then return end
 		self.drawing = true
 		local hardware = Vector2.new(input.Position.X, input.Position.Y)
@@ -1946,6 +1972,7 @@ function Client.OnRelease(self: Client, input: InputObject): ()
 end
 function Client.ResetPaintView(self: Client): ()
 	if not Config.PaintRotationEnabled or self.visualClosing or not self.paintId then return end
+	if self.paintReadyAt and workspace:GetServerTimeNow() < self.paintReadyAt then return end
 	self.drawing = false
 	self.finishPaint = #self.paintSamples > 0
 	self.brushFrame, self.touch = nil, nil

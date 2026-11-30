@@ -20,6 +20,7 @@ export type Session = {
 	bodyMesh: Curve.BodyMesh?, bodyMeshModel: Model?,
 	visualSequence: number?, visualWindow: number?, visualPackets: number?, finishing: boolean?,
 	coverageWindow: number?, coveragePackets: number?,
+	readyAt: number?, releaseAt: number?,
 }
 export type Result = { stroke: Types.Stroke?, complete: boolean }
 local CoveragePacketsPerSecond = 30

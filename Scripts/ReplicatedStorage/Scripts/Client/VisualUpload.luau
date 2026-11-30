@@ -10,7 +10,7 @@ Upload.__index=Upload
 export type Upload=typeof(setmetatable({} :: {
  session: string?,sequence: number,acked: number,pending: {[string]: Types.VisualSegment},
  flight: {[number]: {request: Types.Request,sent: number}},lastSend: number,
- closing: boolean,finished: boolean,blocked: boolean,wasForced: boolean,
+ closing: boolean,finished: boolean,blocked: boolean,wasForced: boolean,continuePaint: boolean?,
  bodyPose: Types.BodyPose?,
 },Upload))
 function Upload.new(): Upload
@@ -19,7 +19,7 @@ end
 function Upload.Begin(self: Upload,session: string): ()
  self.session=session;self.sequence=0;self.acked=0;self.lastSend=0
  self.closing=false;self.finished=false;self.blocked=false;self.wasForced=false;table.clear(self.pending);table.clear(self.flight)
- self.bodyPose=nil
+ self.bodyPose=nil;self.continuePaint=nil
 end
 function Upload.Clear(self: Upload): ()
  self.session=nil;table.clear(self.pending);table.clear(self.flight)
@@ -71,7 +71,7 @@ function Upload.Update(self: Upload,changed: {[string]: Types.VisualSegment},now
  end
  if self.closing and rasterReady~=false and not self.finished and not next(self.pending) and self.acked==self.sequence then
   self.finished=true
-  Net.FireRequest({action="EndPaint",session=self.session,sequence=self.sequence})
+  Net.FireRequest({action="EndPaint",session=self.session,sequence=self.sequence,continuePaint=self.continuePaint})
  end
 end
 return Upload

@@ -38,6 +38,8 @@ type LocalAltarPart = {
 	restOffset: CFrame,
 	lag: number,
 	swingAngle: number,
+	joint: Adapter.Joint?,
+	depth: number,
 }
 type LocalAltarToss = {
 	started: number,
@@ -50,6 +52,8 @@ type LocalAltarToss = {
 	fromTable: boolean,
 	settled: boolean,
 	parts: { LocalAltarPart },
+	phase: number,
+	poseBases: { [BasePart]: CFrame },
 }
 type BodyView = {
 	id: string, authorityModel: Model, visualModel: Model?, bindGeneration: number, appliedVersion: number,
@@ -238,7 +242,11 @@ local function HasPrimaryRoot(model: Model): boolean
 end
 local function Mode(item: Types.ItemView, source: Model, enabled: boolean): string
 	if item.toss then return "Authority" end
-	if item.location == "Table" then return "Table" end
+	if item.location == "Table" then
+		local arrival = item.paintArrival
+		if arrival and workspace:GetServerTimeNow() < arrival.ends then return "TableArrival" end
+		return "Table"
+	end
 	if item.location == "Altar" then
 		return if enabled then "Altar" else "Authority"
 	end
@@ -249,6 +257,14 @@ local function Mode(item: Types.ItemView, source: Model, enabled: boolean): stri
 		and (source:GetAttribute("PhysicsMode")==nil or source:GetAttribute("PhysicsMode")=="Walking") and source:GetAttribute("MotionState") ~= "Down" then return "Street" end
 	return "Authority"
 end
+
+local function StepPaintArrival(model: Model, arrival: Types.PaintArrival, now: number): ()
+	local t = math.clamp((now - arrival.started) / (arrival.ends - arrival.started), 0, 1)
+	local alpha = t * t * (3 - 2 * t)
+	local arc = 4 * alpha * (1 - alpha) * Physics.PaintArrival.ArcHeight
+	model:PivotTo(arrival.from:Lerp(arrival.target, alpha) + Vector3.yAxis * arc)
+end
+
 local function Sanitize(parent: Instance, clone: Model, anchorAll: boolean, keepSockets: boolean)
 	for _, node in parent:GetChildren() do
 		if node:IsA("WeldConstraint") and node.Name == "FaceShellWeld" then
@@ -279,15 +295,17 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 	if not HasPrimaryRoot(clone) and clonedRoot and clonedRoot:IsA("BasePart") then clone.PrimaryPart = clonedRoot end
 	clone.Name = if v.requested == "Table" then "LocalRuneBody" elseif v.requested == "Altar" then "LocalAltarBody" else "LocalWhiteBody"
 	local forTable = v.requested == "Table"
+	local forArrival = v.requested == "TableArrival"
 	local forAltar = v.requested == "Altar"
 	local forManual = v.requested == "ManualToss"
-	Sanitize(clone,clone,forTable or forAltar or forManual,forTable)
+	local freezePose = forTable or forArrival or forAltar or forManual
+	Sanitize(clone,clone,freezePose,forTable)
 	v.jointMap = Adapter.Map(clone)
 	v.rootTarget = source.PrimaryPart
 	if forTable and not self.items[v.id].paintSlot then
 		self.tableView:Attach(source,clone,v.jointMap.Root.drive,receivedPose)
-	elseif forTable or forAltar or forManual or v.requested=="Ground" then
-		if forTable or forAltar or forManual then
+	elseif freezePose or v.requested=="Ground" then
+		if freezePose then
 			for _, joint in v.jointMap do
 				local drive = joint.drive
 				if drive:IsA("Motor6D") then
@@ -325,7 +343,9 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 	end
 	local item = self.items[v.id]
 	if item then
-		UpdateItemFace(self, item, workspace:GetServerTimeNow())
+		local now = workspace:GetServerTimeNow()
+		if forArrival and item.paintArrival then StepPaintArrival(clone, item.paintArrival, now) end
+		UpdateItemFace(self, item, now)
 	end
 	clone.Parent = workspace
 	for part in v.hidden do SetPartVisibility(part, 1) end
@@ -465,6 +485,69 @@ local function ApplyAltarSettledPose(v: BodyView, toss: LocalAltarToss): ()
 	toss.settled = true
 end
 
+local function TableAltarFrame(toss: LocalAltarToss, lift: number, flight: number, landing: number, side: number, tumble: number): CFrame
+	local cfg = Physics.AltarToss
+	local launch = toss.fromRoot + Vector3.yAxis * cfg.LiftHeight
+	local contact = toss.restRoot.Rotation + (toss.mouth.Position + toss.mouth.UpVector * cfg.MouthClearance)
+		+ toss.mouth.RightVector * side * cfg.BatchSpread
+	-- 两段在炉口共享竖直速度。修正集中在飞行末尾，入炉后逐渐减速。
+	local entryDrop = (contact.Position.Y - toss.restRoot.Position.Y) * 1.5
+	local frame: CFrame
+	if lift < 1 then
+		frame = toss.fromRoot:Lerp(launch, SmoothStep(lift))
+	elseif flight < 1 then
+		local alpha = SmoothStep(flight)
+		local timeRatio = (toss.flightEnds - toss.flightStarts) / (toss.landEnds - toss.flightEnds)
+		local arc = 4 * alpha * (1 - alpha) * cfg.ArcHeight
+		local approach = entryDrop * timeRatio * flight^8 * (1 - flight)
+		frame = launch:Lerp(contact, alpha) + Vector3.yAxis * (arc + approach)
+	else
+		local descent = entryDrop * landing * (1 - landing)^2
+		frame = contact:Lerp(toss.restRoot, SmoothStep(landing)) - Vector3.yAxis * descent
+	end
+	local pitch = (math.sin(toss.phase + flight * math.pi * 1.5) * 0.40 + flight * 0.28) * tumble
+	-- 接近炉口时收住偏转头脚的翻滚，保留俯仰和关节摆动。
+	local bankWeight = 1 - SmoothStep((flight - 0.75) / 0.25)
+	local roll = (math.sin(toss.phase) * 0.22 + side * flight) * tumble * bankWeight
+	return frame * CFrame.Angles(pitch, side * flight * 0.35 * tumble, roll)
+end
+
+local function StepTableAltarToss(v: BodyView, toss: LocalAltarToss, root: BasePart, now: number): ()
+	local cfg = Physics.AltarToss
+	local lift = math.clamp((now - toss.started) / (toss.flightStarts - toss.started), 0, 1)
+	local flight = math.clamp((now - toss.flightStarts) / (toss.flightEnds - toss.flightStarts), 0, 1)
+	local landing = math.clamp((now - toss.flightEnds) / (toss.landEnds - toss.flightEnds), 0, 1)
+	local side = math.cos(toss.phase)
+	local tumble = math.sin(lift * (math.pi / 2)) * (1 - SmoothStep(landing))
+	local frame = TableAltarFrame(toss, lift, flight, landing, side, tumble)
+	root.CFrame = frame
+	local restBlend = SmoothStep(lift) * 0.28 + SmoothStep(flight) * 0.42 + SmoothStep(landing) * 0.30
+	local fade = SmoothStep((landing - 0.35) / 0.65)
+	local elapsed = math.max(0, now - toss.started)
+	local bases = toss.poseBases
+	bases[root] = frame
+	for _, part in toss.parts do
+		local visual = part.visual
+		if visual.Parent ~= v.visualModel then continue end
+		local base = frame * part.fromOffset:Lerp(part.restOffset, restBlend)
+		bases[visual] = base
+		local joint = part.joint
+		local parentBase = joint and bases[joint.parent]
+		if joint and parentBase then
+			base = joint.parent.CFrame * parentBase:ToObjectSpace(base)
+			local lag = part.lag * cfg.LimbLagSeconds
+			local swing = math.sin((elapsed - lag) * cfg.LimbSwingSpeed + toss.phase + joint.c0.Position.X)
+				* part.swingAngle * tumble
+			base = base * joint.c1 * CFrame.Angles(swing, 0, swing * side * 0.45) * joint.c1:Inverse()
+		end
+		visual.CFrame = base
+		local original = v.hidden[part.source] or 0
+		SetPartVisibility(visual, original + (1 - original) * fade)
+	end
+	local visualModel = v.visualModel
+	if visualModel then SyncFaceShell(visualModel) end
+end
+
 local function StepAltarToss(v: BodyView, now: number): ()
 	local toss = v.altarToss
 	local visual = v.visualModel
@@ -474,29 +557,25 @@ local function StepAltarToss(v: BodyView, now: number): ()
 		ApplyAltarSettledPose(v, toss)
 		return
 	end
+	if toss.fromTable then
+		StepTableAltarToss(v, toss, visualRoot, now)
+		return
+	end
 	local altarCfg = Physics.AltarToss
-	local liftHeight = if toss.fromTable then altarCfg.LiftHeight else 0
-	local launchRoot = toss.fromRoot + Vector3.yAxis * liftHeight
+	local launchRoot = toss.fromRoot
 	local dropRoot = toss.restRoot.Rotation + (toss.mouth.Position + toss.mouth.UpVector * altarCfg.MouthClearance)
 	local rootCFrame: CFrame
 	local limbProgress = 0
 	local limbPitch = 0
 	local fade = 0
-	if now < toss.flightStarts then
-		local span = math.max(toss.flightStarts - toss.started, 0.001)
-		local raw = math.clamp((now - toss.started) / span, 0, 1)
-		local alpha = SmoothStep(raw)
-		rootCFrame = toss.fromRoot + Vector3.yAxis * (liftHeight * alpha)
-		limbProgress = alpha * 0.35
-		limbPitch = -math.sin(raw * math.pi) * 0.55
-	elseif now < toss.flightEnds then
+	if now < toss.flightEnds then
 		local span = math.max(toss.flightEnds - toss.flightStarts, 0.001)
 		local raw = math.clamp((now - toss.flightStarts) / span, 0, 1)
 		local alpha = SmoothStep(raw)
 		local base = launchRoot:Lerp(dropRoot, alpha)
 		local arc = 4 * alpha * (1 - alpha) * altarCfg.ArcHeight
 		rootCFrame = base + Vector3.yAxis * arc
-		limbProgress = (if toss.fromTable then 0.35 else 0) + alpha * (if toss.fromTable then 0.50 else 0.85)
+		limbProgress = alpha * 0.85
 		limbPitch = math.sin(raw * math.pi) * 0.75
 	else
 		local span = math.max(toss.landEnds - toss.flightEnds, 0.001)
@@ -549,10 +628,13 @@ local function BeginAltarToss(v: BodyView, item: Types.ItemView, fromTable: bool
 	local altarCfg = Physics.AltarToss
 	local flightStarts = if tossInfo then tossInfo.flightStarts else started + (if fromTable then altarCfg.LiftSeconds else 0)
 	local flightEnds = flightStarts + altarCfg.FlightSeconds
-	local landSeconds = altarCfg.LandSeconds or 0.32
+	local isTableToss = flightStarts > started
+	local landSeconds = if isTableToss then altarCfg.TableLandingSeconds else altarCfg.LandSeconds
 	local landEnds = if tossInfo and tossInfo.landEnds then tossInfo.landEnds else flightEnds + landSeconds
 	local restRoot = if tossInfo then tossInfo.rest else sourceRoot.CFrame
 	local parts: { LocalAltarPart } = {}
+	local jointsByPart: { [BasePart]: Adapter.Joint } = {}
+	for _, joint in v.jointMap do jointsByPart[joint.child] = joint end
 	for part in v.hidden do
 		local copy = visual:FindFirstChild(part.Name)
 		if not copy or not copy:IsA("BasePart") or not part:IsDescendantOf(v.authorityModel) then return false end
@@ -566,6 +648,13 @@ local function BeginAltarToss(v: BodyView, item: Types.ItemView, fromTable: bool
 		local fromOffset = if fromTable
 			then fromRoot:ToObjectSpace(copy.CFrame)
 			else sourceRoot.CFrame:ToObjectSpace(part.CFrame)
+		local joint = jointsByPart[copy]
+		local depth = 0
+		local ancestor = joint
+		while ancestor do
+			depth += 1
+			ancestor = jointsByPart[ancestor.parent]
+		end
 		table.insert(parts, {
 			visual = copy,
 			source = part,
@@ -573,8 +662,13 @@ local function BeginAltarToss(v: BodyView, item: Types.ItemView, fromTable: bool
 			restOffset = PartRestOffset(copy, part, sourceRoot),
 			lag = lag,
 			swingAngle = swingAngle,
+			joint = joint,
+			depth = depth,
 		})
 	end
+	table.sort(parts, function(a, b) return a.depth < b.depth end)
+	local seed = 0
+	for index = 1, #v.id do seed = (seed * 31 + string.byte(v.id, index)) % 997 end
 	v.altarToss = {
 		started = started,
 		flightStarts = flightStarts,
@@ -583,9 +677,11 @@ local function BeginAltarToss(v: BodyView, item: Types.ItemView, fromTable: bool
 		fromRoot = fromRoot,
 		restRoot = restRoot,
 		mouth = if tossInfo then tossInfo.mouth else restRoot + Vector3.yAxis * altarCfg.IntakeDepth,
-		fromTable = flightStarts > started,
+		fromTable = isTableToss,
 		settled = false,
 		parts = parts,
+		phase = seed / 997 * 2 * math.pi,
+		poseBases = {},
 	}
 	return true
 end
@@ -1320,6 +1416,11 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 	for _,item in self.items do
 		local v = self.views[item.id]
 		if not v then continue end
+		local arrival = item.paintArrival
+		if v.mode == "TableArrival" and v.visualModel and arrival then
+			StepPaintArrival(v.visualModel, arrival, now)
+			continue
+		end
 		if v.manualToss then
 			if not StepManual(v, item, now) then
 				Release(self, v)

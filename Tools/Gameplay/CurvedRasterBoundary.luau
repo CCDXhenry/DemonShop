@@ -1,4 +1,4 @@
--- 曲面栅格化离线边界：替换引擎图像（含合成三通道图腾遮罩纹理）、纹理绑定和可控时钟。
+-- 曲面栅格化离线边界：替换引擎图像（含合成 RGBA 彩色图腾纹理）、纹理绑定和可控时钟。
 local R = require('@lune/roblox')
 local Data = require('./BodySurfaceData')
 local Curve = require('./CurvedSurface')
@@ -70,20 +70,18 @@ local function BuildSyntheticTotemMask(): buffer
 						local rx = cw * pax + cu * pbx + cv * pcx
 						local ry = cw * pay + cu * pby + cv * pcy
 						local dist = math.sqrt(rx * rx + ry * ry)
-						local inCore = dist <= 0.16 or (dist >= 0.36 and dist <= 0.56 and math.abs(ry) <= 0.65)
-						local inFill = (not inCore) and dist < 0.36 and rx >= 0
-						local inGlow = dist <= 0.68 and math.abs(rx) <= 0.78 and math.abs(ry) <= 0.85
+						local inLine = dist <= 0.16 or (dist >= 0.36 and dist <= 0.56 and math.abs(ry) <= 0.65)
+						local inEdge = (not inLine) and dist > 0.56 and dist <= 0.59 and math.abs(ry) <= 0.65
 						local off = (rowBase + px) * 4
-						if inCore then
-							buffer.writeu8(buf, off, 255)
+						if inLine or inEdge then
+							local rCol = 210
+							local gCol = 20
+							local bCol = math.clamp(math.floor(195 + ry * 35), 140, 240)
+							buffer.writeu8(buf, off, rCol)
+							buffer.writeu8(buf, off + 1, gCol)
+							buffer.writeu8(buf, off + 2, bCol)
+							buffer.writeu8(buf, off + 3, if inLine then 255 else 140)
 						end
-						if inGlow then
-							buffer.writeu8(buf, off + 1, 220)
-						end
-						if inFill then
-							buffer.writeu8(buf, off + 2, 220)
-						end
-						buffer.writeu8(buf, off + 3, 255)
 					end
 				end
 			end

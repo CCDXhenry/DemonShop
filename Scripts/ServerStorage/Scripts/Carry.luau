@@ -76,6 +76,7 @@ function Carry.Detach(item: Types.Item, restoreTool: boolean?): ()
 	item.fall=nil
 	item.poolToss=nil
 	item.altarToss = nil
+	item.paintArrival = nil
 	if item.carryTween then item.carryTween:Cancel(); item.carryTween:Destroy(); item.carryTween = nil end
 	if item.carryWeld then item.carryWeld:Destroy(); item.carryWeld = nil end
 	if item.carryResources then
@@ -813,16 +814,36 @@ local function AltarRestOffset(part: BasePart, model: Model, pivot: CFrame): CFr
 	local rest = part:GetAttribute("RestPose")
 	return if typeof(rest) == "CFrame" then rest else pivot:ToObjectSpace(part.CFrame)
 end
+
+local function MatchPaintedHeading(model: Model, from: CFrame, rest: CFrame): CFrame
+	local paintedAxis, intakeAxis = from.UpVector, rest.UpVector
+	local head = model:FindFirstChild("Head")
+	local leftFoot = model:FindFirstChild("LeftFoot")
+	local rightFoot = model:FindFirstChild("RightFoot")
+	if head and head:IsA("BasePart") and leftFoot and leftFoot:IsA("BasePart") and rightFoot and rightFoot:IsA("BasePart") then
+		paintedAxis = head.CFrame.Position - (leftFoot.CFrame.Position + rightFoot.CFrame.Position) * 0.5
+		local headOffset = AltarRestOffset(head, model, from).Position
+		local feetOffset = (AltarRestOffset(leftFoot, model, from).Position + AltarRestOffset(rightFoot, model, from).Position) * 0.5
+		intakeAxis = rest:VectorToWorldSpace(headOffset - feetOffset)
+	end
+	local paintedHeading = Vector3.new(paintedAxis.X, 0, paintedAxis.Z)
+	local intakeHeading = Vector3.new(intakeAxis.X, 0, intakeAxis.Z)
+	if paintedHeading.Magnitude < 1e-4 or intakeHeading.Magnitude < 1e-4 then return rest end
+	local yaw = math.atan2(intakeHeading:Cross(paintedHeading).Y, intakeHeading:Dot(paintedHeading))
+	return CFrame.Angles(0, yaw, 0) * rest.Rotation + rest.Position
+end
+
 function Carry.BeginAltarToss(item: Types.Item, fromTable: boolean, now: number, restoreTool: boolean?): ()
 	local from = item.model:GetPivot()
 	Carry.Detach(item, restoreTool)
 	FreezePose(item, false)
 	local flightStarts = now + (if fromTable then Altar.LiftSeconds else 0)
-	local landSeconds = Altar.LandSeconds or 0.32
+	local landSeconds = if fromTable then Altar.TableLandingSeconds else Altar.LandSeconds
 	local mouth = Scene.AltarMouth.WorldCFrame
 	local yaw = if item.paintFlipped then math.pi else 0
 	local rest = mouth * CFrame.new(0, -Altar.IntakeDepth, 0) * CFrame.Angles(GameConfig.PaintLiePitch, 0, 0)
 		* CFrame.Angles(0, yaw, 0)
+	if fromTable then rest = MatchPaintedHeading(item.model, from, rest) end
 	item.altarToss = {
 		from = from,
 		mouth = mouth,

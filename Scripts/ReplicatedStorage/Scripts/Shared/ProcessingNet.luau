@@ -86,6 +86,7 @@ function Net.Validate(value: unknown): boolean
 		if count~=#segments then return false end
 	end
 	if r.action == "EndPaint" and r.sequence ~= nil and (not Surface.IsFinite(r.sequence) or (r.sequence :: number) < 0 or (r.sequence :: number) % 1 ~= 0) then return false end
+	if r.action == "EndPaint" and r.continuePaint ~= nil and typeof(r.continuePaint) ~= "boolean" then return false end
 	if r.action == "Throw" then
 		if typeof(r.target) ~= "string" or not Surface.IsFinite(r.version) or (r.version :: number) % 1 ~= 0 then return false end
 		if typeof(r.direction) ~= "Vector3" then return false end

@@ -181,8 +181,16 @@ local Config = {
 		ImpactSoundMinSpeed = 10,
 		ImpactSoundCooldownSeconds = 0.22,
 	}),
+	PaintArrival = {
+		Seconds = 0.8,
+		ArcHeight = 3.5,
+	},
 	AltarToss = {
 		LiftSeconds = 0.25,
+		BatchStaggerSeconds = 0.10,
+		TableLandingSeconds = 0.52,
+		BatchSpread = 0.8,
+		LimbSwingSpeed = 13,
 		LiftHeight = 0.85,
 		FlightSeconds = 0.95,
 		ArcHeight = 2.0,

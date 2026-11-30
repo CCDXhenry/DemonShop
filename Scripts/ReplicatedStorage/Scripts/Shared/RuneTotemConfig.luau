@@ -14,7 +14,7 @@ Config.DefaultId = "DemonEye_01"
 Config.List = {
 	{
 		id = "DemonEye_01",
-		maskTextureUri = "rbxassetid://81328487295706",
+		maskTextureUri = "rbxassetid://137255835821584",
 		maskDataKey = "DemonEye_01",
 		completeThreshold = 0.97,
 	},

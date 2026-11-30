@@ -1,4 +1,4 @@
--- 正式曲面图腾遮罩画层回归：暗纹引导、画外零响应、亮白粉紫激活与闪白衰减、64×64 脏块提交、波纹扫描、全点亮、镜像共享、LRU 与异常处理
+-- 正式曲面图腾遮罩画层回归：外围细边框引导（内部留白、随绘制隐去）、画外零响应、RGBA 彩色图腾还原与温和闪白衰减、64×64 脏块提交、波纹扫描、全点亮、镜像共享、LRU 与异常处理
 local R = require('@lune/roblox')
 local View = require('./CurvedPaintView')
 local Curve = require('./CurvedSurface')
@@ -30,34 +30,32 @@ view:SetAlwaysVisible('body', true)
 view:Bind('body', model, records)
 view:Update('body')
 local texture = view.textures.body
-check(texture ~= nil and view:IsReady('body') and #texture.image.writes == 1, 'empty active totem texture initialized with dark guide lines and ready')
+check(texture ~= nil and view:IsReady('body') and #texture.image.writes == 1, 'empty active totem texture initialized with outer thin outline and ready')
 check(texture.size == 1024 and model.meshes[1].TextureContent == texture.image, 'active texture attached at full 1024 resolution')
 
--- 验证未激活状态：显示淡暗纹引导（core / fill 均带暗纹底色），外晕 glow 保持透明白底
-local guidePixels, fillGuidePixels, pureWhitePixels = 0, 0, 0
+-- 验证未激活状态：外围细边框显示淡暗紫引导，线条内部（alpha > 32）与图腾外区域保持纯白留白
+local outlinePixels, totemInteriorPixels, pureWhitePixels = 0, 0, 0
 for i = 0, texture.size * texture.size - 1 do
-	local rMask = buffer.readu8(texture.totem.maskPixels, i * 4)
-	local gMask = buffer.readu8(texture.totem.maskPixels, i * 4 + 1)
-	local bMask = buffer.readu8(texture.totem.maskPixels, i * 4 + 2)
+	local alpha = buffer.readu8(texture.totem.maskPixels, i * 4 + 3)
+	local isOutline = buffer.readu8(texture.totem.outlineBuf, i) > 0
 	local act = buffer.readu8(texture.activated, i)
 	check(act == 0, 'initially all totem pixels start unactivated')
 	local pr = buffer.readu8(texture.pixels, i * 4)
 	local pg = buffer.readu8(texture.pixels, i * 4 + 1)
 	local pb = buffer.readu8(texture.pixels, i * 4 + 2)
-	if rMask > 0 then
-		guidePixels += 1
-		check(pr < 250 or pg < 250 or pb < 250, 'unactivated core pixel shows tinted dark guide')
-	elseif bMask > 0 then
-		fillGuidePixels += 1
-		check(pr < 255 or pg < 255 or pb < 255, 'unactivated fill pixel shows subtle tinted guide')
-	elseif gMask > 0 then
-		check(pr == 255 and pg == 255 and pb == 255, 'unactivated pure-glow halo remains transparent/white')
+	if isOutline then
+		outlinePixels += 1
+		check(pr < 250 or pg < 250 or pb < 250, 'unactivated outer outline pixel shows tinted dark guide')
+	elseif alpha > 32 then
+		totemInteriorPixels += 1
+		check(pr == 255 and pg == 255 and pb == 255, 'unactivated totem interior remains pure white for coloring-book fill')
 	else
 		pureWhitePixels += 1
 		check(pr == 255 and pg == 255 and pb == 255, 'background outside totem remains white')
 	end
 end
-check(guidePixels > 200 and fillGuidePixels > 50 and pureWhitePixels > 1000, string.format('synthetic totem loaded cleanly (guide=%d, fill=%d, white=%d)', guidePixels, fillGuidePixels, pureWhitePixels))
+check(outlinePixels > 100 and totemInteriorPixels > 200 and pureWhitePixels > 1000,
+	string.format('synthetic RGBA totem outline loaded cleanly (outline=%d, interior=%d, white=%d)', outlinePixels, totemInteriorPixels, pureWhitePixels))
 
 -- 副白膜共用中心图集。流送重绑和离开批次会重新绑定或解除引用。
 local follower = B.Model(parts)
@@ -88,39 +86,60 @@ check(insideNew > 50, 'stroking totem core activates >50 core pixels immediately
 view:Update('body')
 check(view:IsReady('body') and #texture.image.writes > writesBeforeDot, 'activated dot submits dirty chunks cleanly')
 
--- 验证瞬时亮白高于基准 CoreColor，等待 RuneAppearSeconds 后平滑回落到标准亮白核心 + 粉紫光晕
-local corePxSample: number? = nil
-local fillPxSample: number? = nil
-local glowPxSample: number? = nil
+-- 验证瞬时温和提亮高于基准原色，等待 RuneAppearSeconds 后平滑回落到合成图腾原图色彩
+local solidSample: number? = nil
+local edgeSample: number? = nil
 for _, idx in texture.totem.coreIndices do
-	if buffer.readu8(texture.activated, idx) > 0 and buffer.readu8(texture.totem.maskPixels, idx * 4) > 0 then
-		corePxSample = idx
-		break
-	end
-end
-for i = 0, texture.size * texture.size - 1 do
-	local mOff = i * 4
-	if buffer.readu8(texture.activated, i) > 0 and buffer.readu8(texture.totem.maskPixels, mOff) == 0 then
-		if buffer.readu8(texture.totem.maskPixels, mOff + 2) > 0 and not fillPxSample then
-			fillPxSample = i
-		elseif buffer.readu8(texture.totem.maskPixels, mOff + 1) > 0 and buffer.readu8(texture.totem.maskPixels, mOff + 2) == 0 and not glowPxSample then
-			glowPxSample = i
+	if buffer.readu8(texture.activated, idx) > 0 then
+		local alpha = buffer.readu8(texture.totem.maskPixels, idx * 4 + 3)
+		if alpha == 255 and not solidSample then
+			solidSample = idx
+		elseif alpha > 0 and alpha < 255 and not edgeSample then
+			edgeSample = idx
+		end
+		if solidSample and edgeSample then
+			break
 		end
 	end
-	if fillPxSample and glowPxSample then
-		break
-	end
 end
-check(corePxSample ~= nil and fillPxSample ~= nil and glowPxSample ~= nil, 'activated dot populates core, fill, and outer glow pixels')
-local flashG = buffer.readu8(texture.pixels, (corePxSample :: number) * 4 + 1)
-check(#texture.flashes > 0 and flashG >= math.floor(Config.RuneCoreColor.G * 255), 'newly activated pixels flash bright white/highlight initially')
+check(solidSample ~= nil, 'activated dot populates solid RGBA totem pixels')
+local sampleIdx = solidSample :: number
+local maskR = buffer.readu8(texture.totem.maskPixels, sampleIdx * 4)
+local maskG = buffer.readu8(texture.totem.maskPixels, sampleIdx * 4 + 1)
+local maskB = buffer.readu8(texture.totem.maskPixels, sampleIdx * 4 + 2)
+local flashR = buffer.readu8(texture.pixels, sampleIdx * 4)
+local flashG = buffer.readu8(texture.pixels, sampleIdx * 4 + 1)
+check(#texture.flashes > 0 and flashR > maskR and flashG > maskG, 'newly activated pixels get a gentle bright highlight initially')
 
 B.time += Config.RuneAppearSeconds + 0.08
 view:Update('body')
 check(#texture.flashes == 0, 'activation flash clears cleanly after RuneAppearSeconds')
-local settledR = buffer.readu8(texture.pixels, (corePxSample :: number) * 4)
-local settledG = buffer.readu8(texture.pixels, (corePxSample :: number) * 4 + 1)
-check(settledG <= flashG and settledR >= 230, 'activated core settles to RuneCoreColor')
+local settledR = buffer.readu8(texture.pixels, sampleIdx * 4)
+local settledG = buffer.readu8(texture.pixels, sampleIdx * 4 + 1)
+local settledB = buffer.readu8(texture.pixels, sampleIdx * 4 + 2)
+check(settledR == maskR and settledG == maskG and settledB == maskB, 'activated pixel settles to exact RGBA mask color')
+if edgeSample then
+	local eIdx = edgeSample :: number
+	local eA = buffer.readu8(texture.totem.maskPixels, eIdx * 4 + 3) / 255
+	local eMaskG = buffer.readu8(texture.totem.maskPixels, eIdx * 4 + 1)
+	local expectedG = math.floor(255 + (eMaskG - 255) * eA + 0.5)
+	check(math.abs(buffer.readu8(texture.pixels, eIdx * 4 + 1) - expectedG) <= 1, 'semi-transparent edge pixel blends cleanly with white body')
+end
+
+-- 验证外围引导边框在被笔刷涂抹激活后自动隐去恢复纯白
+local erasedOutlineSample: number? = nil
+for _, idx in texture.totem.outlineIndices do
+	if buffer.readu8(texture.activated, idx) > 0 and buffer.readu8(texture.totem.maskPixels, idx * 4 + 3) == 0 then
+		erasedOutlineSample = idx
+		break
+	end
+end
+check(erasedOutlineSample ~= nil, 'stroking totem activates nearby outer guide outline pixels')
+local eoIdx = erasedOutlineSample :: number
+check(buffer.readu8(texture.pixels, eoIdx * 4) == 255
+	and buffer.readu8(texture.pixels, eoIdx * 4 + 1) == 255
+	and buffer.readu8(texture.pixels, eoIdx * 4 + 2) == 255,
+	'outer guide border vanishes cleanly to white once painted over')
 
 -- 验证再次在同一坐标重复覆盖返回 0（防止重复粒子和特效）
 local repeatNew = view:ApplyDot('body', 0, 0, Config.BrushRadius, true)
@@ -139,9 +158,9 @@ check(partial and maxWriteDim <= 64, 'live dot commits use bounded <=64x64 dirty
 
 -- 4. 验证献祭高亮 & 还原
 view:SetSacrifice('body', 1)
-local highlight = Config.AltarStrokeHighlight
-local hiR = math.floor(highlight.R * 255 + 0.5)
-check(buffer.readu8(texture.image.pixels, (corePxSample :: number) * 4) == hiR, 'sacrifice highlight tints activated pixels cleanly')
+local sacR = buffer.readu8(texture.image.pixels, sampleIdx * 4)
+local sacG = buffer.readu8(texture.image.pixels, sampleIdx * 4 + 1)
+check(sacR > settledR and sacG > settledG, 'sacrifice highlight brightens activated pixels cleanly')
 view:SetSacrifice('body', 0)
 check(buffer.tostring(texture.image.pixels) == buffer.tostring(texture.pixels), 'clearing sacrifice restores composite buffer')
 

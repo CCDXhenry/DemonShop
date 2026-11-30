@@ -59,7 +59,8 @@ local Players={LocalPlayer=nil,GetPlayers=function() return {} end,GetPlayerByUs
 local Vector3,CFrame=require('@lune/roblox').Vector3,require('@lune/roblox').CFrame
 local GameConfig={StunHits=3,HitPredictionLifetime=2}
 """, [
-    ("workspace:GetServerTimeNow()", '0'),
+    ("workspace:GetServerTimeNow()", '(B.now or 0)'),
+    ("model:PivotTo(arrival.from", "B.PivotTo(model, arrival.from"),
     ("local camera=workspace.CurrentCamera", 'local camera=B.camera'),
     ("source.DescendantAdded", 'B.signal(source,"added")'),
     ("source.DescendantRemoving", 'B.signal(source,"removing")'),
@@ -68,6 +69,12 @@ local GameConfig={StunHits=3,HitPredictionLifetime=2}
 (OUT / "Boundary.luau").write_text("""
 local R=require('@lune/roblox')
 local B={world=R.Instance.new('Folder'),run={IsStudio=function() return true end,IsClient=function() return true end}}
+function B.PivotTo(model, frame)
+    local origin=model.PrimaryPart.CFrame
+    for _,part in model:GetChildren() do
+        if part:IsA("BasePart") then part.CFrame=frame*origin:ToObjectSpace(part.CFrame) end
+    end
+end
 B.signals={}
 function B.signal(source,key)
     local signals=B.signals[source] or {}

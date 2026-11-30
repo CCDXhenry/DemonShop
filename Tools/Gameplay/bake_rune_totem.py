@@ -476,18 +476,9 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
         img = img.resize((UV_SIZE, UV_SIZE), Image.Resampling.LANCZOS)
     rgba = np.array(img, dtype=np.float64)
 
-    core_2d = rgba[:, :, 3]
-    core_2d[core_2d < 4.0] = 0.0
-
-    fill_path = totem_path.with_name(f"{totem_path.stem}_Fill{totem_path.suffix}")
-    if fill_path.exists():
-        fill_img = Image.open(fill_path).convert("RGBA")
-        if fill_img.size != (UV_SIZE, UV_SIZE):
-            fill_img = fill_img.resize((UV_SIZE, UV_SIZE), Image.Resampling.LANCZOS)
-        fill_2d = np.array(fill_img, dtype=np.float64)[:, :, 3]
-        fill_2d[fill_2d < 4.0] = 0.0
-    else:
-        fill_2d = np.zeros_like(core_2d)
+    rgb_2d = rgba[:, :, :3].copy()
+    alpha_2d = rgba[:, :, 3].copy()
+    alpha_2d[alpha_2d < 4.0] = 0.0
 
     # Clip 2D channels to printable front body silhouette (excluding Head, Hands, Feet)
     grid_masks_1024 = rasterize_front_masks(
@@ -499,18 +490,15 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
     body_front_1024 = np.zeros((UV_SIZE, UV_SIZE), dtype=bool)
     for m in grid_masks_1024.values():
         body_front_1024 |= m
-    core_2d[~body_front_1024] = 0.0
-    fill_2d[~body_front_1024] = 0.0
+    alpha_2d[~body_front_1024] = 0.0
 
-    glow_source = np.maximum(core_2d, fill_2d * 0.55)
-    blur = gaussian_filter(glow_source, sigma=6.0, mode="constant")
-    glow_2d = np.clip(blur * 2.1, 0.0, 255.0)
-    glow_2d[glow_2d < 4.0] = 0.0
-    glow_2d[~body_front_1024] = 0.0
+    # Premultiply RGB by normalized alpha before bilinear sampling to avoid dark halos on transparent edges
+    a_norm_2d = alpha_2d / 255.0
+    premul_rgb = rgb_2d * a_norm_2d[:, :, None]
 
     # Orthogonal bake onto 1024x1024 UV atlas across all front triangles
-    # Channels: R = Core outline/core, G = Outer Glow, B = Interior Energy Fill
-    uv_rgb = np.zeros((UV_SIZE, UV_SIZE, 3), dtype=np.uint8)
+    # Channels: RGB = straight source totem color, A = totem line mask
+    uv_rgba = np.zeros((UV_SIZE, UV_SIZE, 4), dtype=np.uint8)
     written = np.zeros((UV_SIZE, UV_SIZE), dtype=bool)
     min_x, max_x = bounds["minX"], bounds["maxX"]
     min_y, max_y = bounds["minY"], bounds["maxY"]
@@ -566,20 +554,21 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
         fx = (rx - min_x) / (max_x - min_x) * (UV_SIZE - 1)
         fy = (max_y - ry) / (max_y - min_y) * (UV_SIZE - 1)
 
-        if tri["part"] in {"Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot"}:
-            c_vals = np.zeros_like(rx)
-            g_vals = np.zeros_like(rx)
-            f_vals = np.zeros_like(rx)
-        else:
-            c_vals = sample_bilinear(core_2d, fx, fy)
-            g_vals = sample_bilinear(glow_2d, fx, fy)
-            f_vals = sample_bilinear(fill_2d, fx, fy)
+        out_rgba = np.zeros((len(rx), 4), dtype=np.uint8)
+        if tri["part"] not in {"Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot"}:
+            a_vals = sample_bilinear(alpha_2d, fx, fy)
+            vis = a_vals > 0.5
+            if np.any(vis):
+                a_norm_vis = a_vals[vis] / 255.0
+                for ch in range(3):
+                    p_vals = sample_bilinear(premul_rgb[:, :, ch], fx[vis], fy[vis])
+                    c_vals = np.clip(p_vals / a_norm_vis, 0.0, 255.0)
+                    out_rgba[vis, ch] = np.clip(np.round(c_vals), 0, 255).astype(np.uint8)
+                out_rgba[vis, 3] = np.clip(np.round(a_vals[vis]), 0, 255).astype(np.uint8)
 
-        sub_rgb = uv_rgb[y0 : y1 + 1, x0 : x1 + 1]
+        sub_rgba = uv_rgba[y0 : y1 + 1, x0 : x1 + 1]
         sub_w = written[y0 : y1 + 1, x0 : x1 + 1]
-        sub_rgb[inside, 0] = np.clip(np.round(c_vals), 0, 255).astype(np.uint8)
-        sub_rgb[inside, 1] = np.clip(np.round(g_vals), 0, 255).astype(np.uint8)
-        sub_rgb[inside, 2] = np.clip(np.round(f_vals), 0, 255).astype(np.uint8)
+        sub_rgba[inside] = out_rgba
         sub_w[inside] = True
 
     # 2px UV edge dilate to eliminate mipmap / bilinear seam bleeding
@@ -599,36 +588,26 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
             dst_mask = written[dst_y0:dst_y1, dst_x0:dst_x1]
             fill_mask = (~dst_mask) & src_mask
             if np.any(fill_mask):
-                uv_rgb[dst_y0:dst_y1, dst_x0:dst_x1][fill_mask] = uv_rgb[src_y0:src_y1, src_x0:src_x1][fill_mask]
+                uv_rgba[dst_y0:dst_y1, dst_x0:dst_x1][fill_mask] = uv_rgba[src_y0:src_y1, src_x0:src_x1][fill_mask]
                 written[dst_y0:dst_y1, dst_x0:dst_x1][fill_mask] = True
 
-    out_rgba = np.zeros((UV_SIZE, UV_SIZE, 4), dtype=np.uint8)
-    out_rgba[:, :, :3] = uv_rgb
-    out_rgba[:, :, 3] = 255
     uv_mask_path = TOTEM_DIR / f"{totem_id}_UVMask.png"
-    Image.fromarray(out_rgba, mode="RGBA").save(uv_mask_path)
+    Image.fromarray(uv_rgba, mode="RGBA").save(uv_mask_path)
 
-    # Save visual preview (left = unactivated guide state, right = activated fill + glow + core state)
+    # Save visual preview (left = unactivated outer thin border guide, right = activated source RGBA blend)
     template_img = Image.open(TOTEM_DIR / "_BodyFrontTemplate.png").convert("RGBA")
     tmpl_arr = np.array(template_img, dtype=np.float64)
 
     guide_arr = tmpl_arr.copy()
-    fg_a = (fill_2d / 255.0) * 0.11
-    cg_a = (core_2d / 255.0) * 0.42
+    solid = alpha_2d > 32.0
+    outline_mask = binary_dilation(solid, iterations=2) & (~solid) & body_front_1024
+    outline_alpha = outline_mask.astype(np.float64) * 0.45
     for ch, val in enumerate((72.0, 46.0, 98.0)):
-        guide_arr[:, :, ch] = guide_arr[:, :, ch] * (1.0 - fg_a) + val * fg_a
-        guide_arr[:, :, ch] = guide_arr[:, :, ch] * (1.0 - cg_a) + val * cg_a
+        guide_arr[:, :, ch] = guide_arr[:, :, ch] * (1.0 - outline_alpha) + val * outline_alpha
 
     lit_arr = tmpl_arr.copy()
-    g_a = (glow_2d / 255.0) * 0.85
-    f_a = (fill_2d / 255.0) * 0.58
-    c_a = core_2d / 255.0
-    for ch, val in enumerate((220.0, 70.0, 255.0)):
-        lit_arr[:, :, ch] = lit_arr[:, :, ch] * (1.0 - g_a) + val * g_a
-    for ch, val in enumerate((190.0, 52.0, 245.0)):
-        lit_arr[:, :, ch] = lit_arr[:, :, ch] * (1.0 - f_a) + val * f_a
-    for ch, val in enumerate((255.0, 232.0, 255.0)):
-        lit_arr[:, :, ch] = lit_arr[:, :, ch] * (1.0 - c_a) + val * c_a
+    a_blend = a_norm_2d[:, :, None]
+    lit_arr[:, :, :3] = lit_arr[:, :, :3] * (1.0 - a_blend) + rgb_2d * a_blend
 
     combined_preview = np.concatenate(
         [np.clip(guide_arr, 0, 255).astype(np.uint8), np.clip(lit_arr, 0, 255).astype(np.uint8)],
@@ -637,15 +616,14 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
     preview_path = TOTEM_DIR / f"{totem_id}_Preview.png"
     Image.fromarray(combined_preview, mode="RGBA").save(preview_path)
 
-    # Downsample combined Core + Fill to 96x96 1-bit authoritative grid
-    coverage_2d = np.maximum(core_2d, fill_2d * 0.85)
-    core_96 = np.array(
-        Image.fromarray(np.clip(np.round(coverage_2d), 0, 255).astype(np.uint8), mode="L").resize(
+    # Downsample source line Alpha to 96x96 1-bit authoritative grid
+    alpha_96 = np.array(
+        Image.fromarray(np.clip(np.round(alpha_2d), 0, 255).astype(np.uint8), mode="L").resize(
             (GRID_SIZE, GRID_SIZE), Image.Resampling.BILINEAR
         ),
         dtype=np.uint8,
     )
-    bits = (core_96 > CORE_THRESHOLD).astype(np.uint8)
+    bits = (alpha_96 > CORE_THRESHOLD).astype(np.uint8)
     total_cells = int(bits.sum())
     packed = bytearray(GRID_SIZE * GRID_SIZE // 8)
     flat_bits = bits.reshape(-1)
@@ -964,7 +942,7 @@ def upload_uv_mask(uv_mask_path: Path, totem_id: str, api_key_env: str = "SIXCUB
     payload = {
         "assetType": "Decal",
         "displayName": f"DemonShop_Totem_{totem_id}",
-        "description": "Baked UV dual-channel rune totem mask (Core, Glow, WaveRadius)",
+        "description": "Baked UV RGBA color rune totem texture (RGB=color, A=mask)",
         "creationContext": {"creator": {"groupId": GROUP_ID}},
     }
     with uv_mask_path.open("rb") as f:
