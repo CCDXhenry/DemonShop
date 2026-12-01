@@ -262,7 +262,7 @@ preloader_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPre
 (OUT/"AssetPreloader.luau").write_text(preloader_prefix+preloader_src[preloader_src.index("local AssetPreloader = {}"):],encoding="utf-8")
 
 warmup_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/AssetWarmup.luau").read_text(encoding="utf-8")
-warmup_src=warmup_src.replace("workspace.CurrentCamera", "B.GetCurrentCamera()").replace("clone:PivotTo(targetPose)", "B.PivotTo(clone, targetPose)")
+warmup_src=warmup_src.replace("workspace.CurrentCamera", "B.GetCurrentCamera()").replace("clone:PivotTo(EffectWarmupPose)", "B.PivotTo(clone, EffectWarmupPose)")
 warmup_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloadBoundary')\nlocal Players,RunService,workspace=B.Players,B.RunService,B.workspace\nlocal Instance,Vector3,CFrame,Enum,UDim2=B.Instance,B.Vector3,B.CFrame,B.Enum,B.UDim2\n"
 (OUT/"AssetWarmup.luau").write_text(warmup_prefix+warmup_src[warmup_src.index("local AssetWarmup = {}"):],encoding="utf-8")
 

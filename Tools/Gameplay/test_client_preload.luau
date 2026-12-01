@@ -182,7 +182,7 @@ do
 		warmup:Enqueue({ key = m, kind = "Model", source = m, priority = 2 })
 	end
 
-	-- Effect 在有 CurrentCamera 时放到视锥前方 (-10)，无相机时安全回退
+	local expectedEffectPose = Boundary.CFrame.new(0, 5000, 0)
 	Boundary.currentCamera = { CFrame = Boundary.CFrame.new(10, 20, 30) }
 	local fx = Boundary.Instance.new("Model")
 	fx.Name = "SampleFx"
@@ -195,11 +195,26 @@ do
 	Check(Boundary.stageCreateCount == 1, "AssetWarmup reuses single stage across multiple batches")
 	Check(customCalled == 1, "RegisterHandler executes custom warmup")
 	Check(Boundary.renderedImages["rbxassetid://203"] == true, "custom handler uses context slot")
-	Check(#Boundary.renderedEffects == 1 and Boundary.renderedEffects[1].Z == 20, "Effect stages in front of CurrentCamera")
+	Check(#Boundary.renderedEffects == 1 and Boundary.renderedEffects[1] == expectedEffectPose,
+		"effect warmup uses the fixed world position with a camera")
 	Check(#Boundary.playerGui:GetChildren() == 0 and #Boundary.workspace:GetChildren() == 0, "AssetWarmup releases stage after idle")
 
 	local wstats = warmup:GetStats()
 	Check(wstats.queued == 7 and wstats.warmed == 7 and wstats.failed == 0, "AssetWarmup stats match queued and warmed")
+
+	Boundary.currentCamera = { CFrame = Boundary.CFrame.new(-30, 130, 100) * Boundary.CFrame.Angles(0, math.pi, 0) }
+	warmup:Enqueue({ key = "movedCameraEffect", kind = "Effect", source = fx })
+	Check(warmup:WaitForIdle(), "effect warmup completes after camera moves")
+	Check(#Boundary.renderedEffects == 2 and Boundary.renderedEffects[2] == expectedEffectPose,
+		"effect warmup position remains fixed after camera moves and turns")
+
+	Boundary.currentCamera = nil
+	warmup:Enqueue({ key = "noCameraEffect", kind = "Effect", source = fx })
+	Check(warmup:WaitForIdle(), "effect warmup completes without a camera")
+	Check(#Boundary.renderedEffects == 3 and Boundary.renderedEffects[3] == expectedEffectPose,
+		"effect warmup uses the same world position without a camera")
+	Check(#Boundary.playerGui:GetChildren() == 0 and #Boundary.workspace:GetChildren() == 0,
+		"effect warmup removes the anchor and stage after repeated batches")
 	warmup:Destroy()
 end
 

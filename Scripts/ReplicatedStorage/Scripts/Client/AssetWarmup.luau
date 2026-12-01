@@ -99,7 +99,7 @@ local DefaultPriority = 3
 local WarmupDisplayOrder = -100
 local WarmupTransparency = 0.98
 local AnimationWeight = 0.0001
-local FallbackEffectPosition = Vector3.new(0, 5000, 0)
+local EffectWarmupPose = CFrame.new(0, 5000, 0)
 local PixelSize = UDim2.fromOffset(2, 2)
 local LogPrefix = "[AssetWarmup]"
 
@@ -228,15 +228,6 @@ local function StageViewport(slot: GuiObject, model: Model): ViewportFrame
 	return viewport
 end
 
-local function ResolveEffectCFrame(): CFrame
-	local camera = workspace.CurrentCamera
-	if camera then
-		-- 置于当前视锥前方微距可见位置，避免高空被视锥/距离剔除而未触发 GPU 编译。
-		return camera.CFrame * CFrame.new(0, 0, -10)
-	end
-	return CFrame.new(FallbackEffectPosition)
-end
-
 local function StageEffectClone(clone: Instance, context: WarmupContext): ()
 	local anchor = context.track(Instance.new("Part")) :: Part
 	anchor.Name = "PreloadEffectAnchor"
@@ -247,13 +238,12 @@ local function StageEffectClone(clone: Instance, context: WarmupContext): ()
 	anchor.CanQuery = false
 	anchor.CastShadow = false
 	anchor.Transparency = 1
-	local targetPose = ResolveEffectCFrame()
-	anchor.CFrame = targetPose
+	anchor.CFrame = EffectWarmupPose
 	clone.Parent = anchor
 	if clone:IsA("Model") then
-		clone:PivotTo(targetPose)
+		clone:PivotTo(EffectWarmupPose)
 	elseif clone:IsA("BasePart") then
-		clone.CFrame = targetPose
+		clone.CFrame = EffectWarmupPose
 	end
 	anchor.Parent = workspace
 	for _, node in anchor:GetDescendants() do
