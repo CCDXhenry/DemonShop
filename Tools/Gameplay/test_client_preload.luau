@@ -5,7 +5,6 @@ local Manager = require("./ClientPreloadManager")
 local Boundary = require("./ClientPreloadBoundary")
 local Config = require("./GameConfig")
 local GameData = require("./GameData")
-local RuneTotemConfig = require("./RuneTotemConfig")
 
 local assertions = 0
 local function Check(value, message)
@@ -203,7 +202,7 @@ end
 for _, uri in { Config.PotionIcon, Boundary.sampleImage, Boundary.sampleAttributeImage, Boundary.sampleButtonImage, Boundary.addedImage } do
 	Check(Boundary.preloadedUris[uri] == 1 and Boundary.renderedImages[uri], "image loaded and drawn: " .. uri)
 end
-for _, totem in RuneTotemConfig.List do
+for _, totem in Config.RuneTotems.entries do
 	Check(Boundary.preloadedUris[totem.maskTextureUri] == 1 and Boundary.renderedImages[totem.maskTextureUri], "totem mask preloaded and warmed: " .. totem.id)
 end
 Check(Boundary.preloadedUris[Boundary.guideImage] == nil, "layout guide image excluded")

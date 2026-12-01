@@ -114,6 +114,7 @@ local part=U.Node('Head','Part')
 target:Refresh({adornee=part,visible=true,hits=1,touch=false})
 local targetGui=target.gui
 check(targetGui.Parent==U.playerGui and targetGui.Enabled and targetGui.Adornee==part,'target remains private in PlayerGui and shows the health bar')
+check(targetGui.MaxDistance==45,'focus bar uses the template distance limit')
 local fill=targetGui:FindFirstChild('FillImage',true)
 check(fill and fill.Size==R.UDim2.fromScale(2/3,1),'one hit leaves two thirds of the health bar')
 target:Refresh({adornee=part,visible=true,hits=999,touch=false})
@@ -124,6 +125,7 @@ local anotherHead=U.Node('Head','Part')
 local visibleHeads={first=part,second=anotherHead}
 local function resolveHead(id) return visibleHeads[id] end
 target:ShowHit('first',2,1,10,part)
+check(target.hitBars.first.gui.MaxDistance==0,'confirmed hit bar has no camera distance limit')
 target:ShowHit('second',4,1,10,anotherHead)
 target:ShowHit('first',3,2,10.65,part)
 target:ShowHit('first',2,1,10.75,part)

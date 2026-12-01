@@ -16,6 +16,7 @@ local Net = require(Shared:WaitForChild("ProcessingNet"))
 local Sound = require(Shared:WaitForChild("GameSoundTool"))
 local Lifecycle = require(Shared:WaitForChild("LifecycleTool"))
 local PersonalRules = require(Shared:WaitForChild("PersonalUpgradeRules"))
+local BruteRules = require(Shared:WaitForChild("BruteUpgradeRules"))
 local ModelTemplates = require(Shared:WaitForChild("ModelTemplates"))
 local BulletHitbox = require(Shared:WaitForChild("BulletHitbox"))
 local GameScreenGuiManager = require(script.Parent.UIManager.GameScreenGuiManager)
@@ -901,19 +902,28 @@ function ClientGunController.OnRemoteBulletsFired(self: Controller, notice: Type
 	if self.destroyed or not notice.actor or notice.actor == localPlayer.UserId or not notice.bullets or not notice.weaponLevel then
 		return
 	end
+	local isBrute = notice.bruteWeapon == true
 	local now = workspace:GetServerTimeNow()
 	local elapsed = math.max(0, now - (notice.started or now))
-	local remaining = PersonalRules.GetBulletLifetime(notice.weaponLevel) - elapsed
+	local lifetime = if isBrute then BruteRules.GetBulletLifetime(notice.weaponLevel) else PersonalRules.GetBulletLifetime(notice.weaponLevel)
+	local remaining = lifetime - elapsed
 	if remaining <= 0 then
 		return
 	end
-	local shooter = Players:GetPlayerByUserId(notice.actor)
-	local sChar = if shooter then shooter.Character else nil
-	local sTool = if sChar then PersonalRules.FindWeapon(sChar) else nil
-	if sTool and self.weaponStates[sTool] then
-		PlayWeaponShootSound(self.weaponStates[sTool], false)
+	local tier = if isBrute then BruteRules.GetWeaponTier(notice.weaponLevel) else PersonalRules.GetWeaponTier(notice.weaponLevel)
+	if notice.actor <= 0 then
+		if #tier.shootSounds > 0 and #notice.bullets > 0 then
+			local soundId = tier.shootSounds[math.random(1, #tier.shootSounds)]
+			Sound.PlaySoundId(soundId, notice.bullets[1].origin, nil, nil, false)
+		end
+	else
+		local shooter = Players:GetPlayerByUserId(notice.actor)
+		local sChar = if shooter then shooter.Character else nil
+		local sTool = if sChar then PersonalRules.FindWeapon(sChar) else nil
+		if sTool and self.weaponStates[sTool] then
+			PlayWeaponShootSound(self.weaponStates[sTool], false)
+		end
 	end
-	local tier = PersonalRules.GetWeaponTier(notice.weaponLevel)
 	for _, info in notice.bullets do
 		local dir = if info.direction.Magnitude > AimDirectionEpsilon then info.direction.Unit else Vector3.new(0, 0, -1)
 		local spawnPos = info.origin + dir * Config.BulletSpeed * elapsed

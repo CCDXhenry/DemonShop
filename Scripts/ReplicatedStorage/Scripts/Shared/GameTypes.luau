@@ -8,6 +8,7 @@ export type ClientLocalPlayerSaveInfo = SaveRules.Profile
 export type PlayerConfigInfo = { gameVersion: string }
 export type BodyPose = { [string]: CFrame }
 export type Sample = { part: string, face: number, u: number, v: number, breakBefore: boolean?, packedInk: boolean?, slice: boolean?, triangle: number?, surfaceVersion: number?, orientation: CFrame? }
+export type PaintAssist = { samples: { Sample }?, sweep: boolean, coveredCount: number }
 export type Stroke = { key: string, samples: { Sample } }
 export type VisualSegment = {
 	key: string,
@@ -37,7 +38,7 @@ export type FireBulletNetInfo = {
 	direction: Vector3,
 	scatterIndex: number,
 }
-export type Request = { action: string, category: string?, expectedNextLevel: number?, facilityId: number?, sprint: boolean?, attackSequence: number?, target: string?, targets: { string }?, attackPose: CFrame?, version: number?, session: string?, samples: { Sample }?, orientation: CFrame?, sequence: number?, segments: { VisualSegment }?, started: number?, bodyPose: BodyPose?, direction: Vector3?, continuePaint: boolean?, bullets: { FireBulletNetInfo }?, bulletId: number?, hitPosition: Vector3?, shooting: boolean?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
+export type Request = { assistIndex: number?, assistCoverage: number?, action: string, category: string?, expectedNextLevel: number?, bruteVariant: number?, facilityId: number?, sprint: boolean?, attackSequence: number?, target: string?, targets: { string }?, attackPose: CFrame?, version: number?, session: string?, samples: { Sample }?, orientation: CFrame?, sequence: number?, segments: { VisualSegment }?, started: number?, bodyPose: BodyPose?, direction: Vector3?, continuePaint: boolean?, bullets: { FireBulletNetInfo }?, bulletId: number?, hitPosition: Vector3?, shooting: boolean?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
 export type GroundFall = {target: CFrame, started: number, velocity: Vector3}
 export type PoolToss = {
 	from: CFrame,
@@ -140,9 +141,12 @@ export type Item = {
 	carryBaseOffset: CFrame?,
 	carryTransition: CarryTransition?,
 	carryLayer: number?,
+	carryLevel: number?,
 	carryVelocity: Vector3?,
 	carryUpdated: number?,
 	carrySway: Vector2?,
+	carryJitter: CFrame?,
+	carryImpactSway: Vector2?,
 	carryOrder: number?,
 	releaseUntil: number?,
 	releaseCharacter: Model?,
@@ -182,7 +186,8 @@ export type Snapshot = {
 	autoShelfItems: { [string]: CFrame }?,
 	autoRuneEnds: number?,
 	autoSmelterEnds: number?,
+	bruteUpgrades: { [number]: { [string]: number } }?,
 }
 export type AltarOutput = { bodyIds: { string }, shelfIds: { string } }
-export type Notice = { wall: BasePart?, altarOutput: AltarOutput?, kind: string, paintBatch: { string }?, readyAt: number?, altarBatchEnds: number?, personalLevels: { [string]: number }?, attackSequence: number?, hit: boolean?, version: number?, hits: number?, hp: number?, maxHp: number?, weaponLevel: number?, attackPose: CFrame?, direction: Vector3?, position: Vector3?, removed: { string }?, actor: number?, started: number?, altarToss: AltarTossView?, text: string?, textId: GameTexts.TextId?, textArgs: {string}?, snapshot: Snapshot?, id: string?, totemId: string?, cells: { string }?, session: string?, orientation: CFrame?, flipped: boolean?, progress: number?, sequence: number?, stroke: Stroke?, strokes: { Stroke }?, segments: { VisualSegment }?, visualRevision: number?, bodyPose: BodyPose?, bullets: { FireBulletNetInfo }?, explosionRadius: number?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
+export type Notice = { paintAssist: PaintAssist?, wall: BasePart?, altarOutput: AltarOutput?, kind: string, paintBatch: { string }?, readyAt: number?, altarBatchEnds: number?, personalLevels: { [string]: number }?, bruteUpgrades: { [number]: { [string]: number } }?, bruteWeapon: boolean?, attackSequence: number?, hit: boolean?, version: number?, hits: number?, hp: number?, maxHp: number?, weaponLevel: number?, attackPose: CFrame?, direction: Vector3?, position: Vector3?, removed: { string }?, actor: number?, started: number?, altarToss: AltarTossView?, text: string?, textId: GameTexts.TextId?, textArgs: {string}?, snapshot: Snapshot?, id: string?, totemId: string?, cells: { string }?, session: string?, orientation: CFrame?, flipped: boolean?, progress: number?, sequence: number?, stroke: Stroke?, strokes: { Stroke }?, segments: { VisualSegment }?, visualRevision: number?, bodyPose: BodyPose?, bullets: { FireBulletNetInfo }?, explosionRadius: number?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
 return {}

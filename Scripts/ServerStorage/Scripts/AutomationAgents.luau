@@ -10,6 +10,9 @@ local Net = require(Shared.ProcessingNet)
 local Lifecycle = require(Shared.LifecycleTool)
 local ModelTemplates = require(Shared.ModelTemplates)
 local Physics = require(Shared.PhysicsConfig)
+local PersonalRules = require(Shared.PersonalUpgradeRules)
+local BruteRules = require(Shared.BruteUpgradeRules)
+local CarryLayoutRules = require(Shared.CarryLayoutRules)
 local NPC = require(script.Parent.NPC)
 local Carry = require(script.Parent.Carry)
 local Scene = require(script.Parent.Scene)
@@ -22,6 +25,7 @@ export type Host = {
 	items: { [string]: Types.Item },
 	stationVersions: { [string]: number },
 	isUnlocked: (facilityId: number) -> boolean,
+	getBruteLevels: ((variant: number) -> { [string]: number }?)?,
 	getAutoShelfCount: () -> number,
 	takeAutoShelf: () -> number,
 	payPotionSale: (count: number, warnIfBlocked: boolean) -> boolean,
@@ -52,14 +56,28 @@ export type BruteAgent = {
 	facing: Vector3,
 	state: BrutePhase,
 	targetId: string?,
-	carryingId: string?,
+	carryingIds: { string },
+	liftingId: string?,
 	nextHitAt: number,
 	pickupReadyAt: number,
 	lift: { from: CFrame, started: number }?,
 	stateEndsAt: number,
-	dropStartPos: Vector3?,
+	dropStartPoses: { [string]: Vector3 },
 	waypoints: { Vector3 },
 	waypointIndex: number,
+	isShootingTarget: boolean,
+	shootLockUntil: number,
+	retargetAt: number,
+	weaponLevel: number,
+	carryLevel: number,
+	weaponModel: Model?,
+	weaponMuzzle: Attachment?,
+	weaponIdleTrack: AnimationTrack?,
+	weaponShootTrack: AnimationTrack?,
+	carryRig: Model?,
+	carryRigMode: string?,
+	cartLook: Vector3,
+	cartWheelAngle: number,
 }
 
 export type ClerkAgent = {
@@ -102,6 +120,16 @@ local WAYPOINT_STREET_LANE = Vector3.new(-58.8, STREET_DECK_Y, -51.0)
 local WAYPOINT_DOOR_OUTSIDE = Vector3.new(-59.025, SIDEWALK_Y, -44.5)
 local WAYPOINT_DOOR_INSIDE = Vector3.new(-59.025, SHOP_FLOOR_Y, -38.4)
 
+local BRUTE_WALK_TURN_RATE = 10
+local BRUTE_AIM_TURN_RATE = 18
+local BRUTE_FLOOR_Y_RATE = 12
+local BRUTE_ENGAGE_ENTER_RATIO = 0.75
+local BRUTE_ENGAGE_EXIT_RATIO = 0.95
+local BRUTE_SHOOT_RECOVERY_SECONDS = 0.26
+local BRUTE_AIM_ALIGN_DOT = 0.94
+local BRUTE_RETARGET_INTERVAL = 0.45
+local BRUTE_RETARGET_ADVANTAGE = 6.0
+
 
 local function FlatVector(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
@@ -124,6 +152,43 @@ local function FacingFrame(position: Vector3, direction: Vector3): CFrame
 	local dir = FlatUnit(direction, -Vector3.zAxis)
 	local yaw = math.atan2(-dir.X, -dir.Z)
 	return CFrame.new(position) * CFrame.Angles(0, yaw, 0)
+end
+
+local function SmoothFloorY(currentY: number, targetY: number, dt: number): number
+	if dt <= 0 then
+		return currentY
+	end
+	if math.abs(targetY - currentY) <= 0.01 then
+		return targetY
+	end
+	local alpha = 1 - math.exp(-BRUTE_FLOOR_Y_RATE * dt)
+	return currentY + (targetY - currentY) * alpha
+end
+
+local function SmoothFacing(current: Vector3, desired: Vector3, dt: number, turnRate: number): Vector3
+	local cur = FlatUnit(current, -Vector3.zAxis)
+	local tgt = FlatUnit(desired, cur)
+	if dt <= 0 or turnRate <= 0 then
+		return cur
+	end
+	local curYaw = math.atan2(-cur.X, -cur.Z)
+	local tgtYaw = math.atan2(-tgt.X, -tgt.Z)
+	local delta = (tgtYaw - curYaw + math.pi) % (math.pi * 2) - math.pi
+	local maxStep = turnRate * dt
+	if math.abs(delta) <= maxStep then
+		return tgt
+	end
+	local nextYaw = curYaw + (if delta >= 0 then maxStep else -maxStep)
+	return Vector3.new(-math.sin(nextYaw), 0, -math.cos(nextYaw)).Unit
+end
+
+local function StopBruteShootTrack(agent: BruteAgent): ()
+	local shoot = agent.weaponShootTrack
+	if shoot and shoot.IsPlaying then
+		pcall(function(): ()
+			shoot:Stop(Config.MotionFadeSeconds)
+		end)
+	end
 end
 
 local function RootPosFromFloor(floorPos: Vector3): Vector3
@@ -230,6 +295,14 @@ local function LoadAgentTracks(model: Model): Tracks
 		animator = created
 	end
 	local actualAnimator = animator :: Animator
+	if humanoid.RigType == Enum.HumanoidRigType.R6 then
+		return {
+			idle = LoadTrack(actualAnimator, Config.R6IdleAnimation, true, Enum.AnimationPriority.Idle),
+			walk = LoadTrack(actualAnimator, Config.R6WalkAnimation, true, Enum.AnimationPriority.Movement),
+			carry = nil,
+			slash = nil,
+		}
+	end
 	return {
 		idle = LoadTrack(actualAnimator, Config.IdleAnimation, true, Enum.AnimationPriority.Idle),
 		walk = LoadTrack(actualAnimator, Config.WalkAnimation, true, Enum.AnimationPriority.Movement),
@@ -364,21 +437,26 @@ local function AdvanceTowards(
 	local delta = FlatVector(goal - floorPos)
 	local dist = delta.Magnitude
 	local step = speed * dt
-	if dist <= 0.01 or step <= 0 then
-		return Vector3.new(goal.X, SampleFloorY(host, state, goal.X, goal.Z, goal.Y), goal.Z),
-			FlatUnit(delta, facing),
-			dist <= 0.05
+	if dist <= 0.01 then
+		local targetY = SampleFloorY(host, state, goal.X, goal.Z, goal.Y)
+		local ny = SmoothFloorY(floorPos.Y, targetY, dt)
+		return Vector3.new(goal.X, ny, goal.Z), FlatUnit(delta, facing), true
+	end
+	if step <= 0 then
+		return floorPos, facing, false
 	end
 	local dir = delta / dist
 	if step >= dist then
-		local ny = SampleFloorY(host, state, goal.X, goal.Z, goal.Y)
+		local targetY = SampleFloorY(host, state, goal.X, goal.Z, goal.Y)
+		local ny = SmoothFloorY(floorPos.Y, targetY, dt)
 		return Vector3.new(goal.X, ny, goal.Z), dir, true
 	end
 	local alpha = step / dist
 	local nx = floorPos.X + delta.X * alpha
 	local nz = floorPos.Z + delta.Z * alpha
 	local approxY = floorPos.Y + (goal.Y - floorPos.Y) * alpha
-	local ny = SampleFloorY(host, state, nx, nz, approxY)
+	local targetY = SampleFloorY(host, state, nx, nz, approxY)
+	local ny = SmoothFloorY(floorPos.Y, targetY, dt)
 	return Vector3.new(nx, ny, nz), dir, false
 end
 
@@ -394,14 +472,16 @@ local function AdvanceWaypoints(
 		local wp = agent.waypoints[agent.waypointIndex]
 		local dist = FlatDistance(agent.floorPos, wp)
 		if dist <= 0.05 then
-			agent.floorPos = Vector3.new(wp.X, SampleFloorY(host, state, wp.X, wp.Z, wp.Y), wp.Z)
+			local targetY = SampleFloorY(host, state, wp.X, wp.Z, wp.Y)
+			local ny = SmoothFloorY(agent.floorPos.Y, targetY, budget / math.max(speed, 0.001))
+			agent.floorPos = Vector3.new(wp.X, ny, wp.Z)
 			agent.waypointIndex += 1
 		else
 			local travel = math.min(dist, budget)
 			local stepDt = travel / math.max(speed, 0.001)
 			local nextPos, nextFacing, reached = AdvanceTowards(host, state, agent.floorPos, agent.facing, wp, speed, stepDt)
 			agent.floorPos = nextPos
-			agent.facing = nextFacing
+			agent.facing = SmoothFacing(agent.facing, nextFacing, stepDt, BRUTE_WALK_TURN_RATE)
 			budget -= travel
 			if reached then
 				agent.waypointIndex += 1
@@ -436,12 +516,30 @@ local function CleanStaleLocks(host: Host, state: State): ()
 	for itemId, agentId in state.targetLocks do
 		local agent = state.brutes[agentId]
 		local item = host.items[itemId]
+		local isCarried = false
+		if agent then
+			for _, cid in agent.carryingIds do
+				if cid == itemId then
+					isCarried = true
+					break
+				end
+			end
+		end
 		if not agent or not item then
 			state.targetLocks[itemId] = nil
-		elseif agent.carryingId == itemId then
+		elseif isCarried then
 			if item.location ~= "BruteCarried" or item.model.Parent == nil then
 				state.targetLocks[itemId] = nil
-				agent.carryingId = nil
+				for idx, cid in agent.carryingIds do
+					if cid == itemId then
+						table.remove(agent.carryingIds, idx)
+						break
+					end
+				end
+				if agent.liftingId == itemId then
+					agent.liftingId = nil
+					agent.lift = nil
+				end
 			end
 		elseif agent.targetId == itemId then
 			if not IsTargetClaimable(host, state, agentId, item) then
@@ -489,19 +587,271 @@ local function EnterSeekTarget(agent: BruteAgent): ()
 	end
 end
 
+local REFERENCE_TORSO_SIZE = Vector3.new(2, 1.6, 1)
+
+local function ResolveBruteCarrySupport(agent: BruteAgent): (BasePart?, Vector3, number)
+	if agent.carryLevel >= 2 and agent.carryRig and agent.carryRig.PrimaryPart then
+		return agent.carryRig.PrimaryPart, Vector3.one, agent.carryLevel
+	end
+	local torso = agent.model:FindFirstChild("UpperTorso") or agent.model:FindFirstChild("Torso")
+	local support = if torso and torso:IsA("BasePart") then torso else agent.root
+	if support.Name == "Torso" then
+		return support, Vector3.new(support.Size.X / REFERENCE_TORSO_SIZE.X, 1, support.Size.Z / REFERENCE_TORSO_SIZE.Z), 1
+	end
+	return support, support.Size / REFERENCE_TORSO_SIZE, 1
+end
+
+local function BruteCarrySlotPose(agent: BruteAgent, slotIndex: number): CFrame
+	local support, scale, effectiveLevel = ResolveBruteCarrySupport(agent)
+	if support then
+		return support.CFrame * CarryLayoutRules.SlotOffset(effectiveLevel, slotIndex - 1, scale)
+	end
+	if slotIndex <= 1 then
+		return ShoulderPose(agent)
+	end
+	local rootPos = RootPosFromFloor(agent.floorPos)
+	local torsoCf = FacingFrame(rootPos + Vector3.new(0, 0.2, 0), agent.facing)
+	return torsoCf * CarryLayoutRules.SlotOffset(1, slotIndex - 1, Vector3.one)
+end
+
+local function SyncCarriedBodyPoses(host: Host, agent: BruteAgent): ()
+	for index, itemId in agent.carryingIds do
+		if itemId ~= agent.liftingId then
+			local item = host.items[itemId]
+			if item and item.model.Parent ~= nil then
+				SetModelPose(item.model, BruteCarrySlotPose(agent, index))
+			end
+		end
+	end
+end
+
+local function ClearBruteCarryAttributes(model: Model): ()
+	model:SetAttribute("BruteCarrier", nil)
+	model:SetAttribute("BruteCarryLevel", nil)
+	model:SetAttribute("BruteCarryLayer", nil)
+	model:SetAttribute("BruteLiftStarted", nil)
+	model:SetAttribute("BruteDropStarted", nil)
+	model:SetAttribute("BruteDropEnds", nil)
+	model:SetAttribute("BruteDropTarget", nil)
+end
+
+local function DestroyWeaponExtras(agent: BruteAgent): ()
+	for _, track in { agent.weaponIdleTrack, agent.weaponShootTrack } do
+		if track then
+			pcall(function(): ()
+				track:Stop(0)
+				track:Destroy()
+			end)
+		end
+	end
+	agent.weaponIdleTrack = nil
+	agent.weaponShootTrack = nil
+	agent.weaponMuzzle = nil
+	if agent.weaponModel then
+		agent.weaponModel:Destroy()
+		agent.weaponModel = nil
+	end
+end
+
+local function SyncBruteWeapon(agent: BruteAgent, weaponLevel: number): ()
+	DestroyWeaponExtras(agent)
+	agent.weaponLevel = weaponLevel
+	local tier = BruteRules.GetWeaponTier(weaponLevel)
+	local template = ModelTemplates.FindWeapon(tier.model)
+	if not template then
+		return
+	end
+	local cloned = template:Clone()
+	local grip = if cloned:IsA("Tool") then cloned.Grip else CFrame.identity
+	local container = Instance.new("Model")
+	container.Name = "EquippedWeapon"
+	for _, desc in cloned:GetDescendants() do
+		if desc:IsA("LuaSourceContainer") then
+			desc:Destroy()
+		end
+	end
+	for _, child in cloned:GetChildren() do
+		child.Parent = container
+	end
+	cloned:Destroy()
+
+	local handle = container:FindFirstChild("Handle")
+	if not handle or not handle:IsA("BasePart") then
+		container:Destroy()
+		return
+	end
+	container.PrimaryPart = handle
+	for _, desc in container:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = false
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.Massless = true
+			desc.CollisionGroup = "Default"
+		end
+	end
+
+	local hand = agent.model:FindFirstChild("RightHand")
+		or agent.model:FindFirstChild("Right Arm")
+		or agent.model:FindFirstChild("RightLowerArm")
+		or agent.model:FindFirstChild("UpperTorso")
+		or agent.model:FindFirstChild("Torso")
+	if not hand or not hand:IsA("BasePart") then
+		container:Destroy()
+		return
+	end
+	local gripAtt = hand:FindFirstChild("RightGripAttachment")
+	local c0 = if gripAtt and gripAtt:IsA("Attachment")
+		then gripAtt.CFrame
+		elseif hand.Name == "Right Arm" then CFrame.new(0, -1, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
+		else CFrame.new(0, -hand.Size.Y * 0.4, 0)
+	container:PivotTo(hand.CFrame * c0 * grip:Inverse())
+	local weld = Instance.new("Weld")
+	weld.Name = "BruteWeaponGrip"
+	weld.Part0 = hand
+	weld.Part1 = handle
+	weld.C0 = c0
+	weld.C1 = grip
+	weld.Parent = handle
+	container.Parent = agent.model
+	agent.weaponModel = container
+
+	local muzzle = container:FindFirstChild("MuzzleAttachment", true)
+	if muzzle and muzzle:IsA("Attachment") then
+		agent.weaponMuzzle = muzzle
+	end
+
+	local humanoid = agent.model:FindFirstChildOfClass("Humanoid")
+	local animator = if humanoid then humanoid:FindFirstChildOfClass("Animator") else nil
+	if humanoid and animator and animator:IsA("Animator") then
+		if humanoid.RigType == Enum.HumanoidRigType.R6 then
+			agent.weaponIdleTrack = LoadTrack(animator, Config.R6ToolHoldAnimation, true, Enum.AnimationPriority.Action)
+		else
+			if tier.idleAnim ~= "" then
+				agent.weaponIdleTrack = LoadTrack(animator, tier.idleAnim, true, Enum.AnimationPriority.Action)
+			end
+			if tier.shootAnim ~= "" then
+				agent.weaponShootTrack = LoadTrack(animator, tier.shootAnim, false, Enum.AnimationPriority.Action2)
+			end
+		end
+	end
+end
+
+local function UpdateBruteCarryRig(agent: BruteAgent, dt: number): ()
+	local rig = agent.carryRig
+	if not rig or rig.Parent == nil or agent.carryRigMode ~= "Trail" then
+		return
+	end
+	local targetLook = FlatUnit(agent.facing, agent.cartLook)
+	local baseLook = agent.cartLook
+	if baseLook:Dot(targetLook) < -0.98 then
+		local side = Vector3.new(-targetLook.Z, 0, targetLook.X)
+		baseLook = FlatUnit(baseLook + side * 0.1, targetLook)
+	end
+	local alpha = if dt > 0 then 1 - math.exp(-10 * dt) else 1
+	agent.cartLook = FlatUnit(baseLook:Lerp(targetLook, alpha), targetLook)
+	local trailDist = (rig:GetAttribute("TrailDistance") :: number?) or 4.5
+	local groundOffset = (rig:GetAttribute("GroundOffset") :: number?) or 0
+	local desiredPos = Vector3.new(agent.floorPos.X, agent.floorPos.Y + groundOffset, agent.floorPos.Z) - agent.cartLook * trailDist
+	rig:PivotTo(CFrame.lookAt(desiredPos, desiredPos + agent.cartLook, Vector3.yAxis))
+
+	local cartRoot = rig.PrimaryPart
+	if cartRoot and dt > 0 then
+		local moving = agent.motionState == "Walk" or agent.motionState == "Carry"
+		local forwardSpeed = if moving then Config.BruteWalkSpeed else 0
+		local radius = math.max(0.1, (rig:GetAttribute("WheelRadius") :: number?) or 0.4)
+		agent.cartWheelAngle = (agent.cartWheelAngle + (forwardSpeed * dt / radius)) % (math.pi * 2)
+		local spinCf = CFrame.Angles(agent.cartWheelAngle, 0, 0)
+		for _, child in cartRoot:GetChildren() do
+			if child:IsA("Motor6D") and string.sub(child.Name, 1, 11) == "WheelMotor_" then
+				child.C1 = spinCf
+			end
+		end
+	end
+end
+
+local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: number): ()
+	if agent.carryRig then
+		agent.carryRig:Destroy()
+		agent.carryRig = nil
+	end
+	agent.carryRigMode = nil
+	agent.carryLevel = carryLevel
+	local tier = BruteRules.GetCarryTier(carryLevel)
+	if tier.model == "" then
+		return
+	end
+	local template = ModelTemplates.FindCarryRig(tier.model)
+	if not template or not template.PrimaryPart then
+		return
+	end
+	local mode = template:GetAttribute("CarryMode")
+	if mode == "Trail" then
+		local rig = template:Clone()
+		rig.Name = agent.id .. "_CarryRig"
+		rig:SetAttribute("CarryMode", "Trail")
+		for _, desc in rig:GetDescendants() do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				desc.CanCollide = false
+				desc.CanTouch = false
+				desc.CanQuery = false
+				desc.Massless = true
+				desc.CollisionGroup = "Default"
+			end
+		end
+		rig.Parent = state.folder
+		agent.carryRig = rig
+		agent.carryRigMode = "Trail"
+		agent.cartLook = FlatUnit(agent.facing, -Vector3.zAxis)
+		UpdateBruteCarryRig(agent, 0)
+	else
+		local torso = agent.model:FindFirstChild("UpperTorso") or agent.model:FindFirstChild("Torso")
+		local offset = template:GetAttribute("MountOffset")
+		if not torso or not torso:IsA("BasePart") or typeof(offset) ~= "CFrame" then
+			return
+		end
+		local rig = template:Clone()
+		local root = rig.PrimaryPart :: BasePart
+		rig.Name = "CarryBackRig"
+		rig:SetAttribute("CarryMode", "Back")
+		rig:PivotTo(torso.CFrame * offset)
+		for _, desc in rig:GetDescendants() do
+			if desc:IsA("BasePart") then
+				desc.Anchored = false
+				desc.CanCollide = false
+				desc.CanTouch = false
+				desc.CanQuery = false
+				desc.Massless = true
+				desc.CollisionGroup = "Default"
+			end
+		end
+		local weld = Instance.new("WeldConstraint")
+		weld.Name, weld.Part0, weld.Part1 = "TorsoMount", torso, root
+		weld.Parent = root
+		rig.Parent = agent.model
+		agent.carryRig = rig
+		agent.carryRigMode = "Back"
+	end
+end
+
 local function BrutePickupBody(state: State, agent: BruteAgent, item: Types.Item, now: number): ()
 	local from = item.model:GetPivot()
 	Carry.Detach(item, false)
 	NPC.StopMotion(item)
-	-- 冻结当前倒姿，避免在提起第一帧把四肢重置到模板姿势。
 	for _, part in item.model:GetDescendants() do
 		if part:IsA("BasePart") then
 			part.Anchored = true
 			part.CanCollide = false
 			part.CanTouch = false
 			part.CanQuery = false
+			part.AssemblyLinearVelocity = Vector3.zero
+			part.AssemblyAngularVelocity = Vector3.zero
 		end
 	end
+	local _, _, effectiveLevel = ResolveBruteCarrySupport(agent)
+	local layer = #agent.carryingIds
 	item.location = "BruteCarried"
 	item.motionState = "Carried"
 	item.streetSlot = false
@@ -509,13 +859,21 @@ local function BrutePickupBody(state: State, agent: BruteAgent, item: Types.Item
 	item.model:SetAttribute("PhysicsMode", "Carried")
 	item.model:SetAttribute("MotionState", "Carried")
 	item.model:SetAttribute("BruteCarrier", agent.id)
+	item.model:SetAttribute("BruteCarryLevel", effectiveLevel)
+	item.model:SetAttribute("BruteCarryLayer", layer)
+	item.model:SetAttribute("BruteLiftStarted", now)
+	item.model:SetAttribute("BruteDropStarted", nil)
+	item.model:SetAttribute("BruteDropEnds", nil)
+	item.model:SetAttribute("BruteDropTarget", nil)
 	state.targetLocks[item.id] = agent.id
-	agent.targetId = item.id
-	agent.carryingId = item.id
+	agent.targetId = nil
+	table.insert(agent.carryingIds, item.id)
+	agent.liftingId = item.id
 	agent.state = "LiftBody"
 	agent.lift = { from = from, started = now }
 	local slash = agent.tracks.slash
 	if slash and slash.IsPlaying then slash:Stop(Config.MotionFadeSeconds) end
+	StopBruteShootTrack(agent)
 end
 
 local BruteReachFraction = 0.30
@@ -527,36 +885,45 @@ local function SmoothStep(t: number): number
 	return t * t * (3 - 2 * t)
 end
 
-local function BruteDepositBody(host: Host, state: State, agent: BruteAgent, now: number): boolean
-	local itemId = agent.carryingId
-	agent.carryingId = nil
-	if itemId then
+local function BruteDepositAllBodies(host: Host, state: State, agent: BruteAgent, now: number): boolean
+	if #agent.carryingIds == 0 then
+		return false
+	end
+	local ids = table.clone(agent.carryingIds)
+	table.clear(agent.carryingIds)
+	agent.liftingId = nil
+	agent.lift = nil
+	table.clear(agent.dropStartPoses)
+	local deposited = false
+	for _, itemId in ids do
 		if state.targetLocks[itemId] == agent.id then
 			state.targetLocks[itemId] = nil
 		end
 		if agent.targetId == itemId then
 			agent.targetId = nil
 		end
-	end
-	local item = if itemId then host.items[itemId] else nil
-	if item and item.model.Parent ~= nil then
-		item.model:SetAttribute("BruteCarrier", nil)
-		item.model:SetAttribute("PhysicsMode", nil)
-		item.model:SetAttribute("MotionState", "Static")
-		for _, part in item.model:GetDescendants() do
-			if part:IsA("BasePart") then
-				part.CanQuery = part.Name ~= "HumanoidRootPart" and part:GetAttribute("Paintable") == true
+		local item = host.items[itemId]
+		if item and item.model.Parent ~= nil then
+			ClearBruteCarryAttributes(item.model)
+			item.model:SetAttribute("PhysicsMode", nil)
+			item.model:SetAttribute("MotionState", "Static")
+			for _, part in item.model:GetDescendants() do
+				if part:IsA("BasePart") then
+					part.CanQuery = part.Name ~= "HumanoidRootPart" and part:GetAttribute("Paintable") == true
+				end
 			end
+			if host.isUnlocked(GameData.FacilityId.FastChute) then
+				host.pushChuteItem(item)
+			else
+				Carry.Drop(item, agent.floorPos, false)
+			end
+			deposited = true
 		end
-		if host.isUnlocked(GameData.FacilityId.FastChute) then
-			host.pushChuteItem(item)
-			host.stepAutomation(now)
-		else
-			Carry.Drop(item, agent.floorPos, false)
-		end
-		return true
 	end
-	return false
+	if deposited and host.isUnlocked(GameData.FacilityId.FastChute) then
+		host.stepAutomation(now)
+	end
+	return deposited
 end
 
 local missingBruteTemplate: { [string]: boolean } = {}
@@ -624,6 +991,9 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 	SetModelPose(model, FacingFrame(RootPosFromFloor(floorPos), facing))
 	model.Parent = state.folder
 	local tracks = LoadAgentTracks(model)
+	local levels = if state.host.getBruteLevels then state.host.getBruteLevels(variant) else nil
+	local weaponLevel = if levels and levels.weapon then levels.weapon else 1
+	local carryLevel = if levels and levels.carryTool then levels.carryTool else 1
 	local agent: BruteAgent = {
 		id = agentId,
 		facilityId = if variant == 1 then GameData.FacilityId.Brute1 else GameData.FacilityId.Brute2,
@@ -636,15 +1006,36 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 		facing = facing,
 		state = "IdleAtPost",
 		targetId = nil,
-		carryingId = nil,
+		carryingIds = {},
+		liftingId = nil,
 		nextHitAt = now,
 		pickupReadyAt = 0,
 		stateEndsAt = 0,
-		dropStartPos = nil,
+		dropStartPoses = {},
 		waypoints = {},
 		waypointIndex = 1,
+		isShootingTarget = false,
+		shootLockUntil = 0,
+		retargetAt = 0,
+		weaponLevel = weaponLevel,
+		carryLevel = carryLevel,
+		weaponModel = nil,
+		weaponMuzzle = nil,
+		weaponIdleTrack = nil,
+		weaponShootTrack = nil,
+		carryRig = nil,
+		carryRigMode = nil,
+		cartLook = facing,
+		cartWheelAngle = 0,
 	}
+	SyncBruteWeapon(agent, weaponLevel)
+	SyncBruteCarryRig(state, agent, carryLevel)
 	agent.motionState = SetAgentMotion(tracks, agent.motionState, "Idle")
+	if agent.weaponIdleTrack then
+		pcall(function(): ()
+			(agent.weaponIdleTrack :: AnimationTrack):Play(Config.MotionFadeSeconds)
+		end)
+	end
 	state.brutes[agentId] = agent
 end
 
@@ -759,6 +1150,231 @@ function AutomationAgents.SyncUnlocked(state: State, now: number): ()
 	end
 end
 
+local nextBruteBulletId = 0
+
+local function TargetPosition(item: Types.Item): Vector3?
+	local torso = item.model:FindFirstChild("UpperTorso")
+	if torso and torso:IsA("BasePart") then
+		return torso.Position
+	end
+	local primary = item.model.PrimaryPart
+	return if primary then primary.Position else nil
+end
+
+local function HasClearLineOfSight(host: Host, state: State, origin: Vector3, targetPos: Vector3): boolean
+	local delta = targetPos - origin
+	local dist = delta.Magnitude
+	if dist <= 1.5 then
+		return true
+	end
+	local excluded: { Instance } = { host.runtime, state.folder }
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(excluded, player.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = excluded
+	params.RespectCanCollide = true
+	local hit = workspace:Raycast(origin, delta, params)
+	if not hit then
+		return true
+	end
+	return hit.Distance >= dist - 1.5
+end
+
+local function ApplyBruteBulletHit(
+	host: Host,
+	item: Types.Item,
+	direction: Vector3?,
+	damage: number,
+	attackerPos: Vector3,
+	now: number
+): ()
+	local hitPos = TargetPosition(item) or attackerPos
+	local pushDir = if direction then FlatUnit(direction, -Vector3.zAxis) else nil
+	NPC.Hit(item, pushDir, damage, nil, attackerPos, host.items)
+	Net.Broadcast({
+		kind = "Hit",
+		actor = 0,
+		id = item.id,
+		version = item.version,
+		hits = item.hits,
+		hp = item.hp,
+		maxHp = item.maxHp,
+		started = now,
+		direction = pushDir or Vector3.zAxis,
+		position = hitPos,
+	})
+end
+
+local function FindNearestScatterTarget(
+	host: Host,
+	state: State,
+	origin: Vector3,
+	rayDir: Vector3,
+	maxRange: number,
+	primaryItem: Types.Item
+): Types.Item?
+	local bestItem: Types.Item? = nil
+	local bestProj = math.huge
+	for _, candidate in host.items do
+		if candidate ~= primaryItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.StunHits then
+			local pos = TargetPosition(candidate)
+			if pos then
+				local toCandidate = pos - origin
+				local proj = toCandidate:Dot(rayDir)
+				if proj > 0 and proj <= maxRange then
+					local perpSq = (toCandidate - rayDir * proj).Magnitude
+					if perpSq <= 2.5 and proj < bestProj and HasClearLineOfSight(host, state, origin, pos) then
+						bestProj = proj
+						bestItem = candidate
+					end
+				end
+			end
+		end
+	end
+	return bestItem
+end
+
+local function BruteMuzzlePosition(agent: BruteAgent): Vector3
+	local muzzle = agent.weaponMuzzle
+	if muzzle and muzzle:IsDescendantOf(agent.model) then
+		local ok, worldPos = pcall(function(): Vector3
+			return muzzle.WorldPosition
+		end)
+		if ok and typeof(worldPos) == "Vector3" then
+			return worldPos
+		end
+	end
+	return RootPosFromFloor(agent.floorPos) + Vector3.new(0, 1.5, 0) + agent.facing * 1.2
+end
+
+local function FireBruteWeapon(
+	host: Host,
+	state: State,
+	agent: BruteAgent,
+	targetItem: Types.Item,
+	targetPos: Vector3,
+	now: number
+): ()
+	local tier = BruteRules.GetWeaponTier(agent.weaponLevel)
+	local muzzlePos = BruteMuzzlePosition(agent)
+	local aimVec = targetPos - muzzlePos
+	local baseDir = if aimVec.Magnitude > 0.001 then aimVec.Unit else agent.facing
+	agent.nextHitAt = now + tier.fireInterval
+
+	if agent.weaponShootTrack then
+		pcall(function(): ()
+			(agent.weaponShootTrack :: AnimationTrack):Play(Config.WeaponAnimationFade)
+		end)
+	end
+
+	local halfCount = math.max(0, tier.pelletHalfCount)
+	local spreadRadians = math.rad(tier.spreadAngle)
+	local bullets: { Types.FireBulletNetInfo } = {}
+	local scatterIndex = 0
+	for offset = -halfCount, halfCount do
+		nextBruteBulletId += 1
+		local dir = if offset == 0 then baseDir else PersonalRules.RotateDirectionYaw(baseDir, offset * spreadRadians)
+		table.insert(bullets, {
+			bulletId = nextBruteBulletId,
+			origin = muzzlePos,
+			direction = dir,
+			scatterIndex = scatterIndex,
+		})
+		local hitTarget: Types.Item? = if offset == 0
+			then targetItem
+			else FindNearestScatterTarget(host, state, muzzlePos, dir, tier.range, targetItem)
+		if hitTarget then
+			local damage = BruteRules.GetBulletDamage(agent.weaponLevel, scatterIndex)
+			local willStun = PersonalRules.RemainingNpcHp(hitTarget.hp, hitTarget.hits, damage) <= 0
+			local knockDir: Vector3? = if tier.knockback > 0 or willStun then dir else nil
+			ApplyBruteBulletHit(host, hitTarget, knockDir, damage, agent.floorPos, now)
+		end
+		scatterIndex += 1
+	end
+
+	Net.Broadcast({
+		kind = "RemoteBulletsFired",
+		actor = -agent.variant,
+		weaponLevel = agent.weaponLevel,
+		bruteWeapon = true,
+		started = now,
+		bullets = bullets,
+	})
+
+	if tier.explosionRadius > 0 then
+		Net.Broadcast({
+			kind = "BulletExplosion",
+			actor = -agent.variant,
+			position = targetPos,
+			explosionRadius = tier.explosionRadius,
+		})
+		local radiusSq = tier.explosionRadius * tier.explosionRadius
+		local aoeTargets: { Types.Item } = {}
+		for _, candidate in host.items do
+			if candidate ~= targetItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.StunHits then
+				local candidatePos = TargetPosition(candidate)
+				if candidatePos then
+					local dx = candidatePos.X - targetPos.X
+					local dz = candidatePos.Z - targetPos.Z
+					if dx * dx + dz * dz <= radiusSq and math.abs(candidatePos.Y - targetPos.Y) <= Config.BulletHitboxHeight then
+						if HasClearLineOfSight(host, state, targetPos + Vector3.new(0, 0.5, 0), candidatePos) then
+							table.insert(aoeTargets, candidate)
+						end
+					end
+				end
+			end
+		end
+		for _, aoeItem in aoeTargets do
+			local aoePos = TargetPosition(aoeItem) or targetPos
+			ApplyBruteBulletHit(host, aoeItem, aoePos - targetPos, tier.damage, targetPos, now)
+		end
+	end
+
+	if targetItem.hits >= Config.StunHits then
+		agent.pickupReadyAt = now + 0.12
+	end
+end
+
+local function ValidateCarryingIds(host: Host, state: State, agent: BruteAgent): ()
+	local kept: { string } = {}
+	for _, itemId in agent.carryingIds do
+		local item = host.items[itemId]
+		if item and item.location == "BruteCarried" and item.model.Parent ~= nil and item.model.PrimaryPart then
+			table.insert(kept, itemId)
+		else
+			if state.targetLocks[itemId] == agent.id then
+				state.targetLocks[itemId] = nil
+			end
+			if agent.liftingId == itemId then
+				agent.liftingId = nil
+				agent.lift = nil
+			end
+		end
+	end
+	agent.carryingIds = kept
+end
+
+local function SyncBruteWeaponIdle(agent: BruteAgent, wantMotion: string): ()
+	local track = agent.weaponIdleTrack
+	if not track then
+		return
+	end
+	local useShoulderCarry = wantMotion == "Lift" or (wantMotion == "Carry" and agent.carryLevel <= 1)
+	if useShoulderCarry then
+		if track.IsPlaying then
+			track:Stop(Config.MotionFadeSeconds)
+		end
+	elseif not track.IsPlaying then
+		pcall(function(): ()
+			track:Play(Config.MotionFadeSeconds)
+		end)
+	end
+end
+
 local function StepBrute(host: Host, state: State, agent: BruteAgent, now: number, dt: number): boolean
 	local changed = false
 	local speed = Config.BruteWalkSpeed
@@ -766,67 +1382,93 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 	local liftBend = 0
 
 	if agent.state == "DropInChute" then
-		local item = if agent.carryingId then host.items[agent.carryingId] else nil
-		if item and item.model.Parent ~= nil then
-			local topPos = ChuteDropPos()
-			local startPos = agent.dropStartPos or ShoulderPose(agent).Position
-			local duration = math.max(Config.BruteDropDuration, 0.01)
-			local remaining = math.max(0, agent.stateEndsAt - now)
-			local alpha = math.clamp(1 - remaining / duration, 0, 1)
-			local pos = startPos:Lerp(topPos, alpha) + Vector3.yAxis * math.sin(alpha * math.pi) * 1.1
-			SetModelPose(item.model, CFrame.new(pos) * CFrame.Angles(math.pi / 2, 0, 0))
+		agent.isShootingTarget = false
+		local topPos = ChuteDropPos()
+		local duration = math.max(Config.BruteDropDuration, 0.01)
+		local remaining = math.max(0, agent.stateEndsAt - now)
+		local alpha = math.clamp(1 - remaining / duration, 0, 1)
+		for index, itemId in agent.carryingIds do
+			local item = host.items[itemId]
+			if item and item.model.Parent ~= nil then
+				local startPos = agent.dropStartPoses[itemId] or BruteCarrySlotPose(agent, index).Position
+				local pos = startPos:Lerp(topPos, alpha) + Vector3.yAxis * math.sin(alpha * math.pi) * 1.1
+				SetModelPose(item.model, CFrame.new(pos) * CFrame.Angles(math.pi / 2, 0, 0))
+			end
 		end
 		if now >= agent.stateEndsAt then
-			if BruteDepositBody(host, state, agent, now) then
+			if BruteDepositAllBodies(host, state, agent, now) then
 				changed = true
 			end
-			agent.dropStartPos = nil
 			agent.state = "ExitShop"
 			agent.waypoints = BuildOutwardWaypoints()
 			agent.waypointIndex = 1
 		end
 	elseif agent.state == "LiftBody" or agent.state == "CarryToChute" then
-		local item = if agent.carryingId then host.items[agent.carryingId] else nil
-		if not item or item.location ~= "BruteCarried" or item.model.Parent == nil or not item.model.PrimaryPart then
-			if agent.carryingId and state.targetLocks[agent.carryingId] == agent.id then
-				state.targetLocks[agent.carryingId] = nil
-			end
-			agent.carryingId = nil
+		agent.isShootingTarget = false
+		ValidateCarryingIds(host, state, agent)
+		if #agent.carryingIds == 0 then
 			agent.targetId = nil
+			agent.liftingId = nil
 			agent.lift = nil
 			agent.state = "ExitShop"
 			agent.waypoints = BuildOutwardWaypoints()
 			agent.waypointIndex = 1
-		elseif agent.lift then
-			local lift = agent.lift
-			local progress = math.clamp((now - lift.started) / Config.BruteLiftDuration, 0, 1)
-			local blend = SmoothStep(math.clamp((progress - BruteReachFraction) / (1 - BruteReachFraction), 0, 1))
-			liftBend = if progress < BruteReachFraction then SmoothStep(progress / BruteReachFraction) else 1 - blend
-			if progress >= BruteReachFraction then
-				wantMotion = "Lift"
-				local pose = lift.from:Lerp(ShoulderPose(agent), blend)
-				SetModelPose(item.model, pose + Vector3.yAxis * (4 * BruteLiftArc * blend * (1 - blend)))
-			end
-			if progress >= 1 then
+		elseif agent.lift and agent.liftingId then
+			local liftingItem = host.items[agent.liftingId]
+			if not liftingItem then
+				agent.liftingId = nil
 				agent.lift = nil
-				agent.state = "CarryToChute"
-				agent.waypoints = BuildInwardWaypoints(agent.floorPos)
-				agent.waypointIndex = 1
+			else
+				local lift = agent.lift
+				local slotIndex = #agent.carryingIds
+				local liftDuration = Physics.Presentation.Carry.LiftSeconds
+				local progress = math.clamp((now - lift.started) / liftDuration, 0, 1)
+				local blend = SmoothStep(math.clamp((progress - BruteReachFraction) / (1 - BruteReachFraction), 0, 1))
+				liftBend = if progress < BruteReachFraction then SmoothStep(progress / BruteReachFraction) else 1 - blend
+				if progress >= BruteReachFraction then
+					wantMotion = "Lift"
+					local pose = lift.from:Lerp(BruteCarrySlotPose(agent, slotIndex), blend)
+					SetModelPose(liftingItem.model, pose + Vector3.yAxis * (4 * BruteLiftArc * blend * (1 - blend)))
+				end
+				if progress >= 1 then
+					agent.lift = nil
+					agent.liftingId = nil
+					local capacity = BruteRules.GetCarryTier(agent.carryLevel).capacity
+					if #agent.carryingIds < capacity and AcquireNearestTarget(host, state, agent) then
+						EnterSeekTarget(agent)
+					else
+						agent.state = "CarryToChute"
+						agent.waypoints = BuildInwardWaypoints(agent.floorPos)
+						agent.waypointIndex = 1
+					end
+				end
 			end
 		else
-			wantMotion = "Carry"
+			wantMotion = if agent.carryLevel <= 1 then "Carry" else "Walk"
 			local arrived = AdvanceWaypoints(host, state, agent, speed, dt)
 			if arrived then
-				agent.facing = FlatUnit(ChuteDropPos() - agent.floorPos, agent.facing)
-				agent.dropStartPos = ShoulderPose(agent).Position
+				agent.facing = SmoothFacing(agent.facing, ChuteDropPos() - agent.floorPos, dt, BRUTE_WALK_TURN_RATE)
+				local dropTop = ChuteDropPos()
+				local dropEnds = now + Config.BruteDropDuration
+				table.clear(agent.dropStartPoses)
+				for index, itemId in agent.carryingIds do
+					local carried = host.items[itemId]
+					if carried and carried.model.Parent ~= nil then
+						agent.dropStartPoses[itemId] = carried.model:GetPivot().Position
+						carried.model:SetAttribute("BruteDropStarted", now)
+						carried.model:SetAttribute("BruteDropEnds", dropEnds)
+						carried.model:SetAttribute("BruteDropTarget", dropTop)
+					else
+						agent.dropStartPoses[itemId] = BruteCarrySlotPose(agent, index).Position
+					end
+				end
 				agent.state = "DropInChute"
-				agent.stateEndsAt = now + Config.BruteDropDuration
+				agent.stateEndsAt = dropEnds
 				wantMotion = "Idle"
-			else
-				SetModelPose(item.model, ShoulderPose(agent))
 			end
 		end
 	elseif agent.state == "ExitShop" then
+		agent.isShootingTarget = false
 		wantMotion = "Walk"
 		local exited = AdvanceWaypoints(host, state, agent, speed, dt)
 		if exited then
@@ -840,13 +1482,15 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 			end
 		end
 	elseif agent.state == "IdleAtPost" then
+		agent.isShootingTarget = false
 		local nextTarget = AcquireNearestTarget(host, state, agent)
 		if nextTarget then
 			EnterSeekTarget(agent)
 		else
-			agent.facing = -Vector3.zAxis
+			agent.facing = SmoothFacing(agent.facing, -Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
 		end
 	elseif agent.state == "ReturnToPost" then
+		agent.isShootingTarget = false
 		local nextTarget = AcquireNearestTarget(host, state, agent)
 		if nextTarget then
 			EnterSeekTarget(agent)
@@ -854,21 +1498,29 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 			wantMotion = "Walk"
 			if AdvanceWaypoints(host, state, agent, speed, dt) then
 				agent.state = "IdleAtPost"
-				agent.facing = -Vector3.zAxis
+				agent.facing = SmoothFacing(agent.facing, -Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
 				wantMotion = "Idle"
 			end
 		end
 	end
 
 	if agent.state == "SeekTarget" then
+		ValidateCarryingIds(host, state, agent)
 		local targetItem = if agent.targetId then host.items[agent.targetId] else nil
 		if not IsTargetClaimable(host, state, agent.id, targetItem) then
+			agent.isShootingTarget = false
 			ReleaseTargetLock(state, agent)
 			targetItem = AcquireNearestTarget(host, state, agent)
 			if not targetItem then
-				agent.state = "ReturnToPost"
-				agent.waypoints = BuildReturnPostWaypoints(agent.floorPos, agent.variant)
-				agent.waypointIndex = 1
+				if #agent.carryingIds > 0 then
+					agent.state = "CarryToChute"
+					agent.waypoints = BuildInwardWaypoints(agent.floorPos)
+					agent.waypointIndex = 1
+				else
+					agent.state = "ReturnToPost"
+					agent.waypoints = BuildReturnPostWaypoints(agent.floorPos, agent.variant)
+					agent.waypointIndex = 1
+				end
 			else
 				EnterSeekTarget(agent)
 			end
@@ -877,6 +1529,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 			local targetRoot = targetItem.model.PrimaryPart
 			if targetRoot then
 				if agent.waypointIndex <= #agent.waypoints then
+					agent.isShootingTarget = false
 					wantMotion = "Walk"
 					AdvanceWaypoints(host, state, agent, speed, dt)
 				else
@@ -885,56 +1538,86 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 						else math.max(0, targetRoot.Position.Y - Config.AgentRootHeight)
 					local targetFloor = Vector3.new(targetRoot.Position.X, approxTargetY, targetRoot.Position.Z)
 					local dist = FlatDistance(agent.floorPos, targetFloor)
-					local desiredRange = if targetItem.hits >= Config.StunHits then Config.BrutePickupRange else Config.BruteHitRange
-					if dist > desiredRange then
-						wantMotion = "Walk"
-						local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, targetFloor, speed, dt)
-						agent.floorPos = nextPos
-						agent.facing = nextFacing
-						dist = FlatDistance(agent.floorPos, targetFloor)
-					else
-						agent.facing = FlatUnit(targetFloor - agent.floorPos, agent.facing)
-					end
 					if targetItem.hits >= Config.StunHits then
-						local fall = targetItem.fall
-						local readyAt = if fall then math.max(agent.pickupReadyAt, fall.started + Physics.Presentation.Fall.PhysicsSeconds) else agent.pickupReadyAt
-						if dist <= Config.BrutePickupRange and now >= readyAt then
-							BrutePickupBody(state, agent, targetItem, now)
+						if now < agent.shootLockUntil then
 							wantMotion = "Idle"
-							changed = true
+							agent.facing = SmoothFacing(agent.facing, targetFloor - agent.floorPos, dt, BRUTE_AIM_TURN_RATE)
+						else
+							agent.isShootingTarget = false
+							if dist > Config.BrutePickupRange then
+								wantMotion = "Walk"
+								local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, targetFloor, speed, dt)
+								agent.floorPos = nextPos
+								agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
+								dist = FlatDistance(agent.floorPos, targetFloor)
+							else
+								agent.facing = SmoothFacing(agent.facing, targetFloor - agent.floorPos, dt, BRUTE_WALK_TURN_RATE)
+							end
+							local fall = targetItem.fall
+							local readyAt = if fall then math.max(agent.pickupReadyAt, fall.started + Physics.Presentation.Fall.PhysicsSeconds) else agent.pickupReadyAt
+							if dist <= Config.BrutePickupRange and now >= readyAt then
+								BrutePickupBody(state, agent, targetItem, now)
+								StopBruteShootTrack(agent)
+								wantMotion = "Idle"
+								changed = true
+							end
 						end
-					elseif dist <= Config.BruteHitRange and now >= agent.nextHitAt then
-						local hitDir = FlatUnit(targetFloor - agent.floorPos, agent.facing)
-						agent.facing = hitDir
-						agent.nextHitAt = now + Config.BruteHitInterval
-						local slashTrack = agent.tracks.slash
-						if slashTrack then
-							pcall(function(): ()
-								slashTrack:Play(Config.WeaponAnimationFade)
-							end)
+					else
+						local tier = BruteRules.GetWeaponTier(agent.weaponLevel)
+						local enterRange = math.max(8, tier.range * BRUTE_ENGAGE_ENTER_RATIO)
+						local exitRange = math.max(enterRange + 1.5, tier.range * BRUTE_ENGAGE_EXIT_RATIO)
+						local targetPos = TargetPosition(targetItem)
+						local muzzlePos = BruteMuzzlePosition(agent)
+						local hasLos = targetPos ~= nil and HasClearLineOfSight(host, state, muzzlePos, targetPos)
+						local inShootZone = hasLos and dist <= (if agent.isShootingTarget then exitRange else enterRange)
+						if now < agent.shootLockUntil then
+							wantMotion = "Idle"
+							agent.facing = SmoothFacing(agent.facing, targetFloor - agent.floorPos, dt, BRUTE_AIM_TURN_RATE)
+						elseif inShootZone then
+							agent.isShootingTarget = true
+							wantMotion = "Idle"
+							local desiredDir = FlatUnit(targetFloor - agent.floorPos, agent.facing)
+							agent.facing = SmoothFacing(agent.facing, desiredDir, dt, BRUTE_AIM_TURN_RATE)
+							if agent.facing:Dot(desiredDir) >= BRUTE_AIM_ALIGN_DOT and now >= agent.nextHitAt and targetPos then
+								FireBruteWeapon(host, state, agent, targetItem, targetPos, now)
+								agent.shootLockUntil = now + math.min(BRUTE_SHOOT_RECOVERY_SECONDS, tier.fireInterval * 0.75)
+								changed = true
+							end
+						else
+							agent.isShootingTarget = false
+							if now >= agent.retargetAt and dist > enterRange then
+								agent.retargetAt = now + BRUTE_RETARGET_INTERVAL
+								local bestBetter: Types.Item? = nil
+								local bestBetterDist = dist - BRUTE_RETARGET_ADVANTAGE
+								for _, candidate in host.items do
+									if candidate ~= targetItem and IsTargetClaimable(host, state, agent.id, candidate) then
+										local candRoot = candidate.model.PrimaryPart
+										if candRoot then
+											local candDist = FlatDistance(agent.floorPos, candRoot.Position)
+											if candDist < bestBetterDist or (math.abs(candDist - bestBetterDist) < 1e-4 and (bestBetter == nil or candidate.id < bestBetter.id)) then
+												bestBetterDist = candDist
+												bestBetter = candidate
+											end
+										end
+									end
+								end
+								if bestBetter and bestBetter.model.PrimaryPart then
+									ReleaseTargetLock(state, agent)
+									state.targetLocks[bestBetter.id] = agent.id
+									agent.targetId = bestBetter.id
+									targetItem = bestBetter
+									targetRoot = bestBetter.model.PrimaryPart :: BasePart
+									local nextApproxY = if math.abs(targetRoot.Position.Y - 23.0) < 5
+										then STREET_DECK_Y
+										else math.max(0, targetRoot.Position.Y - Config.AgentRootHeight)
+									targetFloor = Vector3.new(targetRoot.Position.X, nextApproxY, targetRoot.Position.Z)
+								end
+							end
+							wantMotion = "Walk"
+							local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, targetFloor, speed, dt)
+							agent.floorPos = nextPos
+							agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
 						end
-						NPC.Hit(targetItem, hitDir, Config.BruteDamage, nil, agent.floorPos)
-						local torso = targetItem.model:FindFirstChild("UpperTorso")
-						local hitPos = targetRoot.Position
-						if torso and torso:IsA("BasePart") then
-							hitPos = torso.Position - hitDir * torso.Size.Z * 0.5
-						end
-						Net.Broadcast({
-							kind = "Hit",
-							actor = 0,
-							id = targetItem.id,
-							version = targetItem.version,
-							hits = targetItem.hits,
-							hp = targetItem.hp,
-							maxHp = targetItem.maxHp,
-							started = now,
-							direction = hitDir,
-							position = hitPos,
-						})
-						if targetItem.hits >= Config.StunHits then
-							agent.pickupReadyAt = now + 0.12
-						end
-						changed = true
 					end
 				end
 			end
@@ -947,6 +1630,14 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 	end
 	SetModelPose(agent.model, rootPose)
 	agent.motionState = SetAgentMotion(agent.tracks, agent.motionState, wantMotion)
+	SyncBruteWeaponIdle(agent, wantMotion)
+	if wantMotion ~= "Idle" then
+		StopBruteShootTrack(agent)
+	end
+	UpdateBruteCarryRig(agent, dt)
+	if agent.state ~= "DropInChute" then
+		SyncCarriedBodyPoses(host, agent)
+	end
 	return changed
 end
 
@@ -972,7 +1663,7 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 	local wantMotion = "Idle"
 
 	if agent.state == "IdleAtStation" then
-		agent.facing = Vector3.zAxis
+		agent.facing = SmoothFacing(agent.facing, Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
 		if host.getAutoShelfCount() > 0 then
 			agent.state = "GoToAutoShelf"
 		end
@@ -986,7 +1677,7 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 				wantMotion = "Walk"
 				local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, pickupPos, speed, dt)
 				agent.floorPos = nextPos
-				agent.facing = nextFacing
+				agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
 				dist = FlatDistance(agent.floorPos, pickupPos)
 			end
 			if dist <= Config.AutoClerkPickupRange then
@@ -995,7 +1686,7 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 					agent.carryingPotions = count
 					agent.warnedLimit = false
 					SetClerkPotionVisible(agent, true)
-					agent.facing = -Vector3.zAxis
+					agent.facing = SmoothFacing(agent.facing, -Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
 					agent.state = "GoToSigil"
 					agent.retryAt = 0
 					changed = true
@@ -1011,10 +1702,10 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 			wantMotion = "Carry"
 			local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, sigilPos, speed, dt)
 			agent.floorPos = nextPos
-			agent.facing = nextFacing
+			agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
 			dist = FlatDistance(agent.floorPos, sigilPos)
 		else
-			agent.facing = FlatUnit(sigilPos - agent.floorPos, agent.facing)
+			agent.facing = SmoothFacing(agent.facing, sigilPos - agent.floorPos, dt, BRUTE_WALK_TURN_RATE)
 		end
 		if dist <= Config.AutoClerkSubmitRange and now >= agent.retryAt then
 			local paid, done = TrySubmitClerkPotions(host, agent)
@@ -1034,16 +1725,16 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 			wantMotion = "Walk"
 			local nextPos, nextFacing, reached = AdvanceTowards(host, state, agent.floorPos, agent.facing, homePos, speed, dt)
 			agent.floorPos = nextPos
-			agent.facing = nextFacing
+			agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
 			if reached then
 				agent.state = "IdleAtStation"
-				agent.facing = Vector3.zAxis
+				agent.facing = SmoothFacing(agent.facing, Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
 				wantMotion = "Idle"
 			end
 		else
 			agent.floorPos = homePos
 			agent.state = "IdleAtStation"
-			agent.facing = Vector3.zAxis
+			agent.facing = SmoothFacing(agent.facing, Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
 			wantMotion = "Idle"
 		end
 	end
@@ -1086,6 +1777,33 @@ function AutomationAgents.Step(state: State, now: number): boolean
 	return changed
 end
 
+-- 实时同步指定打手的武器与搬运工具外观和属性
+function AutomationAgents.SyncBruteUpgrades(state: State, variant: number, weaponLevel: number, carryLevel: number): ()
+	if state.destroyed then
+		return
+	end
+	local agent = state.brutes["Brute" .. tostring(variant)]
+	if not agent then
+		return
+	end
+	if agent.weaponLevel ~= weaponLevel then
+		SyncBruteWeapon(agent, weaponLevel)
+		SyncBruteWeaponIdle(agent, agent.motionState)
+	end
+	if agent.carryLevel ~= carryLevel then
+		SyncBruteCarryRig(state, agent, carryLevel)
+		local _, _, effectiveLevel = ResolveBruteCarrySupport(agent)
+		for index, itemId in agent.carryingIds do
+			local item = state.host.items[itemId]
+			if item and item.model.Parent ~= nil then
+				item.model:SetAttribute("BruteCarryLevel", effectiveLevel)
+				item.model:SetAttribute("BruteCarryLayer", index - 1)
+			end
+		end
+		SyncCarriedBodyPoses(state.host, agent)
+	end
+end
+
 -- 彻底释放全部 AI 模型、动画轨道、事件连接与目标互锁状态
 function AutomationAgents.Destroy(state: State): ()
 	if state.destroyed then
@@ -1098,12 +1816,18 @@ function AutomationAgents.Destroy(state: State): ()
 	end
 	for _, brute in state.brutes do
 		StopAndDestroyTracks(brute.tracks)
-		if brute.carryingId then
-			local item = state.host.items[brute.carryingId]
+		DestroyWeaponExtras(brute)
+		for _, itemId in brute.carryingIds do
+			local item = state.host.items[itemId]
 			if item and item.model.Parent ~= nil then
-				item.model:SetAttribute("BruteCarrier", nil)
+				ClearBruteCarryAttributes(item.model)
 			end
 		end
+		if brute.carryRig then
+			brute.carryRig:Destroy()
+			brute.carryRig = nil
+		end
+		table.clear(brute.carryingIds)
 		if brute.model.Parent ~= nil then
 			brute.model:Destroy()
 		end

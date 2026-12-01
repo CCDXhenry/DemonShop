@@ -21,6 +21,7 @@ local BodyPlacementMarkers = require(Shared:WaitForChild("BodyPlacementMarkers")
 local Surface = require(Shared.PaintSurface)
 local Curve = require(Shared.CurvedSurface)
 local MaskData = require(Shared.RuneTotemMaskData)
+local TotemConfig = require(Shared.RuneTotemConfig)
 local Net = require(Shared:WaitForChild("ProcessingNet"))
 local Lifecycle = require(Shared:WaitForChild("LifecycleTool"))
 local PaintView = require(script.Parent:WaitForChild("PaintView"))
@@ -45,11 +46,13 @@ local AutomationLineView = require(script.Parent.AutomationLineView)
 local AutomationRules = require(Shared.AutomationRules)
 local ProcessingText = require(script.Parent.ProcessingTextTool)
 local PersonalShop = require(script.Parent.PersonalShop)
+local BruteShop = require(script.Parent.BruteShop)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BulletHitbox = require(Shared.BulletHitbox)
 local TouchJumpController = require(script.Parent.TouchJumpController)
 local ClientPreloadManager = require(script.Parent.ClientPreloadManager)
 local ClientGunController = require(script.Parent.ClientGunController)
+local ClientCarryCart = require(script.Parent.ClientCarryCart)
 local Client = {}
 Client.__index = Client
 local player = Players.LocalPlayer
@@ -58,6 +61,7 @@ export type Client = typeof(setmetatable(
 		scope: Lifecycle.Lifecycle,
 		worldInteraction: WorldInteractionManager.Manager?,
 		closePersonalShop: (() -> ())?,
+		closeBruteShop: (() -> ())?,
 		ui: GameScreenGuiManager.Manager,
 		padTexts: ProcessingText.Controller,
 		view: PaintView.View,
@@ -108,6 +112,11 @@ export type Client = typeof(setmetatable(
 		localArea: number,
 		localTotalArea: number,
 		paintTotemId: string?,
+		paintAssist: Types.PaintAssist?,
+		paintAssistChangedAt: number?,
+		paintAssistVisible: boolean?,
+		paintAssistIndex: number?,
+		paintAssistCoverage: number?,
 		visualGesture: number,
 		orientation: CFrame,
 		sentOrientation: CFrame,
@@ -126,7 +135,7 @@ export type Client = typeof(setmetatable(
 		hidePlayersScope: Lifecycle.Lifecycle?,
 		ignoreMouseMove: boolean,
 		catchHardwareOrigin: boolean,
-		completeFlash: { id: string, started: number, batch: { string }? }?,
+		completeFlash: { id: string, started: number, batch: { string }?, duration: number, intensity: number }?,
 		completeRitualEnds: number?,
 		sigilFlash: { started: number, duration: number, entries: { { inst: Instance, prop: string, base: any } } }?,
 		initialized: boolean,
@@ -231,6 +240,7 @@ local function SyncLocalProgressFromServer(self: Client, progress: number, _flip
 	end
 end
 function Client.new(): Client
+	local defaultBrush = TotemConfig.Get(nil).brush
 	local tableView, hitView, paint = Presentation.new(), HitPresentation.new(), PaintView.new()
 	local bodies = WhiteBodies.new(tableView, hitView, function(id, model)
 		if model then paint:Bind(id,model) else paint:Detach(id) end
@@ -295,8 +305,8 @@ function Client.new(): Client
 			messageEnds = 0,
 			touchGuiEnabled = nil,
 			hiddenPlayerParts = {},
-			brush3D = PaintBrush3DView.new("LocalPaintBrush3D"),
-			remoteBrush3D = PaintBrush3DView.new("RemotePaintBrush3D"),
+			brush3D = PaintBrush3DView.new("LocalPaintBrush3D", defaultBrush),
+			remoteBrush3D = PaintBrush3DView.new("RemotePaintBrush3D", defaultBrush),
 			brushNetSentAt = 0,
 			brushNetVisible = false,
 			brushNetPressed = false,
@@ -463,10 +473,12 @@ local function SnapshotBatch(items: { [string]: Types.ItemView }): { string }
 	return ids
 end
 
-local function FlashCompletion(self: Client, id: string, batch: { string }?): ()
-	if Config.RuneCompleteFlashSeconds <= 0 then return end
-	self.completeFlash = { id = id, batch = batch, started = os.clock() }
-	SetBatchFlash(self.view, id, batch, 1)
+local function FlashCompletion(self: Client, id: string, batch: { string }?, effect: Config.RuneTotemFlashEffect): ()
+	local previous = self.completeFlash
+	if previous then SetBatchFlash(self.view, previous.id, previous.batch, nil) end
+	local intensity = math.clamp(effect.intensity, 0, 1)
+	self.completeFlash = { id = id, batch = batch, started = os.clock(), duration = math.max(effect.seconds, 0.05), intensity = intensity }
+	SetBatchFlash(self.view, id, batch, intensity)
 end
 
 local function RestoreTableSigilFlash(self: Client): ()
@@ -518,22 +530,24 @@ local function StartTableSigilFlash(self: Client): ()
 	end
 end
 
-local function TriggerCompletionRitual(self: Client, id: string, batch: { string }?, isOperator: boolean): ()
+local function TriggerCompletionRitual(self: Client, id: string, batch: { string }?, isOperator: boolean, totemId: string?): ()
+	local effects = TotemConfig.Get(totemId).effects
+	local flash = TotemConfig.IsFlashEnabled(effects.completionFlash)
 	local viewAny = self.view :: any
 	if viewAny.ActivateAll then
-		viewAny:ActivateAll(id, true)
+		viewAny:ActivateAll(id, flash)
 		for _, follower in ipairs(batch or {}) do
-			viewAny:ActivateAll(follower, true)
+			viewAny:ActivateAll(follower, flash)
 		end
 	end
 	if viewAny.PlayCompleteBurst then
 		local model = if self.bodies then self.bodies:GetPaintModel(id) else nil
 		viewAny:PlayCompleteBurst(id, model)
 	end
-	FlashCompletion(self, id, batch)
+	if flash then FlashCompletion(self, id, batch, effects.completionFlash) end
 	StartTableSigilFlash(self)
-	if Sound and Sound.Play then
-		Sound.Play("PaintComplete")
+	if effects.completionSound.enabled then
+		Sound.Play(effects.completionSound.name)
 	end
 	if isOperator then
 		local presAny = self.presentation :: any
@@ -635,6 +649,12 @@ function Client.ExitView(self: Client, altarIntakeEnds: number?): ()
 	self.paintId, self.paintBatch = nil, nil
 	self.paintReadyAt = nil
 	self.paintTotemId = nil
+	self.paintAssist, self.paintAssistChangedAt = nil, nil
+	local curved = self.view.curved
+	if curved then curved:SetAssistPart(id, nil, false) end
+	self.view:SetAssistEffect(nil, nil, nil)
+	self.paintAssistVisible = nil
+	self.paintAssistIndex, self.paintAssistCoverage = nil, nil
 	self.completeRitualEnds = nil
 	self.paintFlipped = false
 	self.visualUpload:Clear()
@@ -686,7 +706,8 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 	local item = self.items[id]
 	self.paintId, self.session, self.paintBatch = id, session, batch
 	self.paintReadyAt = readyAt
-	self.paintTotemId = totemId or (if item then item.totemId else nil) or Config.RuneTotemDefaultId
+	self.paintTotemId = totemId or (if item then item.totemId else nil) or Config.RuneTotems.defaultId
+	if self.brush3D then self.brush3D:SetStyle(TotemConfig.Get(self.paintTotemId).brush) end
 	self.completeRitualEnds = nil
 	self.visualUpload:Begin(session)
 	self.visualClosing = false
@@ -1000,6 +1021,11 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			return
 		end
 		if self.remoteBrush3D then
+			if notice.brushVisible then
+				local item = if notice.id then self.items[notice.id] else nil
+				local totemId = notice.totemId or (if item then item.totemId else nil)
+				self.remoteBrush3D:SetStyle(TotemConfig.Get(totemId).brush)
+			end
 			self.remoteBrush3D:SetRemoteState(
 				notice.brushTip,
 				notice.brushNormal,
@@ -1027,13 +1053,19 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			local before = item.progress
 			item.progress = notice.progress or before
 			if not isOperator and before < 1 and item.progress >= 1 then
-				TriggerCompletionRitual(self, notice.id, SnapshotBatch(self.items), false)
+				TriggerCompletionRitual(self, notice.id, SnapshotBatch(self.items), false, notice.totemId or item.totemId)
 			end
 			if isOperator then
 				SyncLocalProgressFromServer(self, item.progress, false)
 			end
 		end
 		if isOperator and self.pendingCoverage and notice.sequence == self.pendingCoverage.sequence then self.pendingCoverage=nil end
+		if isOperator and notice.paintAssist then
+			if not self.paintAssist or notice.paintAssist.coveredCount > self.paintAssist.coveredCount then
+				self.paintAssistChangedAt = os.clock()
+			end
+			self.paintAssist = notice.paintAssist
+		end
 		if not isOperator then
 			if Config.PaintRotationEnabled then
 				self.presentation.targetOrientation = notice.orientation or CFrame.identity
@@ -1075,7 +1107,7 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		self.messageEnds=os.clock()+10
 	elseif notice.kind == "FinishPaint" and notice.session == self.session then
 		if self.paintId then
-			TriggerCompletionRitual(self, self.paintId, self.paintBatch, true)
+			TriggerCompletionRitual(self, self.paintId, self.paintBatch, true, self.paintTotemId)
 		end
 		self.pendingCoverage=nil
 		table.clear(self.paintSamples)
@@ -1084,6 +1116,8 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		self:RequestPaintEnd()
 	elseif notice.kind == "BeginPaint" and notice.id and notice.session then
 		self:EnterView(notice.id, notice.session, notice.bodyPose, notice.paintBatch, notice.totemId, notice.readyAt)
+		self.paintAssist = notice.paintAssist
+		self.paintAssistChangedAt = os.clock()
 	elseif (notice.kind == "EndPaint" or notice.kind == "PaintDepart") and notice.session == self.session then
 		local id = notice.id or self.paintId
 		if id and (notice.altarToss or notice.started) then
@@ -1109,7 +1143,7 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		self.messageEnds = os.clock() + 3
 		if notice.textId == "CoinsAwarded" then
 			Sound.Play("CoinReward")
-		elseif notice.textId == "RuneComplete" or notice.textId == "FacilityUnlocked" then
+		elseif notice.textId == "FacilityUnlocked" then
 			Sound.Play("PaintComplete")
 		end
 	end
@@ -1249,7 +1283,8 @@ local function FilterNewCoverageSamples(
 				prevX, prevY = nil, nil
 				continue
 			end
-			local restPoint = Curve.ToModelRest(sample.part, Curve.Point(part, sample))
+			local localPoint = Curve.Point(part, sample)
+			local restPoint = Curve.ToModelRest(sample.part, localPoint)
 			local rx, ry = restPoint.X, restPoint.Y
 			local added: number
 			if prevX and prevY then
@@ -1262,8 +1297,20 @@ local function FilterNewCoverageSamples(
 			else
 				added = MaskData.StampCircle(mask, rx, ry, brushRadius, totemCovered)
 			end
-			if added > 0 then
-				totalAdded += added
+			local nearAssist = false
+			local assists = self.paintAssist and self.paintAssist.samples
+			if added == 0 and assists then
+				for _, assist in assists do
+					if assist.part ~= sample.part then continue end
+					local offset = Curve.Point(part, assist) - localPoint
+					if offset.X * offset.X + offset.Y * offset.Y <= Config.PaintAssistTraceRadius ^ 2 then
+						nearAssist = true
+						break
+					end
+				end
+			end
+			totalAdded += added
+			if added > 0 or nearAssist then
 				table.insert(filtered, sample)
 			end
 			prevX, prevY = rx, ry
@@ -1369,6 +1416,14 @@ local function FilterNewCoverageSamples(
 	return filtered, totalAdded
 end
 
+local function PlayStrokeEffect(self: Client, effect: Config.RuneTotemEffects, now: number): ()
+	local sound = effect.strokeSound
+	if sound.enabled and now - self.lastPaintSound >= 0.12 then
+		self.lastPaintSound = now
+		Sound.Play(sound.name)
+	end
+end
+
 function Client.SamplePaint(self: Client, now: number): Vector2?
 	local id, session, pointer = self.paintId, self.session, self.pointer
 	local camera = workspace.CurrentCamera
@@ -1406,18 +1461,20 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 		local cameraOrigin: Vector3? = if typeof(cameraFrame) == "CFrame" then cameraFrame.Position else nil
 		local isCurved = typeof(model) == "Instance" and model:GetAttribute("SurfaceVersion") == Curve.Version
 		local queued, addedValue = FilterNewCoverageSamples(self, model, samples, basePose, geometry, display.orientation, cameraOrigin, flatSide)
+		local totem = TotemConfig.Get(self.paintTotemId)
+		local effects = totem.effects
 		if isCurved then
 			if addedValue > 0 then
 				self.localTotemCoveredCount = (self.localTotemCoveredCount or 0) + addedValue
-				local mask = MaskData.Get(self.paintTotemId)
+				local mask = MaskData.Get(totem.id)
 				local predicted = math.min(
 					MaskData.ComputeProgress(
 						self.localTotemCoveredCount,
 						mask.totalCells,
-						Config.RuneCompleteThreshold,
+						totem.completeThreshold,
 						mask,
 						self.localTotemCovered,
-						Config.RunePartMinCoverage
+						totem.partMinCoverage
 					),
 					0.99
 				)
@@ -1430,18 +1487,16 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 				table.insert(self.paintSamples, sample)
 			end
 			if newlyCore > 0 then
-				local uiAny = self.ui :: any
-				if uiAny and uiAny.TriggerBrushGlow then
-					uiAny:TriggerBrushGlow()
+				if TotemConfig.IsFlashEnabled(effects.strokeFlash) then
+					local uiAny = self.ui :: any
+					if uiAny and uiAny.TriggerBrushGlow then
+						uiAny:TriggerBrushGlow()
+					end
+					if self.brush3D and self.brush3D:TriggerGlow() then
+						self.pendingBrushGlow = true
+					end
 				end
-				if self.brush3D then
-					self.brush3D:TriggerGlow()
-					self.pendingBrushGlow = true
-				end
-				if now - self.lastPaintSound >= 0.12 then
-					self.lastPaintSound = now
-					Sound.Play("PaintStroke")
-				end
+				PlayStrokeEffect(self, effects, now)
 			end
 		else
 			if addedValue > 0 then
@@ -1464,10 +1519,7 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 				end
 				table.insert(self.paintSamples, sample)
 			end
-			if now - self.lastPaintSound >= 0.12 then
-				self.lastPaintSound = now
-				Sound.Play("PaintStroke")
-			end
+			PlayStrokeEffect(self, effects, now)
 		end
 	end
 	return frame.tip
@@ -1500,7 +1552,8 @@ function Client.Paint(self: Client, now: number): Vector2?
 		self.paintSamples = table.move(self.paintSamples,count+1,#self.paintSamples,1,{})
 		self.lastPaint = now
 		self.paintSequence += 1
-		local request: Types.Request = {action="Paint",session=session,sequence=self.paintSequence,samples=samples,orientation=self.orientation,bodyPose=self.presentation:CapturePose()}
+		local request: Types.Request = {action="Paint",session=session,sequence=self.paintSequence,samples=samples,orientation=self.orientation,bodyPose=self.presentation:CapturePose(),
+			assistIndex = self.paintAssistIndex, assistCoverage = self.paintAssistCoverage}
 		self.pendingCoverage = request
 		self.sentOrientation = self.orientation
 		Net.FireRequest(request)
@@ -1554,7 +1607,13 @@ function Client.Update(self: Client, dt: number): ()
 	local snapshot = self.snapshot
 	if self.paintId then
 		local item = self.items[self.paintId]
-		if item and item.model then self.ui:SetProgress(math.max(item.progress, self.localProgress or 0)) end
+		if item and item.model then
+			local predicted = self.localProgress or 0
+			if predicted >= 0.99 and not self.pendingCoverage and #self.paintSamples == 0 then
+				predicted = item.progress
+			end
+			self.ui:SetProgress(math.max(item.progress, predicted))
+		end
 		local point = self:Paint(now)
 		self.ui:UpdatePointer(point, self.drawing and not self.presentation:IsFlipping())
 		local pointerFor3D = point or self.pointer
@@ -1615,7 +1674,7 @@ function Client.Update(self: Client, dt: number): ()
 	local completeFlash = self.completeFlash
 	if completeFlash then
 		local elapsed = now - completeFlash.started
-		local duration = math.max(Config.RuneCompleteFlashSeconds, 0.05)
+		local duration = completeFlash.duration
 		if elapsed >= duration then
 			if self.view and self.view.ClearSacrifice then
 				SetBatchFlash(self.view, completeFlash.id, completeFlash.batch, nil)
@@ -1625,7 +1684,7 @@ function Client.Update(self: Client, dt: number): ()
 			local hold = duration * 0.3
 			local brightness = if elapsed <= hold then 1 else math.clamp(1 - (elapsed - hold) / (duration - hold), 0, 1)
 			if self.view and self.view.SetSacrifice then
-				SetBatchFlash(self.view, completeFlash.id, completeFlash.batch, brightness)
+				SetBatchFlash(self.view, completeFlash.id, completeFlash.batch, brightness * completeFlash.intensity)
 			end
 		end
 	end
@@ -1714,7 +1773,59 @@ function Client.Update(self: Client, dt: number): ()
 	self.ui:Refresh({painting=self.paintId~=nil,hasTarget=false,windowOpen=windowOpen,canAttack=canAttack,canThrow=canThrow})
 	if self.paintId then
 		SyncHiddenPlayers(self)
-		self:Text("HintText", { textId = if Config.PaintRotationEnabled then "Painting" else "PaintingFlat" })
+		local assist = self.paintAssist
+		local camera = workspace.CurrentCamera
+		local curvedView = self.view.curved
+		local visibleAssist = false
+		self.paintAssistIndex, self.paintAssistCoverage = nil, nil
+		if curvedView and assist and assist.samples and camera and self.paintCamera.ready and not self.visualClosing
+			and (not self.paintReadyAt or workspace:GetServerTimeNow() >= self.paintReadyAt)
+			and (assist.sweep or now - (self.paintAssistChangedAt or now) >= Config.PaintAssistIdleSeconds) then
+			local model = self.bodies:GetPaintModel(self.paintId)
+			local selectedIndex: number? = nil
+			local selectedPartName: string? = nil
+			local selectedPart: BasePart? = nil
+			local selectedLocalPoint: Vector3? = nil
+			local fallbackIndex: number? = nil
+			local fallbackPartName: string? = nil
+			local fallbackPart: BasePart? = nil
+			local fallbackLocalPoint: Vector3? = nil
+			for index, sample in assist.samples do
+				local part = model and model:FindFirstChild(sample.part)
+				if not part or not part:IsA("BasePart") or not Curve.Valid(part, sample) then continue end
+				local localPoint = Curve.Point(part, sample)
+				local projected, visible = camera:WorldToScreenPoint(part.CFrame:PointToWorldSpace(localPoint))
+				if not visible then continue end
+				if not fallbackPartName then
+					fallbackIndex, fallbackPartName, fallbackPart, fallbackLocalPoint = index, sample.part, part, localPoint
+				end
+				if self.ui:CanShowPaintAssist(Vector2.new(projected.X, projected.Y))
+					and curvedView:SetAssistPart(self.paintId, sample.part, assist.sweep) then
+					selectedIndex, selectedPartName, selectedPart, selectedLocalPoint = index, sample.part, part, localPoint
+					break
+				end
+			end
+			if not selectedPartName and fallbackPartName and curvedView:SetAssistPart(self.paintId, fallbackPartName, true) then
+				selectedIndex, selectedPartName, selectedPart, selectedLocalPoint = fallbackIndex, fallbackPartName, fallbackPart, fallbackLocalPoint
+			end
+			if selectedPartName and selectedPart and selectedLocalPoint then
+				visibleAssist = true
+				self.view:SetAssistEffect(selectedPart, selectedLocalPoint, curvedView:GetAssistColor(self.paintId))
+				if assist.sweep then self.paintAssistIndex, self.paintAssistCoverage = selectedIndex, assist.coveredCount end
+			end
+		end
+		if curvedView and not visibleAssist and self.paintAssistVisible then
+			curvedView:SetAssistPart(self.paintId, nil, false)
+			self.view:SetAssistEffect(nil, nil, nil)
+		end
+		self.paintAssistVisible = visibleAssist
+		local textId: GameTexts.TextId = if Config.PaintRotationEnabled then "Painting" else "PaintingFlat"
+		if visibleAssist then
+			textId = if assist and assist.sweep then "PaintAssistSweep" else "PaintAssistFill"
+		elseif self.localProgress >= 0.99 and self.pendingCoverage then
+			textId = "PaintAssistConfirm"
+		end
+		self:Text("HintText", { textId = textId })
 		return
 	end
 	if self.paintCamera.follow ~= nil then
@@ -2007,6 +2118,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		return true
 	end)
 	self.closePersonalShop = PersonalShop.Init(gui, self.ui:GetSprintButton(), self.scope)
+	self.closeBruteShop = BruteShop.Init(gui, self.scope)
 	self.worldInteraction = WorldInteractionManager.new(interactionAnchors, function(): WorldInteractionManager.State
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -2266,6 +2378,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		if self.gun then
 			self.gun:Update(dt)
 		end
+		ClientCarryCart.Step(dt)
 		self:Update(dt)
 	end))
 	task.defer(function()
@@ -2306,6 +2419,10 @@ function Client.Destroy(self: Client): ()
 	if self.closePersonalShop then
 		self.closePersonalShop()
 		self.closePersonalShop = nil
+	end
+	if self.closeBruteShop then
+		self.closeBruteShop()
+		self.closeBruteShop = nil
 	end
 	if self.closeCameraHideWatch then
 		self.closeCameraHideWatch()

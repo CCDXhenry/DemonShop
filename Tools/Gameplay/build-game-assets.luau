@@ -151,8 +151,9 @@ local function BuildCoinsOverlay(gui: ScreenGui, root: Frame, assets: { [string]
  local bar = root:FindFirstChild("BottomButtonsFrame")
  local button = if bar then bar:FindFirstChild("ToolButton") else nil
  if button then
-  local iconImage = button:FindFirstChild("IconImage")
-  local viewport = button:FindFirstChild("ToolViewport")
+  local visual = button:FindFirstChild("VisualFrame") or button
+  local iconImage = visual:FindFirstChild("IconImage")
+  local viewport = visual:FindFirstChild("ToolViewport")
   if not iconImage then
    local toolIcon = Instance.new("ImageLabel")
    toolIcon.Name = "IconImage"
@@ -162,7 +163,7 @@ local function BuildCoinsOverlay(gui: ScreenGui, root: Frame, assets: { [string]
    toolIcon.Size = UDim2.fromOffset(104, 104)
    toolIcon.ScaleType = Enum.ScaleType.Fit
    toolIcon.ZIndex = if viewport and viewport:IsA("GuiObject") then viewport.ZIndex else 2
-   toolIcon.Parent = button
+   toolIcon.Parent = visual
   end
   if viewport then viewport:Destroy() end
  end
@@ -303,10 +304,14 @@ for _, info in { { name = "ExitPaintButton", cx = 750, cy = 1002 }, { name = "Re
   b.AnchorPoint = Vector2.new(0.5, 0.5)
   b.Size = UDim2.fromOffset(320, 68)
   b.Position = UDim2.fromOffset(info.cx, info.cy)
-  local lbl = b:FindFirstChild("LabelText")
+  local visual = b:FindFirstChild("VisualFrame") or b
+  local lbl = visual:FindFirstChild("LabelText")
   if lbl and lbl:IsA("TextLabel") then
    lbl.Position = UDim2.fromOffset(8, 8)
    lbl.Size = UDim2.fromOffset(304, 52)
+   local art = visual:FindFirstChild("ButtonImage")
+   local backgroundLayer = if art and art:IsA("GuiObject") then art.ZIndex else b.ZIndex
+   lbl.ZIndex = math.max(lbl.ZIndex, backgroundLayer + 1)
    lbl:SetAttribute("DesignTextSize", 26)
   end
  end
@@ -396,17 +401,19 @@ local function touchControls()
    existingBtn = created
   end
   local btn = existingBtn :: ImageButton
+  local visual = btn:FindFirstChild("VisualFrame") or btn
+  local art = visual:FindFirstChild("ButtonImage") or btn
   btn.AnchorPoint = Vector2.new(0.5, 0.5)
   btn.Position = UDim2.fromScale(0.5, 0.5)
   btn.Size = UDim2.fromScale(1, 1)
-  btn.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-  btn.BackgroundTransparency = 0.47
-  btn.BorderSizePixel = 0
-  btn.Image = ""
-  btn.ImageRectSize = Vector2.zero
-  btn.ImageRectOffset = Vector2.zero
+  art.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+  art.BackgroundTransparency = 0.47
+  art.BorderSizePixel = 0
+  art.Image = ""
+  art.ImageRectSize = Vector2.zero
+  art.ImageRectOffset = Vector2.zero
   btn.ZIndex = 10
-  btn.AutoButtonColor = true
+  btn.AutoButtonColor = visual == btn
   btn.Active = true
   btn.Selectable = true
   btn.InputSink = Enum.InputSink.Activate
@@ -415,12 +422,12 @@ local function touchControls()
   btn:SetAttribute("ScaleWhilePressed", true)
   btn:SetAttribute("PressedScale", 0.86)
   btn:SetAttribute("PressTweenSeconds", 0.1)
-  local uiScale = btn:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+  local uiScale = visual:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
   uiScale.Scale = 1
-  uiScale.Parent = btn
-  round(btn, UDim.new(0.5, 0))
+  uiScale.Parent = visual
+  round(art, UDim.new(0.5, 0))
   for _, name in {"ActionText", "IconGroup", "IconImage", "SelectedImage"} do
-   local child = btn:FindFirstChild(name)
+   local child = visual:FindFirstChild(name)
    if child then child:Destroy() end
   end
   return btn
@@ -438,7 +445,7 @@ local function touchControls()
   icon.ImageColor3 = pale
   icon.ScaleType = Enum.ScaleType.Fit
   icon.ZIndex = btn.ZIndex + 1
-  icon.Parent = btn
+  icon.Parent = btn:FindFirstChild("VisualFrame") or btn
  end
 
  local jumpSlot = ensureSlot("TouchJumpFrame", 1765, 920, 188, true)
@@ -515,12 +522,15 @@ local function touchControls()
 
  local sprintSlot = ensureSlot("TouchSprintFrame", 1796, 710, 126, true)
  local sprintBtn = ensureActionButton(sprintSlot, "SprintButton")
+ sprintBtn:SetAttribute("ScaleWhilePressed", nil)
+ sprintBtn:SetAttribute("PressTweenSeconds", nil)
  sprintBtn:SetAttribute("IdleColor", pale)
  sprintBtn:SetAttribute("ActiveColor", Color3.fromRGB(255, 222, 148))
  addIcon(sprintBtn, "rbxassetid://135258929001686", 0.92)
 
  local autoSlot = ensureSlot("TouchAutoShootFrame", 1590, 995, 126, true)
  local autoBtn = ensureActionButton(autoSlot, "AutoShootButton")
+ local autoVisual = autoBtn:FindFirstChild("VisualFrame") or autoBtn
  autoBtn:SetAttribute("ScaleWhilePressed", nil)
  autoBtn:SetAttribute("PressedScale", nil)
  autoBtn:SetAttribute("PressTweenSeconds", nil)
@@ -539,7 +549,7 @@ local function touchControls()
  text.ZIndex = 12
  text.AutoLocalize = true
  text:SetAttribute("DesignTextSize", 32)
- text.Parent = autoBtn
+ text.Parent = autoVisual
  ring(text, Color3.fromRGB(15, 15, 20), 0.05, 0)
 
  local selected = Instance.new("ImageLabel")
@@ -550,7 +560,7 @@ local function touchControls()
  selected.Visible = false
  round(selected, UDim.new(0.5, 0))
  ring(selected, Color3.fromRGB(102, 233, 196), 0.025, 0)
- selected.Parent = autoBtn
+ selected.Parent = autoVisual
 end
 touchControls()
 local function throwAim()
@@ -698,12 +708,12 @@ for _, node in ui:GetDescendants() do
 				p.Y.Scale + s.Y.Scale * delta.Y, p.Y.Offset + s.Y.Offset * delta.Y)
 			node.AnchorPoint = Vector2.new(0.5, 0.5)
 		end
-		if not node:FindFirstChildOfClass("UIScale") then
+		if not node:FindFirstChild("VisualFrame") and not node:FindFirstChildOfClass("UIScale") then
 			local scale = Instance.new("UIScale")
 			scale.Parent = node
 		end
 		node:SetAttribute("HasInteractionEffect", true)
-		if node.Name == "JumpButton" or node.Name == "AttackButton" or node.Name == "SprintButton" then
+		if node.Name == "JumpButton" or node.Name == "AttackButton" then
 			node:SetAttribute("HasClickSound", false)
 			node:SetAttribute("ScaleWhilePressed", true)
 			node:SetAttribute("PressedScale", 0.86)

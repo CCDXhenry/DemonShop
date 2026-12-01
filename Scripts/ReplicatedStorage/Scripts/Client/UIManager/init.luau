@@ -141,12 +141,28 @@ local function InsideModalContent(window: Frame, config: WindowConfig, gui: Scre
 	return false
 end
 
--- 按钮按住时保持缩小，松开恢复设计比例。
+-- 普通按钮只缩放视觉层，原生按钮的点击范围保持固定。
+function UIManager.GetButtonVisual(button: GuiButton): GuiObject
+	local visual = button:FindFirstChild("VisualFrame")
+	return if visual and visual:IsA("GuiObject") then visual else button
+end
+
+function UIManager.SetButtonImage(button: ImageButton, image: string): ()
+	local art = UIManager.GetButtonVisual(button):FindFirstChild("ButtonImage")
+	if art and art:IsA("ImageLabel") then
+		art.Image = image
+	else
+		button.Image = image
+	end
+end
+
 local function ApplyButtonEffects(button: GuiButton): ()
 	if not button:GetAttribute("HasInteractionEffect") or buttonEffects[button] then
 		return
 	end
-	local uiScale = button:FindFirstChildOfClass("UIScale")
+	local visual = UIManager.GetButtonVisual(button)
+	local fixedHitArea = visual ~= button
+	local uiScale = visual:FindFirstChildOfClass("UIScale")
 	if not uiScale then
 		return
 	end
@@ -160,18 +176,20 @@ local function ApplyButtonEffects(button: GuiButton): ()
 	local press = tweenService:Create(uiScale, ButtonPressTweenInfo, { Scale = normalScale * pressRatio })
 	local playing: Tween? = nil
 	local heldInputConnection: RBXScriptConnection? = nil
+	local releaseAfterPress = false
 
 	local function CancelTween(): ()
-		if playing then
-			playing:Cancel()
-			playing = nil
+		local current = playing
+		playing = nil
+		if current then
+			current:Cancel()
 		end
 	end
 
 	local function Play(tween: Tween): ()
 		CancelTween()
 		playing = tween
-		buttonScope:Play(tween)
+		tween:Play()
 	end
 
 	local function ClearHeldInput(): ()
@@ -183,23 +201,41 @@ local function ApplyButtonEffects(button: GuiButton): ()
 
 	local function RestoreScale(): ()
 		ClearHeldInput()
+		releaseAfterPress = false
 		CancelTween()
-		if uiScale.Parent == button then
+		if uiScale.Parent == visual then
 			uiScale.Scale = normalScale
 		end
 	end
 
 	local function BeginPress(input: InputObject): ()
+		local state = input.UserInputState
+		-- 延迟派发的 InputBegan 可能在同一帧的松手之后才执行。
+		local alreadyReleased = fixedHitArea and state == Enum.UserInputState.End
 		if not button.Active or not button.Interactable or not button.Visible or heldInputConnection
-			or input.UserInputState ~= Enum.UserInputState.Begin then
+			or (state ~= Enum.UserInputState.Begin and not alreadyReleased) then
 			return
 		end
-		heldInputConnection = input:GetPropertyChangedSignal("UserInputState"):Connect(function(): ()
-			if input.UserInputState == Enum.UserInputState.End or input.UserInputState == Enum.UserInputState.Cancel then
-				ClearHeldInput()
-				Play(reset)
-			end
-		end)
+		if not alreadyReleased then
+			heldInputConnection = input:GetPropertyChangedSignal("UserInputState"):Connect(function(): ()
+				local currentState = input.UserInputState
+				if fixedHitArea and currentState == Enum.UserInputState.Cancel then
+					RestoreScale()
+				elseif currentState == Enum.UserInputState.End or currentState == Enum.UserInputState.Cancel then
+					ClearHeldInput()
+					if fixedHitArea and press.PlaybackState == Enum.PlaybackState.Playing then
+						releaseAfterPress = true
+					else
+						Play(reset)
+					end
+				end
+			end)
+		end
+		releaseAfterPress = alreadyReleased
+		if fixedHitArea then
+			CancelTween()
+			uiScale.Scale = normalScale
+		end
 		Play(press)
 	end
 
@@ -207,18 +243,49 @@ local function ApplyButtonEffects(button: GuiButton): ()
 		buttonEffects[button] = nil
 		RestoreScale()
 		buttonScope:Destroy()
+		hover:Destroy()
+		reset:Destroy()
+		press:Destroy()
+	end
+
+	if fixedHitArea then
+		buttonScope:Connect(press.Completed:Connect(function(state: Enum.PlaybackState): ()
+			if state == Enum.PlaybackState.Completed and playing == press
+				and press.PlaybackState == Enum.PlaybackState.Completed and releaseAfterPress then
+				releaseAfterPress = false
+				Play(reset)
+			end
+		end))
+		local ancestor = button.Parent
+		while ancestor do
+			local container = ancestor
+			if container:IsA("GuiObject") then
+				buttonScope:Connect(container:GetPropertyChangedSignal("Visible"):Connect(function(): ()
+					if not container.Visible then RestoreScale() end
+				end))
+			elseif container:IsA("ScreenGui") then
+				buttonScope:Connect(container:GetPropertyChangedSignal("Enabled"):Connect(function(): ()
+					if not container.Enabled then RestoreScale() end
+				end))
+				break
+			end
+			ancestor = container.Parent
+		end
+		buttonScope:Connect(button:GetPropertyChangedSignal("Active"):Connect(function(): ()
+			if not button.Active then RestoreScale() end
+		end))
 	end
 
 	buttonEffects[button] = { beginPress = BeginPress, cleanup = Cleanup }
 	buttonScope:Connect(button.Destroying:Connect(Cleanup))
 	buttonScope:Connect(button.MouseEnter:Connect(function(): ()
-		if button.Active and button.Interactable and not heldInputConnection
+		if button.Active and button.Interactable and not heldInputConnection and not releaseAfterPress
 			and userInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
 			Play(hover)
 		end
 	end))
 	buttonScope:Connect(button.MouseLeave:Connect(function(): ()
-		if not heldInputConnection and userInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
+		if not heldInputConnection and not releaseAfterPress and userInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
 			Play(reset)
 		end
 	end))
@@ -233,7 +300,7 @@ local function ApplyButtonEffects(button: GuiButton): ()
 		end
 	end))
 	buttonScope:Connect(userInputService.WindowFocusReleased:Connect(function(): ()
-		if heldInputConnection then
+		if fixedHitArea or heldInputConnection then
 			RestoreScale()
 		end
 	end))

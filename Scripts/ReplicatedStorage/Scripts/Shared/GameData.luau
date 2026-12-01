@@ -3,10 +3,13 @@
 local Config = require(script.Parent.GameConfig)
 local rawWeapons = require(script.Parent.GameConfig.WeaponData) :: { { [string]: unknown } }
 local rawCarryTools = require(script.Parent.GameConfig.CarryToolData) :: { { [string]: unknown } }
+local rawBruteWeapons = require(script.Parent.GameConfig.BruteWeaponData) :: { { [string]: unknown } }
+local rawBruteCarryTools = require(script.Parent.GameConfig.BruteCarryToolData) :: { { [string]: unknown } }
 local rawAbilities = require(script.Parent.GameConfig.PersonalAbilityData) :: { { [string]: unknown } }
 local rawFacilities = require(script.Parent.GameConfig.AutomationFacilityData) :: { { [string]: unknown } }
 
 export type UpgradeCategory = "moveSpeed" | "runeBatch" | "sellBonus" | "weapon" | "carryTool"
+export type BruteUpgradeCategory = "weapon" | "carryTool"
 
 export type WeaponConfig = {
 	id: number,
@@ -106,6 +109,11 @@ local personalUpgradeOrder: { UpgradeCategory } = table.freeze({
 	"carryTool",
 } :: { UpgradeCategory })
 
+local bruteUpgradeOrder: { BruteUpgradeCategory } = table.freeze({
+	"weapon",
+	"carryTool",
+} :: { BruteUpgradeCategory })
+
 local function AsNumber(row: { [string]: unknown }, key: string, context: string): number
 	local value = row[key]
 	assert(typeof(value) == "number" and value == value, context .. "." .. key .. " must be a number")
@@ -185,94 +193,101 @@ local function ReadGunPresentation(modelName: string): (string, string, string, 
 	return idleAnim, shootAnim, equipSound, table.freeze(shootSounds)
 end
 
+local function BuildWeaponTable(rawTable: { { [string]: unknown } }, label: string): ({ WeaponConfig }, { [number]: WeaponConfig }, { [string]: number })
+	local byLevel: { WeaponConfig } = {}
+	local byId: { [number]: WeaponConfig } = {}
+	local levelByModel: { [string]: number } = {}
+	for index, row in rawTable do
+		local context = label .. "[" .. tostring(index) .. "]"
+		local id = AsPositiveInt(row, "id", context)
+		local modelName = AsString(row, "model", context)
+		local weaponType = AsString(row, "weaponType", context)
+		local fireInterval = AsNumber(row, "fireInterval", context)
+		local range = AsNumber(row, "range", context)
+		local bulletModel = AsString(row, "bulletModel", context)
+		local pelletHalfCount = AsNonNegativeInt(row, "pelletHalfCount", context)
+		assert(weaponType ~= "", context .. ".weaponType must not be empty")
+		assert(fireInterval > 0, context .. ".fireInterval must be > 0")
+		assert(range > 0, context .. ".range must be > 0")
+		assert(bulletModel ~= "", context .. ".bulletModel must not be empty")
+		local idleAnim, shootAnim, equipSound, shootSounds = ReadGunPresentation(modelName)
+		local item: WeaponConfig = {
+			id = id,
+			level = AsPositiveInt(row, "level", context),
+			name_t = AsString(row, "name_t", context),
+			model = modelName,
+			weaponType = weaponType,
+			cost = AsNumber(row, "cost", context),
+			damage = AsNumber(row, "damage", context),
+			fireInterval = fireInterval,
+			range = range,
+			bulletModel = bulletModel,
+			knockback = AsNumber(row, "knockback", context),
+			pelletHalfCount = pelletHalfCount,
+			spreadAngle = AsNumber(row, "spreadAngle", context),
+			extraDamageRatio = AsNumber(row, "extraDamageRatio", context),
+			explosionRadius = AsNumber(row, "explosionRadius", context),
+			idleAnim = idleAnim,
+			shootAnim = shootAnim,
+			equipSound = equipSound,
+			shootSounds = shootSounds,
+			icon = AsAssetId(row, "icon", context),
+		}
+		assert(byId[item.id] == nil, context .. ".id duplicate")
+		assert(item.model ~= "" and levelByModel[item.model] == nil, context .. ".model duplicate or empty")
+		local frozen = table.freeze(item)
+		byId[item.id] = frozen
+		levelByModel[item.model] = item.level
+		table.insert(byLevel, frozen)
+	end
+	table.sort(byLevel, function(a: WeaponConfig, b: WeaponConfig): boolean
+		return a.level < b.level
+	end)
+	assert(#byLevel >= 1, label .. " must not be empty")
+	for i, item in byLevel do
+		assert(item.level == i, label .. " levels must be contiguous from 1")
+	end
+	return table.freeze(byLevel), table.freeze(byId), table.freeze(levelByModel)
+end
+
+local function BuildCarryToolTable(rawTable: { { [string]: unknown } }, label: string): ({ CarryToolConfig }, { [number]: CarryToolConfig })
+	local byLevel: { CarryToolConfig } = {}
+	local byId: { [number]: CarryToolConfig } = {}
+	for index, row in rawTable do
+		local context = label .. "[" .. tostring(index) .. "]"
+		local id = AsPositiveInt(row, "id", context)
+		local item: CarryToolConfig = {
+			id = id,
+			level = AsPositiveInt(row, "level", context),
+			name_t = AsString(row, "name_t", context),
+			model = AsString(row, "model", context),
+			previewModel = AsString(row, "previewModel", context),
+			cost = AsNumber(row, "cost", context),
+			capacity = AsNumber(row, "capacity", context),
+			icon = AsAssetId(row, "icon", context),
+		}
+		assert(byId[item.id] == nil, context .. ".id duplicate")
+		local frozen = table.freeze(item)
+		byId[item.id] = frozen
+		table.insert(byLevel, frozen)
+	end
+	table.sort(byLevel, function(a: CarryToolConfig, b: CarryToolConfig): boolean
+		return a.level < b.level
+	end)
+	assert(#byLevel >= 1, label .. " must not be empty")
+	for i, item in byLevel do
+		assert(item.level == i, label .. " levels must be contiguous from 1")
+	end
+	return table.freeze(byLevel), table.freeze(byId)
+end
+
 -- 武器表索引
-local weaponsByLevel: { WeaponConfig } = {}
-local weaponsById: { [number]: WeaponConfig } = {}
-local weaponLevelByModel: { [string]: number } = {}
-for index, row in rawWeapons do
-	local context = "WeaponData[" .. tostring(index) .. "]"
-	local id = AsPositiveInt(row, "id", context)
-	local modelName = AsString(row, "model", context)
-	local weaponType = AsString(row, "weaponType", context)
-	local fireInterval = AsNumber(row, "fireInterval", context)
-	local range = AsNumber(row, "range", context)
-	local bulletModel = AsString(row, "bulletModel", context)
-	local pelletHalfCount = AsNonNegativeInt(row, "pelletHalfCount", context)
-	assert(weaponType ~= "", context .. ".weaponType must not be empty")
-	assert(fireInterval > 0, context .. ".fireInterval must be > 0")
-	assert(range > 0, context .. ".range must be > 0")
-	assert(bulletModel ~= "", context .. ".bulletModel must not be empty")
-	local idleAnim, shootAnim, equipSound, shootSounds = ReadGunPresentation(modelName)
-	local item: WeaponConfig = {
-		id = id,
-		level = AsPositiveInt(row, "level", context),
-		name_t = AsString(row, "name_t", context),
-		model = modelName,
-		weaponType = weaponType,
-		cost = AsNumber(row, "cost", context),
-		damage = AsNumber(row, "damage", context),
-		fireInterval = fireInterval,
-		range = range,
-		bulletModel = bulletModel,
-		knockback = AsNumber(row, "knockback", context),
-		pelletHalfCount = pelletHalfCount,
-		spreadAngle = AsNumber(row, "spreadAngle", context),
-		extraDamageRatio = AsNumber(row, "extraDamageRatio", context),
-		explosionRadius = AsNumber(row, "explosionRadius", context),
-		idleAnim = idleAnim,
-		shootAnim = shootAnim,
-		equipSound = equipSound,
-		shootSounds = shootSounds,
-		icon = AsAssetId(row, "icon", context),
-	}
-	assert(weaponsById[item.id] == nil, context .. ".id duplicate")
-	assert(item.model ~= "" and weaponLevelByModel[item.model] == nil, context .. ".model duplicate or empty")
-	local frozen = table.freeze(item)
-	weaponsById[item.id] = frozen
-	weaponLevelByModel[item.model] = item.level
-	table.insert(weaponsByLevel, frozen)
-end
-table.sort(weaponsByLevel, function(a: WeaponConfig, b: WeaponConfig): boolean
-	return a.level < b.level
-end)
-assert(#weaponsByLevel >= 1, "WeaponData must not be empty")
-for i, item in weaponsByLevel do
-	assert(item.level == i, "WeaponData levels must be contiguous from 1")
-end
-table.freeze(weaponsByLevel)
-table.freeze(weaponsById)
-table.freeze(weaponLevelByModel)
+local weaponsByLevel, weaponsById, weaponLevelByModel = BuildWeaponTable(rawWeapons, "WeaponData")
+local bruteWeaponsByLevel, bruteWeaponsById = BuildWeaponTable(rawBruteWeapons, "BruteWeaponData")
 
 -- 背包表索引
-local carryToolsByLevel: { CarryToolConfig } = {}
-local carryToolsById: { [number]: CarryToolConfig } = {}
-for index, row in rawCarryTools do
-	local context = "CarryToolData[" .. tostring(index) .. "]"
-	local id = AsPositiveInt(row, "id", context)
-	local item: CarryToolConfig = {
-		id = id,
-		level = AsPositiveInt(row, "level", context),
-		name_t = AsString(row, "name_t", context),
-		model = AsString(row, "model", context),
-		previewModel = AsString(row, "previewModel", context),
-		cost = AsNumber(row, "cost", context),
-		capacity = AsNumber(row, "capacity", context),
-		icon = AsAssetId(row, "icon", context),
-	}
-	assert(carryToolsById[item.id] == nil, context .. ".id duplicate")
-	local frozen = table.freeze(item)
-	carryToolsById[item.id] = frozen
-	table.insert(carryToolsByLevel, frozen)
-end
-table.sort(carryToolsByLevel, function(a: CarryToolConfig, b: CarryToolConfig): boolean
-	return a.level < b.level
-end)
-assert(#carryToolsByLevel >= 1, "CarryToolData must not be empty")
-for i, item in carryToolsByLevel do
-	assert(item.level == i, "CarryToolData levels must be contiguous from 1")
-end
-table.freeze(carryToolsByLevel)
-table.freeze(carryToolsById)
+local carryToolsByLevel, carryToolsById = BuildCarryToolTable(rawCarryTools, "CarryToolData")
+local bruteCarryToolsByLevel, bruteCarryToolsById = BuildCarryToolTable(rawBruteCarryTools, "BruteCarryToolData")
 
 -- 个人能力升级表索引
 local moveTiers: { MoveTierConfig } = {}
@@ -393,6 +408,18 @@ do
 end
 table.freeze(costsByCategory)
 
+local bruteCostsByCategory: { [string]: { number } } = {}
+do
+	local weaponCosts: { number } = {}
+	for i, item in bruteWeaponsByLevel do weaponCosts[i] = item.cost end
+	bruteCostsByCategory.weapon = table.freeze(weaponCosts)
+
+	local carryCosts: { number } = {}
+	for i, item in bruteCarryToolsByLevel do carryCosts[i] = item.cost end
+	bruteCostsByCategory.carryTool = table.freeze(carryCosts)
+end
+table.freeze(bruteCostsByCategory)
+
 -- 自动化设施表索引
 local facilitiesList: { AutomationFacilityConfig } = {}
 local facilitiesById: { [number]: AutomationFacilityConfig } = {}
@@ -475,6 +502,47 @@ end
 
 function GameData.GetAllCarryTools(): { CarryToolConfig }
 	return carryToolsByLevel
+end
+
+function GameData.GetBruteUpgradeOrder(): { BruteUpgradeCategory }
+	return bruteUpgradeOrder
+end
+
+function GameData.GetBruteUpgradeCost(category: string, level: number): number?
+	local costs = bruteCostsByCategory[category]
+	if not costs or level < 1 or level % 1 ~= 0 then
+		return nil
+	end
+	return costs[level]
+end
+
+function GameData.GetBruteMaxUpgradeLevel(category: string): number
+	local costs = bruteCostsByCategory[category]
+	return if costs then #costs else 0
+end
+
+function GameData.GetBruteWeaponByLevel(level: number): WeaponConfig
+	return bruteWeaponsByLevel[level] or bruteWeaponsByLevel[1]
+end
+
+function GameData.GetBruteWeaponById(id: number): WeaponConfig?
+	return bruteWeaponsById[id]
+end
+
+function GameData.GetAllBruteWeapons(): { WeaponConfig }
+	return bruteWeaponsByLevel
+end
+
+function GameData.GetBruteCarryToolByLevel(level: number): CarryToolConfig
+	return bruteCarryToolsByLevel[level] or bruteCarryToolsByLevel[1]
+end
+
+function GameData.GetBruteCarryToolById(id: number): CarryToolConfig?
+	return bruteCarryToolsById[id]
+end
+
+function GameData.GetAllBruteCarryTools(): { CarryToolConfig }
+	return bruteCarryToolsByLevel
 end
 
 function GameData.GetPersonalAbilityById(id: number): PersonalAbilityConfig?

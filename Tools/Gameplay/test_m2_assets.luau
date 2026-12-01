@@ -40,19 +40,81 @@ check(items:FindFirstChild("Potion") ~= nil, "Potion preserved under Items in Ga
 check(models:FindFirstChild("Club") == nil, "Retired Club removed from GameModels.rbxm")
 check(models:FindFirstChild("UnlockPad") == nil, "Edit-only UnlockPad removed from GameModels.rbxm")
 check(models:FindFirstChild("NeonContractDistrict") == nil, "Static NeonContractDistrict removed from GameModels.rbxm")
-local bruteGlow = {}
+local function readUri(inst, legacyProp, contentProp)
+	local contentOk, contentVal = pcall(function()
+		return inst[contentProp]
+	end)
+	if contentOk and contentVal ~= nil then
+		local uri = if type(contentVal) == "string" then contentVal else (contentVal.Uri or tostring(contentVal))
+		if uri ~= "" then
+			return uri
+		end
+	end
+	local legacyOk, legacyVal = pcall(function()
+		return inst[legacyProp]
+	end)
+	return if legacyOk and type(legacyVal) == "string" then legacyVal else ""
+end
+
+local bruteAppearances = {}
 for _, bruteName in { "HellBrute_1", "HellBrute_2" } do
 	local brute = characters:FindFirstChild(bruteName)
 	check(brute ~= nil and brute:IsA("Model"), bruteName .. " template exists under Characters in GameModels.rbxm")
-	check(brute:FindFirstChild("HumanoidRootPart") ~= nil, bruteName .. " has HumanoidRootPart")
-	check(brute:FindFirstChildOfClass("Humanoid") ~= nil, bruteName .. " has Humanoid")
-	check(brute:GetAttribute("Paintable") == nil and brute:GetAttribute("SurfaceVersion") == nil, bruteName .. " is not a paintable white body")
-	for _, partName in { "HornLeft", "HornRight", "PauldronLeft", "PauldronRight", "ChestSigil", "BruteClubProp" } do
-		check(brute:FindFirstChild(partName) ~= nil, bruteName .. " has baked part: " .. partName)
+	local hrp = brute:FindFirstChild("HumanoidRootPart")
+	local hum = brute:FindFirstChildOfClass("Humanoid")
+	check(hrp ~= nil and brute.PrimaryPart == hrp, bruteName .. " uses HumanoidRootPart as PrimaryPart")
+	check(hum ~= nil and hum.RigType == R.Enum.HumanoidRigType.R6, bruteName .. " uses an R6 Humanoid")
+	check(hum ~= nil and hum:FindFirstChildOfClass("Animator") ~= nil, bruteName .. " has an Animator")
+	local rootJoint = if hrp then hrp:FindFirstChild("RootJoint") else nil
+	check(rootJoint ~= nil and rootJoint:IsA("Motor6D"), bruteName .. " has RootJoint Motor6D")
+	local torso = brute:FindFirstChild("Torso")
+	check(torso ~= nil, bruteName .. " has R6 Torso")
+	for _, jointName in { "Neck", "Right Shoulder", "Left Shoulder", "Right Hip", "Left Hip" } do
+		local joint = if torso then torso:FindFirstChild(jointName) else nil
+		check(joint ~= nil and joint:IsA("Motor6D"), bruteName .. " Torso has Motor6D: " .. jointName)
 	end
-	bruteGlow[bruteName] = brute.HornLeft.Color
+	local rightArm = brute:FindFirstChild("Right Arm")
+	check(rightArm ~= nil and rightArm:FindFirstChild("RightGripAttachment") ~= nil, bruteName .. " has Right Arm with RightGripAttachment")
+	check(brute:GetAttribute("Paintable") == nil and brute:GetAttribute("SurfaceVersion") == nil, bruteName .. " is not a paintable white body")
+	for _, desc in brute:GetDescendants() do
+		check(desc:GetAttribute("Paintable") == nil and desc:GetAttribute("SurfaceVersion") == nil, bruteName .. " descendant has no paint attribute: " .. desc.Name)
+		check(not desc:IsA("LuaSourceContainer"), bruteName .. " contains no scripts: " .. desc.Name)
+	end
+	local shirt = brute:FindFirstChildOfClass("Shirt")
+	local pants = brute:FindFirstChildOfClass("Pants")
+	local bodyColors = brute:FindFirstChildOfClass("BodyColors")
+	local shirtUri = if shirt then readUri(shirt, "ShirtTemplate", "ShirtTemplateContent") else ""
+	local pantsUri = if pants then readUri(pants, "PantsTemplate", "PantsTemplateContent") else ""
+	check(shirtUri == "http://www.roblox.com/asset/?id=14103162", bruteName .. " uses 32037358 shirt")
+	check(pantsUri == "http://www.roblox.com/asset/?id=14103237", bruteName .. " uses 32037358 pants")
+	check(bodyColors ~= nil, bruteName .. " has BodyColors")
+	local head = brute:FindFirstChild("Head")
+	check(head ~= nil, bruteName .. " has Head")
+	check(head:FindFirstChildOfClass("SpecialMesh") ~= nil, bruteName .. " Head has SpecialMesh")
+	local decalsByFace = {}
+	for _, child in head:GetChildren() do
+		if child:IsA("Decal") then
+			decalsByFace[child.Face.Name] = readUri(child, "Texture", "TextureContent")
+		end
+	end
+	check(decalsByFace.Front == "rbxassetid://12132774", bruteName .. " head front uses 32037358 face decal")
+	for _, faceName in { "Back", "Top", "Left", "Right" } do
+		check(decalsByFace[faceName] == "rbxassetid://26497333", bruteName .. " head side/top uses 32037358 decal: " .. faceName)
+	end
+	bruteAppearances[bruteName] = {
+		shirt = shirtUri,
+		pants = pantsUri,
+		head = bodyColors.HeadColor3,
+		torso = bodyColors.TorsoColor3,
+	}
 end
-check(bruteGlow.HellBrute_1 ~= bruteGlow.HellBrute_2, "HellBrute variants keep distinct baked colors")
+check(
+	bruteAppearances.HellBrute_1.shirt == bruteAppearances.HellBrute_2.shirt
+		and bruteAppearances.HellBrute_1.pants == bruteAppearances.HellBrute_2.pants
+		and bruteAppearances.HellBrute_1.head == bruteAppearances.HellBrute_2.head
+		and bruteAppearances.HellBrute_1.torso == bruteAppearances.HellBrute_2.torso,
+	"HellBrute variants keep unified 32037358 appearance"
+)
 local clerk = characters:FindFirstChild("AutoClerk")
 check(clerk ~= nil and clerk:IsA("Model"), "AutoClerk template exists under Characters in GameModels.rbxm")
 check(clerk:FindFirstChild("HumanoidRootPart") ~= nil, "AutoClerk has HumanoidRootPart")

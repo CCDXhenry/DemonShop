@@ -102,16 +102,26 @@ view:Swing(1, 5)
 view.carriers[1] = true
 view:Apply(5)
 Check(view.attack and view.attack.track.IsPlaying, "starting carry keeps the current swing")
-Check(view.attack.track.Priority == Roblox.Enum.AnimationPriority.Action2, "swing overrides carry pose when both tracks are playing")
-Check(view.carry and view.carry.track and view.carry.track.IsPlaying, "carrying loads and plays carry animation")
+Check(view.carry == nil, "carrying with weapon equipped does not play bare-hand carry animation")
+character.tool.Parent = nil
+character:SetAttribute("Upgrade_carryTool", 2)
+character.carryRig = {}
+view:Apply(5.2)
+Check(view.carry == nil, "carrying with Lv.2+ rig does not play bare-hand carry animation")
+character:SetAttribute("Upgrade_carryTool", 1)
+character.carryRig = nil
+view:Apply(5.5)
+Check(view.carry and view.carry.track and view.carry.track.IsPlaying, "bare-hand carrying without weapon loads and plays carry animation")
 Check(view.carry.track.Priority == Roblox.Enum.AnimationPriority.Action and view.carry.track.Looped, "carry track is looping action")
+character.tool.Parent = character
 plays = Boundary.plays
 view:Swing(1, 6)
-Check(Boundary.plays == plays + 1 and view.attack.track.Priority == Roblox.Enum.AnimationPriority.Action2, "can swing while carrying")
-view.carriers[1] = nil
 view:Apply(6)
-Check(view.carry == nil, "releasing carry stops and clears carry track")
-Check(view.attack.track.Priority == Roblox.Enum.AnimationPriority.Action, "releasing carry restores normal swing priority")
+Check(Boundary.plays == plays + 1 and view.carry == nil, "equipping weapon and swinging stops bare-hand carry animation")
+Check(view.attack.track.Priority == Roblox.Enum.AnimationPriority.Action, "stopping carry restores normal swing priority")
+view.carriers[1] = nil
+view:Apply(6.5)
+Check(view.carry == nil, "releasing carry keeps carry track cleared")
 view:StopSwing()
 Boundary.failLoad = true
 local ok = pcall(function() view:Swing(1, 7) end)

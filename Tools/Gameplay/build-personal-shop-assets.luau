@@ -90,18 +90,26 @@ local function BuildTemplates(parent: Instance): ()
 		return obj
 	end
 
-	local function imageButton(root: Instance, name: string, x: number, y: number, w: number, h: number, key: string, layer: number): ImageButton
+	local function imageButton(root: Instance, name: string, x: number, y: number, w: number, h: number, key: string, layer: number): (ImageButton, Frame)
 		local obj = Instance.new("ImageButton")
 		place(obj, name, x + w / 2, y + h / 2, w, h, nil, layer)
 		obj.AnchorPoint = Vector2.new(0.5, 0.5)
-		obj.Image = asset(key)
-		obj.ScaleType = Enum.ScaleType.Stretch
 		obj.AutoButtonColor = false
 		obj:SetAttribute("HasClickSound", true)
 		obj:SetAttribute("HasInteractionEffect", true)
-		Instance.new("UIScale", obj)
+
+		local visual = frame(obj, "VisualFrame", 0, 0, w, h, nil, layer)
+		visual.AnchorPoint = Vector2.new(0.5, 0.5)
+		visual.Position = UDim2.fromScale(0.5, 0.5)
+		visual.Size = UDim2.fromScale(1, 1)
+		visual.Interactable = false
+		Instance.new("UIScale", visual)
+		local art = image(visual, "ButtonImage", 0, 0, w, h, key, layer)
+		art.Size = UDim2.fromScale(1, 1)
+		art.Interactable = false
+
 		obj.Parent = root
-		return obj
+		return obj, visual
 	end
 
 	local function AddShadow(main: TextLabel, parent: Instance): ()
@@ -136,8 +144,8 @@ local function BuildTemplates(parent: Instance): ()
 	local close = imageButton(panel, "CloseButton", 1261, -14, 94, 94, "btn_close", 8)
 	SetHitMask(close, "btn_close")
 
-	local abilities = imageButton(panel, "AbilitiesButton", 351, 90, 336, 98, "btn_green_1_336", 7)
-	local tools = imageButton(panel, "ToolsButton", 701, 90, 336, 98, "btn_graypurple_1_336", 7)
+	local _, abilities = imageButton(panel, "AbilitiesButton", 351, 90, 336, 98, "btn_green_1_336", 7)
+	local _, tools = imageButton(panel, "ToolsButton", 701, 90, 336, 98, "btn_graypurple_1_336", 7)
 	label(abilities, "TitleText", 7, 0, 322, 98, 56, "ABILITY UPGRADES", nil, 8)
 	label(tools, "TitleText", 7, 0, 322, 98, 56, "TOOL EVOLUTION", nil, 8)
 	for _, tab in { abilities, tools } do
@@ -176,11 +184,11 @@ local function BuildTemplates(parent: Instance): ()
 
 		local buyWidth = if isTool then 310 else 330
 		local lockedArt = "btn_graypurple_2_" .. buyWidth
-		local buy = imageButton(tile, "BuyButton", (width - buyWidth) / 2, 390, buyWidth, 80, lockedArt, 7)
+		local buy, buyVisual = imageButton(tile, "BuyButton", (width - buyWidth) / 2, 390, buyWidth, 80, lockedArt, 7)
 		buy:SetAttribute("AvailableImage", asset("btn_bule_2_" .. buyWidth))
 		buy:SetAttribute("LockedImage", asset(lockedArt))
 		buy:SetAttribute("MaxImage", asset(lockedArt))
-		local content = frame(buy, "ContentFrame", 0, 0, buyWidth, 80, nil, 8)
+		local content = frame(buyVisual, "ContentFrame", 0, 0, buyWidth, 80, nil, 8)
 		local layout = Instance.new("UIListLayout")
 		layout.FillDirection = Enum.FillDirection.Horizontal
 		layout.HorizontalAlignment = Enum.HorizontalAlignment.Center

@@ -160,7 +160,71 @@ assertScale(scale,0.75,'window blur releases held buttons')
 button:Destroy()
 check(button.Activated:Count()==0 and pending:GetPropertyChangedSignal('UserInputState'):Count()==0,'button destruction releases input and activation listeners')
 
-for _, buttonName in {'AttackButton','SprintButton'} do
+local fixed=U.Node('OrdinaryButton','ImageButton')
+fixed:SetAttribute('HasInteractionEffect',true)
+local visual=U.Node('VisualFrame','Frame');visual.Parent=fixed
+local fixedScale=U.Node('UIScale','UIScale');fixedScale.Scale=0.9;fixedScale.Parent=visual
+U.manualTweens[fixedScale]=true
+local fixedContainer=U.Node('Buttons','Frame');fixedContainer.Parent=U.gui
+fixed.Parent=fixedContainer
+local taps=0
+fixed.Activated:Connect(function() taps+=1 end)
+local firstTap=newInput(R.Enum.UserInputType.Touch)
+fixed.InputBegan:Fire(firstTap)
+local firstPress=expectScaleTween(fixedScale,0.72,0.07,'ordinary button animates only its visual layer')
+finishInput(firstTap,R.Enum.UserInputState.End)
+check(U.manualTweens[fixedScale]==firstPress and firstPress.PlaybackState==R.Enum.PlaybackState.Playing,
+ 'a fast release lets the shrink finish')
+fixed.Activated:Fire(firstTap)
+check(taps==1 and U.sounds==2,'native activation occurs once before the animation completes')
+firstPress:Finish()
+local firstReturn=expectScaleTween(fixedScale,0.9,0.10,'finished quick tap returns to the authored scale')
+local secondTap=newInput(R.Enum.UserInputType.Touch)
+fixed.InputBegan:Fire(secondTap)
+local secondPress=expectScaleTween(fixedScale,0.72,0.07,'rapid tap immediately takes over from the return')
+check(secondPress.StartScale==0.9 and firstReturn.PlaybackState==R.Enum.PlaybackState.Cancelled,
+ 'rapid tap restarts from full visual scale')
+finishInput(secondTap,R.Enum.UserInputState.End)
+firstPress.Completed:Fire(R.Enum.PlaybackState.Completed)
+check(U.manualTweens[fixedScale]==secondPress and secondPress.PlaybackState==R.Enum.PlaybackState.Playing,
+ 'late completion cannot preempt the current press')
+secondPress:Finish()
+expectScaleTween(fixedScale,0.9,0.10,'second press also completes its feedback'):Finish()
+check(taps==1,'release without native activation does not invoke the action')
+local deferredTap=newInput(R.Enum.UserInputType.MouseButton1)
+deferredTap.UserInputState=R.Enum.UserInputState.End
+fixed.InputBegan:Fire(deferredTap)
+expectScaleTween(fixedScale,0.72,0.07,'input already released when deferred press callback runs still shrinks'):Finish()
+expectScaleTween(fixedScale,0.9,0.10,'deferred quick tap also returns'):Finish()
+local cancelledTap=newInput(R.Enum.UserInputType.Touch)
+fixed.InputBegan:Fire(cancelledTap)
+finishInput(cancelledTap,R.Enum.UserInputState.Cancel)
+assertScale(fixedScale,0.9,'cancel resets the ordinary visual')
+local selectedTap=newInput(R.Enum.UserInputType.Gamepad1,R.Enum.KeyCode.ButtonA)
+U.GuiService.SelectedObject=fixed
+U.UserInputService.InputBegan:Fire(selectedTap)
+expectScaleTween(fixedScale,0.72,0.07,'selected ordinary button shrinks on gamepad confirmation')
+fixed.Interactable=false
+fixed:GetPropertyChangedSignal('Interactable'):Fire()
+assertScale(fixedScale,0.9,'disabling clears ordinary press')
+check(selectedTap:GetPropertyChangedSignal('UserInputState'):Count()==0,'disabling disconnects held input')
+U.GuiService.SelectedObject=nil
+local lockedTap=newInput(R.Enum.UserInputType.Touch)
+local lastTween=U.manualTweens[fixedScale]
+fixed.InputBegan:Fire(lockedTap)
+check(U.manualTweens[fixedScale]==lastTween and lockedTap:GetPropertyChangedSignal('UserInputState'):Count()==0,
+ 'a locked ordinary button never starts press feedback')
+fixed.Interactable=true
+local hiddenTap=newInput(R.Enum.UserInputType.Touch)
+fixed.InputBegan:Fire(hiddenTap)
+fixedContainer.Visible=false
+fixedContainer:GetPropertyChangedSignal('Visible'):Fire()
+assertScale(fixedScale,0.9,'hiding an ancestor clears its pressed button')
+check(hiddenTap:GetPropertyChangedSignal('UserInputState'):Count()==0,'hiding an ancestor disconnects held input')
+fixed:Destroy()
+check(fixed.InputBegan:Count()==0,'destroying releases ordinary button listeners')
+
+for _, buttonName in {'AttackButton','JumpButton','StickButton'} do
  local heldButton,heldScale=newEffectButton(buttonName,1,0.86)
  heldButton:SetAttribute('HasClickSound',false)
  local input=newInput(R.Enum.UserInputType.Touch)
@@ -169,7 +233,7 @@ for _, buttonName in {'AttackButton','SprintButton'} do
  finishInput(input,R.Enum.UserInputState.End)
  heldButton.Activated:Fire(input)
  expectScaleTween(heldScale,1,0.10,buttonName..' restores on release'):Finish()
- check(U.sounds==1,buttonName..' keeps the click sound disabled')
+ check(U.sounds==2,buttonName..' keeps the click sound disabled')
  heldButton:Destroy()
 end
 U.UserInputService.PreferredInput=R.Enum.PreferredInput.KeyboardAndMouse

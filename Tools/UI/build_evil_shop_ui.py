@@ -48,7 +48,14 @@ def main():
             parser.error("The manifest must contain 36 uploaded image URIs")
         manifest = json.dumps(assets, separators=(",", ":"))
         mask_json = HIT_MASKS.read_text(encoding="utf-8").strip()
-        command += f"return build([=[{manifest}]=], {extra_args}, [=[{mask_json}]=])\n"
+        migration = (ROOT / "Tools/Gameplay/migrate-button-visuals.luau").read_text(encoding="utf-8")
+        command += (
+            "local migrate = (function()\n"
+            f"{migration.rstrip()}\nend)()\n"
+            f"local result = build([=[{manifest}]=], {extra_args}, [=[{mask_json}]=])\n"
+            'migrate(game:GetService("ReplicatedStorage"):WaitForChild("UI"))\n'
+            "return result\n"
+        )
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stdout.write(command)
 

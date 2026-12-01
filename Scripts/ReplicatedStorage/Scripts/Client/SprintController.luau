@@ -20,7 +20,9 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 	local fill = track:FindFirstChild("FillFrame") :: Frame
 	local idleColor = button:GetAttribute("IdleColor") :: Color3
 	local activeColor = button:GetAttribute("ActiveColor") :: Color3
-	local icon = button:FindFirstChild("IconImage")
+	local visual = button:FindFirstChild("VisualFrame") or button
+	local art = visual:FindFirstChild("ButtonImage")
+	local icon = visual:FindFirstChild("IconImage")
 	local characterScope = Lifecycle.new()
 	local requested = false
 	local humanoid: Humanoid? = nil
@@ -48,6 +50,8 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 		local buttonColor = if active then activeColor else idleColor
 		if icon and icon:IsA("ImageLabel") then
 			icon.ImageColor3 = buttonColor
+		elseif art and art:IsA("ImageLabel") then
+			art.ImageColor3 = buttonColor
 		else
 			button.ImageColor3 = buttonColor
 		end

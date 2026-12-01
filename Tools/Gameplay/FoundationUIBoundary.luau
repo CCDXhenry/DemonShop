@@ -180,6 +180,7 @@ local selectedImg=U.Node('SelectedImage','ImageLabel');selectedImg.Visible=false
 
 U.gui:Clone().Parent=U.templates
 local target=U.Node('TargetGui','BillboardGui');target.Parent=U.templates
+target.MaxDistance=45
 local targetFill=U.Node('FillImage','ImageLabel');targetFill.Parent=target
 local guide=U.Node('ScreenLayoutGuideFrame','Frame');guide.Parent=U.templates
 local preferredInputSignal=B.Signal()

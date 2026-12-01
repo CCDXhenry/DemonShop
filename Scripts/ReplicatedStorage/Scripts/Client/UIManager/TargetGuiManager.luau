@@ -52,6 +52,7 @@ function Manager.RemoveHit(self: Manager, id: string): ()
 end
 local function CreateHitBar(version: number, expiresAt: number): HitBar
 	local gui = (ReplicatedStorage.UI:WaitForChild("TargetGui") :: BillboardGui):Clone()
+	gui.MaxDistance = 0 -- 受击血条在显示期间不受相机距离裁剪
 	gui.ResetOnSpawn = false
 	return { gui = gui, fill = gui:FindFirstChild("FillImage", true) :: ImageLabel, version = version, expiresAt = expiresAt, bound = false }
 end

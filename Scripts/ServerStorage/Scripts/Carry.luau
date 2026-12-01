@@ -13,6 +13,7 @@ local CageGeometry = require(ReplicatedStorage.Scripts.Shared.CageGeometry)
 local Ground = require(script.Parent.GroundAuthority)
 local PersonalRules = require(ReplicatedStorage.Scripts.Shared.PersonalUpgradeRules)
 local BodyPlacementMarkers = require(ReplicatedStorage.Scripts.Shared.BodyPlacementMarkers)
+local CarryLayoutRules = require(ReplicatedStorage.Scripts.Shared.CarryLayoutRules)
 local Carry = {}
 local random = Random.new()
 local nextCarryOrder = 0
@@ -20,46 +21,78 @@ local Stack = Config.CarryStack
 local Altar = Config.AltarToss
 local ReferenceTorsoSize = Vector3.new(2, 1.6, 1)
 
-local function StackOffset(scale: Vector3, layer: number): CFrame
-	if layer == 0 then
-		return CFrame.new(Config.ShoulderOffset * scale) * Config.ShoulderRotation
+local function SupportScale(support: BasePart, carryLevel: number): Vector3
+	if carryLevel >= 2 and support.Parent and support.Parent.Name == "CarryBackRig" then
+		return Vector3.one
 	end
-	local height = Stack.SecondGap
-	if layer >= 2 then
-		height += Stack.ThirdGap + Stack.NextGap * (1 - Stack.GapDecay ^ (layer - 2)) / (1 - Stack.GapDecay)
+	return support.Size / ReferenceTorsoSize
+end
+
+local function ResolveCarrySupport(character: Model, carryLevel: number): (BasePart?, Vector3, number)
+	if carryLevel >= 2 then
+		local rig = character:FindFirstChild("CarryBackRig")
+		if rig and rig:IsA("Model") and rig.PrimaryPart then
+			return rig.PrimaryPart, Vector3.one, carryLevel
+		end
 	end
-	local side = if layer % 2 == 1 then 1 else -1
-	local stagger = Vector3.new(side * Stack.SideOffset, height, math.min(Stack.BackStep * layer, Stack.BackLimit))
-	return CFrame.new((Config.ShoulderOffset + stagger) * scale)
-		* CFrame.Angles(0, side * Stack.Yaw, 0) * Config.ShoulderRotation
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local shoulder = character:FindFirstChild("UpperTorso")
+	local support = if shoulder and shoulder:IsA("BasePart")
+		then shoulder
+		elseif root and root:IsA("BasePart") then root
+		else nil
+	if not support then
+		return nil, Vector3.one, 1
+	end
+	return support, support.Size / ReferenceTorsoSize, 1
 end
 
 local function Smooth(t: number): number
 	return t * t * (3 - 2 * t)
 end
 
+local function CarryPoseForLevel(_carryLevel: number): "Loose" | "Rack" | "Seated"
+	return "Loose"
+end
+
+local function OrientationResponsivenessForLayer(carryLevel: number, layer: number): number
+	if carryLevel <= 1 then
+		return Config.CarryOrientationResponsiveness
+	end
+	return math.max(28, Config.CarryOrientationResponsiveness - math.min(math.max(0, layer), 12) * 1.8)
+end
+
+local function BuildCarryJitter(carryLevel: number, layer: number): CFrame
+	return CarryLayoutRules.JitterOffset(
+		carryLevel,
+		layer,
+		random:NextNumber(-1, 1),
+		random:NextNumber(-1, 1),
+		random:NextNumber(-1, 1),
+		random:NextNumber(-1, 1),
+		random:NextNumber(-1, 1),
+		random:NextNumber(-1, 1)
+	)
+end
+
 local function LiftPose(from: CFrame, support: CFrame, base: CFrame, scale: Vector3, t: number): CFrame
 	local fromPoint = from.Position
 	local destination = support * base
-	local right = support.RightVector
-	local sideStep = Vector3.new(right.X, 0, right.Z) * (Stack.OutsideClearance * scale.X)
-	local up = Vector3.yAxis * scale.Y
-	local arc = destination.Position + sideStep + up * Stack.ArcClearance
-	local raised = fromPoint + Vector3.yAxis * math.max(
-		Stack.LiftStartClearance * scale.Y, arc.Y - fromPoint.Y
-	)
-	local dip = destination.Position - up * Stack.SettleDepth
-	local point: Vector3
-	if t < Stack.RaiseFraction then
-		point = fromPoint:Lerp(raised, Smooth(t / Stack.RaiseFraction))
-	elseif t < Stack.LandFraction then
-		point = raised:Lerp(arc, Smooth((t - Stack.RaiseFraction) / (Stack.LandFraction - Stack.RaiseFraction)))
-	elseif t < Stack.DipFraction then
-		point = arc:Lerp(dip, Smooth((t - Stack.LandFraction) / (Stack.DipFraction - Stack.LandFraction)))
-	else
-		point = dip:Lerp(destination.Position, Smooth((t - Stack.DipFraction) / (1 - Stack.DipFraction)))
+	local flightFraction = 0.80
+	if t >= flightFraction then
+		local v = math.clamp((t - flightFraction) / (1 - flightFraction), 0, 1)
+		local pulse = math.sin(v * math.pi)
+		local dip = pulse * (1 - 0.35 * v) * (Stack.SettleDepth * scale.Y)
+		local nod = CFrame.Angles(pulse * math.rad(10), 0, 0)
+		return CFrame.new(destination.Position - Vector3.yAxis * dip) * destination.Rotation * nod
 	end
-	return CFrame.new(point) * from.Rotation:Lerp(destination.Rotation, Smooth(t))
+	local u = math.clamp(t / flightFraction, 0, 1)
+	local flat = fromPoint:Lerp(destination.Position, u)
+	local peakY = math.max(fromPoint.Y, destination.Position.Y) + 3.2 * scale.Y
+	local arcLift = math.max(0, peakY - 0.5 * (fromPoint.Y + destination.Position.Y))
+	local y = fromPoint.Y + (destination.Position.Y - fromPoint.Y) * u + 4 * u * (1 - u) * arcLift
+	local point = Vector3.new(flat.X, y, flat.Z)
+	return CFrame.new(point) * from.Rotation:Lerp(destination.Rotation, Smooth(u))
 end
 local function SetOwner(model: Model, owner: Player?): ()
 	model:SetAttribute("PhysicsOwnerUserId", if owner then owner.UserId else nil)
@@ -86,8 +119,9 @@ function Carry.Detach(item: Types.Item, restoreTool: boolean?): ()
 	end
 	if item.carryTarget then item.carryTarget:Destroy(); item.carryTarget = nil end
 	item.carryErrorSince=nil
-	item.carryLayer, item.carryTransition = nil, nil
+	item.carryLayer, item.carryLevel, item.carryTransition = nil, nil, nil
 	item.carryBaseOffset,item.carryVelocity,item.carryUpdated,item.carrySway,item.carryOrder=nil,nil,nil,nil,nil
+	item.carryJitter, item.carryImpactSway = nil, nil
 	local contacts = item.model:FindFirstChild("CarryContacts")
 	if contacts then contacts:Destroy() end
 	ClearRelease(item)
@@ -158,7 +192,166 @@ function Carry.ReleaseIntoChute(item: Types.Item, pose: CFrame, pile: { Model },
 	item.cageEnteredAt = workspace:GetServerTimeNow()
 	item.cageStableSince = nil
 end
-function Carry.Take(item: Types.Item, player: Player, bodyLayer: number?): boolean
+local function AttachBodyToSupport(
+	item: Types.Item,
+	support: BasePart,
+	scale: Vector3,
+	effectiveLevel: number,
+	layer: number,
+	owner: Player?,
+	now: number?
+): boolean
+	local torso = item.model:FindFirstChild("UpperTorso")
+	if not torso or not torso:IsA("BasePart") then
+		return false
+	end
+	BodyPlacementMarkers.RestoreModel(item.model)
+	local tNow = now or workspace:GetServerTimeNow()
+	local from = torso.CFrame
+	local jitter = BuildCarryJitter(effectiveLevel, layer)
+	item.carryJitter = jitter
+	item.carryImpactSway = nil
+	local offset = CarryLayoutRules.SlotOffset(effectiveLevel, layer, scale) * jitter
+	local resources = Instance.new("Folder")
+	resources.Name, resources.Parent = "CarryResources", item.model
+	item.carryResources = resources
+	local target = Instance.new("Attachment")
+	target.Name, target.CFrame, target.Parent = "WhiteBodyShoulder", support.CFrame:ToObjectSpace(from), support
+	item.carryTarget = target
+	item.carryBaseOffset, item.carryVelocity, item.carryUpdated, item.carrySway = offset, support.AssemblyLinearVelocity, tNow, Vector2.zero
+	item.carryLayer = layer
+	item.carryLevel = effectiveLevel
+	item.carryTransition = { kind = "Lift", from = from, started = tNow, ends = tNow + Config.Presentation.Carry.LiftSeconds }
+	Ragdoll.SetMode(item.model, "Carried", owner)
+	Ragdoll.SetCarryPose(item.model, CarryPoseForLevel(effectiveLevel))
+	local anchor = Instance.new("Attachment")
+	anchor.Name, anchor.Parent = "CarryAnchor", torso
+	local reference = Instance.new("ObjectValue")
+	reference.Name, reference.Value, reference.Parent = "Anchor", anchor, resources
+	local align = Instance.new("AlignPosition")
+	align.Attachment0, align.Attachment1 = anchor, target
+	align.ApplyAtCenterOfMass, align.ReactionForceEnabled, align.RigidityEnabled = true, false, false
+	align.MaxForce = math.max(torso.AssemblyMass, 1) * Config.CarryForcePerMass
+	align.MaxVelocity, align.Responsiveness = Config.CarryMaxVelocity, Config.CarryResponsiveness
+	align.Parent = resources
+	local orientation = Instance.new("AlignOrientation")
+	orientation.Attachment0, orientation.Attachment1 = anchor, target
+	orientation.ReactionTorqueEnabled, orientation.RigidityEnabled = false, false
+	orientation.MaxTorque = math.max(torso.AssemblyMass, 1) * Config.CarryTorquePerMass
+	orientation.MaxAngularVelocity, orientation.Responsiveness = Config.CarryMaxAngularVelocity, OrientationResponsivenessForLayer(effectiveLevel, layer)
+	orientation.Parent = resources
+	return true
+end
+
+local function RestackItemToSupport(
+	item: Types.Item,
+	support: BasePart,
+	scale: Vector3,
+	effectiveLevel: number,
+	layer: number,
+	now: number
+): ()
+	local target = item.carryTarget
+	local oldParent = target and target.Parent
+	local supportChanged = target == nil or oldParent ~= support
+	local currentWorldFrom: CFrame? = nil
+	if supportChanged then
+		local torso = item.model:FindFirstChild("UpperTorso")
+		local worldFrom = if torso and torso:IsA("BasePart") then torso.CFrame else item.model:GetPivot()
+		currentWorldFrom = worldFrom
+		if target then
+			target:Destroy()
+		end
+		local nextTarget = Instance.new("Attachment")
+		nextTarget.Name = "WhiteBodyShoulder"
+		nextTarget.CFrame = support.CFrame:ToObjectSpace(worldFrom)
+		nextTarget.Parent = support
+		item.carryTarget = nextTarget
+		target = nextTarget
+		if item.carryResources then
+			for _, child in item.carryResources:GetChildren() do
+				if child:IsA("AlignPosition") then
+					child.Attachment1 = nextTarget
+				elseif child:IsA("AlignOrientation") then
+					child.Attachment1 = nextTarget
+				end
+			end
+		end
+	end
+	if target and (supportChanged or item.carryLayer ~= layer or item.carryLevel ~= effectiveLevel) then
+		item.carryLayer = layer
+		item.carryLevel = effectiveLevel
+		local jitter = item.carryJitter or BuildCarryJitter(effectiveLevel, layer)
+		item.carryJitter = jitter
+		item.carryBaseOffset = CarryLayoutRules.SlotOffset(effectiveLevel, layer, scale) * jitter
+		if item.carryResources then
+			for _, child in item.carryResources:GetChildren() do
+				if child:IsA("AlignOrientation") then
+					child.Responsiveness = OrientationResponsivenessForLayer(effectiveLevel, layer)
+				end
+			end
+		end
+		Ragdoll.SetCarryPose(item.model, CarryPoseForLevel(effectiveLevel))
+		local previous = item.carryTransition
+		if previous and previous.kind == "Lift" and now < previous.ends then
+			local liftFrom = if currentWorldFrom then currentWorldFrom else support.CFrame * target.CFrame
+			item.carryTransition = {
+				kind = "Lift",
+				from = liftFrom,
+				started = now,
+				ends = math.max(previous.ends, now + Stack.RestackSeconds),
+			}
+		else
+			item.carryTransition = { kind = "Restack", from = target.CFrame, started = now, ends = now + Stack.RestackSeconds }
+		end
+		item.carryErrorSince = nil
+	end
+end
+
+local function UpdateCarriedSupportPose(item: Types.Item, support: BasePart, target: Attachment, torso: BasePart, now: number, supportVelocity: Vector3): ()
+	local base = item.carryBaseOffset
+	if base and not item.carryTransition then
+		local dt = math.clamp(now - (item.carryUpdated or now), .01, .2)
+		local acceleration = support.CFrame:VectorToObjectSpace((supportVelocity - (item.carryVelocity or supportVelocity)) / dt)
+		local layerScale = math.min(1 + (item.carryLayer or 0) * Stack.SwayPerLayer, Stack.SwayMaximumScale)
+		local toolSwayScale = if (item.carryLevel or 1) >= 2 then Config.CarryToolSwayScale else 1
+		local limit = Config.CarrySwayRadians * layerScale * toolSwayScale
+		local amount = Config.CarrySwayAccelerationScale * layerScale * toolSwayScale
+		local desired = Vector2.new(math.clamp(acceleration.Z * amount, -limit, limit), math.clamp(-acceleration.X * amount, -limit, limit))
+		local sway = (item.carrySway or Vector2.zero):Lerp(desired, 1 - math.exp(-Config.CarrySwayResponse * dt))
+		local impact = item.carryImpactSway
+		if impact then
+			impact *= math.exp(-Config.CarryImpactDecay * dt)
+			if impact.Magnitude < 1e-3 then
+				impact = nil
+			end
+			item.carryImpactSway = impact
+		end
+		local totalSway = sway + (impact or Vector2.zero)
+		target.CFrame = base * CFrame.Angles(totalSway.X, 0, totalSway.Y)
+		item.carrySway, item.carryVelocity, item.carryUpdated = sway, supportVelocity, now
+	end
+	local targetWorld = support.CFrame * target.CFrame
+	if (torso.CFrame.Position - targetWorld.Position).Magnitude > 12 then
+		-- 极端脱节（如传送或过门切换）时无痕复位回目标槽位。
+		local since = item.carryErrorSince or now
+		item.carryErrorSince = since
+		if now - since >= 0.5 then
+			item.carryErrorSince = nil
+			item.model:PivotTo(targetWorld * torso.CFrame:ToObjectSpace(item.model:GetPivot()))
+			for _, part in item.model:GetDescendants() do
+				if part:IsA("BasePart") and not part.Anchored then
+					part.AssemblyLinearVelocity = Vector3.zero
+					part.AssemblyAngularVelocity = Vector3.zero
+				end
+			end
+		end
+	else
+		item.carryErrorSince = nil
+	end
+end
+
+function Carry.Take(item: Types.Item, player: Player, bodyLayer: number?, carryLevel: number?): boolean
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -169,40 +362,11 @@ function Carry.Take(item: Types.Item, player: Player, bodyLayer: number?): boole
 	Carry.Detach(item)
 	NPC.StopMotion(item)
 	if item.kind == "Body" then
-		BodyPlacementMarkers.RestoreModel(item.model)
-		if not torso or not torso:IsA("BasePart") then return false end
-		local shoulder = character:FindFirstChild("UpperTorso")
-		local support = if shoulder and shoulder:IsA("BasePart") then shoulder else root
-		local layer = bodyLayer or 0
-		local now = workspace:GetServerTimeNow()
-		local from = torso.CFrame
-		local offset = StackOffset(support.Size / ReferenceTorsoSize, layer)
-		local resources = Instance.new("Folder")
-		resources.Name,resources.Parent="CarryResources",item.model
-		item.carryResources=resources
-		local target = Instance.new("Attachment")
-		target.Name,target.CFrame,target.Parent="WhiteBodyShoulder",support.CFrame:ToObjectSpace(from),support
-		item.carryTarget=target
-		item.carryBaseOffset,item.carryVelocity,item.carryUpdated,item.carrySway=offset,support.AssemblyLinearVelocity,now,Vector2.zero
-		item.carryLayer = layer
-		item.carryTransition = {kind="Lift", from=from, started=now, ends=now + Config.Presentation.Carry.LiftSeconds}
-		Ragdoll.SetMode(item.model, "Carried", player)
-		local anchor = Instance.new("Attachment")
-		anchor.Name,anchor.Parent="CarryAnchor",torso
-		local reference=Instance.new("ObjectValue")
-		reference.Name,reference.Value,reference.Parent="Anchor",anchor,resources
-		local align=Instance.new("AlignPosition")
-		align.Attachment0,align.Attachment1=anchor,target
-		align.ApplyAtCenterOfMass,align.ReactionForceEnabled,align.RigidityEnabled=true,false,false
-		align.MaxForce=math.max(torso.AssemblyMass,1)*Config.CarryForcePerMass
-		align.MaxVelocity,align.Responsiveness=Config.CarryMaxVelocity,Config.CarryResponsiveness
-		align.Parent=resources
-		local orientation=Instance.new("AlignOrientation")
-		orientation.Attachment0,orientation.Attachment1=anchor,target
-		orientation.ReactionTorqueEnabled,orientation.RigidityEnabled=false,false
-		orientation.MaxTorque=math.max(torso.AssemblyMass,1)*Config.CarryTorquePerMass
-		orientation.MaxAngularVelocity,orientation.Responsiveness=Config.CarryMaxAngularVelocity,Config.CarryOrientationResponsiveness
-		orientation.Parent=resources
+		local support, scale, effectiveLevel = ResolveCarrySupport(character, carryLevel or 1)
+		if not support then return false end
+		if not AttachBodyToSupport(item, support, scale, effectiveLevel, bodyLayer or 0, player) then
+			return false
+		end
 	else
 		item.model:PivotTo(root.CFrame*CFrame.new(1,-.1,-1.3))
 		for _, part in item.model:GetDescendants() do
@@ -225,26 +389,69 @@ function Carry.Take(item: Types.Item, player: Player, bodyLayer: number?): boole
 	item.version+=1
 	return true
 end
-function Carry.Restack(items: { Types.Item }): ()
+
+function Carry.TakeBySupport(item: Types.Item, support: BasePart, scale: Vector3, carryLevel: number, bodyLayer: number, now: number?): boolean
+	if item.kind ~= "Body" or item.model.Parent == nil or item.model.PrimaryPart == nil then
+		return false
+	end
+	local torso = item.model:FindFirstChild("UpperTorso")
+	if not torso or not torso:IsA("BasePart") then
+		return false
+	end
+	Carry.Detach(item, false)
+	NPC.StopMotion(item)
+	if not AttachBodyToSupport(item, support, scale, carryLevel, bodyLayer, nil, now) then
+		return false
+	end
+	nextCarryOrder += 1
+	item.carryOrder = nextCarryOrder
+	item.holder = nil
+	item.location = "BruteCarried"
+	item.motionState = "Carried"
+	item.model:SetAttribute("MotionState", "Carried")
+	item.streetSlot = false
+	item.version += 1
+	return true
+end
+
+function Carry.Restack(items: { Types.Item }, carryLevel: number?): ()
 	local now = workspace:GetServerTimeNow()
 	for index, item in items do
+		local requestedLevel = carryLevel or item.carryLevel or 1
 		local target = item.carryTarget
-		local support = target and target.Parent
-		local layer = index - 1
-		if target and support and support:IsA("BasePart") and item.carryLayer ~= layer then
-			item.carryLayer = layer
-			item.carryBaseOffset = StackOffset(support.Size / ReferenceTorsoSize, layer)
-			local previous = item.carryTransition
-			if previous and previous.kind == "Lift" and now < previous.ends then
-				item.carryTransition = {
-					kind="Lift", from=support.CFrame * target.CFrame, started=now,
-					ends=math.max(previous.ends, now + Stack.RestackSeconds),
-				}
-			else
-				item.carryTransition = {kind="Restack", from=target.CFrame, started=now, ends=now + Stack.RestackSeconds}
-			end
-			item.carryErrorSince = nil
+		local oldParent = target and target.Parent
+		local support: BasePart? = nil
+		local scale = Vector3.one
+		local effectiveLevel = requestedLevel
+		if item.holder and item.holder.Character then
+			support, scale, effectiveLevel = ResolveCarrySupport(item.holder.Character, requestedLevel)
+		elseif oldParent and oldParent:IsA("BasePart") then
+			support = oldParent
+			scale = SupportScale(oldParent, requestedLevel)
 		end
+		if support then
+			RestackItemToSupport(item, support, scale, effectiveLevel, index - 1, now)
+		end
+	end
+end
+
+function Carry.RestackForSupport(items: { Types.Item }, support: BasePart, scale: Vector3, carryLevel: number, now: number?): ()
+	local tNow = now or workspace:GetServerTimeNow()
+	for index, item in items do
+		RestackItemToSupport(item, support, scale, carryLevel, index - 1, tNow)
+	end
+end
+
+function Carry.UpdateSupport(item: Types.Item, now: number, supportVelocity: Vector3): ()
+	if item.carryTransition then
+		Carry.AdvanceTransition(item, now)
+		return
+	end
+	local target = item.carryTarget
+	local support = target and target.Parent
+	local torso = item.model:FindFirstChild("UpperTorso")
+	if target and support and support:IsA("BasePart") and torso and torso:IsA("BasePart") then
+		UpdateCarriedSupportPose(item, support, target, torso, now, supportVelocity)
 	end
 end
 
@@ -257,10 +464,16 @@ function Carry.AdvanceTransition(item: Types.Item, now: number): ()
 	local progress = math.clamp((now - transition.started) / (transition.ends - transition.started), 0, 1)
 	if progress >= 1 then
 		target.CFrame = base
+		if transition.kind == "Lift" then
+			item.carryImpactSway = Vector2.new(
+				Config.CarryImpactSwayRadians * random:NextNumber(0.55, 1.0),
+				Config.CarryImpactSwayRadians * random:NextNumber(-0.85, 0.85)
+			)
+		end
 		item.carryTransition, item.carryErrorSince = nil, nil
 		item.carrySway, item.carryVelocity, item.carryUpdated = Vector2.zero, support.AssemblyLinearVelocity, now
 	elseif transition.kind == "Lift" then
-		local frame = LiftPose(transition.from, support.CFrame, base, support.Size / ReferenceTorsoSize, progress)
+		local frame = LiftPose(transition.from, support.CFrame, base, SupportScale(support, item.carryLevel or 1), progress)
 		target.CFrame = support.CFrame:ToObjectSpace(frame)
 	else
 		target.CFrame = transition.from:Lerp(base, Smooth(progress))
@@ -944,25 +1157,9 @@ function Carry.Update(item: Types.Item, now: number): boolean
 		local character = item.holder.Character
 		if not character or not target:IsDescendantOf(character) then Carry.Drop(item,torso.Position);return true end
 		local support=target.Parent
-		local base=item.carryBaseOffset
-		if support and support:IsA("BasePart") and base and not item.carryTransition then
-			local dt=math.clamp(now-(item.carryUpdated or now),.01,.2)
-			local velocity=support.AssemblyLinearVelocity
-			local acceleration=support.CFrame:VectorToObjectSpace((velocity-(item.carryVelocity or velocity))/dt)
-			local layerScale = math.min(1 + (item.carryLayer or 0) * Stack.SwayPerLayer, Stack.SwayMaximumScale)
-			local limit = Config.CarrySwayRadians * layerScale
-			local amount = Config.CarrySwayAccelerationScale * layerScale
-			local desired=Vector2.new(math.clamp(acceleration.Z*amount,-limit,limit),math.clamp(-acceleration.X*amount,-limit,limit))
-			local sway=(item.carrySway or Vector2.zero):Lerp(desired,1-math.exp(-Config.CarrySwayResponse*dt))
-			target.CFrame=base*CFrame.Angles(sway.X,0,sway.Y)
-			item.carrySway,item.carryVelocity,item.carryUpdated=sway,velocity,now
+		if support and support:IsA("BasePart") then
+			UpdateCarriedSupportPose(item, support, target, torso, now, support.AssemblyLinearVelocity)
 		end
-		if (torso.Position-target.WorldPosition).Magnitude>Config.CarryRecoveryDistance then
-			-- 两套客户端装配可能在不同复制帧到达，连续超限才按脱肩处理。
-			local since=item.carryErrorSince or now
-			item.carryErrorSince=since
-			if now-since>=Config.CarryRecoveryGraceSeconds then Carry.Drop(item,torso.Position);return true end
-		else item.carryErrorSince=nil end
 	end
 	return false
 end

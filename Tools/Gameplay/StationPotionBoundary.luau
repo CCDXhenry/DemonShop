@@ -771,8 +771,67 @@ B.Carry = {
 	end,
 	Detach = function(item)
 		item.holder = nil
+		item.carryTarget = nil
+		item.carryTransition = nil
+		item.carrySupport = nil
+		item.carryBaseOffset = nil
+	end,
+	TakeBySupport = function(item, support, scale, carryLevel, bodyLayer, now)
+		local CarryLayoutRules = require('./CarryLayoutRules')
+		local Physics = require('./PhysicsConfig')
+		local tNow = now or B.now
+		item.holder = nil
+		item.location = 'BruteCarried'
+		item.motionState = 'Carried'
+		item.streetSlot = false
+		item.carryLevel = carryLevel
+		item.carryLayer = bodyLayer
+		item.carrySupport = support
+		item.carryBaseOffset = CarryLayoutRules.SlotOffset(carryLevel, bodyLayer, scale)
+		item.carryTransition = {
+			kind = 'Lift',
+			from = item.model.WorldPivot,
+			started = tNow,
+			ends = tNow + Physics.Presentation.Carry.LiftSeconds,
+		}
+		item.version += 1
+		item.model:SetAttribute('PhysicsMode', 'Carried')
+		item.model:SetAttribute('MotionState', 'Carried')
+		return true
 	end,
 	Restack = function() end,
+	RestackForSupport = function(items, support, scale, carryLevel)
+		local CarryLayoutRules = require('./CarryLayoutRules')
+		for index, item in items do
+			item.carryLevel = carryLevel
+			item.carryLayer = index - 1
+			item.carrySupport = support
+			item.carryBaseOffset = CarryLayoutRules.SlotOffset(carryLevel, index - 1, scale)
+		end
+	end,
+	UpdateSupport = function(item, now)
+		local support = item.carrySupport
+		local base = item.carryBaseOffset
+		if not support or not base or not item.model then
+			return
+		end
+		local dest = support.CFrame * base
+		local transition = item.carryTransition
+		if transition then
+			local span = math.max(transition.ends - transition.started, 1e-4)
+			local t = math.clamp((now - transition.started) / span, 0, 1)
+			if t >= 1 then
+				item.carryTransition = nil
+				B.PivotTo(item.model, dest)
+			else
+				local arc = 4 * 0.42 * t * (1 - t)
+				local pos = transition.from.Position:Lerp(dest.Position, t) + Vector3.yAxis * arc
+				B.PivotTo(item.model, CFrame.new(pos) * transition.from.Rotation:Lerp(dest.Rotation, t))
+			end
+		else
+			B.PivotTo(item.model, dest)
+		end
+	end,
 	TossIntoPool = function(item)
 		item.holder = nil
 		item.location = 'Pool'

@@ -12,14 +12,15 @@ Boundary.Content = {
 }
 
 local MASK_SIZE = 256
-local cachedMaskPixels: buffer? = nil
+local maskCache: { [string]: buffer } = {}
 
-local function BuildSyntheticTotemMask(): buffer
-	if cachedMaskPixels then
-		return cachedMaskPixels
+local function BuildSyntheticTotemMask(headOnly: boolean): buffer
+	local key = if headOnly then 'Head' else 'Torso'
+	if maskCache[key] then
+		return maskCache[key]
 	end
 	local buf = buffer.create(MASK_SIZE * MASK_SIZE * 4)
-	for _, partName in { 'UpperTorso', 'LowerTorso' } do
+	for _, partName in (if headOnly then { 'Head' } else { 'UpperTorso', 'LowerTorso' }) do
 		local source = Data.Parts[partName]
 		if not source then
 			continue
@@ -69,7 +70,8 @@ local function BuildSyntheticTotemMask(): buffer
 						local cw = 1 - cu - cv
 						local rx = cw * pax + cu * pbx + cv * pcx
 						local ry = cw * pay + cu * pby + cv * pcy
-						local dist = math.sqrt(rx * rx + ry * ry)
+						local dx, dy = if headOnly then rx - ox else rx, if headOnly then ry - oy else ry
+						local dist = math.sqrt(dx * dx + dy * dy)
 						local inLine = dist <= 0.16 or (dist >= 0.36 and dist <= 0.56 and math.abs(ry) <= 0.65)
 						local inEdge = (not inLine) and dist > 0.56 and dist <= 0.59 and math.abs(ry) <= 0.65
 						local off = (rowBase + px) * 4
@@ -87,7 +89,7 @@ local function BuildSyntheticTotemMask(): buffer
 			end
 		end
 	end
-	cachedMaskPixels = buf
+	maskCache[key] = buf
 	return buf
 end
 
@@ -127,7 +129,7 @@ Boundary.AssetService = {
 	end,
 	CreateEditableImageAsync = function(_, _content)
 		local image = MakeImage(R.Vector2.new(MASK_SIZE, MASK_SIZE))
-		buffer.copy(image.pixels, 0, BuildSyntheticTotemMask(), 0, MASK_SIZE * MASK_SIZE * 4)
+		buffer.copy(image.pixels, 0, BuildSyntheticTotemMask(Boundary.headOnlyMask == true), 0, MASK_SIZE * MASK_SIZE * 4)
 		return image
 	end,
 }

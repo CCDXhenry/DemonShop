@@ -28,6 +28,7 @@ GRID_SIZE = 96
 CORE_THRESHOLD = 32
 FRONT_NORMAL_MIN_Z_BAKE = 0.10
 FRONT_NORMAL_MIN_Z_GRID = 0.24
+EXCLUDED_TOTEM_PARTS = {"LeftHand", "RightHand", "LeftFoot", "RightFoot"}
 CHEST_ANCHOR = (0.0, 0.05)
 GROUP_ID = "33977495"
 API_BASE = "https://apis.roblox.com"
@@ -480,12 +481,12 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
     alpha_2d = rgba[:, :, 3].copy()
     alpha_2d[alpha_2d < 4.0] = 0.0
 
-    # Clip 2D channels to printable front body silhouette (excluding Head, Hands, Feet)
+    # Clip 2D channels to printable front body silhouette (including the head; excluding hands and feet)
     grid_masks_1024 = rasterize_front_masks(
         bounds,
         UV_SIZE,
         FRONT_NORMAL_MIN_Z_GRID,
-        exclude_parts={"Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot"},
+        exclude_parts=EXCLUDED_TOTEM_PARTS,
     )
     body_front_1024 = np.zeros((UV_SIZE, UV_SIZE), dtype=bool)
     for m in grid_masks_1024.values():
@@ -555,7 +556,7 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
         fy = (max_y - ry) / (max_y - min_y) * (UV_SIZE - 1)
 
         out_rgba = np.zeros((len(rx), 4), dtype=np.uint8)
-        if tri["part"] not in {"Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot"}:
+        if tri["part"] not in EXCLUDED_TOTEM_PARTS:
             a_vals = sample_bilinear(alpha_2d, fx, fy)
             vis = a_vals > 0.5
             if np.any(vis):
@@ -630,12 +631,12 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
             packed[idx // 8] |= 1 << (idx % 8)
     b64 = base64.b64encode(bytes(packed)).decode("ascii")
 
-    # Assign every valid cell to one of the 10 R15 body parts for per-part completion checks
+    # Assign every valid cell to a painted R15 part for per-part completion checks
     part_masks_96 = rasterize_front_masks(
         bounds,
         GRID_SIZE,
         FRONT_NORMAL_MIN_Z_GRID,
-        exclude_parts={"Head", "LeftHand", "RightHand", "LeftFoot", "RightFoot"},
+        exclude_parts=EXCLUDED_TOTEM_PARTS,
     )
     part_dists_96 = {
         pname: distance_transform_edt(~pmask) for pname, pmask in part_masks_96.items()
@@ -684,8 +685,38 @@ def emit_mask_data_luau(
         part_lines.append(f'\t\t\t{{ id = "{pname}", count = {len(cells)}, cells = {{ {joined} }} }},')
     part_block = "\n".join(part_lines)
 
+    entries = {}
+    if out_path.exists():
+        existing = out_path.read_text(encoding="utf-8")
+        table = existing.split("local MASKS:", 1)[1].split("\n}\n", 1)[0]
+        entries.update(
+            (match.group(1), match.group(0))
+            for match in re.finditer(r'^\t\["([^"]+)"\] = \{.*?^\t\},', table, re.MULTILINE | re.DOTALL)
+        )
+        if not entries:
+            raise ValueError(f"No existing mask entries found in {out_path}")
+    entries[totem_id] = f'''	["{totem_id}"] = {{
+		id = "{totem_id}",
+		gridSize = GRID_SIZE,
+		minX = {bounds["minX"]:.6f},
+		maxX = {bounds["maxX"]:.6f},
+		minY = {bounds["minY"]:.6f},
+		maxY = {bounds["maxY"]:.6f},
+		chestX = {bounds["chestX"]:.6f},
+		chestY = {bounds["chestY"]:.6f},
+		maxRadius = {bounds["maxRadius"]:.6f},
+		totalCells = {total_cells},
+		bits = DecodeBase64("{b64}", EXPECTED_BYTES),
+		partCells = {{
+{part_block}
+		}},
+	}},'''
+    mask_block = "\n".join(entries.values())
+
     content = f'''-- 预制符文图腾服务端 96×96 权威校验位图与纯规则查表模块（由 bake_rune_totem.py 离线生成）
 --!strict
+local GameConfig = require(script.Parent.GameConfig)
+
 export type PartCells = {{
 	id: string,
 	count: number,
@@ -745,32 +776,16 @@ local GRID_SIZE = {GRID_SIZE}
 local EXPECTED_BYTES = (GRID_SIZE * GRID_SIZE) // 8
 
 local MASKS: {{ [string]: TotemMask }} = {{
-	["{totem_id}"] = {{
-		id = "{totem_id}",
-		gridSize = GRID_SIZE,
-		minX = {bounds["minX"]:.6f},
-		maxX = {bounds["maxX"]:.6f},
-		minY = {bounds["minY"]:.6f},
-		maxY = {bounds["maxY"]:.6f},
-		chestX = {bounds["chestX"]:.6f},
-		chestY = {bounds["chestY"]:.6f},
-		maxRadius = {bounds["maxRadius"]:.6f},
-		totalCells = {total_cells},
-		bits = DecodeBase64("{b64}", EXPECTED_BYTES),
-		partCells = {{
-{part_block}
-		}},
-	}},
+{mask_block}
 }}
 
-local DefaultMask = MASKS["{totem_id}"]
 local MaskData = {{}}
 
 function MaskData.Get(id: string?): TotemMask
 	if id and MASKS[id] then
 		return MASKS[id]
 	end
-	return DefaultMask
+	return assert(MASKS[GameConfig.RuneTotems.defaultId], "Default rune totem mask is not baked")
 end
 
 function MaskData.WorldToGrid(mask: TotemMask, x: number, y: number): (number?, number?)
@@ -878,12 +893,12 @@ function MaskData.StampSegment(
 	return total
 end
 
-function MaskData.ArePartsCovered(mask: TotemMask, covered: {{ [number]: boolean }}, minRatio: number?): boolean
+function MaskData.ArePartsCovered(mask: TotemMask, covered: {{ [number]: boolean }}, minRatio: number): boolean
 	local partCells = mask.partCells
 	if not partCells or #partCells == 0 then
 		return true
 	end
-	local ratio = if minRatio and minRatio > 0 then math.min(minRatio, 1) else 0.85
+	local ratio = math.clamp(minRatio, 0, 1)
 	for _, entry in partCells do
 		if entry.count > 0 then
 			local required = math.max(1, math.ceil(entry.count * ratio))
@@ -904,12 +919,12 @@ end
 function MaskData.ComputeProgress(
 	coveredCount: number,
 	totalCells: number,
-	threshold: number?,
+	threshold: number,
 	mask: TotemMask?,
 	covered: {{ [number]: boolean }}?,
-	partMinRatio: number?
+	partMinRatio: number
 ): number
-	local ratio = if threshold and threshold > 0 then math.min(threshold, 1) else 0.97
+	local ratio = math.clamp(threshold, 0, 1)
 	local target = math.max(1, math.floor(totalCells * ratio))
 	local progress = math.min(1, coveredCount / target)
 	if progress >= 1 and mask and covered and not MaskData.ArePartsCovered(mask, covered, partMinRatio) then

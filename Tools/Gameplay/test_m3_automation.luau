@@ -522,7 +522,7 @@ do
 	check(manager:AutoPaintedCount() == 0, 'A03 does not finish before 2.0s')
 	local working = manager.items[manager.autoRuneItemId]
 	local AutoRunePattern = require('./AutoRunePattern')
-	check(working ~= nil and working.location == 'AutoRune' and working.totemId == Config.RuneTotemDefaultId, 'A03 binds totemId while engraving on WorkBed')
+	check(working ~= nil and working.location == 'AutoRune' and working.totemId == Config.RuneTotems.defaultId, 'A03 binds totemId while engraving on WorkBed')
 	local waveProg = AutoRunePattern.WaveProgress(B.now, manager.autoRuneEnds)
 	check(waveProg > 0.8 and waveProg < 1, 'WaveProgress advances smoothly during 2.0s engraving window')
 

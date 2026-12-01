@@ -9,7 +9,6 @@ local AssetWarmup = require(script.Parent.AssetWarmup)
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local GameData = require(ReplicatedStorage.Scripts.Shared.GameData)
 local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
-local RuneTotemConfig = require(ReplicatedStorage.Scripts.Shared.RuneTotemConfig)
 
 local Manager = {}
 
@@ -204,12 +203,15 @@ local function RegisterBusinessAssets(run: Session): ()
 		Config.IdleAnimation,
 		Config.WalkAnimation,
 		Config.NpcRunAnimation,
+		Config.R6IdleAnimation,
+		Config.R6WalkAnimation,
+		Config.R6ToolHoldAnimation,
 	} do
 		preloader:AddUri(uri, "Animation", { priority = 1 })
 	end
 	preloader:AddUri(Config.WeaponSlashSound, "Sound", { priority = 1 })
 	preloader:AddUri(Config.PotionIcon, "Image", { priority = 2, groups = { "Equipment:Potion" } })
-	for _, totem in RuneTotemConfig.List do
+	for _, totem in Config.RuneTotems.entries do
 		preloader:AddUri(totem.maskTextureUri, "Image", { priority = 1, groups = { "Processing" } })
 	end
 

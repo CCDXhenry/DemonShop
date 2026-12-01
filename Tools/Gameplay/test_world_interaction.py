@@ -8,13 +8,13 @@ OUT = ROOT / '.cache' / 'world-interaction'
 OUT.mkdir(parents=True, exist_ok=True)
 SHARED = ROOT / 'Scripts/ReplicatedStorage/Scripts/Shared'
 (OUT / 'GameConfig').mkdir(parents=True, exist_ok=True)
-for data_name in ('WeaponData', 'CarryToolData', 'PersonalAbilityData', 'AutomationFacilityData'):
+for data_name in ('WeaponData', 'CarryToolData', 'BruteWeaponData', 'BruteCarryToolData', 'PersonalAbilityData', 'AutomationFacilityData'):
     (OUT / 'GameConfig' / f'{data_name}.luau').write_text((SHARED / 'GameConfig' / f'{data_name}.luau').read_text(encoding='utf-8'), encoding='utf-8')
 for name in ('GameTexts', 'GameData', 'WorldInteractionRules', 'LifecycleTool'):
     source = (SHARED / f'{name}.luau').read_text(encoding='utf-8')
     source = re.sub(r'require\(script.Parent.(\w+)\)', r"require('./\1')", source)
     if name == 'GameData':
-        for data_name in ('WeaponData', 'CarryToolData', 'PersonalAbilityData', 'AutomationFacilityData'):
+        for data_name in ('WeaponData', 'CarryToolData', 'BruteWeaponData', 'BruteCarryToolData', 'PersonalAbilityData', 'AutomationFacilityData'):
             source = source.replace(f'require(script.Parent.GameConfig.{data_name})', f"require('./GameConfig/{data_name}')")
     (OUT / f'{name}.luau').write_text(source, encoding='utf-8')
 (OUT / 'GameTypes.luau').write_text('return {}', encoding='utf-8')

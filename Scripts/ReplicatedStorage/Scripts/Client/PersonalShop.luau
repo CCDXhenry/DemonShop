@@ -134,7 +134,7 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	scope:Own(hud)
 	local text = Text.new()
 	local modal = gui:FindFirstChild("ModalButton") :: GuiButton?
-	local sprintLabel = sprintButton:FindFirstChild("ActionText")
+	local sprintLabel = UIManager.GetButtonVisual(sprintButton):FindFirstChild("ActionText")
 	if sprintLabel and sprintLabel:IsA("TextLabel") then
 		text:Bind(sprintLabel, { textId = "ShopSprint" })
 	end
@@ -159,8 +159,10 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 		local toolPage = panel:FindFirstChild("ToolsFrame") :: Frame
 		local abilityTab = panel:FindFirstChild("AbilitiesButton") :: ImageButton
 		local toolTab = panel:FindFirstChild("ToolsButton") :: ImageButton
-		local abilityAlert = abilityTab:FindFirstChild("AlertFrame") :: ImageLabel
-		local toolAlert = toolTab:FindFirstChild("AlertFrame") :: ImageLabel
+		local abilityVisual = UIManager.GetButtonVisual(abilityTab)
+		local abilityAlert = abilityVisual:FindFirstChild("AlertFrame") :: ImageLabel
+		local toolVisual = UIManager.GetButtonVisual(toolTab)
+		local toolAlert = toolVisual:FindFirstChild("AlertFrame") :: ImageLabel
 		local close = panel:FindFirstChild("CloseButton") :: ImageButton
 		local activeImage = panel:GetAttribute("ActiveTabImage") :: string
 		local inactiveImage = panel:GetAttribute("InactiveTabImage") :: string
@@ -168,8 +170,8 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 		local currentTab = abilityPage
 		local cards: {[string]: ImageLabel} = {}
 		Bind(windowText, panel:FindFirstChild("HeaderFrame") :: ImageLabel, "TitleText", "ShopTitle")
-		Bind(windowText, abilityTab, "TitleText", "ShopAbilities")
-		Bind(windowText, toolTab, "TitleText", "ShopTools")
+		Bind(windowText, abilityVisual, "TitleText", "ShopAbilities")
+		Bind(windowText, toolVisual, "TitleText", "ShopTools")
 		for _, category in GameData.GetPersonalUpgradeOrder() do
 			local page = if category == "weapon" or category == "carryTool" then toolPage else abilityPage
 			local card = page:FindFirstChild(category) :: ImageLabel
@@ -190,8 +192,8 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 			local coins = Coins()
 			abilityPage.Visible = currentTab == abilityPage
 			toolPage.Visible = currentTab == toolPage
-			abilityTab.Image = if abilityPage.Visible then activeImage else inactiveImage
-			toolTab.Image = if toolPage.Visible then activeImage else inactiveImage
+			UIManager.SetButtonImage(abilityTab, if abilityPage.Visible then activeImage else inactiveImage)
+			UIManager.SetButtonImage(toolTab, if toolPage.Visible then activeImage else inactiveImage)
 			abilityAlert.Visible = not abilityPage.Visible and CanBuyAny(levels, AbilityCategories, coins)
 			toolAlert.Visible = not toolPage.Visible and CanBuyAny(levels, ToolCategories, coins)
 			for category, card in cards do
@@ -200,10 +202,11 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 				local affordable = Rules.IsAffordable(levels, category, coins)
 				local buy = card:FindFirstChild("BuyButton") :: ImageButton
 				buy.Active = affordable
+				buy.Interactable = affordable
 				buy.Selectable = affordable
 				local imageAttribute = if not cost then "MaxImage" elseif affordable then "AvailableImage" else "LockedImage"
-				buy.Image = buy:GetAttribute(imageAttribute) :: string
-				local content = buy:FindFirstChild("ContentFrame") :: Frame
+				UIManager.SetButtonImage(buy, buy:GetAttribute(imageAttribute) :: string)
+				local content = UIManager.GetButtonVisual(buy):FindFirstChild("ContentFrame") :: Frame
 				local moneyIcon = content:FindFirstChild("MoneyIcon") :: ImageLabel
 				moneyIcon.Visible = cost ~= nil
 				if cost then

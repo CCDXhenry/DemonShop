@@ -179,6 +179,28 @@ function Manager.SetProgress(self: Manager, progress: number): ()
 		fill.Size = UDim2.fromScale(progress, 1)
 	end
 end
+
+function Manager.CanShowPaintAssist(self: Manager, screen: Vector2): boolean
+	local root = self.root
+	if not root or root.AbsoluteSize.X <= 0 or root.AbsoluteSize.Y <= 0 then
+		return false
+	end
+	local point = screen - root.AbsolutePosition
+	local size = root.AbsoluteSize
+	if point.X < 0 or point.Y < 0 or point.X > size.X or point.Y > size.Y then
+		return false
+	end
+	for _, name in { "ExitPaintButton", "ResetViewButton" } do
+		local button = self.buttons[name]
+		if button and button.Visible then
+			local offset = screen - button.AbsolutePosition
+			if offset.X >= 0 and offset.Y >= 0 and offset.X <= button.AbsoluteSize.X and offset.Y <= button.AbsoluteSize.Y then
+				return false
+			end
+		end
+	end
+	return true
+end
 local function SyncMouseIcon(self: Manager): ()
 	local hide = self.brushCursor or self.reticleActive
 	if hide then
@@ -329,7 +351,8 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 		local autoBtn = self.touchAutoShoot:FindFirstChild("AutoShootButton")
 		self.autoShootButton = if autoBtn and autoBtn:IsA("ImageButton") then autoBtn else nil
 		if self.autoShootButton then
-			local selected = self.autoShootButton:FindFirstChild("SelectedImage")
+			local visual = self.autoShootButton:FindFirstChild("VisualFrame") or self.autoShootButton
+			local selected = visual:FindFirstChild("SelectedImage")
 			self.autoShootSelectedImage = if selected and selected:IsA("ImageLabel") then selected else nil
 		end
 	end
@@ -346,7 +369,8 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 		end
 	end
 	if self.autoShootButton then
-		local actionText = self.autoShootButton:FindFirstChild("ActionText")
+		local visual = self.autoShootButton:FindFirstChild("VisualFrame") or self.autoShootButton
+		local actionText = visual:FindFirstChild("ActionText")
 		if actionText and actionText:IsA("TextLabel") then
 			self.texts:Bind(actionText, { textId = "ShopAutoShoot" })
 		end

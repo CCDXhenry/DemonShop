@@ -12,7 +12,7 @@ return {
 	[2] = {
 		["id"] = 2,
 		["level"] = 2,
-		["name_t"] = "DEMON SACK",
+		["name_t"] = "CARRY FRAME",
 		["model"] = "CarryRig_T1",
 		["previewModel"] = "",
 		["cost"] = 100,
@@ -22,7 +22,7 @@ return {
 	[3] = {
 		["id"] = 3,
 		["level"] = 3,
-		["name_t"] = "HELL WHEELBARROW",
+		["name_t"] = "WIRE BASKET",
 		["model"] = "CarryRig_T2",
 		["previewModel"] = "",
 		["cost"] = 450,
@@ -32,21 +32,21 @@ return {
 	[4] = {
 		["id"] = 4,
 		["level"] = 4,
-		["name_t"] = "DEMON TETHER",
+		["name_t"] = "CAMPING WAGON",
 		["model"] = "CarryRig_T3",
 		["previewModel"] = "",
 		["cost"] = 1800,
-		["capacity"] = 15,
+		["capacity"] = 14,
 		["icon"] = "rbxassetid://86335983969214",
 	},
 	[5] = {
 		["id"] = 5,
 		["level"] = 5,
-		["name_t"] = "GRAVITY PACK",
+		["name_t"] = "SHOPPING CART",
 		["model"] = "CarryRig_T4",
 		["previewModel"] = "",
 		["cost"] = 6000,
-		["capacity"] = 30,
+		["capacity"] = 20,
 		["icon"] = "rbxassetid://111922676687685",
 	},
 }

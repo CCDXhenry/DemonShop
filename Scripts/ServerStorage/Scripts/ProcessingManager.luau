@@ -32,8 +32,10 @@ local ThrowArc = require(Shared.ThrowArc)
 local CageGeometry = require(Shared.CageGeometry)
 local AutomationRules = require(Shared.AutomationRules)
 local AutoRunePattern = require(Shared.AutoRunePattern)
+local RuneTotemConfig = require(Shared.RuneTotemConfig)
 local AutomationAgents = require(script.Parent.AutomationAgents)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
+local BruteRules = require(Shared.BruteUpgradeRules)
 local PersonalMovement = require(script.Parent.PersonalMovement)
 local ModelTemplates = require(Shared.ModelTemplates)
 local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
@@ -120,6 +122,7 @@ export type Manager = typeof(setmetatable(
 		autoShelfVisible: { string },
 		autoShelfTakeSerial: number,
 		agents: AutomationAgents.State?,
+		bruteUpgrades: BruteRules.BruteUpgradeState,
 		gunCombat: ServerGunCombat.Controller?,
 		tableId: string?,
 		altarId: string?,
@@ -185,6 +188,7 @@ function Manager.new(data: PlayerData?): Manager
 		autoShelfVisible = {},
 		autoShelfTakeSerial = 0,
 		agents = nil,
+		bruteUpgrades = BruteRules.New(),
 		gunCombat = nil,
 		tableId = nil,
 		altarId = nil,
@@ -510,7 +514,7 @@ function Manager.SpawnAutoPaintedBody(self: Manager): Types.Item?
 	local pose = Scene.AutoOutputPose(#self.autoPaintedVisible + 1)
 	local item = CreateStationBody(self, "AutoOutput", "Painted", pose)
 	if item then
-		item.totemId = item.totemId or Config.RuneTotemDefaultId
+		item.totemId = item.totemId or Config.RuneTotems.defaultId
 		MarkAutoPaintedAppearance(item)
 		Carry.Static(item, pose, false)
 		QueueAutoRuneSegments(self, item, AutoRunePattern.Build(item.model, item.totemId))
@@ -811,6 +815,9 @@ function Manager.EnsureAgents(self: Manager): AutomationAgents.State
 		isUnlocked = function(facilityId: number): boolean
 			return self:IsFacilityUnlocked(facilityId)
 		end,
+		getBruteLevels = function(variant: number): { [string]: number }?
+			return self.bruteUpgrades[variant]
+		end,
 		getAutoShelfCount = function(): number
 			return self.autoShelfCount
 		end,
@@ -1077,7 +1084,7 @@ function Manager.StepAutomation(self: Manager, now: number): boolean
 				nextItem.chuteEnteredAt = nil
 				nextItem.chuteSettledSince = nil
 				nextItem.version += 1
-				nextItem.totemId = nextItem.totemId or Config.RuneTotemDefaultId
+				nextItem.totemId = nextItem.totemId or Config.RuneTotems.defaultId
 				-- 先以绘画床平躺姿态生成符文落印点位，再恢复起点做滑入过渡。
 				Carry.Static(nextItem, bedPose, false)
 				self.autoRuneSegments = AutoRunePattern.Build(model, nextItem.totemId)
@@ -1269,6 +1276,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 		autoShelfItems = autoShelfItems,
 		autoRuneEnds = self.autoRuneEnds,
 		autoSmelterEnds = self.autoSmelterEnds,
+		bruteUpgrades = BruteRules.CloneState(self.bruteUpgrades),
 	}
 end
 function Manager.Changed(self: Manager, altarOutput: Types.AltarOutput?): ()
@@ -1327,13 +1335,14 @@ function Manager.TakeBody(self: Manager, player: Player, item: Types.Item): bool
 	local record = self.players[player]
 	local stack = self:Carried(player)
 	local count = #stack + (if record then record.carryOverflowCount else 0)
-	local capacity = PersonalRules.GetCarryTier(if record then record.levels.carryTool else 1).capacity
+	local carryLevel = if record then record.levels.carryTool else 1
+	local capacity = PersonalRules.GetCarryTier(carryLevel).capacity
 	if count >= capacity or self:ShoulderOccupied(player) then
 		self:Tell(player, "HandsFull")
 		return false
 	end
 	if #stack < Config.CarryVisibleLimit then
-		if not Carry.Take(item, player, #stack) then return false end
+		if not Carry.Take(item, player, #stack, carryLevel) then return false end
 		self:Restack(player)
 		return true
 	end
@@ -1382,12 +1391,13 @@ end
 function Manager.Restack(self: Manager, player: Player): ()
 	local stack = self:Carried(player)
 	local record = self.players[player]
+	local carryLevel = if record then record.levels.carryTool else 1
 	local root = self:Root(player)
 	if record and root then
 		while #stack < Config.CarryVisibleLimit and record.carryOverflowCount > 0 do
 			local item = CreateStationBody(self, "Ground", "Unpainted", root.CFrame)
 			if not item then break end
-			if not Carry.Take(item, player, #stack) then
+			if not Carry.Take(item, player, #stack, carryLevel) then
 				self.items[item.id] = nil
 				item.model:Destroy()
 				break
@@ -1401,7 +1411,7 @@ function Manager.Restack(self: Manager, player: Player): ()
 	for index = #stack, 1, -1 do
 		table.insert(bottomUp, stack[index])
 	end
-	Carry.Restack(bottomUp)
+	Carry.Restack(bottomUp, carryLevel)
 end
 function Manager.Root(_self: Manager, player: Player): BasePart?
 	local character = player.Character
@@ -1577,28 +1587,29 @@ local function ReturnBatchBody(self: Manager, body: Types.Item): ()
 	Carry.RecoverPool(body)
 end
 
-local function TakePoolBody(self: Manager, freshOnly: boolean, settledOnly: boolean?): Types.Item?
-	self:ReplenishPoolVisible()
+local function TakePoolBody(self: Manager, freshOnly: boolean, settledOnly: boolean?, assignedOnly: boolean?): Types.Item?
+	if not assignedOnly then self:ReplenishPoolVisible() end
 	local index = 1
 	while index <= #self.pool do
 		local item = self.items[self.pool[index]]
 		if not item then
 			table.remove(self.pool, index)
-			self:ReplenishPoolVisible()
-		elseif (not settledOnly or item.poolToss == nil)
+			if not assignedOnly then self:ReplenishPoolVisible() end
+		elseif (not assignedOnly or item.totemId ~= nil)
+			and (not settledOnly or item.poolToss == nil)
 			and (not freshOnly or (item.progress == 0 and item.visualState == nil and item.stage ~= "Painted")) then
 			local removedPos = BodyPosition(item)
 			table.remove(self.pool, index)
 			if removedPos then
 				WakeCageAbove(self, "Pool", removedPos, workspace:GetServerTimeNow())
 			end
-			self:ReplenishPoolVisible()
+			if not assignedOnly then self:ReplenishPoolVisible() end
 			return item
 		else
 			index += 1
 		end
 	end
-	if self.poolOverflowCount > 0 then
+	if not assignedOnly and self.poolOverflowCount > 0 then
 		local item = self:SpawnPoolBody()
 		if item then self.poolOverflowCount -= 1 end
 		return item
@@ -1699,7 +1710,8 @@ function Manager.EndPaint(self: Manager, player: Player, allowContinuation: bool
 			}
 		end
 		if allowContinuation then
-			local nextBody = TakePoolBody(self, false, true)
+			local assignedOnly = Config.RuneTotems.randomEnabled and not RuneTotemConfig.HasEnabled()
+			local nextBody = TakePoolBody(self, false, true, assignedOnly)
 			if nextBody then
 				if self:BeginPaint(player, nextBody, tableClearAt) then return end
 				table.insert(self.pool, 1, nextBody.id)
@@ -1763,10 +1775,21 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arr
 	if not character or not root or not hum or hum.Health <= 0 then
 		return false
 	end
+	if not item.totemId then
+		if Config.RuneTotems.randomEnabled then
+			local totem = RuneTotemConfig.PickRandom(random)
+			if not totem then
+				self:Tell(player, "NoEnabledRuneTotem")
+				return false
+			end
+			item.totemId = totem.id
+		else
+			item.totemId = Config.RuneTotems.defaultId
+		end
+	end
 	local initialFlipped = false
 	local initialOrientation = CFrame.identity
 	item.paintFlipped = false
-	item.totemId = item.totemId or Config.RuneTotemDefaultId
 	item.totemCovered = item.totemCovered or {}
 	item.totemCoveredCount = item.totemCoveredCount or 0
 	local session: PaintSession = {
@@ -1830,7 +1853,9 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arr
 	else
 		self:Restack(player)
 	end
-	Net.FireNotify(player, { kind = "BeginPaint", id = item.id, session = session.token, paintBatch = BatchIds(session), bodyPose = frames, orientation = initialOrientation, flipped = initialFlipped, totemId = item.totemId, readyAt = session.readyAt })
+	Painting.UpdateAssist(session, item, Scene.CameraPose(1 + #(session.batch or {})).Position)
+	Net.FireNotify(player, { kind = "BeginPaint", id = item.id, session = session.token, paintBatch = BatchIds(session), bodyPose = frames, orientation = initialOrientation, flipped = initialFlipped, totemId = item.totemId, readyAt = session.readyAt,
+		paintAssist = { samples = session.assistSamples, sweep = session.assistSweep == true, coveredCount = item.totemCoveredCount or 0 } })
 	return true
 end
 local function HasValidBatchItem(self: Manager, player: Player, batch: DepositBatch): boolean
@@ -1909,7 +1934,7 @@ local function LaunchNextDeposit(self: Manager, player: Player, record: PlayerRe
 			local stack = self:Carried(player)
 			if root and #stack < Config.CarryVisibleLimit then
 				local spawned = CreateStationBody(self, "Ground", "Unpainted", root.CFrame)
-				if spawned and Carry.Take(spawned, player, #stack) then
+				if spawned and Carry.Take(spawned, player, #stack, record.levels.carryTool) then
 					record.carryOverflowCount -= 1
 					batch.overflowRemaining -= 1
 					table.insert(batch.itemIds, spawned.id)
@@ -2035,23 +2060,24 @@ function Manager.Table(self: Manager, player: Player): boolean
 			return self:BeginPaint(player, item)
 		end
 	end
+	local assignedOnly = Config.RuneTotems.randomEnabled and not RuneTotemConfig.HasEnabled()
 	local chosen: Types.Item? = nil
 	for _, item in stack do
-		if item.stage ~= "Painted" then
+		if item.stage ~= "Painted" and (not assignedOnly or item.totemId ~= nil) then
 			chosen = item
 			break
 		end
 	end
 	if not chosen and occupied then
-		self:Tell(player, "BringUnfinished")
+		self:Tell(player, if assignedOnly then "NoEnabledRuneTotem" else "BringUnfinished")
 		return false
 	end
 	local character = player.Character
 	local hum = character and character:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 or not self:Root(player) then return false end
-	local item = chosen or TakePoolBody(self, false)
+	local item = chosen or TakePoolBody(self, false, nil, assignedOnly)
 	if not item then
-		self:Tell(player, "BringStunned")
+		self:Tell(player, if assignedOnly then "NoEnabledRuneTotem" else "BringStunned")
 		return false
 	end
 	return self:BeginPaint(player, item)
@@ -2460,7 +2486,8 @@ function Manager.Paint(self: Manager, player: Player, request: Types.Request): (
 		return
 	end
 	if session.orientation ~= orientation or item.poseBody ~= frames then SyncBatchPose(session, item) end
-	Net.Broadcast({ kind = "PaintPose", id = item.id, session = session.token, sequence = request.sequence, orientation = session.orientation, flipped = item.paintFlipped == true, bodyPose = item.poseBody, progress = item.progress, totemId = item.totemId, started=workspace:GetServerTimeNow() })
+	Net.Broadcast({ kind = "PaintPose", id = item.id, session = session.token, sequence = request.sequence, orientation = session.orientation, flipped = item.paintFlipped == true, bodyPose = item.poseBody, progress = item.progress, totemId = item.totemId, started=workspace:GetServerTimeNow(),
+		paintAssist = if item.totemId then { samples = session.assistSamples, sweep = session.assistSweep == true, coveredCount = item.totemCoveredCount or 0 } else nil })
 	if result.complete then
 		session.finishing=true
 		Net.FireNotify(player,{kind="FinishPaint",session=session.token,id=item.id})
@@ -2607,16 +2634,103 @@ function Manager.Throw(self: Manager, player: Player, request: Types.Request): (
 	self:Restack(player)
 	self:Changed()
 end
-local function SyncCarryRig(character: Model, templateName: string): ()
+local function SyncCarryRig(character: Model, templateName: string, player: Player?, carryLevel: number?): ()
+	local function BindRigOwner(rig: Model, owner: Player?): ()
+		if not owner or not rig:IsDescendantOf(workspace) then
+			return
+		end
+		for _, part in rig:GetDescendants() do
+			if part:IsA("BasePart") and not part.Anchored then
+				pcall(function(): ()
+					part:SetNetworkOwner(owner)
+				end)
+			end
+		end
+	end
 	local mounted = character:FindFirstChild("CarryBackRig")
-	if mounted and mounted:GetAttribute("TemplateName") == templateName then return end
+	if mounted and mounted:IsA("Model") and mounted:GetAttribute("TemplateName") == templateName then
+		mounted:SetAttribute("CarryToolLevel", carryLevel or 1)
+		if mounted:GetAttribute("CarryMode") == "Trail" then
+			BindRigOwner(mounted, player)
+		end
+		return
+	end
 	if mounted then mounted:Destroy() end
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if hrp and hrp:IsA("BasePart") then
+		local oldFollow = hrp:FindFirstChild("CartFollowTarget")
+		if oldFollow then oldFollow:Destroy() end
+	end
 	if templateName == "" then return end
+
+	local template = ModelTemplates.FindCarryRig(templateName)
+	if not template or not template.PrimaryPart then return end
+
+	local mode = template:GetAttribute("CarryMode")
+	if mode == "Trail" then
+		if not hrp or not hrp:IsA("BasePart") then return end
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		local hipHeight = if humanoid then humanoid.HipHeight else 2.0
+		local groundDrop = hipHeight + hrp.Size.Y * 0.5
+		local trailDist = (template:GetAttribute("TrailDistance") :: number?) or 4.5
+		local groundOffset = (template:GetAttribute("GroundOffset") :: number?) or 0
+
+		local rig = template:Clone()
+		local root = rig.PrimaryPart :: BasePart
+		rig.Name = "CarryBackRig"
+		rig:SetAttribute("TemplateName", templateName)
+		rig:SetAttribute("CarryMode", "Trail")
+		rig:SetAttribute("CarryToolLevel", carryLevel or 1)
+		rig:PivotTo(hrp.CFrame * CFrame.new(0, -groundDrop + groundOffset, trailDist))
+		for _, part in rig:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.Anchored = false
+				part.CanCollide = false
+				part.CanTouch = false
+				part.CanQuery = false
+				part.Massless = part ~= root
+			end
+		end
+
+		local followTarget = Instance.new("Attachment")
+		followTarget.Name = "CartFollowTarget"
+		followTarget.Position = Vector3.new(0, -groundDrop + groundOffset, trailDist)
+		followTarget.Parent = hrp
+
+		local cartAnchor = Instance.new("Attachment")
+		cartAnchor.Name = "CartRootAnchor"
+		cartAnchor.Parent = root
+
+		local alignPos = Instance.new("AlignPosition")
+		alignPos.Name = "CartAlignPosition"
+		alignPos.Attachment0 = cartAnchor
+		alignPos.Attachment1 = followTarget
+		alignPos.ApplyAtCenterOfMass = true
+		alignPos.ReactionForceEnabled = false
+		alignPos.RigidityEnabled = false
+		alignPos.MaxForce = 50000
+		alignPos.MaxVelocity = 120
+		alignPos.Responsiveness = 22
+		alignPos.Parent = root
+
+		local alignOri = Instance.new("AlignOrientation")
+		alignOri.Name = "CartAlignOrientation"
+		alignOri.Attachment0 = cartAnchor
+		alignOri.Attachment1 = followTarget
+		alignOri.ReactionTorqueEnabled = false
+		alignOri.RigidityEnabled = false
+		alignOri.MaxTorque = 50000
+		alignOri.MaxAngularVelocity = 24
+		alignOri.Responsiveness = 18
+		alignOri.Parent = root
+
+		rig.Parent = character
+		BindRigOwner(rig, player)
+		return
+	end
 
 	local torso = character:FindFirstChild("UpperTorso")
 	if not torso or not torso:IsA("BasePart") then return end
-	local template = ModelTemplates.FindCarryRig(templateName)
-	if not template or not template.PrimaryPart then return end
 	local offset = template:GetAttribute("MountOffset")
 	if typeof(offset) ~= "CFrame" then return end
 
@@ -2624,9 +2738,17 @@ local function SyncCarryRig(character: Model, templateName: string): ()
 	local root = rig.PrimaryPart :: BasePart
 	rig.Name = "CarryBackRig"
 	rig:SetAttribute("TemplateName", templateName)
+	rig:SetAttribute("CarryMode", "Back")
+	rig:SetAttribute("CarryToolLevel", carryLevel or 1)
 	rig:PivotTo(torso.CFrame * offset)
 	for _, part in rig:GetDescendants() do
-		if part:IsA("BasePart") then part.Anchored = false end
+		if part:IsA("BasePart") then
+			part.Anchored = false
+			part.CanCollide = false
+			part.CanTouch = false
+			part.CanQuery = false
+			part.Massless = true
+		end
 	end
 	local weld = Instance.new("WeldConstraint")
 	weld.Name, weld.Part0, weld.Part1 = "TorsoMount", torso, root
@@ -2637,11 +2759,12 @@ function Manager.SyncPersonal(self: Manager, player: Player, record: PlayerRecor
 	local character = player.Character
 	local tier = PersonalRules.GetCarryTier(record.levels.carryTool)
 	if character then
-		SyncCarryRig(character, tier.model)
+		SyncCarryRig(character, tier.model, player, record.levels.carryTool)
 		for category, level in record.levels do
 			character:SetAttribute("Upgrade_" .. category, level)
 		end
 	end
+	self:Restack(player)
 	player:SetAttribute("CarryCapacity", tier.capacity)
 	player:SetAttribute("CarryBodyCount", self:CarryCount(player, record))
 	Net.FireNotify(player, { kind = "PersonalUpgrades", personalLevels = table.clone(record.levels) })
@@ -2662,6 +2785,38 @@ function Manager.TryPersonalUpgrade(self: Manager, player: Player, record: Playe
 		if category == "weapon" then self:GiveWeapon(player, level) end
 	end
 	self:SyncPersonal(player, record)
+end
+function Manager.TryBruteUpgrade(self: Manager, player: Player, _record: PlayerRecord, request: Types.Request): ()
+	local variant = request.bruteVariant
+	if typeof(variant) ~= "number" or (variant ~= 1 and variant ~= 2) then
+		return
+	end
+	local facilityId = if variant == 1 then FacilityId.Brute1 else FacilityId.Brute2
+	if not self:IsFacilityUnlocked(facilityId) then
+		Net.FireNotify(player, { kind = "BruteUpgrades", bruteUpgrades = BruteRules.CloneState(self.bruteUpgrades) })
+		return
+	end
+	local levels = self.bruteUpgrades[variant]
+	local category, level = request.category, request.expectedNextLevel
+	local cost = BruteRules.GetPurchaseCost(levels, category, level)
+	local spend = self.data.TrySpendCoins
+	if category == "weapon" and level and cost then
+		local template = ModelTemplates.FindWeapon(BruteRules.GetWeaponTier(level).model)
+		if not template then
+			Net.FireNotify(player, { kind = "BruteUpgrades", bruteUpgrades = BruteRules.CloneState(self.bruteUpgrades) })
+			return
+		end
+	end
+	if category and level and cost and spend and spend(player, cost) then
+		levels[category] = level
+		if self.agents then
+			AutomationAgents.SyncBruteUpgrades(self.agents, variant, levels.weapon or 1, levels.carryTool or 1)
+		end
+		Net.Broadcast({ kind = "BruteUpgrades", bruteUpgrades = BruteRules.CloneState(self.bruteUpgrades) })
+		self:Changed()
+	else
+		Net.FireNotify(player, { kind = "BruteUpgrades", bruteUpgrades = BruteRules.CloneState(self.bruteUpgrades) })
+	end
 end
 function Manager.OnRequest(self: Manager, player: Player, request: Types.Request): ()
 	local record = self.players[player]
@@ -2716,6 +2871,13 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 		end
 		return
 	end
+	if request.action == "BruteUpgrade" then
+		if not painting and now - record.lastUpgrade >= 0.15 then
+			record.lastUpgrade = now
+			self:TryBruteUpgrade(player, record, request)
+		end
+		return
+	end
 	if request.action == "Paint" then
 		self:Paint(player, request)
 		return
@@ -2733,9 +2895,11 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 			return
 		end
 		session.lastBrushBroadcast = now
+		local item = self.items[session.id]
 		Net.Broadcast({
 			kind = "PaintBrush",
 			id = session.id,
+			totemId = if visible and item then item.totemId else nil,
 			session = session.token,
 			actor = player.UserId,
 			brushTip = if visible then request.brushTip else nil,

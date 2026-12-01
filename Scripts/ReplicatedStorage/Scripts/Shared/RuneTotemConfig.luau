@@ -1,45 +1,39 @@
--- 预制符文图腾配置表：登记每套图腾的 UV 遮罩贴图资产、服务端校验数据键与完成阈值
+-- 预制符文图腾配置查询：从 GameConfig 查找图腾并按启用状态抽取
 --!strict
-export type TotemConfig = {
-	id: string,
-	maskTextureUri: string,
-	maskDataKey: string,
-	completeThreshold: number,
-}
+local GameConfig = require(script.Parent.GameConfig)
 
 local Config = {}
-
-Config.DefaultId = "DemonEye_01"
-
-Config.List = {
-	{
-		id = "DemonEye_01",
-		maskTextureUri = "rbxassetid://137255835821584",
-		maskDataKey = "DemonEye_01",
-		completeThreshold = 0.97,
-	},
-} :: { TotemConfig }
-
-local byId: { [string]: TotemConfig } = {}
-for _, entry in Config.List do
+local byId: { [string]: GameConfig.RuneTotemEntry } = {}
+for _, entry in GameConfig.RuneTotems.entries do
 	byId[entry.id] = entry
 end
 
-Config.ById = byId
-
-function Config.Get(id: string?): TotemConfig
+function Config.Get(id: string?): GameConfig.RuneTotemEntry
 	if id and byId[id] then
 		return byId[id]
 	end
-	return Config.List[1]
+	return assert(byId[GameConfig.RuneTotems.defaultId], "Default rune totem is not configured")
 end
 
-function Config.PickRandom(rng: Random?): TotemConfig
-	if #Config.List <= 1 then
-		return Config.List[1]
+function Config.IsFlashEnabled(effect: GameConfig.RuneTotemFlashEffect): boolean
+	return effect.enabled and effect.intensity > 0 and effect.seconds > 0
+end
+
+function Config.HasEnabled(): boolean
+	for _, entry in GameConfig.RuneTotems.entries do
+		if entry.enabled then return true end
 	end
-	local index = if rng then rng:NextInteger(1, #Config.List) else math.random(1, #Config.List)
-	return Config.List[index]
+	return false
+end
+
+function Config.PickRandom(rng: Random?): GameConfig.RuneTotemEntry?
+	local enabled: { GameConfig.RuneTotemEntry } = {}
+	for _, entry in GameConfig.RuneTotems.entries do
+		if entry.enabled then table.insert(enabled, entry) end
+	end
+	if #enabled <= 1 then return enabled[1] end
+	local index = if rng then rng:NextInteger(1, #enabled) else math.random(1, #enabled)
+	return enabled[index]
 end
 
 return Config

@@ -47,7 +47,7 @@ local function dotSegment(serial, pt, gesture)
 		dotX = pt.X,
 		dotY = pt.Y,
 		dotRadius = Config.BrushRadius,
-		totemId = Config.RuneTotemDefaultId,
+		totemId = Config.RuneTotems.defaultId,
 	}
 end
 
@@ -60,7 +60,7 @@ for _, fps in { 30, 60 } do
 		local records = {}
 		local view = View.new()
 		view.diagnostics = { submitted = 0, completed = 0, scanned = 0, commits = 0, commitSeconds = 0 }
-		view:SetTotem('body', Config.RuneTotemDefaultId)
+		view:SetTotem('body', Config.RuneTotems.defaultId)
 		view:Bind('body', B.Model({ part }), records)
 		B.os.clock = os.clock
 		view:Update('body')

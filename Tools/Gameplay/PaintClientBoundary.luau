@@ -5,4 +5,6 @@ B.os={clock=function() return B.time end}
 B.player={UserId=1,GetAttribute=function() return true end,WaitForChild=function() return {FindFirstChild=function() return nil end} end}
 B.workspace={CurrentCamera=nil,GetServerTimeNow=function() return B.time end}
 B.UserInputService={TouchEnabled=false}
+B.playedSounds={}
+B.Sound={Play=function(name) table.insert(B.playedSounds,name) end}
 return B

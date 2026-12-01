@@ -8,6 +8,7 @@ local CageGeometry = require(script.Parent.Parent.Shared.CageGeometry)
 local HitRules = require(script.Parent.Parent.Shared.HitFeedbackRules)
 local Rotation = require(script.Parent.Parent.Shared.PaintRotation)
 local BodyPlacementMarkers = require(script.Parent.Parent.Shared.BodyPlacementMarkers)
+local CarryLayoutRules = require(script.Parent.Parent.Shared.CarryLayoutRules)
 local Types = require(script.Parent.Parent.Shared.GameTypes)
 local Adapter = require(script.Parent.JointAdapter)
 local TableView = require(script.Parent.BodyPresentation)
@@ -55,11 +56,36 @@ type LocalAltarToss = {
 	phase: number,
 	poseBases: { [BasePart]: CFrame },
 }
+type LocalBruteCarry = {
+	carrierId: string,
+	carryLevel: number,
+	carryLayer: number,
+	support: BasePart?,
+	scale: Vector3,
+	effectiveLevel: number,
+	jitter: CFrame,
+	baseOffset: CFrame,
+	liftFrom: CFrame,
+	liftStarted: number,
+	liftEnds: number,
+	liftDone: boolean,
+	dropFrom: Vector3?,
+	dropStarted: number?,
+	prevSupportPos: Vector3?,
+	prevSupportVel: Vector3,
+	sway: Vector2,
+	impactSway: Vector2?,
+	dynamic: boolean,
+	proxy: BasePart?,
+	resources: Folder?,
+	torso: BasePart?,
+}
 type BodyView = {
 	id: string, authorityModel: Model, visualModel: Model?, bindGeneration: number, appliedVersion: number,
 	fall: Fall.State?, history: Fall.History?, sampleDt: number?,
 	handoff: AuthorityHandoff?,
 	altarToss: LocalAltarToss?,
+	bruteCarry: LocalBruteCarry?,
 	manualToss: ManualThrow.State?,
 	manualVisible: boolean?,
 	streetLookYaw: number?,
@@ -80,12 +106,13 @@ export type Manager = typeof(setmetatable({} :: {
 	baffleCooldowns: { [string]: number },
 	baffleBound: boolean,
 	hitFaceUntil: { [string]: number },
+	agentsFolder: Folder?,
 }, Manager))
 function Manager.new(tableView: TableView.Presentation, hitView: HitView.Presentation, onDisplay: (string, Model?) -> ()): Manager
 	local self: Manager = setmetatable({views={}, items={}, enabled=true, destroyed=false, generation=0, step=0,
 		contacts={}, retiredAt={}, lastPositions={}, queries=0, contactEnabled=true, impactEnabled=true, fallEnabled=true, pureModel=false,
 		tableView=tableView, hitView=hitView, onDisplay=onDisplay, phases={}, flyOrigin={}, rootMissingAt={}, rootWarned={},
-		manualImpacts={}, softCageState={}, baffleConnections={}, baffleCooldowns={}, baffleBound=false, hitFaceUntil={}}, Manager)
+		manualImpacts={}, softCageState={}, baffleConnections={}, baffleCooldowns={}, baffleBound=false, hitFaceUntil={}, agentsFolder=nil}, Manager)
 	hitView.managed = function(id, source)
 		local v = self.views[id]
 		return v ~= nil and v.mode == "Street" and v.authorityModel == source
@@ -184,6 +211,7 @@ local function Release(self: Manager, v: BodyView)
 	self.contacts[v.id]=nil
 	v.handoff = nil
 	v.altarToss = nil
+	v.bruteCarry = nil
 	v.manualToss = nil
 	table.clear(v.impacts)
 	for part, value in v.hidden do SetPartVisibility(part, value) end
@@ -240,6 +268,19 @@ local function HasPrimaryRoot(model: Model): boolean
 	local root = model.PrimaryPart
 	return root ~= nil and root.Name == "HumanoidRootPart" and root:IsDescendantOf(model)
 end
+local function LocalRootPosition(): Vector3?
+	local localPlayer = Players.LocalPlayer
+	local character = if localPlayer then localPlayer.Character else nil
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if root and root:IsA("BasePart") then
+		return root.Position
+	end
+	local okCam, camera = pcall(function(): Camera?
+		return workspace.CurrentCamera
+	end)
+	return if okCam and camera then camera.CFrame.Position else nil
+end
+
 local function Mode(item: Types.ItemView, source: Model, enabled: boolean): string
 	if item.toss then return "Authority" end
 	if item.location == "Table" then
@@ -249,6 +290,9 @@ local function Mode(item: Types.ItemView, source: Model, enabled: boolean): stri
 	end
 	if item.location == "Altar" then
 		return if enabled then "Altar" else "Authority"
+	end
+	if enabled and item.location == "BruteCarried" and typeof(source:GetAttribute("BruteCarrier")) == "string" then
+		return "BruteCarried"
 	end
 	if item.location == "Carried" or source:GetAttribute("PhysicsMode") == "Carried" or source:GetAttribute("MotionState") == "Carried" then return "Authority" end
 	if enabled and item.fall and (item.location=="Ground" or (item.location=="Street" and item.hits>=GameConfig.StunHits)) then return "Ground" end
@@ -293,13 +337,14 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 	v.visualModel = clone
 	local clonedRoot = clone:FindFirstChild("HumanoidRootPart")
 	if not HasPrimaryRoot(clone) and clonedRoot and clonedRoot:IsA("BasePart") then clone.PrimaryPart = clonedRoot end
-	clone.Name = if v.requested == "Table" then "LocalRuneBody" elseif v.requested == "Altar" then "LocalAltarBody" else "LocalWhiteBody"
+	clone.Name = if v.requested == "Table" then "LocalRuneBody" elseif v.requested == "Altar" then "LocalAltarBody" elseif v.requested == "BruteCarried" then "LocalBruteCarriedBody" else "LocalWhiteBody"
 	local forTable = v.requested == "Table"
 	local forArrival = v.requested == "TableArrival"
 	local forAltar = v.requested == "Altar"
 	local forManual = v.requested == "ManualToss"
-	local freezePose = forTable or forArrival or forAltar or forManual
-	Sanitize(clone,clone,freezePose,forTable)
+	local forBruteCarry = v.requested == "BruteCarried"
+	local freezePose = forTable or forArrival or forAltar or forManual or forBruteCarry
+	Sanitize(clone,clone,freezePose,forTable or forBruteCarry)
 	v.jointMap = Adapter.Map(clone)
 	v.rootTarget = source.PrimaryPart
 	if forTable and not self.items[v.id].paintSlot then
@@ -734,6 +779,412 @@ local function TransitionTableToAltar(self: Manager, v: BodyView, item: Types.It
 	return true
 end
 
+local BruteRefTorsoSize = Vector3.new(2, 1.6, 1)
+
+local function BruteModelName(carrierId: string): string
+	if carrierId == "Brute1" then
+		return "HellBrute_1"
+	elseif carrierId == "Brute2" then
+		return "HellBrute_2"
+	end
+	return carrierId
+end
+
+local function FindAgentsFolder(self: Manager): Folder?
+	local cached = self.agentsFolder
+	if cached and cached:IsDescendantOf(workspace) then
+		return cached
+	end
+	local found = workspace:FindFirstChild("AutomationAgents", true)
+	if found and found:IsA("Folder") then
+		self.agentsFolder = found
+		return found
+	end
+	self.agentsFolder = nil
+	return nil
+end
+
+local function ResolveClientBruteSupport(self: Manager, carrierId: string, carryLevel: number): (BasePart?, Vector3, number)
+	local folder = FindAgentsFolder(self)
+	if not folder then
+		return nil, Vector3.one, 1
+	end
+	if carryLevel >= 2 then
+		local trailRig = folder:FindFirstChild(carrierId .. "_CarryRig")
+		if trailRig and trailRig:IsA("Model") and trailRig.PrimaryPart then
+			return trailRig.PrimaryPart, Vector3.one, carryLevel
+		end
+	end
+	local bruteModel = folder:FindFirstChild(BruteModelName(carrierId))
+	if not bruteModel or not bruteModel:IsA("Model") then
+		return nil, Vector3.one, 1
+	end
+	if carryLevel >= 2 then
+		local backRig = bruteModel:FindFirstChild("CarryBackRig")
+		if backRig and backRig:IsA("Model") and backRig.PrimaryPart then
+			return backRig.PrimaryPart, Vector3.one, carryLevel
+		end
+	end
+	local torso = bruteModel:FindFirstChild("UpperTorso") or bruteModel:FindFirstChild("Torso")
+	local root = bruteModel.PrimaryPart or bruteModel:FindFirstChild("HumanoidRootPart")
+	local support = if torso and torso:IsA("BasePart")
+		then torso
+		elseif root and root:IsA("BasePart") then root
+		else nil
+	if not support then
+		return nil, Vector3.one, 1
+	end
+	if support.Name == "Torso" then
+		return support, Vector3.new(support.Size.X / BruteRefTorsoSize.X, 1, support.Size.Z / BruteRefTorsoSize.Z), 1
+	end
+	return support, support.Size / BruteRefTorsoSize, 1
+end
+
+local function DeterministicJitter(id: string, carryLevel: number, layer: number): CFrame
+	local seed = 5381 + carryLevel * 131 + layer * 977
+	for i = 1, #id do
+		seed = (seed * 33 + string.byte(id, i)) % 2147483647
+	end
+	local vals: { number } = {}
+	for i = 1, 6 do
+		seed = (seed * 1103515245 + 12345) % 2147483648
+		vals[i] = (seed / 2147483648) * 2 - 1
+	end
+	return CarryLayoutRules.JitterOffset(carryLevel, layer, vals[1], vals[2], vals[3], vals[4], vals[5], vals[6])
+end
+
+local function BruteLiftPose(from: CFrame, support: CFrame, base: CFrame, scale: Vector3, t: number): CFrame
+	local fromPoint = from.Position
+	local destination = support * base
+	local flightFraction = 0.80
+	if t >= flightFraction then
+		local v = math.clamp((t - flightFraction) / (1 - flightFraction), 0, 1)
+		local pulse = math.sin(v * math.pi)
+		local dip = pulse * (1 - 0.35 * v) * (Physics.CarryStack.SettleDepth * scale.Y)
+		local nod = CFrame.Angles(pulse * math.rad(10), 0, 0)
+		return CFrame.new(destination.Position - Vector3.yAxis * dip) * destination.Rotation * nod
+	end
+	local u = math.clamp(t / flightFraction, 0, 1)
+	local flat = fromPoint:Lerp(destination.Position, u)
+	local peakY = math.max(fromPoint.Y, destination.Position.Y) + 3.2 * scale.Y
+	local arcLift = math.max(0, peakY - 0.5 * (fromPoint.Y + destination.Position.Y))
+	local y = fromPoint.Y + (destination.Position.Y - fromPoint.Y) * u + 4 * u * (1 - u) * arcLift
+	local point = Vector3.new(flat.X, y, flat.Z)
+	return CFrame.new(point) * from.Rotation:Lerp(destination.Rotation, SmoothStep(u))
+end
+
+local function BruteJointSettings(name: string): Physics.Joint
+	local settings = Physics.Joints.Shoulder
+	for key, candidate in Physics.Joints do
+		if string.find(name, key, 1, true) then
+			return candidate
+		end
+	end
+	return settings
+end
+
+local function BruteOrientationResponsiveness(carryLevel: number, layer: number): number
+	if carryLevel <= 1 then
+		return Physics.CarryOrientationResponsiveness
+	end
+	return math.max(28, Physics.CarryOrientationResponsiveness - math.min(math.max(0, layer), 12) * 1.8)
+end
+
+local function SetBruteCarryDynamic(state: LocalBruteCarry, visual: Model, dynamic: boolean): ()
+	if state.resources then
+		state.resources:Destroy()
+		state.resources = nil
+	end
+	if state.proxy then
+		state.proxy:Destroy()
+		state.proxy = nil
+	end
+	local torsoInst = visual:FindFirstChild("UpperTorso") or visual.PrimaryPart
+	local torso = if torsoInst and torsoInst:IsA("BasePart") then torsoInst else nil
+	state.torso = torso
+	state.dynamic = dynamic
+	if not torso then
+		return
+	end
+
+	for _, desc in visual:GetDescendants() do
+		if desc:IsA("Motor6D") then
+			local isRoot = desc.Name == "Root" or desc.Name == "RootJoint"
+			desc.Enabled = dynamic and isRoot
+		elseif desc:IsA("AnimationConstraint") then
+			local isRoot = desc.Name == "Root" or desc.Name == "RootJoint"
+			desc.Enabled = dynamic
+			desc.IsKinematic = isRoot
+			desc.MaxTorque = if dynamic and isRoot then 3000 else 0
+			desc.MaxForce = 0
+			desc.Transform = CFrame.identity
+		elseif desc:IsA("BallSocketConstraint") then
+			desc.Enabled = dynamic
+			if dynamic then
+				local settings = BruteJointSettings(desc.Name)
+				desc.UpperAngle = settings.cone * Physics.CarrySwingScale
+				desc.MaxFrictionTorque = settings.friction * Physics.CarryJointFrictionScale
+			end
+		elseif desc:IsA("BasePart") then
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.Anchored = not dynamic
+			desc.Massless = if dynamic then desc ~= torso else true
+			desc.AssemblyLinearVelocity = Vector3.zero
+			desc.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+
+	if not dynamic then
+		return
+	end
+
+	local proxy = Instance.new("Part")
+	proxy.Name = "BruteCarryProxy"
+	proxy.Size = Vector3.new(0.2, 0.2, 0.2)
+	proxy.Transparency = 1
+	proxy.Anchored = true
+	proxy.CanCollide = false
+	proxy.CanTouch = false
+	proxy.CanQuery = false
+	proxy.CastShadow = false
+	proxy.Massless = true
+	proxy.CFrame = torso.CFrame
+	proxy.Parent = visual
+	state.proxy = proxy
+
+	local target = Instance.new("Attachment")
+	target.Name = "WhiteBodyShoulder"
+	target.Parent = proxy
+
+	local resources = Instance.new("Folder")
+	resources.Name = "BruteCarryResources"
+	resources.Parent = visual
+	state.resources = resources
+
+	local anchor = Instance.new("Attachment")
+	anchor.Name = "CarryAnchor"
+	anchor.Parent = torso
+
+	local align = Instance.new("AlignPosition")
+	align.Attachment0 = anchor
+	align.Attachment1 = target
+	align.ApplyAtCenterOfMass = true
+	align.ReactionForceEnabled = false
+	align.RigidityEnabled = false
+	align.MaxForce = math.max(torso.AssemblyMass, 1) * Physics.CarryForcePerMass
+	align.MaxVelocity = Physics.CarryMaxVelocity
+	align.Responsiveness = Physics.CarryResponsiveness
+	align.Parent = resources
+
+	local orientation = Instance.new("AlignOrientation")
+	orientation.Attachment0 = anchor
+	orientation.Attachment1 = target
+	orientation.ReactionTorqueEnabled = false
+	orientation.RigidityEnabled = false
+	orientation.MaxTorque = math.max(torso.AssemblyMass, 1) * Physics.CarryTorquePerMass
+	orientation.MaxAngularVelocity = Physics.CarryMaxAngularVelocity
+	orientation.Responsiveness = BruteOrientationResponsiveness(state.effectiveLevel, state.carryLayer)
+	orientation.Parent = resources
+end
+
+local function BeginBruteCarry(self: Manager, v: BodyView, item: Types.ItemView, capturedLiftFrom: CFrame?): ()
+	local source = v.authorityModel
+	local visual = v.visualModel
+	if not visual then
+		return
+	end
+	local carrierAttr = source:GetAttribute("BruteCarrier")
+	local carrierId = if typeof(carrierAttr) == "string" then carrierAttr else "Brute1"
+	local levelAttr = source:GetAttribute("BruteCarryLevel")
+	local carryLevel = if typeof(levelAttr) == "number" then levelAttr else 1
+	local layerAttr = source:GetAttribute("BruteCarryLayer")
+	local carryLayer = if typeof(layerAttr) == "number" then layerAttr else 0
+	local liftStartedAttr = source:GetAttribute("BruteLiftStarted")
+	local now = workspace:GetServerTimeNow()
+	local liftStarted = if typeof(liftStartedAttr) == "number" then liftStartedAttr else now
+	local liftEnds = liftStarted + Physics.Presentation.Carry.LiftSeconds
+
+	local support, scale, effectiveLevel = ResolveClientBruteSupport(self, carrierId, carryLevel)
+	local jitter = DeterministicJitter(item.id, effectiveLevel, carryLayer)
+	local baseOffset = CarryLayoutRules.SlotOffset(effectiveLevel, carryLayer, scale) * jitter
+
+	local torsoInst = visual:FindFirstChild("UpperTorso") or visual.PrimaryPart
+	local fallbackPose = if torsoInst and torsoInst:IsA("BasePart") then torsoInst.CFrame else visual:GetPivot()
+	local liftFrom = capturedLiftFrom or fallbackPose
+
+	local localPos = LocalRootPosition()
+	local farLimit = Physics.Presentation.LOD.FarStuds
+	local dynamic = true
+	if localPos and support then
+		dynamic = (localPos - support.Position).Magnitude <= farLimit
+	end
+
+	local state: LocalBruteCarry = {
+		carrierId = carrierId,
+		carryLevel = carryLevel,
+		carryLayer = carryLayer,
+		support = support,
+		scale = scale,
+		effectiveLevel = effectiveLevel,
+		jitter = jitter,
+		baseOffset = baseOffset,
+		liftFrom = liftFrom,
+		liftStarted = liftStarted,
+		liftEnds = liftEnds,
+		liftDone = now >= liftEnds,
+		dropFrom = nil,
+		dropStarted = nil,
+		prevSupportPos = if support then support.Position else nil,
+		prevSupportVel = Vector3.zero,
+		sway = Vector2.zero,
+		impactSway = nil,
+		dynamic = dynamic,
+		proxy = nil,
+		resources = nil,
+		torso = nil,
+	}
+	v.bruteCarry = state
+	SetBruteCarryDynamic(state, visual, dynamic)
+	if support then
+		local desired = support.CFrame * baseOffset
+		if state.proxy then
+			state.proxy.CFrame = if state.liftDone then desired else BruteLiftPose(liftFrom, support.CFrame, baseOffset, scale, math.clamp((now - liftStarted) / math.max(liftEnds - liftStarted, 1e-4), 0, 1))
+		end
+	end
+end
+
+local function StepBruteCarry(self: Manager, v: BodyView, now: number, dt: number): ()
+	local state = v.bruteCarry
+	local visual = v.visualModel
+	local source = v.authorityModel
+	if not state or not visual or visual.Parent ~= workspace or not source:IsDescendantOf(workspace) then
+		return
+	end
+
+	local carrierAttr = source:GetAttribute("BruteCarrier")
+	local carrierId = if typeof(carrierAttr) == "string" then carrierAttr else state.carrierId
+	local levelAttr = source:GetAttribute("BruteCarryLevel")
+	local carryLevel = if typeof(levelAttr) == "number" then levelAttr else state.carryLevel
+	local layerAttr = source:GetAttribute("BruteCarryLayer")
+	local carryLayer = if typeof(layerAttr) == "number" then layerAttr else state.carryLayer
+
+	if carrierId ~= state.carrierId or carryLevel ~= state.carryLevel or carryLayer ~= state.carryLayer
+		or not state.support or not state.support:IsDescendantOf(workspace)
+	then
+		local support, scale, effectiveLevel = ResolveClientBruteSupport(self, carrierId, carryLevel)
+		local supportChanged = support ~= state.support
+		state.carrierId = carrierId
+		state.carryLevel = carryLevel
+		state.carryLayer = carryLayer
+		state.support = support
+		state.scale = scale
+		state.effectiveLevel = effectiveLevel
+		state.jitter = DeterministicJitter(v.id, effectiveLevel, carryLayer)
+		state.baseOffset = CarryLayoutRules.SlotOffset(effectiveLevel, carryLayer, scale) * state.jitter
+		if supportChanged then
+			state.prevSupportPos = if support then support.Position else nil
+			state.prevSupportVel = Vector3.zero
+		end
+		if state.resources then
+			for _, child in state.resources:GetChildren() do
+				if child:IsA("AlignOrientation") then
+					child.Responsiveness = BruteOrientationResponsiveness(effectiveLevel, carryLayer)
+				end
+			end
+		end
+	end
+
+	local support = state.support
+	if not support then
+		return
+	end
+
+	local localPos = LocalRootPosition()
+	if localPos then
+		local dist = (localPos - support.Position).Magnitude
+		local farLimit = Physics.Presentation.LOD.FarStuds
+		local wantDynamic = if state.dynamic then dist <= farLimit + 4 else dist <= farLimit - 4
+		if wantDynamic ~= state.dynamic then
+			SetBruteCarryDynamic(state, visual, wantDynamic)
+		end
+	end
+
+	local torso = state.torso
+	local desiredWorld = support.CFrame * state.baseOffset
+	local dropStarted = source:GetAttribute("BruteDropStarted")
+	local dropEnds = source:GetAttribute("BruteDropEnds")
+	local dropTarget = source:GetAttribute("BruteDropTarget")
+
+	if typeof(dropStarted) == "number" and typeof(dropEnds) == "number" and typeof(dropTarget) == "Vector3" and dropEnds > dropStarted then
+		if state.dropStarted ~= dropStarted then
+			state.dropStarted = dropStarted
+			state.dropFrom = if torso then torso.Position else desiredWorld.Position
+		end
+		local alpha = math.clamp((now - dropStarted) / (dropEnds - dropStarted), 0, 1)
+		local startPos = state.dropFrom or desiredWorld.Position
+		local pos = startPos:Lerp(dropTarget, alpha) + Vector3.yAxis * math.sin(alpha * math.pi) * 1.1
+		desiredWorld = CFrame.new(pos) * CFrame.Angles(math.pi / 2, 0, 0)
+	elseif not state.liftDone then
+		local span = math.max(state.liftEnds - state.liftStarted, 1e-4)
+		local progress = math.clamp((now - state.liftStarted) / span, 0, 1)
+		if progress >= 1 then
+			state.liftDone = true
+			state.impactSway = Vector2.new(Physics.CarryImpactSwayRadians * 0.78, Physics.CarryImpactSwayRadians * 0.35)
+			desiredWorld = support.CFrame * state.baseOffset
+		else
+			desiredWorld = BruteLiftPose(state.liftFrom, support.CFrame, state.baseOffset, state.scale, progress)
+		end
+	else
+		local safeDt = math.clamp(dt, 1 / 240, 0.2)
+		local curPos = support.Position
+		local vel = if state.prevSupportPos then (curPos - state.prevSupportPos) / safeDt else Vector3.zero
+		if vel.Magnitude > 80 then
+			vel = vel.Unit * 80
+		end
+		local accel = support.CFrame:VectorToObjectSpace((vel - state.prevSupportVel) / safeDt)
+		local stack = Physics.CarryStack
+		local layerScale = math.min(1 + state.carryLayer * stack.SwayPerLayer, stack.SwayMaximumScale)
+		local toolSwayScale = if state.effectiveLevel >= 2 then Physics.CarryToolSwayScale else 1
+		local limit = Physics.CarrySwayRadians * layerScale * toolSwayScale
+		local amount = Physics.CarrySwayAccelerationScale * layerScale * toolSwayScale
+		local desiredSway = Vector2.new(math.clamp(accel.Z * amount, -limit, limit), math.clamp(-accel.X * amount, -limit, limit))
+		local sway = state.sway:Lerp(desiredSway, 1 - math.exp(-Physics.CarrySwayResponse * safeDt))
+		local impact = state.impactSway
+		if impact then
+			impact *= math.exp(-Physics.CarryImpactDecay * safeDt)
+			if impact.Magnitude < 1e-3 then
+				impact = nil
+			end
+			state.impactSway = impact
+		end
+		local totalSway = sway + (impact or Vector2.zero)
+		desiredWorld = support.CFrame * state.baseOffset * CFrame.Angles(totalSway.X, 0, totalSway.Y)
+		state.sway = sway
+		state.prevSupportVel = vel
+	end
+	state.prevSupportPos = support.Position
+
+	if state.dynamic and state.proxy then
+		state.proxy.CFrame = desiredWorld
+		if torso and (torso.Position - desiredWorld.Position).Magnitude > 10 then
+			visual:PivotTo(desiredWorld * torso.CFrame:ToObjectSpace(visual:GetPivot()))
+			for _, part in visual:GetDescendants() do
+				if part:IsA("BasePart") and not part.Anchored then
+					part.AssemblyLinearVelocity = Vector3.zero
+					part.AssemblyAngularVelocity = Vector3.zero
+				end
+			end
+		end
+	elseif torso then
+		visual:PivotTo(desiredWorld * torso.CFrame:ToObjectSpace(visual:GetPivot()))
+	else
+		visual:PivotTo(desiredWorld)
+	end
+	SyncFaceShell(visual)
+end
+
 local function ManualMode(_self: Manager, _item: Types.ItemView, _source: Model, _view: BodyView?): boolean
 	return false
 end
@@ -837,6 +1288,11 @@ function Manager.Bind(self: Manager, item: Types.ItemView, receivedPose: Types.B
 	local sameModelTransition=v and not v.dirty and v.authorityModel==source and v.requested~=mode
 	local modelSince=if v and sameModelTransition then v.modelSince else boundAt
 	local priorDiagnostic = v and v.diagnostic
+	local capturedLiftFrom: CFrame? = nil
+	if mode == "BruteCarried" and v and v.visualModel and v.visualModel.Parent == workspace then
+		local prevTorso = v.visualModel:FindFirstChild("UpperTorso")
+		capturedLiftFrom = if prevTorso and prevTorso:IsA("BasePart") then prevTorso.CFrame else v.visualModel:GetPivot()
+	end
 	if v then Release(self,v) end
 	self.generation += 1
 	local generation = self.generation
@@ -851,6 +1307,8 @@ function Manager.Bind(self: Manager, item: Types.ItemView, receivedPose: Types.B
 				BeginFall(self,view,item.fall,true)
 			elseif mode == "Altar" then
 				BeginAltarToss(view, item, false)
+			elseif mode == "BruteCarried" then
+				BeginBruteCarry(self, view, item, capturedLiftFrom)
 			elseif mode == "ManualToss" and item.toss then
 				view.manualToss = ManualThrow.Begin(assert(view.visualModel), source, view.jointMap, view.sourceJoints, item.toss, item.version)
 				view.manualVisible = true
@@ -1190,19 +1648,6 @@ local function DrivePoolToss(item: Types.ItemView, now: number): ()
 	ApplyLocalCageContainment(model, toss.started, "Pool")
 end
 
-local function LocalRootPosition(): Vector3?
-	local localPlayer = Players.LocalPlayer
-	local character = if localPlayer then localPlayer.Character else nil
-	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
-	if root and root:IsA("BasePart") then
-		return root.Position
-	end
-	local okCam, camera = pcall(function(): Camera?
-		return workspace.CurrentCamera
-	end)
-	return if okCam and camera then camera.CFrame.Position else nil
-end
-
 local function BindLocalBaffles(self: Manager): ()
 	if self.baffleBound then return end
 	local district = workspace:FindFirstChild("NeonContractDistrict")
@@ -1440,6 +1885,10 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		end
 		if v.mode == "Altar" and v.altarToss and not v.altarToss.settled then
 			StepAltarToss(v, now)
+			continue
+		end
+		if v.mode == "BruteCarried" and v.bruteCarry then
+			StepBruteCarry(self, v, now, dt)
 			continue
 		end
 		for sequence,prediction in v.predictionTokens do

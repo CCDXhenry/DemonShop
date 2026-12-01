@@ -45,6 +45,22 @@ type BurstSlot = {
 	bornAt: number,
 	active: boolean,
 }
+type AssistBeacon = {
+	highlight: Highlight,
+	attachment: Attachment,
+	gui: BillboardGui,
+	outerRing: Frame,
+	outerStroke: UIStroke,
+	innerRing: Frame,
+	innerStroke: UIStroke,
+	coreDot: Frame,
+	sparks: ParticleEmitter?,
+	part: BasePart?,
+	localPos: Vector3,
+	color: Color3,
+	startedAt: number,
+	active: boolean,
+}
 
 local PulsePoolSize = 14
 local PulseDuration = 0.28
@@ -52,6 +68,8 @@ local PulseCooldown = 0.028
 local BurstPoolSize = 3
 local WorldTrailFadeSeconds = 0.14
 local WorldTrailMaxJump = 0.85
+local AssistBeaconPulseHz = 1.5
+local AssistBeaconLift = Vector3.new(0, 0.06, 0)
 
 local function TryCreateSparkEmitters(attachment: Attachment): (ParticleEmitter?, ParticleEmitter?)
 	local spark: ParticleEmitter? = nil
@@ -134,6 +152,7 @@ export type View = typeof(setmetatable({} :: {
 	burstPool: { BurstSlot }?,
 	burstCursor: number,
 	worldTrail: WorldTrail?,
+	assistBeacon: AssistBeacon?,
 }, View))
 
 function View.new(faces: UIManager.PaintFaceManager?, cells: UIManager.PaintCellManager?): View
@@ -156,6 +175,7 @@ function View.new(faces: UIManager.PaintFaceManager?, cells: UIManager.PaintCell
 		burstPool = nil,
 		burstCursor = 0,
 		worldTrail = nil,
+		assistBeacon = nil,
 	}, View)
 end
 
@@ -251,6 +271,214 @@ local function StepWorldTrail(self: View): ()
 		wt.trail.Enabled = false
 		wt.lastPos = nil
 	end
+end
+
+local function EnsureAssistBeacon(self: View): AssistBeacon?
+	if self.assistBeacon then
+		return self.assistBeacon
+	end
+	local okTerrain, terrain = pcall(function(): Instance?
+		return workspace.Terrain
+	end)
+	if not okTerrain or not terrain then
+		return nil
+	end
+	local defaultColor = Color3.fromRGB(0, 224, 255)
+	local okBeacon, created = pcall(function(): AssistBeacon
+		local highlight = Instance.new("Highlight")
+		highlight.Name = "RuneAssistHighlight"
+		highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		highlight.Enabled = false
+		highlight.OutlineColor = defaultColor
+		highlight.OutlineTransparency = 0
+		highlight.FillColor = defaultColor
+		highlight.FillTransparency = 0.88
+		highlight.Parent = terrain
+
+		local attachment = Instance.new("Attachment")
+		attachment.Name = "RuneAssistBeacon"
+		attachment.Parent = terrain
+
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "RuneAssistBeaconGui"
+		gui.AlwaysOnTop = true
+		gui.LightInfluence = 0
+		gui.MaxDistance = 80
+		gui.Size = UDim2.fromScale(0.95, 0.95)
+		gui.Enabled = false
+		gui.Adornee = attachment
+		gui.Parent = attachment
+
+		local outerRing = Instance.new("Frame")
+		outerRing.Name = "OuterPulseRing"
+		outerRing.AnchorPoint = Vector2.new(0.5, 0.5)
+		outerRing.Position = UDim2.fromScale(0.5, 0.5)
+		outerRing.Size = UDim2.fromScale(0.5, 0.5)
+		outerRing.BackgroundTransparency = 1
+		outerRing.BorderSizePixel = 0
+		outerRing.Parent = gui
+		local outerCorner = Instance.new("UICorner")
+		outerCorner.CornerRadius = UDim.new(1, 0)
+		outerCorner.Parent = outerRing
+		local outerStroke = Instance.new("UIStroke")
+		outerStroke.Color = defaultColor
+		outerStroke.Thickness = 3.5
+		outerStroke.Transparency = 0.1
+		outerStroke.Parent = outerRing
+
+		local innerRing = Instance.new("Frame")
+		innerRing.Name = "InnerFocusRing"
+		innerRing.AnchorPoint = Vector2.new(0.5, 0.5)
+		innerRing.Position = UDim2.fromScale(0.5, 0.5)
+		innerRing.Size = UDim2.fromScale(0.38, 0.38)
+		innerRing.BackgroundColor3 = defaultColor
+		innerRing.BackgroundTransparency = 0.72
+		innerRing.BorderSizePixel = 0
+		innerRing.Parent = gui
+		local innerCorner = Instance.new("UICorner")
+		innerCorner.CornerRadius = UDim.new(1, 0)
+		innerCorner.Parent = innerRing
+		local innerStroke = Instance.new("UIStroke")
+		innerStroke.Color = defaultColor:Lerp(Color3.new(1, 1, 1), 0.55)
+		innerStroke.Thickness = 2.5
+		innerStroke.Transparency = 0.1
+		innerStroke.Parent = innerRing
+
+		local coreDot = Instance.new("Frame")
+		coreDot.Name = "CoreBeaconDot"
+		coreDot.AnchorPoint = Vector2.new(0.5, 0.5)
+		coreDot.Position = UDim2.fromScale(0.5, 0.5)
+		coreDot.Size = UDim2.fromScale(0.14, 0.14)
+		coreDot.Rotation = 45
+		coreDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		coreDot.BackgroundTransparency = 0.05
+		coreDot.BorderSizePixel = 0
+		coreDot.Parent = gui
+
+		local sparks: ParticleEmitter? = nil
+		local okSparks, emitter = pcall(function(): ParticleEmitter
+			local pe = Instance.new("ParticleEmitter")
+			pe.Name = "RuneAssistSparks"
+			pe.Enabled = false
+			pe.Rate = 18
+			pe.Lifetime = NumberRange.new(0.35, 0.65)
+			pe.Speed = NumberRange.new(1.2, 2.8)
+			pe.SpreadAngle = Vector2.new(75, 75)
+			pe.Acceleration = Vector3.new(0, 3.2, 0)
+			pe.Drag = 2.5
+			pe.LightEmission = 1
+			pe.RotSpeed = NumberRange.new(-160, 160)
+			pe.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), defaultColor)
+			pe.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.14),
+				NumberSequenceKeypoint.new(0.5, 0.08),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			pe.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.05),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			pe.Parent = attachment
+			return pe
+		end)
+		if okSparks then
+			sparks = emitter
+		end
+
+		return {
+			highlight = highlight,
+			attachment = attachment,
+			gui = gui,
+			outerRing = outerRing,
+			outerStroke = outerStroke,
+			innerRing = innerRing,
+			innerStroke = innerStroke,
+			coreDot = coreDot,
+			sparks = sparks,
+			part = nil,
+			localPos = Vector3.zero,
+			color = defaultColor,
+			startedAt = 0,
+			active = false,
+		}
+	end)
+	if not okBeacon then
+		return nil
+	end
+	self.assistBeacon = created
+	return created
+end
+
+function View.SetAssistEffect(self: View, part: BasePart?, localPosition: Vector3?, color: Color3?): ()
+	if not part or not localPosition then
+		local existing = self.assistBeacon
+		if existing then
+			existing.active = false
+			existing.part = nil
+			existing.highlight.Enabled = false
+			existing.highlight.Adornee = nil
+			existing.gui.Enabled = false
+			if existing.sparks then
+				existing.sparks.Enabled = false
+			end
+		end
+		return
+	end
+	local beacon = EnsureAssistBeacon(self)
+	if not beacon then
+		return
+	end
+	local accent = color or Color3.fromRGB(0, 224, 255)
+	beacon.part = part
+	beacon.localPos = localPosition
+	if not beacon.active then
+		beacon.startedAt = os.clock()
+		beacon.active = true
+	end
+	if beacon.color ~= accent then
+		beacon.color = accent
+		beacon.highlight.OutlineColor = accent
+		beacon.highlight.FillColor = accent
+		beacon.outerStroke.Color = accent
+		beacon.innerRing.BackgroundColor3 = accent
+		beacon.innerStroke.Color = accent:Lerp(Color3.new(1, 1, 1), 0.55)
+		if beacon.sparks then
+			beacon.sparks.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), accent)
+		end
+	end
+	beacon.highlight.Adornee = part
+	beacon.highlight.Enabled = true
+	beacon.gui.Enabled = true
+	if beacon.sparks then
+		beacon.sparks.Enabled = true
+	end
+	beacon.attachment.WorldPosition = part.CFrame:PointToWorldSpace(localPosition) + AssistBeaconLift
+end
+
+local function StepAssistBeacon(self: View): ()
+	local beacon = self.assistBeacon
+	if not beacon or not beacon.active then
+		return
+	end
+	if not beacon.part or not beacon.part.Parent then
+		self:SetAssistEffect(nil, nil, nil)
+		return
+	end
+	beacon.attachment.WorldPosition = beacon.part.CFrame:PointToWorldSpace(beacon.localPos) + AssistBeaconLift
+	local elapsed = math.max(0, os.clock() - beacon.startedAt)
+	local pulse = 0.5 - 0.5 * math.cos(elapsed * math.pi * 2 * AssistBeaconPulseHz)
+	beacon.highlight.OutlineTransparency = 0.55 - pulse * 0.55
+	beacon.highlight.FillTransparency = 0.94 - pulse * 0.16
+	local innerScale = 0.34 + pulse * 0.14
+	beacon.innerRing.Size = UDim2.fromScale(innerScale, innerScale)
+	beacon.innerRing.BackgroundTransparency = 0.84 - pulse * 0.22
+	beacon.innerStroke.Transparency = 0.35 - pulse * 0.35
+	local coreScale = 0.12 + pulse * 0.06
+	beacon.coreDot.Size = UDim2.fromScale(coreScale, coreScale)
+	local wave = (elapsed * AssistBeaconPulseHz) % 1
+	local outerScale = 0.32 + wave * 0.68
+	beacon.outerRing.Size = UDim2.fromScale(outerScale, outerScale)
+	beacon.outerStroke.Transparency = 0.05 + wave * wave * 0.95
 end
 
 local function EnsurePulsePool(self: View): { PulseSlot }?
@@ -495,7 +723,7 @@ local function NextGlyph(self: View, id: string): number
 end
 
 function View.SetTotem(self: View, id: string, totemId: string?): ()
-	local resolved = totemId or Config.RuneTotemDefaultId
+	local resolved = totemId or Config.RuneTotems.defaultId
 	self.totemIds[id] = resolved
 	EnsureCurved(self):SetTotem(id, resolved)
 end
@@ -619,7 +847,7 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 	if model:GetAttribute("SurfaceVersion") == Curve.Version then
 		local curved = EnsureCurved(self)
 		curved:Bind(id, model, self.segments[id] or {})
-		local totemId = self.totemIds[id] or Config.RuneTotemDefaultId
+		local totemId = self.totemIds[id] or Config.RuneTotems.defaultId
 		curved:SetTotem(id, totemId)
 		local mask = MaskData.Get(totemId)
 		local brushRadius = Config.BrushRadius
@@ -899,6 +1127,7 @@ function View.Update(self: View, active: string?): ()
 	StepPulses(self)
 	StepBursts(self)
 	StepWorldTrail(self)
+	StepAssistBeacon(self)
 	if self.curved then
 		self.curved:Update(active)
 	end
@@ -945,6 +1174,7 @@ function View.Prewarm(self: View, baseTextureUris: { string }?): ()
 	EnsureWorldTrail(self)
 	EnsurePulsePool(self)
 	EnsureBurstPool(self)
+	EnsureAssistBeacon(self)
 end
 
 function View.SetSacrifice(self: View, id: string, brightness: number, transparency: number): ()
@@ -980,6 +1210,11 @@ function View.Destroy(self: View): ()
 		self.worldTrail.att0:Destroy()
 		self.worldTrail.att1:Destroy()
 		self.worldTrail = nil
+	end
+	if self.assistBeacon then
+		self.assistBeacon.highlight:Destroy()
+		self.assistBeacon.attachment:Destroy()
+		self.assistBeacon = nil
 	end
 	if self.curved then
 		self.curved:Destroy()

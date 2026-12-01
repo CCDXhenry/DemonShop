@@ -78,11 +78,48 @@ function Ragdoll.Setup(model: Model): ()
 		end
 	end
 end
+local function ApplyMotorRestPose(motor: Motor6D, offset: CFrame?): ()
+	local rest = motor:GetAttribute("RestC0")
+	local baseC0: CFrame
+	if typeof(rest) == "CFrame" then
+		baseC0 = rest
+	else
+		baseC0 = motor.C0
+		motor:SetAttribute("RestC0", baseC0)
+	end
+	motor.C0 = if offset then baseC0 * offset else baseC0
+	motor.Transform = CFrame.identity
+end
+
+function Ragdoll.SetCarryPose(model: Model, _poseKind: ("Loose" | "Rack" | "Seated")?): ()
+	model:SetAttribute("CarryPose", "Loose")
+	for _, v in model:GetDescendants() do
+		if v:IsA("Motor6D") then
+			local rootJoint = v.Name == "Root" or v.Name == "RootJoint"
+			v.Enabled = rootJoint
+			ApplyMotorRestPose(v, nil)
+		elseif v:IsA("AnimationConstraint") then
+			local rootJoint = v.Name == "Root" or v.Name == "RootJoint"
+			v.Enabled = true
+			v.IsKinematic = rootJoint
+			v.MaxTorque = if rootJoint then 3000 else 0
+			v.MaxForce = 0
+			v.Transform = CFrame.identity
+		elseif v:IsA("BallSocketConstraint") then
+			v.Enabled = true
+			local settings = JointSettings(v.Name)
+			v.UpperAngle = settings.cone * Config.CarrySwingScale
+			v.MaxFrictionTorque = settings.friction * Config.CarryJointFrictionScale
+		end
+	end
+end
+
 function Ragdoll.SetMode(model: Model, mode: string, owner: Player?): ()
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	assert(humanoid)
 	local base = if model.PrimaryPart then model.PrimaryPart.CFrame else model:GetPivot()
 	model:SetAttribute("PhysicsMode", mode)
+	model:SetAttribute("CarryPose", nil)
 	local static = mode == "Static"
 	model:SetAttribute("PhysicsOwnerUserId", if not static and owner then owner.UserId else nil)
 	if model:GetAttribute("CageContained") then Ragdoll.SetCageContained(model, nil) end
@@ -103,21 +140,19 @@ function Ragdoll.SetMode(model: Model, mode: string, owner: Player?): ()
 	for _, v in descendants do
 		if v:IsA("Motor6D") then
 			v.Enabled = not loose or v.Name == "Root" or v.Name == "RootJoint"
-			if static then
-				v.Transform = CFrame.identity
-			end
+			ApplyMotorRestPose(v, nil)
 		elseif v:IsA("AnimationConstraint") then
 			local rootJoint = v.Name == "Root" or v.Name == "RootJoint"
 			v.Enabled = true
 			v.IsKinematic = not loose or rootJoint
 			v.MaxTorque = if loose and not rootJoint then 0 else 3000
 			v.MaxForce = 0
-			if static then v.Transform = CFrame.identity end
+			v.Transform = CFrame.identity
 		elseif v:IsA("BallSocketConstraint") then
 			v.Enabled = loose
 			local settings = JointSettings(v.Name)
 			v.UpperAngle = settings.cone * (if mode == "Carried" then Config.CarrySwingScale else 1)
-			v.MaxFrictionTorque = settings.friction
+			v.MaxFrictionTorque = settings.friction * (if mode == "Carried" then Config.CarryJointFrictionScale else 1)
 		elseif v:IsA("BasePart") then
 			v.CollisionGroup = if mode == "Walking" then Config.WalkingNpcGroup else Group;
 			(v :: any).CustomPhysicalProperties = nil

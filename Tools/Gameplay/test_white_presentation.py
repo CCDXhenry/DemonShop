@@ -20,6 +20,7 @@ def module(name, path, start, prefix, replacements=()):
 
 roblox = "local R=require('@lune/roblox')\nlocal Vector3,CFrame,Instance,Color3=R.Vector3,R.CFrame,R.Instance,R.Color3"
 module("PhysicsConfig", SHARED, "export type Joint", roblox)
+module("CarryLayoutRules", SHARED, "local CarryLayoutRules =", roblox + "\nlocal PhysicsConfig=require('./PhysicsConfig')")
 module("ThrowArc", SHARED, "local Config =", roblox + "\nlocal Physics=require('./PhysicsConfig')")
 module("ManualThrowPresentation", CLIENT, "local Visual =", roblox + """
 local Arc=require('./ThrowArc')
@@ -49,6 +50,7 @@ local Mixer=require('./PoseMixer')
 local Contact=require('./SoftContact')
 local Fall=require('./LocalRagdoll')
 local ManualThrow=require('./ManualThrowPresentation')
+local CarryLayoutRules=require('./CarryLayoutRules')
 local CageGeometry={Contains=function() return false end,ApplySoftBounceToModel=function() return nil end,DetectSoftImpact=function() return nil end}
 local CageImpactView={Play=function() end,PlayAt=function() end}
 local Sound={Play=function() end}
@@ -112,12 +114,23 @@ module("Carry", server, "local Carry = {}", roblox + """
 local B=require('./Boundary')
 local workspace={GetServerTimeNow=function() return B.now end}
 local Vector2=R.Vector2
-local Random={new=function() return {} end}
+local Random={new=function()
+    local state = 1337
+    return {
+        NextNumber = function(_, a, b)
+            state = (state * 1103515245 + 12345) % 2147483648
+            local u = state / 2147483648
+            if a ~= nil and b ~= nil then return a + (b - a) * u end
+            return u
+        end,
+    }
+end}
 local Config=require('./PhysicsConfig')
 local GameConfig={PaintLiePitch=math.pi/2}
 local PersonalRules={FindWeapon=function(container) return container:FindFirstChild("Gun4_0") end}
 local ThrowArc=require('./ThrowArc')
 local BodyPlacementMarkers={RestoreModel=function() end}
+local CarryLayoutRules=require('./CarryLayoutRules')
 local NPC={StopMotion=function() end}
 local Scene=require('./AltarScene')
 local function GetPivot(model)
@@ -129,7 +142,7 @@ local function PivotTo(model, frame)
         if part:IsA("BasePart") then part.CFrame=frame*from:ToObjectSpace(part.CFrame) end
     end
 end
-local Ragdoll={SetThrowPhysics=function() end,LimitVelocity=function() end,SetMode=function(model,mode,owner)
+local Ragdoll={SetCarryPose=function(model,pose) model:SetAttribute("CarryPose",pose or "Loose") end,SetThrowPhysics=function() end,LimitVelocity=function() end,SetMode=function(model,mode,owner)
     model:SetAttribute("PhysicsMode",mode)
     if mode == "Loose" then
         B.altarOwner=owner

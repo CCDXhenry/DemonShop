@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local ModelTemplates = require(Shared.ModelTemplates)
+local Config = require(Shared.GameConfig)
 
 local PaintBrush3DView = {}
 PaintBrush3DView.__index = PaintBrush3DView
@@ -16,11 +17,11 @@ local DEFAULT_PRESSED_TILT_DEG = 42
 local DEFAULT_SWAY_STRENGTH = 1.15
 local DEFAULT_SWAY_FREQUENCY = 15.0
 local DEFAULT_SMEAR_ROLL_DEG = 18.0
-local GLOW_DURATION = 0.18
 local MAX_DRAG_RAD = math.rad(22)
 
 export type Controller = typeof(setmetatable({} :: {
 	name: string,
+	style: Config.RuneTotemBrush,
 	remote: boolean,
 	model: Model?,
 	tipLocalOffset: CFrame,
@@ -76,6 +77,17 @@ local function SafeUnit(vec: Vector3, fallback: Vector3): Vector3
 		return vec.Unit
 	end
 	return fallback
+end
+
+local function ApplyStyle(self: Controller): ()
+	local color = self.style.color
+	local coreColor = color:Lerp(Color3.new(1, 1, 1), 0.3)
+	local inkColor = ColorSequence.new(color)
+	if self.tipLight then self.tipLight.Color = color end
+	if self.glowCore then self.glowCore.BackgroundColor3 = coreColor end
+	if self.tipSparkles then self.tipSparkles.Color = ColorSequence.new(coreColor, color) end
+	if self.flowTrail then self.flowTrail.Color = inkColor end
+	if self.inkDrops then self.inkDrops.Color = inkColor end
 end
 
 local function EnsureModel(self: Controller): Model?
@@ -143,6 +155,7 @@ local function EnsureModel(self: Controller): Model?
 	end
 
 	self.model = clone
+	ApplyStyle(self)
 	return clone
 end
 
@@ -201,9 +214,10 @@ local function SetVisualAttached(self: Controller, attached: boolean): ()
 	end
 end
 
-function PaintBrush3DView.new(name: string): Controller
+function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush): Controller
 	local self = setmetatable({
 		name = name,
+		style = style,
 		remote = false,
 		model = nil,
 		tipLocalOffset = CFrame.identity,
@@ -235,6 +249,16 @@ function PaintBrush3DView.new(name: string): Controller
 	}, PaintBrush3DView)
 	EnsureModel(self)
 	return self
+end
+
+function PaintBrush3DView.SetStyle(self: Controller, style: Config.RuneTotemBrush): ()
+	if self.style == style then return end
+	self.style = style
+	self.glowStarted = nil
+	if self.tipSparkles then self.tipSparkles:Clear() end
+	if self.flowTrail then self.flowTrail:Clear() end
+	if self.inkDrops then self.inkDrops:Clear() end
+	ApplyStyle(self)
 end
 
 function PaintBrush3DView.SetLocalState(
@@ -305,7 +329,8 @@ function PaintBrush3DView.SetRemoteState(
 	end
 end
 
-function PaintBrush3DView.TriggerGlow(self: Controller): ()
+function PaintBrush3DView.TriggerGlow(self: Controller): boolean
+	if self.style.pulseSeconds <= 0 or self.style.pulseIntensity <= 0 then return false end
 	self.glowStarted = os.clock()
 	if self.visible then
 		if self.tipSparkles then
@@ -315,6 +340,7 @@ function PaintBrush3DView.TriggerGlow(self: Controller): ()
 			self.inkDrops:Emit(3)
 		end
 	end
+	return true
 end
 
 function PaintBrush3DView.Hide(self: Controller): ()
@@ -338,9 +364,9 @@ local function UpdateGlowVisual(self: Controller, now: number): ()
 	local started = self.glowStarted
 	local pulse = 0
 	if started then
-		local alpha = (now - started) / GLOW_DURATION
+		local alpha = (now - started) / self.style.pulseSeconds
 		if alpha >= 0 and alpha < 1 then
-			pulse = (1 - alpha) * (1 - alpha)
+			pulse = self.style.pulseIntensity * (1 - alpha) ^ 2
 		else
 			self.glowStarted = nil
 		end

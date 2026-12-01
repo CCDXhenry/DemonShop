@@ -4,5 +4,47 @@
     "decalAssetId": "77155932138254",
     "imageAssetId": "137255835821584",
     "uri": "rbxassetid://137255835821584"
+  },
+  "AstralAbyss": {
+    "sha256": "9a3be10f6ee46fba01164c7160dd759e33b70dc48355e0e2d011698e8b20849c",
+    "decalAssetId": "74824942489068",
+    "imageAssetId": "132132377004794",
+    "uri": "rbxassetid://132132377004794"
+  },
+  "BloodMoon": {
+    "sha256": "c34ea51388a799ccb2c6da479ea1036b51e642d1bf488e3052056b5edae135fd",
+    "decalAssetId": "135987495180419",
+    "imageAssetId": "105450924002088",
+    "uri": "rbxassetid://105450924002088"
+  },
+  "BoneStitch": {
+    "sha256": "4f705e19ec9dc087c6cfb1cd55e603c472497697dcca0bc7eaef5c0bc0e8c33e",
+    "decalAssetId": "97520590098224",
+    "imageAssetId": "110697970030403",
+    "uri": "rbxassetid://110697970030403"
+  },
+  "FrostRift": {
+    "sha256": "5b5da470c29aac93d599d45e0f151b50bd34c5f916d1557a6774414a8d963072",
+    "decalAssetId": "105938186042561",
+    "imageAssetId": "73483244092907",
+    "uri": "rbxassetid://73483244092907"
+  },
+  "GoldenCovenant": {
+    "sha256": "da80c72790f034ac2566330d72e1e2d6a75bb3b64681776cc88c4f854d937406",
+    "decalAssetId": "91233872613910",
+    "imageAssetId": "127344542601361",
+    "uri": "rbxassetid://127344542601361"
+  },
+  "IndigoPuppet": {
+    "sha256": "70f1edc20eae4f69a9eea9f95a65d14b88e7fe21a718738bed8a994c99e5587b",
+    "decalAssetId": "96495914658455",
+    "imageAssetId": "74665638705809",
+    "uri": "rbxassetid://74665638705809"
+  },
+  "VenomHex": {
+    "sha256": "b7c38b330c9c8c07b9deb867ab2549e1165b8f3f24101e69f7a2d4b3007d7a0f",
+    "decalAssetId": "81063261692868",
+    "imageAssetId": "82098213806973",
+    "uri": "rbxassetid://82098213806973"
   }
 }

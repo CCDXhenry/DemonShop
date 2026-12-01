@@ -24,6 +24,7 @@ local function client()
  function view:PlayCompleteBurst(id) self.bursts+=1; table.insert(log,'complete-burst:'..tostring(id)) end
  function view:SetSacrifice(id,brightness,fade) sacrificed[id]={brightness=brightness,fade=fade} end
  function view:ClearSacrifice(id) sacrificed[id]=nil; table.insert(log,'clear-sacrifice:'..tostring(id)) end
+ function view:SetAssistEffect() end
  local glowCount=0
  local tremorCalls=0
  local c=setmetatable({
@@ -557,7 +558,7 @@ do
 	foot.CFrame = C.identity
 	foot.Parent = totemModel
 
-	local mask = MaskData.Get(Config.RuneTotemDefaultId)
+	local mask = MaskData.Get(Config.RuneTotems.defaultId)
 	local ox, oy = Data.Parts.UpperTorso.restOffset.X, Data.Parts.UpperTorso.restOffset.Y
 	local validX, validY = 0, 0
 	local foundValid = false
@@ -586,8 +587,8 @@ do
 	tc.bodies.GetPaintModel = function() return totemModel end
 	tc.presentation.model = totemModel
 	tc.presentation.geometry = { radius = 2, halfExtents = R.Vector3.new(1, 1, 0.5) }
-	tc.items.body = { id = 'body', model = totemModel, progress = 0, totemId = Config.RuneTotemDefaultId }
-	tc.paintTotemId = Config.RuneTotemDefaultId
+	tc.items.body = { id = 'body', model = totemModel, progress = 0, totemId = Config.RuneTotems.defaultId }
+	tc.paintTotemId = Config.RuneTotems.defaultId
 	B.workspace.CurrentCamera = {
 		CFrame = C.identity,
 		WorldToScreenPoint = function(_, p) return R.Vector3.new(p.X * 100, p.Y * 100, 10) end,
@@ -614,9 +615,33 @@ do
 			return { point = R.Vector2.new(20, 20), localPoint = Curve.Point(torso, inHit), sample = table.clone(inHit) }
 		end,
 	}
+	local totem = require('./RuneTotemConfig').Get(tc.paintTotemId)
+	local previousThreshold = totem.completeThreshold
+	totem.completeThreshold = 0.50
 	tc:SamplePaint(B.time)
+	local expectedProgress = math.min(0.99, tc.localTotemCoveredCount / math.floor(mask.totalCells * 0.50))
+	check(math.abs(tc.localProgress - expectedProgress) < 1e-6, 'client prediction uses the selected totem threshold')
+	totem.completeThreshold = previousThreshold
 	check(tc.localTotemCoveredCount > 0 and tc.localProgress > 0 and tc.ui.glows == 1 and not tc.paintFlipped,
 		'inside-totem stroke advances bitmap count/progress, triggers brush glow, and never flips')
+
+	local effects = require('./RuneTotemConfig').Get(tc.paintTotemId).effects
+	local originalSound = effects.strokeSound
+	effects.strokeSound = { enabled = false, name = 'PaintStroke' }
+	effects.strokeFlash.enabled = false
+	tc.brushFrame = nil
+	local playedBefore = #B.playedSounds
+	tc:SamplePaint(B.time + 1)
+	check(tc.ui.glows == 1 and #B.playedSounds == playedBefore,
+		'disabled stroke effects mute the local brush glow and sound on a successful hit')
+
+	effects.strokeSound = { enabled = true, name = 'PaintComplete' }
+	tc.brushFrame = nil
+	tc:SamplePaint(B.time + 2)
+	check(tc.ui.glows == 1 and B.playedSounds[playedBefore + 1] == 'PaintComplete',
+		'custom stroke sound plays independently of the stroke glow')
+	effects.strokeSound = originalSound
+	effects.strokeFlash.enabled = true
 	B.workspace.CurrentCamera = nil
 	totemModel:Destroy()
 end
@@ -625,7 +650,10 @@ end
 do
 	local flashClient, flashLog = client()
 	table.clear(Net.requests)
-	flashClient:OnNotice({ kind = 'FinishPaint', session = 'session' })
+	table.clear(B.playedSounds)
+	flashClient:OnNotice({ kind = 'FinishPaint', session = 'session', id = 'body' })
+	check(#B.playedSounds == 1 and B.playedSounds[1] == 'PaintComplete',
+		'FinishPaint plays the completion sound with the ritual')
 	check(flashClient.completeFlash ~= nil and flashClient.completeFlash.id == 'body' and flashClient.view.sacrifices.body ~= nil,
 		'FinishPaint starts completeFlash sacrifice highlight')
 	check(flashClient.view.activated.body == true and flashClient.view.bursts == 1 and flashClient.presentation.tremorCalls == 1,
@@ -649,7 +677,7 @@ do
 		'UpdateAltar preserves active completeFlash during altar toss')
 	check(table.find(flashLog, 'clear-sacrifice:other') ~= nil,
 		'UpdateAltar still clears sacrifice on tossing items without active completeFlash')
-	B.time += Config.RuneCompleteFlashSeconds + Config.RuneCompleteTremorSeconds + 0.05
+	B.time += flashClient.completeFlash.duration + Config.RuneCompleteTremorSeconds + 0.05
 	flashClient:Update(1 / 60)
 	local sentEndAfterRitual = false
 	for _, r in Net.requests do
@@ -657,7 +685,43 @@ do
 	end
 	check(sentEndAfterRitual, 'EndPaint requests continuation once the completion ritual dwell window expires')
 	check(flashClient.completeFlash == nil and flashClient.view.sacrifices.body == nil and table.find(flashLog, 'clear-sacrifice:body') ~= nil,
-		'Update clears completeFlash sacrifice after RuneCompleteFlashSeconds')
+		'Update clears completeFlash sacrifice after the configured duration')
+	local shownNotice
+	flashClient.ui.ShowNotice = function(_, notice) shownNotice = notice end
+	flashClient:OnNotice({ kind = 'Message', textId = 'RuneComplete' })
+	check(shownNotice and shownNotice.textId == 'RuneComplete', 'RuneComplete still shows the completion message')
+	check(#B.playedSounds == 1, 'RuneComplete message does not replay the completion sound')
+	flashClient:OnNotice({ kind = 'Message', textId = 'FacilityUnlocked' })
+	check(#B.playedSounds == 2 and B.playedSounds[2] == 'PaintComplete',
+		'FacilityUnlocked still plays its success sound')
+end
+
+-- 每套图腾独立控制完成闪烁和音效，补全与完成演出仍执行。
+do
+	local Totems = require('./RuneTotemConfig')
+	local effects = Totems.Get('VenomHex').effects
+	local previousFlash, previousSound = effects.completionFlash, effects.completionSound
+	effects.completionFlash = { enabled = false, intensity = 1, seconds = 0.35 }
+	effects.completionSound = { enabled = false, name = 'PaintComplete' }
+
+	local quiet = client()
+	quiet.paintTotemId = 'VenomHex'
+	table.clear(B.playedSounds)
+	quiet:OnNotice({ kind = 'FinishPaint', session = 'session', id = 'body' })
+	check(quiet.view.activated.body == false and quiet.completeFlash == nil and #B.playedSounds == 0,
+		'disabled per-totem flash and sound are silent while remaining pixels activate')
+	check(quiet.view.bursts == 1 and quiet.presentation.tremorCalls == 1,
+		'disabling completion flash leaves chest burst and body tremor in place')
+
+	effects.completionFlash = { enabled = true, intensity = 0.4, seconds = 0.8 }
+	effects.completionSound = { enabled = true, name = 'PaintStroke' }
+	local custom = client()
+	custom.paintTotemId = 'VenomHex'
+	custom:OnNotice({ kind = 'FinishPaint', session = 'session', id = 'body' })
+	check(custom.completeFlash and custom.completeFlash.intensity == 0.4 and custom.completeFlash.duration == 0.8,
+		'completion uses the assigned totem flash duration and strength')
+	check(B.playedSounds[1] == 'PaintStroke', 'completion uses the assigned totem sound template')
+	effects.completionFlash, effects.completionSound = previousFlash, previousSound
 end
 
 -- 自动换批留在画符镜头中，飞行时忽略落笔，新的批次使用独立的覆盖率与上传序号。
@@ -670,7 +734,11 @@ do
 	continuing.paintSamples = {{}}
 	B.workspace.CurrentCamera = {}
 	local arrival = B.time + 0.8
-	continuing:OnNotice({kind = 'BeginPaint', id = 'next', session = 'next-session', readyAt = arrival, paintBatch = {'follower'}})
+	continuing.brush3D = { SetStyle = function(brush, style) brush.style = style end }
+	continuing:OnNotice({kind = 'BeginPaint', id = 'next', session = 'next-session', readyAt = arrival, paintBatch = {'follower'}, totemId = 'BloodMoon'})
+	local selected = require('./RuneTotemConfig').Get('BloodMoon')
+	check(continuing.brush3D.style ~= nil and continuing.brush3D.style == selected.brush,
+		'continuation binds the brush style for the newly assigned totem')
 	check(continuing.paintId == 'next' and continuing.session == 'next-session' and continuing.paintReadyAt == arrival
 		and continuing.paintBatch[1] == 'follower' and not table.find(continuingLog, 'camera-exit'),
 		'continuation switches batches without leaving the paint camera')
@@ -685,6 +753,21 @@ do
 	check(continuing.drawing and continuing.touch == touch, 'touch input is accepted when the next batch reaches the table')
 	B.time = priorTime
 	B.workspace.CurrentCamera = nil
+end
+
+-- 旁观者以服务端的图腾 ID 为准，先应用配色再播放落笔反馈。
+do
+	local observer = client()
+	local styleApplied
+	observer.remoteBrush3D = {
+		SetStyle = function(_, style) styleApplied = style end,
+		SetRemoteState = function(_, _, _, _, visible, glow)
+			check(visible and glow and styleApplied ~= nil and styleApplied == require('./RuneTotemConfig').Get('FrostRift').brush,
+				'observer applies the notice totem style before rendering its pulse')
+		end,
+	}
+	observer:OnNotice({ kind = 'PaintBrush', actor = 2, id = 'streaming-body',
+		totemId = 'FrostRift', brushVisible = true, brushGlow = true })
 end
 
 -- 绘画提示随旋转开关切换 PaintingFlat / Painting；带跟随退出先清 HintText 且延后恢复玩家显隐。

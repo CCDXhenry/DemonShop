@@ -27,7 +27,7 @@ function Pattern.WaveProgress(now: number, autoRuneEnds: number, durationSeconds
 end
 
 function Pattern.Build(model: Model, totemId: string?): { Types.VisualSegment }
-	local resolvedTotem = if totemId and totemId ~= "" then totemId else Config.RuneTotemDefaultId
+	local resolvedTotem = if totemId and totemId ~= "" then totemId else Config.RuneTotems.defaultId
 	local hasCurved = false
 	for _, child in model:GetChildren() do
 		if child:IsA("BasePart") and Surface.IsBody(child) and Curve.IsPart(child) then

@@ -62,7 +62,7 @@ local function WeaponSource(tool: Tool): string
 	return string.gsub(string.gsub(tool.Name, "^W%d%d_", ""), "(%l)(%u)", "%1 %2")
 end
 local function ApplyToolName(texts: ProcessingTextTool.Controller, button: ImageButton, tool: Tool): ()
-	local nameLabel = button:FindFirstChild("ToolNameText")
+	local nameLabel = UIManager.GetButtonVisual(button):FindFirstChild("ToolNameText")
 	if nameLabel and nameLabel:IsA("TextLabel") then
 		if tool.Name == "Potion" then
 			texts:Bind(nameLabel, { textId = "ToolbarPotion", args = { NumberExtension.FormatBigNumberAA(StackCount(tool)) } })
@@ -138,13 +138,13 @@ local function CollectTools(): { Tool }
 	return list
 end
 local function SetToolIcon(button: ImageButton, tool: Tool): ()
-	local icon = button:WaitForChild("IconImage") :: ImageLabel
+	local icon = UIManager.GetButtonVisual(button):WaitForChild("IconImage") :: ImageLabel
 	local level = PersonalRules.WeaponLevel(tool.Name)
 	icon.Image = if tool.Name == "Potion" then Config.PotionIcon elseif level then GameData.GetWeaponByLevel(level).icon else ""
 end
 
 local function SetEquipped(button: ImageButton, tool: Tool): ()
-	local image = button:WaitForChild("EquippedImage")
+	local image = UIManager.GetButtonVisual(button):WaitForChild("EquippedImage")
 	if image:IsA("GuiObject") then
 		local character = player.Character
 		image.Visible = character ~= nil and tool.Parent == character
@@ -282,7 +282,7 @@ function Toolbar.Refresh(self: Controller): ()
 		local slot = self.slots[tool]
 		self.slots[tool] = nil
 		if slot then
-			local nameLabel = slot.button:FindFirstChild("ToolNameText")
+			local nameLabel = UIManager.GetButtonVisual(slot.button):FindFirstChild("ToolNameText")
 			if nameLabel and nameLabel:IsA("TextLabel") then
 				self.texts:Clear(nameLabel)
 			end

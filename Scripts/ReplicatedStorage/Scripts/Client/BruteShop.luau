@@ -1,0 +1,273 @@
+-- 打手升级商店窗口、全服共享升级状态与双打手页签切换
+--!strict
+local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
+local Shared = ReplicatedStorage.Scripts.Shared
+local GameData = require(Shared.GameData)
+local GameTexts = require(Shared.GameTexts)
+local Types = require(Shared.GameTypes)
+local Net = require(Shared.ProcessingNet)
+local Lifecycle = require(Shared.LifecycleTool)
+local BruteRules = require(Shared.BruteUpgradeRules)
+local UIManager = require(script.Parent.UIManager)
+local ModalImageHitTest = require(script.Parent.UIManager.ModalImageHitTest)
+local WindowBase = require(script.Parent.UIManager.WindowBase)
+local UIActions = require(script.Parent.UIManager.UIActions)
+local Text = require(script.Parent.ProcessingTextTool)
+local ClientPreloadManager = require(script.Parent.ClientPreloadManager)
+
+local BruteShop = {}
+local player = Players.LocalPlayer
+local WindowId = "BruteShop"
+local ToolCategories: { GameData.BruteUpgradeCategory } = GameData.GetBruteUpgradeOrder()
+local WeaponTypeTexts: { [string]: GameTexts.TextId } = {
+	Pistol = "ShopWeaponPistol",
+	Shotgun = "ShopWeaponShotgun",
+	Rifle = "ShopWeaponRifle",
+	MachineGun = "ShopWeaponMachineGun",
+	GrenadeLauncher = "ShopWeaponGrenadeLauncher",
+	Gatling = "ShopWeaponGatling",
+}
+
+local function FormatFireRate(fireInterval: number): string
+	local rate = if fireInterval > 0 then 1 / fireInterval else 0
+	if rate >= 10 then
+		return tostring(math.round(rate))
+	end
+	return string.format("%.1f", rate)
+end
+
+local function Bind(text: Text.Controller, parent: Instance, name: string, id: GameTexts.TextId, ...: number): ()
+	local label = parent:FindFirstChild(name) :: TextLabel
+	local args: { string } = {}
+	for i, value in { ... } do
+		args[i] = NumberExtension.FormatBigNumberAA(value)
+	end
+	text:Bind(label, { textId = id, args = args })
+end
+
+local function RefreshComparison(text: Text.Controller, card: ImageLabel, category: string, current: number, nextLevel: number?): ()
+	local compare = card:FindFirstChild("CompareFrame") :: ImageLabel
+	local icon = card:FindFirstChild("IconImage") :: ImageLabel
+	local title = card:FindFirstChild("TitleText") :: TextLabel
+	local primary = compare:FindFirstChild("PrimaryText") :: TextLabel
+	local secondary = compare:FindFirstChild("SecondaryText") :: TextLabel
+	secondary.Visible = nextLevel ~= nil
+	primary.Position = UDim2.new(0, 8, if nextLevel then 0 else 0.25, 0)
+	if category == "weapon" then
+		local now = BruteRules.GetWeaponTier(current)
+		icon.Image = now.icon
+		text:BindSource(title, now.name_t)
+		local nowTypeId: GameTexts.TextId = WeaponTypeTexts[now.weaponType] or ("ShopWeaponPistol" :: GameTexts.TextId)
+		text:Bind(primary, {
+			textId = "ShopCurrentWeapon",
+			args = { "", NumberExtension.FormatBigNumberAA(now.damage), FormatFireRate(now.fireInterval) },
+			argTextIds = { nowTypeId },
+		})
+		if nextLevel then
+			local next = BruteRules.GetWeaponTier(nextLevel)
+			local nextTypeId: GameTexts.TextId = WeaponTypeTexts[next.weaponType] or ("ShopWeaponPistol" :: GameTexts.TextId)
+			text:Bind(secondary, {
+				textId = "ShopNextWeapon",
+				args = { next.name_t, "", NumberExtension.FormatBigNumberAA(next.damage), FormatFireRate(next.fireInterval) },
+				argSources = { next.name_t },
+				argTextIds = { [2] = nextTypeId },
+			})
+		end
+	else
+		local now = BruteRules.GetCarryTier(current)
+		icon.Image = now.icon
+		text:BindSource(title, now.name_t)
+		Bind(text, compare, "PrimaryText", "ShopCurrentCarry", now.capacity)
+		if nextLevel then
+			local next = BruteRules.GetCarryTier(nextLevel)
+			text:Bind(secondary, {
+				textId = "ShopNextCarry",
+				args = { next.name_t, NumberExtension.FormatBigNumberAA(next.capacity) },
+				argSources = { next.name_t },
+			})
+		end
+	end
+end
+
+local function Coins(): number
+	return player:GetAttribute("Coins") :: number? or 0
+end
+
+local function CanBuyAny(levels: BruteRules.BruteLevels, coins: number): boolean
+	for _, category in ToolCategories do
+		if BruteRules.IsAffordable(levels, category, coins) then
+			return true
+		end
+	end
+	return false
+end
+
+function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle): () -> ()
+	local bruteUpgrades = BruteRules.New()
+	local unlockedFacilities: { [number]: boolean } = {}
+	local ready = false
+	local refreshWindow: (() -> ())? = nil
+
+	local function IsVariantUnlocked(variant: number): boolean
+		local facilityId = if variant == 1 then GameData.FacilityId.Brute1 else GameData.FacilityId.Brute2
+		return unlockedFacilities[facilityId] == true
+	end
+
+	local function Refresh(): ()
+		local allowed = ready and player:GetAttribute("Painting") ~= true
+		if not allowed then
+			UIManager.CloseWindow(WindowId)
+		end
+		if refreshWindow then
+			refreshWindow()
+		end
+	end
+
+	local function NewWindow(frame: Frame, id: string, actions: UIActions.UIActions): WindowBase.WindowBase
+		ClientPreloadManager.Promote("Shop")
+		local window = WindowBase.new(frame, id, actions)
+		local panel = frame:FindFirstChild("PanelFrame") :: ImageLabel
+		local windowText = Text.new()
+		local toolPage = panel:FindFirstChild("ToolsFrame") :: Frame
+		local brute1Tab = panel:FindFirstChild("Brute1Button") :: ImageButton
+		local brute2Tab = panel:FindFirstChild("Brute2Button") :: ImageButton
+		local brute1Visual = UIManager.GetButtonVisual(brute1Tab)
+		local brute1Alert = brute1Visual:FindFirstChild("AlertFrame") :: ImageLabel
+		local brute2Visual = UIManager.GetButtonVisual(brute2Tab)
+		local brute2Alert = brute2Visual:FindFirstChild("AlertFrame") :: ImageLabel
+		local close = panel:FindFirstChild("CloseButton") :: ImageButton
+		local activeImage = panel:GetAttribute("ActiveTabImage") :: string
+		local inactiveImage = panel:GetAttribute("InactiveTabImage") :: string
+
+		local selectedVariant = 1
+		local cards: { [string]: ImageLabel } = {}
+		Bind(windowText, panel:FindFirstChild("HeaderFrame") :: ImageLabel, "TitleText", "BruteShopTitle")
+		Bind(windowText, brute1Visual, "TitleText", "BruteShopTab1")
+		Bind(windowText, brute2Visual, "TitleText", "BruteShopTab2")
+		toolPage.Visible = true
+
+		for _, category in ToolCategories do
+			local card = toolPage:FindFirstChild(category) :: ImageLabel
+			cards[category] = card
+			local ribbon = card:FindFirstChild("EquippedFrame")
+			if ribbon then
+				Bind(windowText, ribbon, "TitleText", "ShopEquipped")
+			end
+			local buy = card:FindFirstChild("BuyButton") :: ImageButton
+			window.scope:Connect(buy.Activated:Connect(function(): ()
+				local levels = bruteUpgrades[selectedVariant]
+				if player:GetAttribute("Painting") ~= true and IsVariantUnlocked(selectedVariant) and levels and BruteRules.IsAffordable(levels, category, Coins()) then
+					Net.RequestBruteUpgrade(selectedVariant, category, (levels[category] or 1) + 1)
+				end
+			end))
+		end
+
+		local function RefreshWindow(): ()
+			local coins = Coins()
+			UIManager.SetButtonImage(brute1Tab, if selectedVariant == 1 then activeImage else inactiveImage)
+			UIManager.SetButtonImage(brute2Tab, if selectedVariant == 2 then activeImage else inactiveImage)
+			brute1Alert.Visible = selectedVariant ~= 1 and IsVariantUnlocked(1) and CanBuyAny(bruteUpgrades[1], coins)
+			brute2Alert.Visible = selectedVariant ~= 2 and IsVariantUnlocked(2) and CanBuyAny(bruteUpgrades[2], coins)
+
+			local unlocked = IsVariantUnlocked(selectedVariant)
+			local levels = bruteUpgrades[selectedVariant]
+			for category, card in cards do
+				local level = levels[category] or 1
+				local cost = BruteRules.GetPurchaseCost(levels, category, level + 1)
+				local affordable = unlocked and BruteRules.IsAffordable(levels, category, coins)
+				local buy = card:FindFirstChild("BuyButton") :: ImageButton
+				buy.Active = affordable
+				buy.Interactable = affordable
+				buy.Selectable = affordable
+				local imageAttribute = if not unlocked then "LockedImage" elseif not cost then "MaxImage" elseif affordable then "AvailableImage" else "LockedImage"
+				UIManager.SetButtonImage(buy, buy:GetAttribute(imageAttribute) :: string)
+				local content = UIManager.GetButtonVisual(buy):FindFirstChild("ContentFrame") :: Frame
+				local moneyIcon = content:FindFirstChild("MoneyIcon") :: ImageLabel
+				moneyIcon.Visible = unlocked and cost ~= nil
+				if not unlocked then
+					Bind(windowText, content, "TitleText", "BruteShopLocked")
+				elseif cost then
+					Bind(windowText, content, "TitleText", "ShopPrice", cost)
+				else
+					Bind(windowText, content, "TitleText", "ShopMax")
+				end
+				RefreshComparison(windowText, card, category, level, if cost then level + 1 else nil)
+			end
+		end
+
+		window.scope:Connect(brute1Tab.Activated:Connect(function(): ()
+			selectedVariant = 1
+			RefreshWindow()
+		end))
+		window.scope:Connect(brute2Tab.Activated:Connect(function(): ()
+			selectedVariant = 2
+			RefreshWindow()
+		end))
+		window.scope:Connect(close.Activated:Connect(function(input: InputObject): ()
+			local point = UIManager.GetModalPointerPosition(input)
+			if not point or ModalImageHitTest.ContainsImage(close, point) or not ModalImageHitTest.ContainsShop(frame, gui, point) then
+				window:Close()
+			end
+		end))
+		window.onClosed = function(): ()
+			refreshWindow = nil
+			windowText:Destroy()
+		end
+		refreshWindow = RefreshWindow
+		RefreshWindow()
+		return window
+	end
+
+	UIManager.RegisterWindow(WindowId, {
+		frameName = "BruteShopFrame",
+		isModal = true,
+		containsModalPoint = ModalImageHitTest.ContainsShop,
+		newWindow = NewWindow,
+	})
+
+	local function OnShopPrompt(prompt: ProximityPrompt, triggeringPlayer: Player): ()
+		if triggeringPlayer ~= player or not ready or player:GetAttribute("Painting") == true or GuiService.MenuIsOpen then
+			return
+		end
+		local district = workspace:FindFirstChild("NeonContractDistrict")
+		local autoLine = if district then district:FindFirstChild("AutomationLine") else nil
+		local shop = if autoLine then autoLine:FindFirstChild("BruteShop") else nil
+		local anchor = if shop then shop:FindFirstChild("InteractionAnchor") else nil
+		if anchor and prompt == anchor:FindFirstChild("ShopPrompt") then
+			UIManager.OpenWindow(WindowId)
+		end
+	end
+
+	local function OnNotice(notice: Types.Notice): ()
+		if (notice.kind == "State" or notice.kind == "Delta") and notice.snapshot then
+			if notice.snapshot.unlockedFacilities then
+				unlockedFacilities = notice.snapshot.unlockedFacilities
+			end
+			if notice.snapshot.bruteUpgrades then
+				bruteUpgrades = BruteRules.CloneState(notice.snapshot.bruteUpgrades)
+			end
+			ready = true
+			Refresh()
+		elseif notice.kind == "BruteUpgrades" and notice.bruteUpgrades then
+			bruteUpgrades = BruteRules.CloneState(notice.bruteUpgrades)
+			ready = true
+			Refresh()
+		end
+	end
+
+	scope:Connect(ProximityPromptService.PromptTriggered:Connect(OnShopPrompt))
+	scope:Connect(player:GetAttributeChangedSignal("Coins"):Connect(Refresh))
+	scope:Connect(player:GetAttributeChangedSignal("Painting"):Connect(Refresh))
+	scope:Connect(Net.ConnectNotify(OnNotice))
+	Refresh()
+
+	return function(): ()
+		UIManager.CloseWindow(WindowId)
+	end
+end
+
+return BruteShop

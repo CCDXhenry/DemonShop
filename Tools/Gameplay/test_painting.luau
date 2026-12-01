@@ -2,6 +2,7 @@
 local Roblox = require('@lune/roblox')
 local C = Roblox.CFrame
 local Painting = require('./Painting')
+local TotemConfig = require('./RuneTotemConfig')
 local Config = require('./GameConfig')
 local Surface = require('./PaintSurface')
 local Rotation = require('./PaintRotation')
@@ -205,7 +206,7 @@ do
 	local totemItem = {
 		model = totemMesh,
 		covered = {},
-		totemId = Config.RuneTotemDefaultId,
+		totemId = Config.RuneTotems.defaultId,
 		totemCovered = {},
 		totemCoveredCount = 0,
 		area = 0,
@@ -217,7 +218,7 @@ do
 		poseBody = { UpperTorso = C.identity },
 	}
 	World.part = totemTorso
-	local mask = MaskData.Get(Config.RuneTotemDefaultId)
+	local mask = MaskData.Get(Config.RuneTotems.defaultId)
 	local ox, oy = Data.Parts.UpperTorso.restOffset.X, Data.Parts.UpperTorso.restOffset.Y
 	local validX, validY = 0, 0
 	local foundValid = false
@@ -238,7 +239,24 @@ do
 	assert(foundValid, 'totem mask fixture must intersect UpperTorso front bounds')
 	local hitInside = Curve.Intersect(totemTorso, Roblox.Vector3.new(validX - ox, validY - oy, 10), -Roblox.Vector3.zAxis, 20)
 	assert(hitInside, 'totem torso front intersect fixture')
+	local assistDefs = { { id = 'UpperTorso', count = 20, cells = {} } }
+	for index = 1, 20 do assistDefs[1].cells[index] = index end
+	local assistMask = { totalCells = 20, partCells = assistDefs }
+	local assistCoverage = {}
+	for index = 1, 14 do assistCoverage[index] = true end
+	check(not Painting.CanSweepFinish(assistMask, assistCoverage, 18, .90, .85),
+		'a part below the sweep minimum needs ordinary painting')
+	assistCoverage[15] = true
+	check(not Painting.CanSweepFinish(assistMask, assistCoverage, 17, .90, .85),
+		'sweep requires the same total threshold as automatic completion')
+	check(Painting.CanSweepFinish(assistMask, assistCoverage, 18, .90, .85),
+		'sweep is available once each part reaches 75 percent and total reaches 90 percent')
+	local totem = TotemConfig.Get(totemItem.totemId)
+	local previousThreshold = totem.completeThreshold
+	totem.completeThreshold = 0.50
 	local resInside = Painting.Apply(totemSession, totemItem, { sequence = 1, samples = { hitInside } }, pose, totemOrigin, .1)
+	local expectedProgress = (totemItem.totemCoveredCount or 0) / math.floor(mask.totalCells * 0.50)
+	check(math.abs(totemItem.progress - expectedProgress) < 1e-6, 'server scoring uses the selected totem threshold')
 	check(resInside and (totemItem.totemCoveredCount or 0) > 0 and totemItem.progress > 0 and not totemItem.paintFlipped,
 		'curved totem mode scores hits inside totem grid without flipping')
 
@@ -269,9 +287,11 @@ do
 	Painting.Apply(totemSession, totemItem, { sequence = 2, samples = { outOfTotem.sample } }, pose, outOfTotem.origin, .2)
 	check(totemItem.totemCoveredCount == beforeCount and totemItem.progress == beforeProg,
 		'curved totem mode ignores strokes outside totem cells')
+	totem.completeThreshold = previousThreshold
 
 	-- 验证：若总覆盖达标但任一独立部位（例如 RightLowerLeg）未达最低比例，不会提前完成，进度钳制在 0.99
-	local thresholdCount = math.ceil(mask.totalCells * Config.RuneCompleteThreshold)
+	local threshold = totem.completeThreshold
+	local thresholdCount = math.ceil(mask.totalCells * threshold)
 	local missingLegCovered = {}
 	for _, entry in mask.partCells do
 		if entry.id ~= 'RightLowerLeg' then
@@ -280,57 +300,126 @@ do
 			end
 		end
 	end
-	check(not MaskData.ArePartsCovered(mask, missingLegCovered, Config.RunePartMinCoverage),
+	check(not MaskData.ArePartsCovered(mask, missingLegCovered, totem.partMinCoverage),
 		'leaving an entire limb uncovered fails per-part coverage check')
-	check(MaskData.ComputeProgress(thresholdCount, mask.totalCells, Config.RuneCompleteThreshold, mask, missingLegCovered, Config.RunePartMinCoverage) == 0.99,
+	check(MaskData.ComputeProgress(thresholdCount, mask.totalCells, threshold, mask, missingLegCovered, totem.partMinCoverage) == 0.99,
 		'ComputeProgress clamps at 0.99 when total threshold is met but a limb is incomplete')
 
-	-- 模拟达到 97% 阈值且 10 个部位均达 >=85%：先填满所有非 UpperTorso 部位，再把余量留给 UpperTorso 最终落笔推过完成阈值
-	local finalTargetX, finalTargetY = validX, validY
-	local upperCells = nil
-	for _, entry in mask.partCells do
-		if entry.id == 'UpperTorso' then
-			upperCells = entry.cells
-		else
-			for _, idx in entry.cells do
-				if not totemItem.totemCovered[idx] and totemItem.totemCoveredCount < thresholdCount - 1 then
-					totemItem.totemCovered[idx] = true
-					totemItem.totemCoveredCount += 1
-				end
+	-- 用单个图腾的自定义部位阈值准备完成线前一格，确保服务端按当前图腾判定。
+	local finalHit = hitInside
+	local rest = Curve.ToModelRest('UpperTorso', Curve.Point(totemTorso, finalHit))
+	local brushCells = {}
+	MaskData.StampCircle(mask, rest.X, rest.Y, Config.BrushRadius, brushCells)
+	local finalCell = assert(next(brushCells), 'final stroke must cover a valid cell')
+	local covered = {}
+	local count = 0
+	local previousPartMin = totem.partMinCoverage
+	totem.partMinCoverage = 0.55
+	for _, part in mask.partCells do
+		local required = math.ceil(part.count * totem.partMinCoverage)
+		for _, idx in part.cells do
+			if required == 0 then break end
+			if idx ~= finalCell then
+				covered[idx] = true
+				count += 1
+				required -= 1
+			end
+		end
+		assert(required == 0, 'each part must meet its minimum before the final stroke')
+	end
+	local beforeCompletion = math.floor(mask.totalCells * threshold) - 1
+	for _, part in mask.partCells do
+		for _, idx in part.cells do
+			if count >= beforeCompletion then break end
+			if idx ~= finalCell and not covered[idx] then
+				covered[idx] = true
+				count += 1
 			end
 		end
 	end
-	if upperCells then
-		for _, idx in upperCells do
-			local gy = math.floor(idx / mask.gridSize)
-			local gx = idx - gy * mask.gridSize
-			local rx = mask.minX + (gx + 0.5) / mask.gridSize * (mask.maxX - mask.minX)
-			local ry = mask.minY + (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
-			if math.abs(rx - ox) <= totemTorso.Size.X * 0.25 and math.abs(ry - oy) <= totemTorso.Size.Y * 0.25 then
-				finalTargetX, finalTargetY = rx, ry
-			elseif not totemItem.totemCovered[idx] and totemItem.totemCoveredCount < thresholdCount - 1 then
-				totemItem.totemCovered[idx] = true
-				totemItem.totemCoveredCount += 1
-			end
-		end
-		for _, idx in upperCells do
-			if totemItem.totemCoveredCount >= thresholdCount - 1 then break end
-			local gy = math.floor(idx / mask.gridSize)
-			local gx = idx - gy * mask.gridSize
-			local rx = mask.minX + (gx + 0.5) / mask.gridSize * (mask.maxX - mask.minX)
-			local ry = mask.minY + (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
-			if (math.abs(rx - finalTargetX) > 0.25 or math.abs(ry - finalTargetY) > 0.25) and not totemItem.totemCovered[idx] then
-				totemItem.totemCovered[idx] = true
-				totemItem.totemCoveredCount += 1
-			end
-		end
-	end
-	local finalHit = Curve.Intersect(totemTorso, Roblox.Vector3.new(finalTargetX - ox, finalTargetY - oy, 10), -Roblox.Vector3.zAxis, 20)
-	assert(finalHit, 'final totem hit fixture')
+	assert(count == beforeCompletion, 'fixture must start one cell below completion')
+	assert(not MaskData.ArePartsCovered(mask, covered, previousPartMin), 'fixture distinguishes the configured and original part thresholds')
+	totemItem.totemCovered, totemItem.totemCoveredCount = covered, count
 	local finalRes = Painting.Apply(totemSession, totemItem, { sequence = 3, samples = { finalHit } }, pose, totemOrigin, .3)
 	check(finalRes and finalRes.complete and totemItem.progress == 1 and not totemItem.paintFlipped,
-		'curved totem completes at >=97% threshold and all parts >=85% with auto-fill to 100% and zero flipping')
+		'curved totem completes using its configured part minimum and fills to 100% without flipping')
+	totem.partMinCoverage = previousPartMin
+
+	local function SeedTorsoCoverage(ratio)
+		local seeded, hits = {}, 0
+		for _, entry in mask.partCells do
+			local limit = if entry.id == 'UpperTorso' then math.floor(entry.count * ratio) else entry.count
+			for index = 1, limit do
+				seeded[entry.cells[index]] = true
+				hits += 1
+			end
+		end
+		totemItem.totemCovered, totemItem.totemCoveredCount, totemItem.progress = seeded, hits, .99
+		totemSession.assistSamples, totemSession.assistCount, totemSession.assistSweep = nil, nil, nil
+		assert(hits >= math.floor(mask.totalCells * threshold) * Config.PaintAssistProgress, 'fixture needs to be close to completion')
+	end
+
+	SeedTorsoCoverage(.74)
+	Painting.UpdateAssist(totemSession, totemItem, totemOrigin)
+	check(totemSession.assistSamples and totemSession.assistSamples[1] and not totemSession.assistSweep, 'a visible gap below the sweep minimum is an ordinary paint hint')
+	local noSweep = Painting.Apply(totemSession, totemItem, { sequence = 4, samples = {} }, pose, totemOrigin, .4)
+	check(noSweep and not noSweep.complete, 'an ordinary hint does not complete the rune')
+	SeedTorsoCoverage(.79)
+	Painting.UpdateAssist(totemSession, totemItem, totemOrigin)
+	local sweepSample = totemSession.assistSamples and totemSession.assistSamples[1]
+	check(sweepSample and totemSession.assistSweep, 'an eligible torso gets a target on its visible surface')
+	local missedSweep = Painting.Apply(totemSession, totemItem, { sequence = 5, samples = {} }, pose, totemOrigin, .5)
+	check(missedSweep and not missedSweep.complete, 'a packet without target contact cannot complete the rune')
+	local staleSweep = Painting.Apply(totemSession, totemItem, {
+		sequence = 6, samples = { sweepSample }, assistIndex = 1, assistCoverage = totemSession.assistCount - 1,
+	}, pose, totemOrigin, .6)
+	check(staleSweep and not staleSweep.complete, 'an outdated outline cannot trigger sweep completion')
+	SeedTorsoCoverage(.79)
+	Painting.UpdateAssist(totemSession, totemItem, totemOrigin)
+	local completedSweep = Painting.Apply(totemSession, totemItem, {
+		sequence = 7, samples = { sweepSample }, assistIndex = 1, assistCoverage = totemSession.assistCount,
+	}, pose, totemOrigin, .7)
+	check(completedSweep and completedSweep.complete and totemItem.progress == 1, 'a validated stroke through the target completes the rune')
 	totemMesh:Destroy()
+end
+-- 带头纹的图腾必须通过头部覆盖率门槛，其他图腾继续按原有部位计分。
+do
+	local MaskData = require('./RuneTotemMaskData')
+	local previousDefaultId = Config.RuneTotems.defaultId
+	Config.RuneTotems.defaultId = 'IndigoPuppet'
+	check(TotemConfig.Get(nil).id == 'IndigoPuppet' and MaskData.Get(nil).id == 'IndigoPuppet',
+		'totem and baked mask use the same configured default')
+	Config.RuneTotems.defaultId = previousDefaultId
+	local totem = TotemConfig.Get('IndigoPuppet')
+	local mask = MaskData.Get(totem.id)
+	local head, covered, count = nil, {}, 0
+	for _, part in mask.partCells do
+		if part.id == 'Head' then
+			head = part
+		else
+			for _, index in part.cells do
+				covered[index] = true
+				count += 1
+			end
+		end
+	end
+	check(head ~= nil and head.count > 0, 'Indigo Puppet tracks actual head rune coverage separately')
+	assert(head)
+	local required = math.ceil(head.count * totem.partMinCoverage)
+	for i = 1, required - 1 do
+		covered[head.cells[i]] = true
+		count += 1
+	end
+	local threshold = totem.completeThreshold
+	check(count >= math.floor(mask.totalCells * threshold), 'head cutoff fixture already satisfies the overall threshold')
+	check(MaskData.ComputeProgress(count, mask.totalCells, threshold, mask, covered, totem.partMinCoverage) == 0.99,
+		'a head one cell short of the per-part threshold blocks completion')
+	covered[head.cells[required]] = true
+	check(MaskData.ComputeProgress(count + 1, mask.totalCells, threshold, mask, covered, totem.partMinCoverage) == 1,
+		'meeting the head threshold completes when the other parts and total are covered')
+	for _, part in MaskData.Get(Config.RuneTotems.defaultId).partCells do
+		assert(part.id ~= 'Head', 'Demon Eye has no head rune and requires no head coverage')
+	end
 end
 local sourceInk=Curve.CopyInk(nil)
 Curve.MarkInk(sourceInk,.2,.2)

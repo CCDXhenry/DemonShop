@@ -26,7 +26,7 @@ local model = B.Model(parts)
 local records = {}
 local view = View.new()
 view.diagnostics = { submitted = 0, completed = 0, scanned = 0, commits = 0, commitSeconds = 0 }
-view:SetTotem('body', Config.RuneTotemDefaultId)
+view:SetTotem('body', Config.RuneTotems.defaultId)
 view:SetAlwaysVisible('body', true)
 view:Bind('body', model, records)
 view:Update('body')
@@ -53,6 +53,38 @@ for i = 0, texture.size * texture.size - 1 do
 end
 check(guidePixels > 200 and pureWhitePixels > 1000,
 	string.format('synthetic RGBA totem guide fill loaded cleanly (guide=%d, white=%d)', guidePixels, pureWhitePixels))
+
+local assistPart
+for partName, indices in texture.totem.partPixels do
+	if #indices > 0 then
+		assistPart = partName
+		break
+	end
+end
+local beforeHighlight = buffer.tostring(texture.pixels)
+check(assistPart and view:SetAssistPart('body', assistPart, false) and texture.assistHighlight ~= nil,
+	'an unfinished part can display a gap highlight')
+local atStart = buffer.tostring(texture.pixels)
+check(atStart ~= beforeHighlight, 'the part highlight changes the actual surface atlas')
+check(view:GetAssistColor('body') == texture.assistHighlight.gapColor,
+	'GetAssistColor matches the active part highlight accent color')
+view:Update('body')
+for _, index in texture.totem.partPixels[assistPart] do
+	check(buffer.readu8(texture.totem.maskPixels, index * 4 + 3) > 0, 'highlight stays strictly within mask alpha > 0')
+	check(buffer.readu8(texture.activated, index) == 0, 'unpainted gap pixels remain independent from paint coverage')
+end
+for i = 0, texture.size * texture.size - 1 do
+	if buffer.readu8(texture.totem.maskPixels, i * 4 + 3) == 0 then
+		check(buffer.readu8(texture.pixels, i * 4) == 255
+			and buffer.readu8(texture.pixels, i * 4 + 1) == 255
+			and buffer.readu8(texture.pixels, i * 4 + 2) == 255,
+			'highlight never bleeds onto unmasked skin')
+		break
+	end
+end
+view:SetAssistPart('body', nil, false)
+check(buffer.tostring(texture.pixels) == beforeHighlight, 'clearing restores the original atlas exactly')
+view:Update('body')
 
 -- 副白膜共用中心图集。流送重绑和离开批次会重新绑定或解除引用。
 local follower = B.Model(parts)
@@ -83,7 +115,7 @@ check(insideNew > 50, 'stroking totem core activates >50 core pixels immediately
 view:Update('body')
 check(view:IsReady('body') and #texture.image.writes > writesBeforeDot, 'activated dot submits dirty chunks cleanly')
 
--- 验证瞬时温和提亮高于基准原色，等待 RuneAppearSeconds 后平滑回落到合成图腾原图色彩
+-- 验证瞬时温和提亮高于基准原色，等待 落笔高亮时长 后平滑回落到合成图腾原图色彩
 local solidSample: number? = nil
 local edgeSample: number? = nil
 for _, idx in texture.totem.coreIndices do
@@ -108,9 +140,9 @@ local flashR = buffer.readu8(texture.pixels, sampleIdx * 4)
 local flashG = buffer.readu8(texture.pixels, sampleIdx * 4 + 1)
 check(#texture.flashes > 0 and flashR > maskR and flashG > maskG, 'newly activated pixels get a gentle bright highlight initially')
 
-B.time += Config.RuneAppearSeconds + 0.08
+B.time += TotemConfig.Get(Config.RuneTotems.defaultId).effects.strokeFlash.seconds + 0.08
 view:Update('body')
-check(#texture.flashes == 0, 'activation flash clears cleanly after RuneAppearSeconds')
+check(#texture.flashes == 0, 'activation flash clears cleanly after 落笔高亮时长')
 local settledR = buffer.readu8(texture.pixels, sampleIdx * 4)
 local settledG = buffer.readu8(texture.pixels, sampleIdx * 4 + 1)
 local settledB = buffer.readu8(texture.pixels, sampleIdx * 4 + 2)
@@ -149,7 +181,7 @@ check(buffer.tostring(texture.image.pixels) == buffer.tostring(texture.pixels), 
 -- 5. 验证 Wave 渐进波纹与 ActivateAll
 local waveView = View.new()
 local waveModel = B.Model(parts)
-waveView:SetTotem('wave', Config.RuneTotemDefaultId)
+waveView:SetTotem('wave', Config.RuneTotems.defaultId)
 waveView:SetAlwaysVisible('wave', true)
 waveView:Bind('wave', waveModel, {})
 waveView:Update('wave')
@@ -197,7 +229,7 @@ view:Apply('body', {
 	dotX = 0,
 	dotY = 0.5,
 	dotRadius = Config.BrushRadius,
-	totemId = Config.RuneTotemDefaultId,
+	totemId = Config.RuneTotems.defaultId,
 })
 view:Update('body')
 local oldImage = texture.image
@@ -214,7 +246,7 @@ check(view.textures.body.size == 1024, 'upgrades back to 1024px when active body
 
 -- 7. 验证 Warmup、Prewarm 预加载预渲染及未完成本地光栅拦截 EndPaint
 local warm = View.new()
-warm:SetTotem('w', Config.RuneTotemDefaultId)
+warm:SetTotem('w', Config.RuneTotems.defaultId)
 warm:Bind('w', B.Model(parts), {})
 B.step = 0
 warm:Warmup('w')
@@ -223,7 +255,7 @@ warm:Destroy()
 
 local prewarmView = View.new()
 prewarmView:Prewarm()
-local defaultTotem = TotemConfig.Get(Config.RuneTotemDefaultId)
+local defaultTotem = TotemConfig.Get(Config.RuneTotems.defaultId)
 local prewarmedLookup = prewarmView.totemAssets[defaultTotem.maskTextureUri]
 check(prewarmedLookup ~= nil and prewarmedLookup[1024] ~= nil and prewarmedLookup[512] ~= nil,
 	'Prewarm decodes and builds 1024 and 512 TotemLookup caches')
@@ -250,6 +282,79 @@ upload:Update({}, 1, 1, true, nil, false)
 check(#Net.requests == 0, 'exit waits for local raster/ritual readiness')
 upload:Update({}, 1.1, 1, true, nil, true)
 check(#Net.requests == 1 and Net.requests[1].action == 'EndPaint', 'readiness releases final EndPaint')
+
+-- 关闭指定图腾的底稿和落笔高亮仍保留有效区着色。
+local muted = TotemConfig.Get('VenomHex')
+muted.effects.guide.enabled = false
+muted.effects.strokeFlash.enabled = false
+local mutedView = View.new()
+mutedView:SetTotem('muted', muted.id)
+mutedView:SetAlwaysVisible('muted', true)
+mutedView:Bind('muted', B.Model(parts), {})
+mutedView:Update('muted')
+local mutedTexture = mutedView.textures.muted
+local opaqueIndex = mutedTexture.totem.coreIndices[1]
+check(buffer.readu8(mutedTexture.pixels, opaqueIndex * 4) == 255, 'disabled guide keeps the untouched white base')
+check(mutedView:ApplyDot('muted', 0, 0, Config.BrushRadius, true) > 0 and #mutedTexture.flashes == 0,
+	'disabled stroke flash preserves pixel activation without scheduling a flash')
+mutedView:Destroy()
+muted.effects.guide.enabled = true
+muted.effects.strokeFlash.enabled = true
+
+-- 头部底稿使用头部 UV，落笔后更新实际绑定到头部的图集。
+do
+	local source = Data.Parts.Head
+	local head = R.Instance.new('Part')
+	head.Name, head.Size = 'Head', source.size
+	head:SetAttribute('SurfaceVersion', Curve.Version)
+	head:SetAttribute('Paintable', true)
+	local headModel = B.Model({ head })
+	local headView = View.new()
+	B.headOnlyMask = true
+	headView:SetTotem('head', 'IndigoPuppet')
+	headView:SetAlwaysVisible('head', true)
+	headView:Bind('head', headModel, {})
+	headView:Update('head')
+	local texture = headView.textures.head
+	check(#texture.totem.coreIndices > 0 and headModel.meshes[1].TextureContent == texture.image,
+		'head-only totem binds a visible guide to the head mesh')
+	local before = buffer.tostring(texture.image.pixels)
+	local sample = Curve.Intersect(head, R.Vector3.new(0, 0, 5), -R.Vector3.zAxis, 10)
+	assert(sample, 'head fixture must be hit by a frontal brush ray')
+	local rest = Curve.ToModelRest('Head', Curve.Point(head, sample))
+	check(headView:SetAssistPart('head', 'Head', true), 'unfinished head rune has a visible highlight')
+	check(texture.assistHighlight ~= nil and texture.assistHighlight.gapColor == R.Color3.fromRGB(255, 196, 24),
+		'IndigoPuppet auto-selects high-contrast warm gold gap color')
+	check(headView:ApplyDot('head', rest.X, rest.Y, Config.PaintAssistTraceRadius, false) > 0,
+		'painting the Head activates its totem pixels')
+	headView:SetAssistPart('head', nil, false)
+	local hitIndex
+	for _, index in texture.totem.coreIndices do
+		if buffer.readu8(texture.activated, index) == 255 and buffer.readu8(texture.totem.maskPixels, index * 4 + 3) >= 96 then
+			hitIndex = hitIndex or index
+		end
+		buffer.writeu8(texture.activated, index, 255)
+	end
+	assert(hitIndex)
+	check(not headView:SetAssistPart('head', 'Head', false), 'a fully painted part stops displaying fill highlight')
+	-- 重现只剩一个纹理像素的缺口，仍应高亮部位并保持严格遮罩边界不外扩到皮肤。
+	buffer.writeu8(texture.activated, hitIndex, 0)
+	check(headView:SetAssistPart('head', 'Head', false), 'a single remaining pixel still highlights the part')
+	for i = 0, texture.size * texture.size - 1 do
+		if buffer.readu8(texture.totem.maskPixels, i * 4 + 3) == 0 then
+			if buffer.readu8(texture.pixels, i * 4) ~= 255
+				or buffer.readu8(texture.pixels, i * 4 + 1) ~= 255
+				or buffer.readu8(texture.pixels, i * 4 + 2) ~= 255 then
+				check(false, 'part highlight never bleeds outside mask alpha > 0')
+			end
+		end
+	end
+	headView:Update('head')
+	check(buffer.tostring(texture.image.pixels) ~= before, 'activated head rune reaches the displayed EditableImage')
+	headView:Destroy()
+	B.headOnlyMask = false
+	head:Destroy()
+end
 
 view:Destroy()
 local failed = View.new()

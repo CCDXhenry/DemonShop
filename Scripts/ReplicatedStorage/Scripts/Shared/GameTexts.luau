@@ -1,6 +1,6 @@
 -- 加工多语言文案：业务分组、TextId 查询、插件扁平采集及旧通知解析
 --!strict
-export type TextId = "ShopTitle" | "ShopAbilities" | "ShopTools" | "ShopMove" | "ShopRunes" | "ShopSales" | "ShopSprint" | "ShopStamina" | "ShopAutoShoot" | "ShopEquipped" | "ShopMax" | "ShopPrice" | "ShopMoveCompare" | "ShopMoveUnlimitedCompare" | "ShopMoveUnlimitedValue" | "ShopRuneCompare" | "ShopRuneValue" | "ShopSellCompare" | "ShopSellValue" | "ShopCurrentWeapon" | "ShopNextWeapon" | "ShopCurrentCarry" | "ShopNextCarry" | "ShopWeaponPistol" | "ShopWeaponShotgun" | "ShopWeaponRifle" | "ShopWeaponMachineGun" | "ShopWeaponGrenadeLauncher" | "ShopWeaponGatling" | "ToolbarPotion" | "PromptPickUp" | "PromptPool" | "PromptTable" | "PromptAltar" | "PromptShelf" | "PromptSigil" | "PromptBody" | "PromptPotion" | "PromptOffer" | "PromptChute" | "PromptChuteLanding" | "PromptAutoOutput" | "PromptAutoShelf" | "DepositBodies" | "TakeChuteBody" | "TakeAutoRuneBody" | "CollectAutoPotion" | "TakePotion" | "TakeRuneBody" | "TakeBody" | "PotionReady" | "AltarWorking" | "ReturnTable" | "FetchPool" | "StunNpc" | "PoolUnfinishedOnly" | "StoreBody" | "TakeSharedBody" | "PoolEmpty" | "TableOtherPainter" | "TableOccupied" | "PlaceBody" | "TableNeedsBody" | "CollectRuneBody" | "ContinuePainting" | "FetchAndPaint" | "TableEmpty" | "ShelfFull" | "AltarBusy" | "InsertRuneBody" | "AltarNeedsRuneBody" | "HandsFullHint" | "CollectPotion" | "NoPotion" | "OfferPotion" | "EquipPotion" | "BringPotion" | "CarryBody" | "ChuteLocked" | "ChuteUnfinishedOnly" | "ChuteNeedsBody" | "ChuteEmpty" | "AutoOutputEmpty" | "NoAutoPotion" | "TableInUse" | "StoreUnfinished" | "PoolFull" | "PoolIsEmpty" | "TableIsOccupied" | "BringUnfinished" | "BringStunned" | "AltarOccupied" | "AltarNeedsCompleted" | "HandsFull" | "PotionsNotReady" | "BringPotionSigil" | "CoinLimit" | "RuneComplete" | "StationChanged" | "StationTooFar" | "ItemChanged" | "ItemUnavailable" | "PaintOutOfSequence" | "PaintRateExceeded" | "InvalidPaintPart" | "PaintVersionMismatch" | "PaintRejected" | "InvalidVisualSegment" | "DuplicateVisualSegment" | "SegmentOriginChanged" | "PaintBudgetReached" | "Coins" | "Stock" | "AltarCountdown" | "AltarShelfFull" | "CarryingPotion" | "CarryingRuneBody" | "CarryingBody" | "CarryingBodies" | "HandsEmpty" | "Painting" | "PaintingFlat" | "PaintFlipped" | "TakeTableBody" | "ThrowAim" | "HolsterToThrow" | "TargetStunned" | "HitCount" | "StunnedCarry" | "CoinsAwarded" | "FacilityUnlocked" | "PaintSyncFailed" | "PaintSurfaceUnavailable" | "PaintSegmentLimit" | "UnknownNotice" | "PadPrereqNone" | "PadPrereqUnlocked" | "PadPrereqRequires" | "PadPrice"
+export type TextId = "ShopTitle" | "ShopAbilities" | "ShopTools" | "ShopMove" | "ShopRunes" | "ShopSales" | "ShopSprint" | "ShopStamina" | "ShopAutoShoot" | "ShopEquipped" | "ShopMax" | "ShopPrice" | "ShopMoveCompare" | "ShopMoveUnlimitedCompare" | "ShopMoveUnlimitedValue" | "ShopRuneCompare" | "ShopRuneValue" | "ShopSellCompare" | "ShopSellValue" | "ShopCurrentWeapon" | "ShopNextWeapon" | "ShopCurrentCarry" | "ShopNextCarry" | "ShopWeaponPistol" | "ShopWeaponShotgun" | "ShopWeaponRifle" | "ShopWeaponMachineGun" | "ShopWeaponGrenadeLauncher" | "ShopWeaponGatling" | "BruteShopTitle" | "BruteShopTab1" | "BruteShopTab2" | "BruteShopLocked" | "BruteShopUnlockFirst" | "ToolbarPotion" | "PromptPickUp" | "PromptPool" | "PromptTable" | "PromptAltar" | "PromptShelf" | "PromptSigil" | "PromptBody" | "PromptPotion" | "PromptOffer" | "PromptChute" | "PromptChuteLanding" | "PromptAutoOutput" | "PromptAutoShelf" | "DepositBodies" | "TakeChuteBody" | "TakeAutoRuneBody" | "CollectAutoPotion" | "TakePotion" | "TakeRuneBody" | "TakeBody" | "PotionReady" | "AltarWorking" | "ReturnTable" | "FetchPool" | "StunNpc" | "PoolUnfinishedOnly" | "StoreBody" | "TakeSharedBody" | "PoolEmpty" | "TableOtherPainter" | "TableOccupied" | "PlaceBody" | "TableNeedsBody" | "CollectRuneBody" | "ContinuePainting" | "FetchAndPaint" | "TableEmpty" | "ShelfFull" | "AltarBusy" | "InsertRuneBody" | "AltarNeedsRuneBody" | "HandsFullHint" | "CollectPotion" | "NoPotion" | "OfferPotion" | "EquipPotion" | "BringPotion" | "CarryBody" | "ChuteLocked" | "ChuteUnfinishedOnly" | "ChuteNeedsBody" | "ChuteEmpty" | "AutoOutputEmpty" | "NoAutoPotion" | "TableInUse" | "NoEnabledRuneTotem" | "StoreUnfinished" | "PoolFull" | "PoolIsEmpty" | "TableIsOccupied" | "BringUnfinished" | "BringStunned" | "AltarOccupied" | "AltarNeedsCompleted" | "HandsFull" | "PotionsNotReady" | "BringPotionSigil" | "CoinLimit" | "RuneComplete" | "StationChanged" | "StationTooFar" | "ItemChanged" | "ItemUnavailable" | "PaintOutOfSequence" | "PaintRateExceeded" | "InvalidPaintPart" | "PaintVersionMismatch" | "PaintRejected" | "InvalidVisualSegment" | "DuplicateVisualSegment" | "SegmentOriginChanged" | "PaintBudgetReached" | "Coins" | "Stock" | "AltarCountdown" | "AltarShelfFull" | "CarryingPotion" | "CarryingRuneBody" | "CarryingBody" | "CarryingBodies" | "HandsEmpty" | "Painting" | "PaintingFlat" | "PaintAssistFill" | "PaintAssistSweep" | "PaintAssistConfirm" | "PaintFlipped" | "TakeTableBody" | "ThrowAim" | "HolsterToThrow" | "TargetStunned" | "HitCount" | "StunnedCarry" | "CoinsAwarded" | "FacilityUnlocked" | "PaintSyncFailed" | "PaintSurfaceUnavailable" | "PaintSegmentLimit" | "UnknownNotice" | "PadPrereqNone" | "PadPrereqUnlocked" | "PadPrereqRequires" | "PadPrice"
 export type Description = { textId: TextId, args: {string}?, argTextIds: {[number]: TextId}?, argSources: {[number]: string}? }
 export type Entry = { source: string, key: string }
 
@@ -81,6 +81,9 @@ local GameTexts = {
 		HandsEmpty = { source = "HANDS EMPTY", key = "" }, -- 用途：状态栏显示双手空闲；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
 		Painting = { source = "HOLD AND DRAG TO PAINT AND ROTATE", key = "" }, -- 用途：绘制模式下提示按住拖动旋转白膜并自动连续涂画；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
 		PaintingFlat = { source = "HOLD AND DRAG TO PAINT RUNES", key = "" }, -- 用途：非旋转绘制模式下提示按住拖动在躯体上绘制符文；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		PaintAssistFill = { source = "PAINT THE HIGHLIGHTED AREA", key = "" },
+		PaintAssistSweep = { source = "SWEEP THE HIGHLIGHT TO FINISH", key = "" },
+		PaintAssistConfirm = { source = "CONFIRMING STROKES", key = "" },
 		TakeTableBody = { source = "TAKE TABLE BODY", key = "" }, -- 用途：空手靠近已占用工作台时按 Q 取回台上的身体；没有对应屏幕按钮
 		ToolbarPotion = { source = "POTION {1}", key = "Processing.ToolbarPotion" }, -- 用途：底部工具栏显示药水名称与堆叠数；{1} 为当前堆叠数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.BottomButtonsFrame.ToolButton.ToolNameText
 	},
@@ -90,6 +93,7 @@ local GameTexts = {
 		StunnedCarry = { source = "STUNNED - CARRY THE BODY", key = "" }, -- 用途：击晕成功后通知玩家搬运布娃娃，同时兼容旧通知文本；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 	},
 	Notices = {
+		NoEnabledRuneTotem = { source = "No rune designs are enabled.", key = "" }, -- 用途：手动画符随机池为空且无法续画。
 		TableInUse = { source = "The table is in use.", key = "" }, -- 用途：操作失败通知：工作台正被使用；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		StoreUnfinished = { source = "Store unfinished bodies here.", key = "" }, -- 用途：存放失败通知：存放池仅接收未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PoolFull = { source = "The holding pool is full.", key = "" }, -- 用途：存放失败通知及靠近满池的引导：共享池已满；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText、ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
@@ -162,6 +166,13 @@ local GameTexts = {
 		ShopWeaponGrenadeLauncher = { source = "GRENADE", key = "" },
 		ShopWeaponGatling = { source = "GATLING", key = "" },
 	},
+	BruteShop = {
+		BruteShopTitle = { source = "BRUTE SHOP", key = "" },
+		BruteShopTab1 = { source = "BRUTE #1", key = "" },
+		BruteShopTab2 = { source = "BRUTE #2", key = "" },
+		BruteShopLocked = { source = "LOCKED", key = "" },
+		BruteShopUnlockFirst = { source = "UNLOCK BRUTE FIRST", key = "" },
+	},
 }
 
 -- 分组是词条唯一来源；索引和采集顺序均由它们构建。
@@ -185,7 +196,7 @@ end
 
 local groups: {{[string]: Entry}} = {
 	GameTexts.Prompts, GameTexts.Guidance, GameTexts.Interactions,
-	GameTexts.Hud, GameTexts.Combat, GameTexts.Notices, GameTexts.Automation, GameTexts.PersonalShop,
+	GameTexts.Hud, GameTexts.Combat, GameTexts.Notices, GameTexts.Automation, GameTexts.PersonalShop, GameTexts.BruteShop,
 }
 for _, group in groups do
 	local names: {string} = {}

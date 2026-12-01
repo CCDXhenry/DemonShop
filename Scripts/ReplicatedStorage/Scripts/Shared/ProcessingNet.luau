@@ -71,6 +71,15 @@ function Net.Validate(value: unknown): boolean
 			and Surface.IsFinite(r.expectedNextLevel) and (r.expectedNextLevel :: number) % 1 == 0
 			and (r.expectedNextLevel :: number) >= 2 and (r.expectedNextLevel :: number) <= maxLevel
 	end
+	if r.action == "BruteUpgrade" then
+		if (r.bruteVariant ~= 1 and r.bruteVariant ~= 2) or typeof(r.category) ~= "string" then
+			return false
+		end
+		local maxLevel = GameData.GetBruteMaxUpgradeLevel(r.category)
+		return maxLevel >= 2
+			and Surface.IsFinite(r.expectedNextLevel) and (r.expectedNextLevel :: number) % 1 == 0
+			and (r.expectedNextLevel :: number) >= 2 and (r.expectedNextLevel :: number) <= maxLevel
+	end
 	if r.action == "Sprint" then
 		return typeof(r.sprint) == "boolean"
 	end
@@ -181,6 +190,12 @@ function Net.Validate(value: unknown): boolean
 	if r.action == "Paint" then
 		if not ValidOrientation(r.orientation) then return false end
 		if not Surface.IsFinite(r.sequence) or (r.sequence :: number) % 1 ~= 0 or (r.sequence :: number) < 1 then return false end
+		if r.assistIndex ~= nil or r.assistCoverage ~= nil then
+			if not Surface.IsFinite(r.assistIndex) or (r.assistIndex :: number) % 1 ~= 0
+				or (r.assistIndex :: number) < 1 or (r.assistIndex :: number) > 4 then return false end
+			if not Surface.IsFinite(r.assistCoverage) or (r.assistCoverage :: number) % 1 ~= 0
+				or (r.assistCoverage :: number) < 0 then return false end
+		end
 		local samples = r.samples
 		if typeof(samples) ~= "table" then
 			return false
@@ -226,6 +241,9 @@ function Net.FireRequest(request: Types.Request): ()
 end
 function Net.RequestPersonalUpgrade(category: string, expectedNextLevel: number): ()
 	Net.FireRequest({ action = "PersonalUpgrade", category = category, expectedNextLevel = expectedNextLevel })
+end
+function Net.RequestBruteUpgrade(variant: number, category: string, expectedNextLevel: number): ()
+	Net.FireRequest({ action = "BruteUpgrade", bruteVariant = variant, category = category, expectedNextLevel = expectedNextLevel })
 end
 function Net.RequestSprint(sprint: boolean): ()
 	Net.FireRequest({ action = "Sprint", sprint = sprint })

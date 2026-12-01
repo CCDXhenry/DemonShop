@@ -245,11 +245,26 @@ sendRequest(playerA, { action = 'Interact', target = 'Pool', version = manager.s
 check(#manager.pool == 1 and rawBody.location == 'Pool' and #B.broadcasts == 1, 'Pool within 12 studs stores unfinished body')
 
 -- Table 在 5.5 studs (<= 6) 从共享池拉取白膜上台
+local Totems = require('./RuneTotemConfig')
+B.Random.NextInteger = function(_, first) return first end
+for _, totem in Config.RuneTotems.entries do totem.enabled = false end
+movePlayer(rootA, stationPositions.Table + Vector3.new(0, 0, 5.5))
+check(not manager:Table(playerA) and manager.pool[1] == rawBody.id and manager.tableId == nil,
+	'an empty totem pool refuses a fresh body without removing it from the pool')
+Totems.Get('VenomHex').enabled = true
+check(Totems.PickRandom().id == 'VenomHex', 'single enabled totem is selected and disabled entries stay addressable')
+for _, totem in Config.RuneTotems.entries do totem.enabled = true end
+B.Random.NextInteger = function(_, first, last)
+	check(first == 1 and last == 8, 'manual table draws from all eight totems')
+	return last
+end
 table.clear(B.broadcasts)
 movePlayer(rootA, stationPositions.Table + Vector3.new(0, 0, 5.5))
 sendRequest(playerA, { action = 'Interact', target = 'Table', version = manager.stationVersions.Table })
 check(manager.tableId == rawBody.id and rawBody.location == 'Table' and #B.broadcasts == 1, 'Table within 6 studs fetches body from pool and begins paint')
+check(rawBody.totemId == 'VenomHex', 'manual table uses the selected totem')
 manager:EndPaint(playerA)
+B.Random.NextInteger = function() error('disabled or resumed painting must not draw again') end
 
 -- M6：已有中心白膜仍按接手者等级，从肩扛和共享池补料。
 do
@@ -258,7 +273,11 @@ do
 	local pooled = makeBodyItem('batch-pooled', 'Unpainted', 'Pool')
 	table.insert(manager.pool, pooled.id)
 	manager.players[playerA].levels.runeBatch = 5
-	check(manager:Table(playerA), 'batch resumes the center while carrying a body')
+	for _, totem in Config.RuneTotems.entries do totem.enabled = false end
+	check(manager:Table(playerA), 'batch resumes the center while carrying a body when the random pool is empty')
+	check(rawBody.totemId == 'VenomHex', 'resuming a body preserves its disabled totem')
+	for _, totem in Config.RuneTotems.entries do totem.enabled = true end
+	Config.RuneTotems.randomEnabled = false
 	check(manager.tableId == rawBody.id and carried.paintSlot == 2 and pooled.paintSlot == 3, 'batch fills from carry before pool')
 	check(manager:PoolCount() == 0, 'batch works with fewer bodies than the upgrade allows')
 	rawBody.model.UpperTorso:SetAttribute('Paintable', true)
@@ -282,6 +301,7 @@ do
 	manager:EndPaint(playerA)
 	check(manager.tableId == nil and rawBody.location == 'Altar' and carried.location == 'Altar' and pooled.location == 'Altar', 'completion launches every body to the altar')
 	check(carried.progress == 1 and pooled.visualState == rawBody.visualState and manager:PoolCount() == 0, 'finish retains center ink on every body')
+	check(carried.totemId == 'VenomHex' and pooled.totemId == 'VenomHex', 'all completed batch bodies retain the same totem')
 	check(rawBody.altarToss.started < carried.altarToss.started and carried.altarToss.started < pooled.altarToss.started,
 		'batch staggers individual launches and landings')
 	manager.players[playerA].levels.runeBatch = 1
@@ -299,6 +319,7 @@ do
 	local originalJumpPower, originalJumpHeight = human.JumpPower, human.JumpHeight
 	manager.players[playerA].levels.runeBatch = 3
 	check(manager:Table(playerA) and manager.tableId == first.id, 'initial action begins painting the first batch')
+	check(first.totemId == 'DemonEye_01', 'disabled randomization uses the default on a new body')
 	local nextCenter = makeBodyItem('continue-center', 'Unpainted', 'Pool')
 	local nextFollower = makeBodyItem('continue-follower', 'Unpainted', 'Pool')
 	local spare = makeBodyItem('continue-carried', 'Unpainted', 'Carried')
@@ -328,10 +349,17 @@ do
 
 	local originalNow = B.now
 	B.now = continued.readyAt
+	local pausedBody = makeBodyItem('paused-next-batch', 'Unpainted', 'Pool')
+	table.insert(manager.pool, pausedBody.id)
+	for _, totem in Config.RuneTotems.entries do totem.enabled = false end
+	Config.RuneTotems.randomEnabled = true
 	nextCenter.progress, continued.finishing = 1, true
 	sendRequest(playerA, {action = 'EndPaint', session = continued.token, sequence = 0, continuePaint = true})
 	check(manager.paint == continued and continued.releaseAt == nextFollower.altarToss.landEnds and rootA.Anchored
-		and B.notices[#B.notices - 1].notice.kind == 'PaintDepart', 'empty pool holds the player until the final offering reaches the altar')
+		and B.notices[#B.notices - 1].notice.kind == 'PaintDepart', 'paused next batch still holds the player until the final offering reaches the altar')
+	check(manager.pool[2] == pausedBody.id and pausedBody.totemId == nil,
+		'continuation leaves the fresh pool body untouched when no totem is enabled')
+	for _, totem in Config.RuneTotems.entries do totem.enabled = true end
 	B.now = continued.releaseAt - 0.01
 	manager:Update()
 	check(manager.paint == continued and rootA.Anchored, 'the player stays locked until the last landing time')
@@ -340,9 +368,11 @@ do
 	check(not manager.paint and not rootA.Anchored and not playerA:GetAttribute('Painting') and human.JumpPower == originalJumpPower
 		and human.JumpHeight == originalJumpHeight and nextFollower.location == 'Altar', 'release restores controls without launching the batch twice')
 	B.now = originalNow
+	Config.RuneTotems.randomEnabled = true
+	B.Random.NextInteger = function(_, first) return first end
 	manager.players[playerA].levels.runeBatch = 1
 	table.clear(manager.pool)
-	for _, body in { first, nextCenter, nextFollower, spare, inTransit } do
+	for _, body in { first, nextCenter, nextFollower, spare, inTransit, pausedBody } do
 		manager.items[body.id] = nil
 		body.model:Destroy()
 	end
@@ -704,8 +734,11 @@ do
 	B.now += 0.05
 	m1:OnRequest(p1, { action = 'Interact', target = rapidSecond.id, version = rapidSecond.version })
 	check(#m1:Carried(p1) == beforeRapid + 1 and rapidSecond.holder == p1, 'rapid pickup of a different body succeeds even after a duplicate')
-	for i = 4, 15 do pickUp('m7-tier3-' .. i) end
-	check(#m1:Carried(p1) == 8 and m1.players[p1].carryOverflowCount == 7, 'T3 stores seven virtual bodies after eight visible')
+	for i = 4, 14 do pickUp('m7-tier3-' .. i) end
+	local extraT3 = pickUp('m7-tier3-15')
+	check(#m1:Carried(p1) == 14 and extraT3.holder == nil and m1.players[p1].carryOverflowCount == 0, 'T3 caps at fourteen visible bodies within limit')
+	m1.items[extraT3.id] = nil
+	extraT3.model:Destroy()
 	local top = m1:Carried(p1)[1]
 	local weapon = p1Char:FindFirstChild('Gun4_0')
 	check(weapon ~= nil, 'pickup and stack preserve the equipped weapon')
@@ -717,12 +750,12 @@ do
 	check(top.holder == p1 and top.poolToss == nil, 'invalid throw keeps the top body in hand')
 	B.now += 1
 	sendM1(p1, {action = 'Throw', target = top.id, version = top.version, direction = Vector3.zAxis})
-	check(top.holder == nil and #m1:Carried(p1) == 8 and m1.players[p1].carryOverflowCount == 6, 'throw removes one logical body and replenishes the visible slot')
-	check(weapon.Parent == p1Bp, 'replenishing the shoulder stack keeps the weapon holstered')
+	check(top.holder == nil and #m1:Carried(p1) == 13 and m1.players[p1].carryOverflowCount == 0, 'throw removes one body from visible stack')
+	check(weapon.Parent == p1Bp, 'throwing keeps the weapon holstered')
 	movePlayer(p1Root, stationPositions.Pool + Vector3.new(0, 0, 4))
 	sendM1(p1, {action = 'Interact', target = 'Pool', version = m1.stationVersions.Pool})
-	check(m1:PoolCount() == 1 and m1:CarryCount(p1) == 13 and #m1:Carried(p1) == 8, 'first body launches immediately while replenishing shoulder stack')
-	-- 玩家走远且中途新拾取 1 具白膜：原批次不中断继续甩完 14 具，新拾取白膜留在肩上不被误甩
+	check(m1:PoolCount() == 1 and m1:CarryCount(p1) == 12 and #m1:Carried(p1) == 12, 'first body launches immediately while remaining bodies stay visible')
+	-- 玩家走远且中途新拾取 1 具白膜：原批次不中断继续甩完 13 具，新拾取白膜留在车上不被误甩
 	movePlayer(p1Root, stationPositions.Pool + Vector3.new(0, 0, 40))
 	for _ = 1, 8 do
 		B.now += 0.1
@@ -734,7 +767,7 @@ do
 		B.now += 0.1
 		m1:Update()
 	end
-	check(m1.players[p1].depositQueue == nil and m1:PoolCount() == 14 and #m1.pool == 14 and m1.poolOverflowCount == 0, 'staggered batch finishes depositing all 14 bodies into pool without interruption')
+	check(m1.players[p1].depositQueue == nil and m1:PoolCount() == 13 and #m1.pool == 13 and m1.poolOverflowCount == 0, 'staggered batch finishes depositing all 13 bodies into pool without interruption')
 	check(midWalkPicked.holder == p1 and m1:CarryCount(p1) == 1, 'newly picked up body during walk is not tossed by previous batch')
 	m1:ReleasePlayer(p1)
 	m1.items[midWalkPicked.id] = nil
@@ -748,16 +781,16 @@ do
 	for i = 1, 12 do pickUp('m7-death-' .. i) end
 	spendable[p1] = 6000
 	sendM1(p1, {action = 'PersonalUpgrade', category = 'carryTool', expectedNextLevel = 5})
-	check(p1:GetAttribute('CarryCapacity') == 30 and m1:CarryCount(p1) == 12, 'upgrading keeps visible and virtual bodies while increasing capacity')
-	for i = 13, 31 do pickUp('m7-death-' .. i) end
-	check(m1:CarryCount(p1) == 30 and #m1:Carried(p1) == 8 and p1:GetAttribute('CarryBodyCount') == 30, 'T4 caps pickup at thirty and replicates the logical count')
+	check(p1:GetAttribute('CarryCapacity') == 20 and m1:CarryCount(p1) == 12, 'upgrading keeps carried bodies while increasing capacity')
+	for i = 13, 21 do pickUp('m7-death-' .. i) end
+	check(m1:CarryCount(p1) == 20 and #m1:Carried(p1) == 20 and p1:GetAttribute('CarryBodyCount') == 20, 'T4 caps pickup at twenty and replicates the visible count')
 	m1:ReleasePlayer(p1)
 	local released = 0
 	for id, item in m1.items do
-		if id ~= 'm7-death-31' and item.location == 'Ground' and item.holder == nil then released += 1 end
+		if id ~= 'm7-death-21' and item.location == 'Ground' and item.holder == nil then released += 1 end
 		item.model:Destroy()
 	end
-	check(released == 30 and m1:CarryCount(p1) == 0, 'death release restores all virtual bodies as ground items exactly once')
+	check(released == 20 and m1:CarryCount(p1) == 0, 'death release restores all carried bodies as ground items exactly once')
 	table.clear(m1.items)
 	m1.players[p1].levels.carryTool = 1
 	m1:Changed()

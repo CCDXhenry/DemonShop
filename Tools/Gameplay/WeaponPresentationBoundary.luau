@@ -38,8 +38,11 @@ function Boundary.Character()
 	function humanoid:FindFirstChildOfClass(class) return if class == "Animator" then animator else nil end
 	local tool = { Name = "Gun4_0", Unequipped = Signal() }
 	function tool:IsA(class) return class == "Tool" end
-	local character = { DescendantAdded = Signal(), humanoid = humanoid, tool = tool }
+	local character = { DescendantAdded = Signal(), humanoid = humanoid, tool = tool, attrs = {}, carryRig = nil }
 	tool.Parent = character
+	function character:GetAttribute(name) return self.attrs[name] end
+	function character:SetAttribute(name, value) self.attrs[name] = value end
+	function character:FindFirstChild(name) return if name == "CarryBackRig" then self.carryRig else nil end
 	function character:GetChildren() return if tool.Parent == self then {tool} else {} end
 	function character:FindFirstChildOfClass(class) return if class == "Humanoid" then humanoid else nil end
 	function character:GetDescendants() return {} end

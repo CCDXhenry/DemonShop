@@ -24,7 +24,7 @@ assert(total == 135760)
 assert(GameData.GetWeaponById(1).model == "Gun4_0")
 assert(GameData.GetWeaponLevelByModel("Gun17_3") == 12)
 assert(#GameData.GetAllWeapons() == 12)
-assert(GameData.GetCarryToolById(1).capacity == 1 and GameData.GetCarryToolById(1).previewModel == "T0" and GameData.GetCarryToolById(5).capacity == 30)
+assert(GameData.GetCarryToolById(1).capacity == 1 and GameData.GetCarryToolById(1).previewModel == "T0" and GameData.GetCarryToolById(4).capacity == 14 and GameData.GetCarryToolById(5).capacity == 20)
 assert(GameData.GetPersonalAbilityById(1).category == "moveSpeed" and GameData.GetPersonalAbilityById(15).sellBonus == 1)
 assert(GameData.GetUpgradeCost("unknown", 2) == nil and GameData.GetMaxUpgradeLevel("unknown") == 0)
 for _, level in {-1, 0, 1, 2.5, 3, 0/0, math.huge, "2"} do
@@ -53,4 +53,27 @@ assert(rotated.Magnitude > 0.99 and math.abs(rotated.X) > 0.25 and rotated.Z < 0
 assert(Rules.RemainingNpcHp(30, 0, 15) == 15 and Rules.RemainingNpcHp(15, 1, 15) == 0)
 assert(Rules.RemainingNpcHp(nil, 2, 10) == 0)
 assert(Config.StreetPopulation == 18 and Config.SpawnInterval == 2 and Config.MaximumBodies == 60)
+
+-- 打手独立升级规则验证
+local BruteRules = require("./BruteUpgradeRules")
+local bState = BruteRules.New()
+assert(bState[1].weapon == 1 and bState[1].carryTool == 1)
+assert(bState[2].weapon == 1 and bState[2].carryTool == 1)
+assert(#GameData.GetBruteUpgradeOrder() == 2)
+assert(GameData.GetBruteMaxUpgradeLevel("weapon") == 12)
+assert(GameData.GetBruteMaxUpgradeLevel("carryTool") == 5)
+assert(BruteRules.GetPurchaseCost(bState[1], "weapon", 2) == GameData.GetBruteUpgradeCost("weapon", 2))
+assert(BruteRules.GetPurchaseCost(bState[1], "weapon", 3) == nil)
+assert(BruteRules.IsAffordable(bState[1], "carryTool", GameData.GetBruteUpgradeCost("carryTool", 2) :: number))
+assert(not BruteRules.IsAffordable(bState[1], "carryTool", (GameData.GetBruteUpgradeCost("carryTool", 2) :: number) - 1))
+assert(BruteRules.GetCarryTier(5).capacity == 20)
+assert(BruteRules.GetWeaponPelletCount(4) == 3)
+assert(BruteRules.GetBulletDamage(4, 0) == 16 and BruteRules.GetBulletDamage(4, 1) == 11)
+assert(BruteRules.GetBulletLifetime(1) == GameData.GetBruteWeaponByLevel(1).range / Config.BulletSpeed)
+bState[1].weapon = 5
+assert(bState[2].weapon == 1)
+local clonedBrutes = BruteRules.CloneState(bState)
+clonedBrutes[1].weapon = 2
+assert(bState[1].weapon == 5)
+
 print("Personal upgrade and M8 combat rules passed")

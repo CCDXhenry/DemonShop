@@ -219,13 +219,18 @@ function Presentation.Apply(self: Presentation, now: number): ()
 	local localChar = localPlayer.Character
 	local localHumanoid = localChar and localChar:FindFirstChildOfClass("Humanoid")
 	local isCarrier = self.carriers[localPlayer.UserId] == true
+	local hasWeapon = localChar ~= nil and PersonalRules.FindWeapon(localChar) ~= nil
+	local carryLevelAttr = if localChar then localChar:GetAttribute("Upgrade_carryTool") else nil
+	local carryLevel = if typeof(carryLevelAttr) == "number" then carryLevelAttr else 1
+	local hasCarryRig = localChar ~= nil and localChar:FindFirstChild("CarryBackRig") ~= nil
+	local shouldPlayCarry = isCarrier and not hasWeapon and carryLevel <= 1 and not hasCarryRig
 	local swing = attack and attack.track
 	if swing and swing.IsPlaying then
 		-- 搬运状态也可能在挥击过程中改变，重叠关节由挥击优先控制。
-		local priority = if isCarrier then Enum.AnimationPriority.Action2 else Enum.AnimationPriority.Action
+		local priority = if shouldPlayCarry then Enum.AnimationPriority.Action2 else Enum.AnimationPriority.Action
 		if swing.Priority ~= priority then swing.Priority = priority end
 	end
-	if isCarrier and localChar and localHumanoid and localHumanoid.Health > 0 then
+	if shouldPlayCarry and localChar and localHumanoid and localHumanoid.Health > 0 then
 		self:StartCarry(localChar, localHumanoid)
 	else
 		if self.carry then self:StopCarry() end

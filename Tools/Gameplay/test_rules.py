@@ -66,29 +66,31 @@ shared=ROOT/"Scripts/ReplicatedStorage/Scripts/Shared"
 server=ROOT/"Scripts/ServerStorage/Scripts"
 (OUT/"FoundationDateBoundary.luau").write_text((ROOT/"Tools/Gameplay/FoundationDateBoundary.luau").read_text(encoding="utf-8"),encoding="utf-8")
 (OUT/"GameConfig").mkdir(parents=True,exist_ok=True)
-for data_name in ("WeaponData","CarryToolData","PersonalAbilityData","AutomationFacilityData"):
+for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData"):
     (OUT/"GameConfig"/(data_name+".luau")).write_text((shared/"GameConfig"/(data_name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneTotemConfig","RuneTotemMaskData"):
+for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneTotemConfig","RuneTotemMaskData"):
     src_path=(shared/"GameConfig"/"init.luau") if name == "GameConfig" else (shared/(name+".luau"))
     text=src_path.read_text(encoding="utf-8")
     text=text.replace('require(game:GetService("ReplicatedStorage").Core.Scripts.Shared.NumberExtension)', "require('./NumberExtension')")
     text=text.replace("require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)", "require('./NumberExtension')")
-    for dep in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","CurvedSurface","BodySurfaceData","PhysicsConfig","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","VisualRules","AutoRunePattern","RuneTotemConfig","RuneTotemMaskData"):
+    for dep in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","VisualRules","AutoRunePattern","RuneTotemConfig","RuneTotemMaskData"):
         text=text.replace("require(script.Parent."+dep+")", "require('./"+dep+"')")
     if name == "GameData":
-        for data_name in ("WeaponData","CarryToolData","PersonalAbilityData","AutomationFacilityData"):
+        for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData"):
             text=text.replace("require(script.Parent.GameConfig."+data_name+")", "require('./GameConfig/"+data_name+"')")
     if name == "GameConfig":
         start=text.index('local replicatedStorage:')
         end=text.index('--游戏版本')
         text=text[:start]+"local D=require('./FoundationDateBoundary')\nlocal DateTimeExtension,DateTime=D.DateTimeExtension,D.DateTime\n"+text[end:]
         text="local Color3=require('@lune/roblox').Color3\nlocal Vector3=require('@lune/roblox').Vector3\nlocal game={GameId=0}\n"+text
-    if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneTotemConfig"):
+    if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneTotemConfig"):
         text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame,Color3,Enum=roblox.Vector2,roblox.Vector3,roblox.CFrame,roblox.Color3,roblox.Enum\n"+text
     (OUT/(name+".luau")).write_text(text,encoding="utf-8")
 (OUT/"test_throw_arc.luau").write_text((ROOT/"Tools/Gameplay/test_throw_arc.luau").read_text(encoding="utf-8"),encoding="utf-8")
 upgrade_rules = shared / "PersonalUpgradeRules.luau"
 (OUT / upgrade_rules.name).write_text("local R=require('@lune/roblox')\nlocal Vector2,Vector3=R.Vector2,R.Vector3\n" + upgrade_rules.read_text(encoding="utf-8").replace("require(script.Parent.GameConfig)", "require('./GameConfig')").replace("require(script.Parent.GameData)", "require('./GameData')"), encoding="utf-8")
+brute_upgrade_rules = shared / "BruteUpgradeRules.luau"
+(OUT / brute_upgrade_rules.name).write_text(brute_upgrade_rules.read_text(encoding="utf-8").replace("require(script.Parent.GameConfig)", "require('./GameConfig')").replace("require(script.Parent.GameData)", "require('./GameData')"), encoding="utf-8")
 bullet_hitbox_src = (shared / "BulletHitbox.luau").read_text(encoding="utf-8")
 (OUT / "BulletHitbox.luau").write_text(
     "local R=require('@lune/roblox')\nlocal Vector3,CFrame,Enum=R.Vector3,R.CFrame,R.Enum\nlocal RaycastParams={new=function() return {} end}\nlocal GameConfig=require('./GameConfig')\n"
@@ -241,7 +243,7 @@ warmup_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloa
 (OUT/"AssetWarmup.luau").write_text(warmup_prefix+warmup_src[warmup_src.index("local AssetWarmup = {}"):],encoding="utf-8")
 
 text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientPreloadManager.luau").read_text(encoding="utf-8")
-prefix="local B=require('./ClientPreloadBoundary')\nlocal Players,ReplicatedStorage,Lighting=B.Players,B.ReplicatedStorage,B.Lighting\nlocal AssetPreloader=require('./AssetPreloader')\nlocal AssetWarmup=require('./AssetWarmup')\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal RuneTotemConfig=require('./RuneTotemConfig')\nlocal ModelTemplates=require('./ClientPreloadModelTemplates')\n"
+prefix="local B=require('./ClientPreloadBoundary')\nlocal Players,ReplicatedStorage,Lighting=B.Players,B.ReplicatedStorage,B.Lighting\nlocal AssetPreloader=require('./AssetPreloader')\nlocal AssetWarmup=require('./AssetWarmup')\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal ModelTemplates=require('./ClientPreloadModelTemplates')\n"
 (OUT/"ClientPreloadManager.luau").write_text(prefix+text[text.index("local Manager = {}"):],encoding="utf-8")
 for name in ("ClientPreloadBoundary","test_client_preload"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
@@ -318,7 +320,7 @@ subprocess.run(["lune","run",str(OUT/"test_visual_scale.luau")],cwd=ROOT,check=T
 # Execute the actual curved rasterizer. Only engine image binding and clock are mocked.
 text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/CurvedPaintView.luau").read_text(encoding="utf-8")
 start=text.index('local View =')
-text="local R=require('@lune/roblox')\nlocal task=require('@lune/task')\nlocal Vector2,Vector3=R.Vector2,R.Vector3\nlocal B=require('./CurvedRasterBoundary')\nlocal AssetService,Content,workspace,os=B.AssetService,B.Content,B.workspace,B.os\nlocal Curve=require('./CurvedSurface')\nlocal Data=require('./BodySurfaceData')\nlocal Config=require('./GameConfig')\nlocal Types=require('./GameTypes')\nlocal TotemConfig=require('./RuneTotemConfig')\nlocal MaskData=require('./RuneTotemMaskData')\n"+text[start:]
+text="local R=require('@lune/roblox')\nlocal task=require('@lune/task')\nlocal Vector2,Vector3,Color3=R.Vector2,R.Vector3,R.Color3\nlocal B=require('./CurvedRasterBoundary')\nlocal AssetService,Content,workspace,os=B.AssetService,B.Content,B.workspace,B.os\nlocal Curve=require('./CurvedSurface')\nlocal Data=require('./BodySurfaceData')\nlocal Config=require('./GameConfig')\nlocal Types=require('./GameTypes')\nlocal TotemConfig=require('./RuneTotemConfig')\nlocal MaskData=require('./RuneTotemMaskData')\n"+text[start:]
 (OUT/"CurvedPaintView.luau").write_text(text,encoding="utf-8")
 for name in ("CurvedRasterBoundary","CurvedRasterReference","test_curved_raster"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
@@ -333,7 +335,7 @@ for fps in (30, 60):
 source=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text(encoding="utf-8")
 methods=[
     source[source.index("local function ActivePaintTarget("):source.index("function Client.new(")],
-    source[source.index("function Client.Carried("):source.index("function Client.ExitView(")],
+    source[source.index("function Client.Notice("):source.index("function Client.ExitView(")],
     source[source.index("local function PaintControl("):source.index("function Client.Paint(")],
 ]
 for name in ("ExitView","EnterView","OnNotice","RequestPaintEnd","Paint","StepPaintRotation","Update","OnInput","OnMove","OnRelease","ResetPaintView","UpdateAltar"):
@@ -347,6 +349,7 @@ prefix=(
     "local player,workspace,os,UserInputService=B.player,B.workspace,B.os,B.UserInputService\n"
     "local Config=require('./GameConfig')\n"
     "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local BruteRules=require('./BruteUpgradeRules')\n"
     "local NumberExtension=require('./NumberExtension')\n"
     "local Physics=require('./PhysicsConfig')\n"
     "local Hints=require('./Hints')\n"
@@ -355,6 +358,7 @@ prefix=(
     "local Surface=require('./PaintSurface')\n"
     "local Curve=require('./CurvedSurface')\n"
     "local MaskData=require('./RuneTotemMaskData')\n"
+    "local TotemConfig=require('./RuneTotemConfig')\n"
     "local PaintBrush=require('./PaintBrushContact')\n"
     "PaintBrush.Resolver=function() return B.resolve end\n"
     "local TablePose=function() return CFrame.identity end\n"
@@ -368,7 +372,7 @@ prefix=(
     "local function SyncHiddenPlayers() end\n"
     "local function HidePlayersForPaint() end\n"
     "local positions={Pool=Vector3.new(100,0,0),Table=Vector3.new(100,0,0),Altar=Vector3.new(100,0,0),Shelf=Vector3.new(100,0,0),Sigil=Vector3.new(100,0,0)}\n"
-    "local Sound={Play=function() end}\n"
+    "local Sound=B.Sound\n"
     "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}\n"
     "local Client={}\n"
     "Client.__index=Client\n"
@@ -503,6 +507,9 @@ agents_prefix = (
     "local GameTexts=require('./GameTexts')\n"
     "local Types=require('./GameTypes')\n"
     "local Physics=require('./PhysicsConfig')\n"
+    "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local BruteRules=require('./BruteUpgradeRules')\n"
+    "local CarryLayoutRules=require('./CarryLayoutRules')\n"
     "local Lifecycle=require('./LifecycleTool')\n"
     "local ModelTemplates=require('./StationModelTemplates')\n"
     "local B=require('./StationPotionBoundary')\n"
@@ -550,8 +557,10 @@ pm_prefix = (
     "local CageGeometry=require('./CageGeometry')\n"
     "local AutomationRules=require('./AutomationRules')\n"
     "local AutoRunePattern=require('./AutoRunePattern')\n"
+    "local RuneTotemConfig=require('./RuneTotemConfig')\n"
     "local AutomationAgents=require('./AutomationAgents')\n"
     "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local BruteRules=require('./BruteUpgradeRules')\n"
     "local NumberExtension=require('./NumberExtension')\n"
     "local PersonalMovement=require('./PersonalMovement')\n"
     "local ServerGunCombat={new=function() return {BindWeaponTool=function() end,OnFireBullets=function() end,OnBulletHit=function() end,SetShootingState=function() end,OnPlayerRemoving=function() end} end}\n"
@@ -611,6 +620,7 @@ client_prefix = (
     "local Physics=require('./PhysicsConfig')\n"
     "local Hints=require('./Hints')\n"
     "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local BruteRules=require('./BruteUpgradeRules')\n"
     "local NumberExtension=require('./NumberExtension')\n"
     "local Net=B.Net\n"
     "local Sound=B.SoundMock\n"

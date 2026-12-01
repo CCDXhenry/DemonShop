@@ -34,9 +34,15 @@ for _, node in ui.GameScreenGui:GetDescendants() do
  if node.Name=='CoinsText' then coinLabels+=1 end
 end
 check(coinLabels==1 and not center:FindFirstChild('StatusFrame'),'only the overlay coin label remains')
-local slot=center.BottomButtonsFrame.ToolButton
+local slot=center.BottomButtonsFrame.ToolButton.VisualFrame
 check(slot.IconImage:IsA('ImageLabel') and slot.IconImage.ScaleType==R.Enum.ScaleType.Fit and not slot:FindFirstChild('ToolViewport'),'toolbar uses a fitted 2D image')
 check(center.ExitPaintButton.Size==R.UDim2.fromOffset(350,84) and center.ResetViewButton.Size==R.UDim2.fromOffset(350,84),'shared paint buttons resized to 84px height')
+for name,text in {ExitPaintButton='EXIT',ResetViewButton='RESET VIEW'} do
+ local visual=center[name].VisualFrame
+ local label=visual.LabelText
+ check(label:IsA('TextLabel') and label.Text==text and label.Visible and label.TextTransparency<1
+  and label.ZIndex>visual.ButtonImage.ZIndex,'paint button text renders above the opaque artwork: '..name)
+end
 local tc=center:FindFirstChild('TouchControlsFrame')
 check(tc and tc:IsA('Frame') and tc.Size==R.UDim2.fromOffset(1920,1080) and tc.AnchorPoint==R.Vector2.new(.5,.5) and not tc.Visible,'TouchControlsFrame restored inside CenterFrame')
 local jumpSlot,attackSlot,stickSlot,sprintSlot,autoSlot=tc.TouchJumpFrame,tc.TouchAttackFrame,tc.ThrowStick,tc.TouchSprintFrame,tc:FindFirstChild('TouchAutoShootFrame')
@@ -55,10 +61,12 @@ end
 check(not stickSlot.Visible,'ThrowStick is hidden by default')
 local autoButton=autoSlot.AutoShootButton
 for _,button in {jumpSlot.JumpButton,attackSlot.AttackButton,sprintSlot.SprintButton,autoButton} do
- check(button.Size==R.UDim2.fromScale(1,1) and button.BackgroundTransparency>0
-  and button.BackgroundTransparency<1 and button.UICorner.TopLeftRadius==R.UDim.new(.5,0)
-  and button.UICorner.TopRightRadius==R.UDim.new(.5,0) and button.UICorner.BottomLeftRadius==R.UDim.new(.5,0)
-  and button.UICorner.BottomRightRadius==R.UDim.new(.5,0),
+ local visual=button:FindFirstChild('VisualFrame')
+ local art=if visual then visual.ButtonImage else button
+ check(button.Size==R.UDim2.fromScale(1,1) and art.BackgroundTransparency>0
+  and art.BackgroundTransparency<1 and art.UICorner.TopLeftRadius==R.UDim.new(.5,0)
+  and art.UICorner.TopRightRadius==R.UDim.new(.5,0) and art.UICorner.BottomLeftRadius==R.UDim.new(.5,0)
+  and art.UICorner.BottomRightRadius==R.UDim.new(.5,0),
   'touch button uses a translucent circular background: '..button.Name)
 end
 for button, image in {
@@ -66,14 +74,15 @@ for button, image in {
  [attackSlot.AttackButton]='rbxassetid://131504299932737',
  [sprintSlot.SprintButton]='rbxassetid://135258929001686',
 } do
- local icon=button:FindFirstChild('IconImage')
- check(button:FindFirstChild('ActionText')==nil and button:FindFirstChild('IconGroup')==nil
+ local visual=button:FindFirstChild('VisualFrame') or button
+ local icon=visual:FindFirstChild('IconImage')
+ check(visual:FindFirstChild('ActionText')==nil and visual:FindFirstChild('IconGroup')==nil
   and icon and icon:IsA('ImageLabel') and tostring(icon.ImageContent)==tostring(R.Content.fromUri(image)) and icon.ScaleType==R.Enum.ScaleType.Fit,
   'button uses the uploaded image asset: '..button.Name)
 end
 check(jumpSlot.JumpButton.UIStroke.StrokeSizingMode==R.Enum.StrokeSizingMode.ScaledSize,'jump has a scaled ring')
-check(autoButton.ActionText.Text=='AUTO' and autoButton.ActionText:GetAttribute('DesignTextSize')==32,'auto attack keeps its fitted label')
-check(not autoButton.SelectedImage.Visible and autoButton.SelectedImage.UIStroke.StrokeSizingMode==R.Enum.StrokeSizingMode.ScaledSize,
+check(autoButton.VisualFrame.ActionText.Text=='AUTO' and autoButton.VisualFrame.ActionText:GetAttribute('DesignTextSize')==32,'auto attack keeps its fitted label')
+check(not autoButton.VisualFrame.SelectedImage.Visible and autoButton.VisualFrame.SelectedImage.UIStroke.StrokeSizingMode==R.Enum.StrokeSizingMode.ScaledSize,
  'auto attack selection uses a scaled ring that starts hidden')
 
 local personal = load('Assets/UI/PersonalShopTemplates.rbxm')
@@ -101,17 +110,17 @@ check(not hitTest.ContainsImage(panelHit, R.Vector2.new(600, 580)),'scaled trans
 local coinHit = mockRegion(coins, 100, 100, 210, 65)
 check(hitTest.ContainsImage(coinHit, R.Vector2.new(200, 130)),'foreground coin capsule has a visible hit region')
 check(coins.CoinsText.FontFace.Weight==R.Enum.FontWeight.ExtraBold and panel.HeaderFrame.TitleText.FontFace.Weight==R.Enum.FontWeight.ExtraBold,'shop typography uses the prototype weight fallback')
-check(panel.AbilitiesButton.ScaleType==R.Enum.ScaleType.Stretch and panel.ToolsButton.ScaleType==R.Enum.ScaleType.Stretch,'tabs use full authored artwork')
-check(panel.HeaderFrame.TitleText:GetAttribute('DesignTextSize')==88 and panel.AbilitiesButton.TitleText:GetAttribute('DesignTextSize')==56,'shop heading and tabs restore with larger type')
+check(panel.AbilitiesButton.VisualFrame.ButtonImage.ScaleType==R.Enum.ScaleType.Stretch and panel.ToolsButton.VisualFrame.ButtonImage.ScaleType==R.Enum.ScaleType.Stretch,'tabs use full authored artwork')
+check(panel.HeaderFrame.TitleText:GetAttribute('DesignTextSize')==88 and panel.AbilitiesButton.VisualFrame.TitleText:GetAttribute('DesignTextSize')==56,'shop heading and tabs restore with larger type')
 check(panel.AbilitiesFrame.moveSpeed.TitleText:GetAttribute('DesignTextSize')==56 and panel.AbilitiesFrame.moveSpeed.CompareFrame.PrimaryText:GetAttribute('DesignTextSize')==44,'shop ability headings and figures restore with larger type')
 check(panel.ToolsFrame.weapon.CompareFrame.PrimaryText:GetAttribute('DesignTextSize')==32 and panel.ToolsFrame.weapon.CompareFrame.SecondaryText:GetAttribute('DesignTextSize')==36,'tool comparisons preserve distinct larger type roles')
-check(panel.ToolsFrame.weapon.BuyButton.ContentFrame.TitleText:GetAttribute('DesignTextSize')==56,'shop prices use larger type')
+check(panel.ToolsFrame.weapon.BuyButton.VisualFrame.ContentFrame.TitleText:GetAttribute('DesignTextSize')==56,'shop prices use larger type')
 check(panel:IsA('ImageLabel') and panel.Size==R.UDim2.fromOffset(1389,943),'shop uses the full-size panel artwork')
 for _, name in {'ActiveTabImage','InactiveTabImage'} do
  check(type(panel:GetAttribute(name))=='string','shop declares tab artwork: '..name)
 end
 check(#panel.AbilitiesFrame:GetChildren() == 3 and #panel.ToolsFrame:GetChildren() == 2, 'shop contains all five purchase cards')
-check(not panel.AbilitiesButton.AlertFrame.Visible and not panel.ToolsButton.AlertFrame.Visible and not hud:FindFirstChild('ShopButton') and hud:FindFirstChild('StaminaFrame'),'purchase badges default hidden and only the stamina HUD is retained')
+check(not panel.AbilitiesButton.VisualFrame.AlertFrame.Visible and not panel.ToolsButton.VisualFrame.AlertFrame.Visible and not hud:FindFirstChild('ShopButton') and hud:FindFirstChild('StaminaFrame'),'purchase badges default hidden and only the stamina HUD is retained')
 for _, page in {panel.AbilitiesFrame,panel.ToolsFrame} do
  for _, card in page:GetChildren() do
   check(card.IconImage:IsA('ImageLabel') and card.IconImage.ImageContent.Uri~=nil and card.IconImage.ScaleType==R.Enum.ScaleType.Fit and not card:FindFirstChild('ProgressFrame') and not card:FindFirstChildOfClass('ViewportFrame'),'shop card uses a 2D icon without legacy progress markers')
@@ -122,7 +131,7 @@ for _, page in {panel.AbilitiesFrame,panel.ToolsFrame} do
    check(secondary.TextColor3==R.Color3.fromRGB(253,215,5) and secondary.UIStroke.StrokeSizingMode==R.Enum.StrokeSizingMode.ScaledSize,'next tool uses outlined gold text')
   end
   local buy=card.BuyButton
-  check(buy.ScaleType==R.Enum.ScaleType.Stretch and buy.ContentFrame.MoneyIcon:IsA('ImageLabel'),'purchase button uses artwork and a separate money icon')
+  check(buy.VisualFrame.ButtonImage.ScaleType==R.Enum.ScaleType.Stretch and buy.VisualFrame.ContentFrame.MoneyIcon:IsA('ImageLabel'),'purchase button uses artwork and a separate money icon')
   for _, name in {'AvailableImage','LockedImage','MaxImage'} do
    check(type(buy:GetAttribute(name))=='string','purchase button declares state artwork: '..name)
   end
@@ -182,12 +191,29 @@ for tier = 1, 4 do
  local id = 'T' .. tier
  local rig = carryRigs:FindFirstChild('CarryRig_' .. id)
  check(rig and rig:IsA('Model') and rig.PrimaryPart == rig.RootPart, 'carry rig restores under CarryRigs with a primary part: ' .. id)
- check(typeof(rig:GetAttribute('MountOffset')) == 'CFrame' and not previews:FindFirstChild(id), 'carry rig has exactly one source: ' .. id)
+ local mode = rig:GetAttribute('CarryMode')
+ if mode == 'Trail' then
+  check(typeof(rig:GetAttribute('TrailDistance')) == 'number' and typeof(rig:GetAttribute('WheelRadius')) == 'number' and not previews:FindFirstChild(id), 'trail carry rig has trail attributes and single source: ' .. id)
+ else
+  check(typeof(rig:GetAttribute('MountOffset')) == 'CFrame' and not previews:FindFirstChild(id), 'carry rig has exactly one source: ' .. id)
+ end
  for _, part in rig:GetChildren() do
   check(part:IsA('BasePart') and part.Massless and part.Anchored and not part.CanCollide and not part.CanQuery and not part.CanTouch, 'carry rig restores passive parts: ' .. id)
   if part ~= rig.PrimaryPart then
    local weld = rig.RootPart:FindFirstChild('Weld_' .. part.Name)
-   check(weld and weld.Part0 == rig.RootPart and weld.Part1 == part, 'visible part weld restores: ' .. part.Name)
+   local bound = weld and weld.Part0 == rig.RootPart and weld.Part1 == part
+   if not bound and mode == 'Trail' then
+    for _, inst in rig:GetDescendants() do
+     if inst:IsA('Motor6D') and inst.Part0 == rig.RootPart and inst.Part1 == part then
+      bound = true
+      break
+     elseif inst:IsA('WeldConstraint') and inst.Part1 == part and inst.Part0 and inst.Part0:IsA('BasePart') and inst.Part0 ~= rig.RootPart then
+      bound = true
+      break
+     end
+    end
+   end
+   check(bound, 'visible part weld or wheel motor restores: ' .. part.Name)
   end
  end
 end
@@ -207,15 +233,25 @@ for _, templates in {ui, personal} do
   end
  end
 end
-for _, template in {ui.GameScreenGui, shop, hud} do
+check(ui.BruteShopFrame~=nil,'brute shop is included in the gameplay recovery package')
+for _, template in {ui.GameScreenGui, ui.BruteShopFrame, shop, hud} do
  for _, node in template:GetDescendants() do
   if node:IsA('GuiButton') and node.Name ~= 'ModalButton' then
-   check(node.AnchorPoint == R.Vector2.new(0.5,0.5) and node:FindFirstChildOfClass('UIScale') ~= nil
-    and node:GetAttribute('HasInteractionEffect') == true,'button tween is centered: '..node.Name)
-   local shouldHold = node == jumpSlot.JumpButton or node == attackSlot.AttackButton or node == sprintSlot.SprintButton
-   check((node:GetAttribute('ScaleWhilePressed') == true) == shouldHold, 'button hold mode matches template: '..node.Name)
-   if shouldHold then
-    check(node:GetAttribute('PressedScale') == 0.86 and node:GetAttribute('PressTweenSeconds') == 0.1, 'hold tween settings restored: '..node.Name)
+   check(node.AnchorPoint==R.Vector2.new(0.5,0.5) and node:GetAttribute('HasInteractionEffect')==true,
+    'button is centered and marked for effects: '..node.Name)
+   local visual=node:FindFirstChild('VisualFrame')
+   local special=node==jumpSlot.JumpButton or node==attackSlot.AttackButton or node==stickSlot.StickButton
+   if special then
+    check(visual==nil and node:FindFirstChildOfClass('UIScale')~=nil,'held control keeps its scale on the input node: '..node.Name)
+    if node~=stickSlot.StickButton then
+     check(node:GetAttribute('PressedScale')==0.86 and node:GetAttribute('PressTweenSeconds')==0.1,'hold tween settings restored: '..node.Name)
+    end
+   else
+    check(node:FindFirstChildOfClass('UIScale')==nil and visual and visual:IsA('Frame')
+     and visual.AnchorPoint==R.Vector2.new(.5,.5) and visual.Position==R.UDim2.fromScale(.5,.5)
+     and visual.Size==R.UDim2.fromScale(1,1) and not visual.Interactable
+     and visual:FindFirstChildOfClass('UIScale')~=nil and node.BackgroundTransparency==1,
+     'ordinary button has a fixed hit region and a passive visual layer: '..node.Name)
    end
   end
  end

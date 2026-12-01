@@ -157,7 +157,7 @@ local dotSeg = {
 	dotX = 0.25,
 	dotY = -0.35,
 	dotRadius = Config.BrushRadius,
-	totemId = Config.RuneTotemDefaultId,
+	totemId = Config.RuneTotems.defaultId,
 }
 check(Rules.Validate(dotSeg), 'valid Dot segment passes validation')
 local badDot = table.clone(dotSeg); badDot.dotX = 5
@@ -179,7 +179,7 @@ local waveSeg = {
 	surfaceVersion = Curve.Version,
 	mode = 'Wave',
 	waveProgress = 1,
-	totemId = Config.RuneTotemDefaultId,
+	totemId = Config.RuneTotems.defaultId,
 }
 check(Rules.Validate(waveSeg), 'valid Wave completion segment passes validation')
 local badWave = table.clone(waveSeg); badWave.waveProgress = 1.5
