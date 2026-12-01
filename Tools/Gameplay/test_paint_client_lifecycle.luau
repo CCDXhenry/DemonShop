@@ -549,6 +549,7 @@ do
 	torso.Name, torso.Size = 'UpperTorso', Data.Parts.UpperTorso.size
 	torso:SetAttribute('Paintable', true)
 	torso:SetAttribute('SurfaceVersion', Curve.Version)
+	torso:SetAttribute('RestPose', C.Angles(0, math.pi, 0))
 	torso.CFrame = C.identity
 	torso.Parent = totemModel
 	local foot = R.Instance.new('Part')
@@ -834,5 +835,212 @@ do
 
 	B.player.Character = nil
 	charModel:Destroy()
+end
+
+-- 落笔绘画限速与平滑追随：仅接触/途经未绘制符文时限速，已画区与空白区按自由速率平滑追随，松手不拉瞬移线且悬停回到真实光标。
+do
+	local MaskData = require('./RuneTotemMaskData')
+	local mask = MaskData.Get('DemonEye_01')
+	local firstIdx = mask.partCells[1].cells[1]
+	local gx = firstIdx % mask.gridSize
+	local gy = math.floor(firstIdx / mask.gridSize)
+	local cx = mask.minX + ((gx + 0.5) / mask.gridSize) * (mask.maxX - mask.minX)
+	local cy = mask.maxY - ((gy + 0.5) / mask.gridSize) * (mask.maxY - mask.minY)
+	local maskCovered = {}
+	check(MaskData.HasAnyUncoveredCell(mask, cx, cy, 0.18, maskCovered),
+		'HasAnyUncoveredCell detects valid rune cells before painting')
+	MaskData.StampCircle(mask, cx, cy, 0.18, maskCovered)
+	check(not MaskData.HasAnyUncoveredCell(mask, cx, cy, 0.05, maskCovered),
+		'HasAnyUncoveredCell returns false once rune cells are covered')
+	check(not MaskData.HasAnyUncoveredCell(mask, 100, 100, 0.18, nil),
+		'HasAnyUncoveredCell returns false outside valid rune mask area')
+
+	local PaintBrush = require('./PaintBrushContact')
+	local savedMaxSpeed = Config.PaintDrawMaxSpeedPixels
+	local savedResponse = Config.PaintDrawFollowResponse
+	local savedFreeResponse = Config.PaintDrawFreeFollowResponse
+	Config.PaintDrawMaxSpeedPixels = 550
+	Config.PaintDrawFollowResponse = 18
+	Config.PaintDrawFreeFollowResponse = 28
+
+	local origin = R.Vector2.new(0, 0)
+	local farTarget = R.Vector2.new(1000, 0)
+	local dt = 0.05
+	local hdViewport = R.Vector2.new(1920, 1080)
+	local halfViewport = R.Vector2.new(1080, 540)
+
+	local stay = PaintBrush.StepPointer(origin, farTarget, 0, hdViewport)
+	check(stay == origin, 'StepPointer keeps current position when dt <= 0')
+
+	local hdStep = PaintBrush.StepPointer(origin, farTarget, dt, hdViewport)
+	local expectedHd = 550 * dt
+	check(hdStep.X > 0 and math.abs(hdStep.X - expectedHd) < 1e-3 and hdStep.Y == 0,
+		'StepPointer caps 1080p drag speed to PaintDrawMaxSpeedPixels * dt')
+
+	local halfStep = PaintBrush.StepPointer(origin, farTarget, dt, halfViewport)
+	local expectedHalf = 550 * 0.5 * dt
+	check(halfStep.X > 0 and math.abs(halfStep.X - expectedHalf) < 1e-3,
+		'StepPointer scales max speed proportionally to viewport short side')
+
+	local freeStep = PaintBrush.StepPointer(origin, farTarget, dt, hdViewport, function() return false end)
+	local expectedFree = 1000 * (1 - math.exp(-28 * dt))
+	check(freeStep.X > expectedHd * 10 and math.abs(freeStep.X - expectedFree) < 1e-3,
+		'StepPointer moves at free follow rate without speed cap in already-painted or blank areas')
+
+	local entryStep = PaintBrush.StepPointer(origin, farTarget, dt, hdViewport, function(p) return p.X >= 100 end)
+	check(entryStep.X >= 50 and entryStep.X <= 100 + expectedHd + 1e-3,
+		'StepPointer brakes immediately when path enters uncovered rune cells instead of overshooting')
+
+	local slowProbeStep = PaintBrush.StepPointer(origin, farTarget, dt, hdViewport, function() return true end)
+	check(math.abs(slowProbeStep.X - expectedHd) < 1e-3,
+		'StepPointer applies slow speed cap immediately when starting on uncovered rune cells')
+
+	Config.PaintDrawMaxSpeedPixels = 0
+	local uncapped = PaintBrush.StepPointer(origin, farTarget, dt, hdViewport)
+	check(uncapped == farTarget, 'StepPointer returns target directly when PaintDrawMaxSpeedPixels <= 0')
+
+	Config.PaintDrawMaxSpeedPixels = savedMaxSpeed
+	Config.PaintDrawFollowResponse = savedResponse
+	Config.PaintDrawFreeFollowResponse = savedFreeResponse
+
+	Config.PaintRotationEnabled = false
+	local slowClient = client()
+	slowClient.Paint = nil
+	slowClient.orientation = C.identity
+	local slowModel = {}
+	slowClient.bodies.GetPaintModel = function() return slowModel end
+	slowClient.presentation.center, slowClient.presentation.model = R.Vector3.zero, slowModel
+	slowClient.presentation.geometry, slowClient.presentation.orientation = { radius = 3, halfExtents = R.Vector3.new(1.5, 1, 0.8) }, C.identity
+	B.workspace.CurrentCamera = {
+		CFrame = C.identity,
+		WorldToScreenPoint = function(_, p) return R.Vector3.new(p.X * 100, p.Y * 100, 10) end,
+		ViewportSize = R.Vector2.new(1920, 1080),
+	}
+	B.resolve = {
+		cast = function(_, point)
+			if point.X < -100 or point.X > 200 or math.abs(point.Y) > 80 then return nil end
+			return { point = point, localPoint = R.Vector3.new(point.X / 300, point.Y / 300, 0), sample = { part = 'UpperTorso', face = 1, u = (point.X + 100) / 300, v = 0.5 } }
+		end,
+	}
+	local slowDrawn = {}
+	slowClient.view.DrawLocal = function(_, _, _, _, samples)
+		for _, s in samples do
+			table.insert(slowDrawn, s)
+		end
+	end
+
+	-- 空白区（白膜外）不限速，按自由追随快速逼近光标。
+	slowClient:OnInput({ UserInputType = R.Enum.UserInputType.MouseButton1, Position = R.Vector3.new(-500, 0, 0) }, false)
+	slowClient:OnMove({ UserInputType = R.Enum.UserInputType.MouseMovement, Position = R.Vector3.new(-200, 0, 0) })
+	B.time += 0.05
+	local blankTip = slowClient:Paint(B.time, 0.05)
+	check(blankTip ~= nil and (blankTip.X - (-500)) > Config.PaintDrawMaxSpeedPixels * 0.05 * 2,
+		'Paint does not cap brush speed while moving in blank area outside body')
+	slowClient:OnRelease({ UserInputType = R.Enum.UserInputType.MouseButton1, Position = R.Vector3.new(-200, 0, 0) })
+
+	-- 在未绘制区域落笔移动时触发限速，且松手不会把墨迹瞬移到远端光标。
+	slowClient:OnInput({ UserInputType = R.Enum.UserInputType.MouseButton1, Position = R.Vector3.new(0, 0, 0) }, false)
+	check(slowClient.drawPointer == R.Vector2.new(0, 0), 'OnInput initializes drawPointer at the press coordinate')
+
+	slowClient:OnMove({ UserInputType = R.Enum.UserInputType.MouseMovement, Position = R.Vector3.new(400, 0, 0) })
+	check(slowClient.pointer == R.Vector2.new(400, 0), 'OnMove keeps real pointer at hardware cursor')
+
+	B.time += 0.05
+	local laggedTip = slowClient:Paint(B.time, 0.05)
+	local maxAllowedStep = Config.PaintDrawMaxSpeedPixels * 0.05 + 1e-3
+	check(laggedTip ~= nil and laggedTip.X > 0 and laggedTip.X <= maxAllowedStep and laggedTip.X < 400,
+		'Paint limits brush tip travel speed below raw cursor jump on uncovered area')
+	check(slowClient.drawPointer ~= nil and slowClient.drawPointer.X <= maxAllowedStep,
+		'drawPointer remains speed-capped while real pointer stays ahead')
+
+	local maxDrawnU = 0
+	for _, s in slowDrawn do
+		if s.u > maxDrawnU then maxDrawnU = s.u end
+	end
+	check(maxDrawnU <= (100 + maxAllowedStep) / 300 + 1e-4,
+		'drawn ink samples stay within speed-capped brush position')
+
+	local drawnCountBeforeRelease = #slowDrawn
+	slowClient:OnRelease({ UserInputType = R.Enum.UserInputType.MouseButton1, Position = R.Vector3.new(400, 0, 0) })
+	check(not slowClient.drawing and slowClient.drawPointer == nil and slowClient.lastDrawStepAt == nil,
+		'OnRelease stops drawing and clears drawPointer state')
+	check(slowClient.pointer == R.Vector2.new(400, 0),
+		'OnRelease keeps real pointer at release coordinate for hover')
+	local maxDrawnUAfterRelease = 0
+	for _, s in slowDrawn do
+		if s.u > maxDrawnUAfterRelease then maxDrawnUAfterRelease = s.u end
+	end
+	check(#slowDrawn == drawnCountBeforeRelease and maxDrawnUAfterRelease <= (100 + maxAllowedStep) / 300 + 1e-4,
+		'OnRelease does not teleport ink stroke to the distant cursor')
+
+	B.workspace.CurrentCamera = nil
+end
+
+-- 客户端提示降级与延续清理：即使 curvedView:SetAssistPart 返回 false，3D 信标、HintText 与一笔收尾索引仍应生效；continuing 入台时清理旧提示。
+do
+	local Curve = require('./CurvedSurface')
+	local Data = require('./BodySurfaceData')
+	local assistClient = client()
+	assistClient.Paint = function() return assistClient.pointer end
+	assistClient.Carried = function() return {} end
+	assistClient.Held = function() return nil end
+	assistClient.ShoulderOccupied = function() return false end
+	assistClient.CancelHitFeedback = function() end
+	assistClient.ui.CanShowPaintAssist = function() return true end
+
+	local assistCalls = {}
+	local setPartFalse = true
+	assistClient.view.SetAssistEffect = function(_, part, localPos, color)
+		table.insert(assistCalls, { part = part, localPos = localPos, color = color })
+	end
+	assistClient.view.curved = {
+		SetAssistPart = function()
+			return not setPartFalse
+		end,
+		GetAssistColor = function()
+			return R.Color3.fromRGB(255, 196, 24)
+		end,
+	}
+
+	local curvedModel = R.Instance.new('Model')
+	curvedModel:SetAttribute('SurfaceVersion', Curve.Version)
+	local torso = R.Instance.new('Part')
+	torso.Name, torso.Size, torso.CFrame = 'UpperTorso', Data.Parts.UpperTorso.size, C.identity
+	torso:SetAttribute('SurfaceVersion', Curve.Version)
+	torso:SetAttribute('Paintable', true)
+	torso.Parent = curvedModel
+	assistClient.bodies.GetPaintModel = function() return curvedModel end
+
+	local validSample = Curve.Intersect(torso, R.Vector3.new(0, 0, 5), -R.Vector3.zAxis, 10)
+	assert(validSample, 'curved assist fixture must hit UpperTorso')
+
+	B.workspace.CurrentCamera = {
+		CFrame = C.new(0, 0, 10),
+		WorldToScreenPoint = function(_, p) return R.Vector3.new(p.X * 100 + 500, p.Y * 100 + 500, 10), true end,
+		ViewportSize = R.Vector2.new(1920, 1080),
+	}
+
+	assistClient.paintAssist = { samples = { validSample }, sweep = true, coveredCount = 500 }
+	assistClient.paintAssistChangedAt = B.time
+	B.time += 0.2
+	assistClient:Update(1 / 60)
+
+	check(assistClient.paintAssistVisible == true,
+		'Client:Update keeps paintAssistVisible true even when curvedView:SetAssistPart returns false')
+	check(#assistCalls == 1 and assistCalls[1].part == torso and assistCalls[1].localPos ~= nil,
+		'Client:Update activates 3D assist beacon even when curvedView:SetAssistPart returns false')
+	check(assistClient.textLog.HintText and assistClient.textLog.HintText.textId == 'PaintAssistSweep',
+		'Client:Update displays PaintAssistSweep hint text for sweep assist')
+	check(assistClient.paintAssistIndex == 1 and assistClient.paintAssistCoverage == 500,
+		'Client:Update populates paintAssistIndex and paintAssistCoverage for sweep completion')
+
+	-- continuing EnterView 清理旧会话残留的提示状态
+	assistClient:EnterView('next-body', 'next-session', nil, nil, nil, B.time)
+	check(assistClient.paintAssist == nil and assistClient.paintAssistVisible == nil
+		and assistClient.paintAssistIndex == nil and assistClient.paintAssistCoverage == nil,
+		'continuing EnterView clears stale paintAssist state before next session notice')
+
+	curvedModel:Destroy()
+	B.workspace.CurrentCamera = nil
 end
 print('PASS: '..count..' production paint client lifecycle assertions')

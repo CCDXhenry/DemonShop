@@ -168,6 +168,10 @@ local gunNames = {
 for _, legacyName in {'W01_RustyPan', 'W02_IronCrowbar', 'W03_DemonScimitar', 'W04_ReaperScythe', 'W05_VoidCannon', 'W06_AbyssalHammer'} do
 	check(weapons:FindFirstChild(legacyName) == nil, 'legacy melee weapon excluded: ' .. legacyName)
 end
+local starterStick = weapons:FindFirstChild('Melee_WoodStick')
+check(starterStick and starterStick:IsA('Tool') and not starterStick.CanBeDropped, 'starter melee stick template under Weapons')
+check(starterStick and starterStick:FindFirstChild('Handle') and starterStick.Handle:IsA('BasePart'), 'starter stick has Handle')
+check(starterStick and starterStick:FindFirstChild('SwingTrail', true) ~= nil, 'starter stick has SwingTrail')
 for _, name in gunNames do
 	local tool = weapons:FindFirstChild(name)
 	check(tool and tool:IsA('Tool') and not tool.CanBeDropped, 'restored gun tool template under Weapons: ' .. name)

@@ -29,6 +29,7 @@ local Titles: {[string]: GameTexts.TextId} = {
 	moveSpeed = "ShopMove", runeBatch = "ShopRunes", sellBonus = "ShopSales",
 }
 local WeaponTypeTexts: {[string]: GameTexts.TextId} = {
+	Melee = "ShopWeaponMelee",
 	Pistol = "ShopWeaponPistol",
 	Shotgun = "ShopWeaponShotgun",
 	Rifle = "ShopWeaponRifle",

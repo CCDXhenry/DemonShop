@@ -1265,6 +1265,63 @@ local function FireBruteWeapon(
 	local baseDir = if aimVec.Magnitude > 0.001 then aimVec.Unit else agent.facing
 	agent.nextHitAt = now + tier.fireInterval
 
+	if BruteRules.IsMeleeWeapon(agent.weaponLevel) then
+		if agent.tracks.slash then
+			pcall(function(): ()
+				(agent.tracks.slash :: AnimationTrack):Play(Config.WeaponAnimationFade)
+			end)
+		end
+		local weaponModel = agent.weaponModel
+		local swingTrail = if weaponModel then weaponModel:FindFirstChild("SwingTrail", true) else nil
+		if swingTrail and swingTrail:IsA("Trail") then
+			swingTrail.Enabled = true
+			task.delay(Config.MeleeSwingTrailSeconds, function(): ()
+				if swingTrail.Parent then
+					swingTrail.Enabled = false
+				end
+			end)
+		end
+		local swingDir = FlatUnit(targetPos - agent.floorPos, agent.facing)
+		Net.Broadcast({
+			kind = "Swing",
+			actor = -agent.variant,
+			weaponLevel = agent.weaponLevel,
+			bruteWeapon = true,
+			started = now,
+			position = agent.floorPos,
+		})
+		local origin = RootPosFromFloor(agent.floorPos) + Vector3.new(0, 1.5, 0)
+		local maxRange = tier.range + Config.AttackServerRangeBuffer
+		local hitTargets: { { item: Types.Item, dir: Vector3 } } = {
+			{ item = targetItem, dir = swingDir },
+		}
+		for _, candidate in host.items do
+			if candidate ~= targetItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.StunHits then
+				local candPos = TargetPosition(candidate)
+				if candPos then
+					local delta = candPos - agent.floorPos
+					local flatDist = Vector3.new(delta.X, 0, delta.Z).Magnitude
+					if flatDist <= maxRange and math.abs(delta.Y) <= Config.MeleeHitboxHeight then
+						local candDir = FlatUnit(delta, swingDir)
+						local inCone = flatDist <= Config.MeleeCloseHitRadius or candDir:Dot(swingDir) >= Config.MeleeSwingConeDot
+						if inCone and HasClearLineOfSight(host, state, origin, candPos) then
+							table.insert(hitTargets, { item = candidate, dir = candDir })
+						end
+					end
+				end
+			end
+		end
+		for _, entry in hitTargets do
+			local willStun = PersonalRules.RemainingNpcHp(entry.item.hp, entry.item.hits, tier.damage) <= 0
+			local knockDir: Vector3? = if tier.knockback > 0 or willStun then entry.dir else nil
+			ApplyBruteBulletHit(host, entry.item, knockDir, tier.damage, agent.floorPos, now)
+		end
+		if targetItem.hits >= Config.StunHits then
+			agent.pickupReadyAt = now + 0.12
+		end
+		return
+	end
+
 	if agent.weaponShootTrack then
 		pcall(function(): ()
 			(agent.weaponShootTrack :: AnimationTrack):Play(Config.WeaponAnimationFade)
@@ -1564,8 +1621,9 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 						end
 					else
 						local tier = BruteRules.GetWeaponTier(agent.weaponLevel)
-						local enterRange = math.max(8, tier.range * BRUTE_ENGAGE_ENTER_RATIO)
-						local exitRange = math.max(enterRange + 1.5, tier.range * BRUTE_ENGAGE_EXIT_RATIO)
+						local isMelee = BruteRules.IsMeleeWeapon(agent.weaponLevel)
+						local enterRange = if isMelee then math.max(5.5, tier.range * 0.85) else math.max(8, tier.range * BRUTE_ENGAGE_ENTER_RATIO)
+						local exitRange = if isMelee then math.max(enterRange + 1.5, tier.range) else math.max(enterRange + 1.5, tier.range * BRUTE_ENGAGE_EXIT_RATIO)
 						local targetPos = TargetPosition(targetItem)
 						local muzzlePos = BruteMuzzlePosition(agent)
 						local hasLos = targetPos ~= nil and HasClearLineOfSight(host, state, muzzlePos, targetPos)

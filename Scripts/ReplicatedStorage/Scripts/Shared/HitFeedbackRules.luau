@@ -1,7 +1,7 @@
 -- 受击反馈规则：攻击预测关联、目标版本去重及按绝对时间计算动作包络
 --!strict
 local Rules = {}
-export type Prediction = { target: string?, targets: { [string]: boolean }?, deferred: boolean?, weaponLevel: number?, finalFeedbackPlayed: boolean?, due: number, expires: number, played: boolean, resolved: boolean, retired: boolean? }
+export type Prediction = { target: string?, targets: { [string]: boolean }?, deferred: boolean?, weaponLevel: number?, finalFeedbackPlayed: boolean?, due: number, expires: number, played: boolean, playedAt: number?, resolved: boolean, retired: boolean? }
 export type State = { pending: {[number]: Prediction}, versions: {[string]: number} }
 function Rules.New(): State
 	return {pending={}, versions={}}

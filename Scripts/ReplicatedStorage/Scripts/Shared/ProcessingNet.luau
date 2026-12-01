@@ -51,11 +51,11 @@ function Net.Validate(value: unknown): boolean
 	if r.targets ~= nil then
 		if typeof(r.targets) ~= "table" then return false end
 		local list = r.targets :: { unknown }
-		if #list > 32 then return false end
+		if #list > Config.AttackMaxTargets then return false end
 		local count = 0
 		for index, entry in list do
 			count += 1
-			if count > 32 or typeof(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #list then return false end
+			if count > Config.AttackMaxTargets or typeof(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #list then return false end
 			if typeof(entry) ~= "string" or #entry == 0 or #entry > 80 then return false end
 		end
 		if count ~= #list then return false end

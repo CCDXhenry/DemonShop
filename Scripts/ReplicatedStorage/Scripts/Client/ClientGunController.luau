@@ -833,12 +833,14 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 	local tool = PersonalRules.FindWeapon(character)
 	local level = if tool then PersonalRules.WeaponLevel(tool.Name) else nil
 	local alive = humanoid ~= nil and humanoid.Health > 0 and humanoid:GetState() ~= Enum.HumanoidStateType.Dead
-	local aimActive = alive and tool ~= nil and level ~= nil and self.host.isAimAllowed()
+	local weaponActive = alive and tool ~= nil and level ~= nil and self.host.isAimAllowed()
+	local isMelee = level ~= nil and PersonalRules.IsMeleeWeapon(level)
+	local gunAimActive = weaponActive and not isMelee
 
-	if not aimActive then
+	if not gunAimActive then
 		self.fireHeld = false
 	end
-	if aimActive and character and humanoid and root and root:IsA("BasePart") then
+	if gunAimActive and character and humanoid and root and root:IsA("BasePart") then
 		if humanoid.AutoRotate then
 			humanoid.AutoRotate = false
 		end
@@ -871,14 +873,13 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 			end
 		end
 		self.cameraOffsetApplied = false
-		self.fireHeld = false
 	end
 
-	self:UpdateReticle(aimActive)
+	self:UpdateReticle(gunAimActive)
 
-	local effectiveFire = aimActive and (self.fireHeld or (self.autoShootOn and IsTouchPreferred()))
-	self:SyncShootingState(if aimActive then tool else nil, effectiveFire)
-	if effectiveFire and character and tool and level then
+	local effectiveGunFire = gunAimActive and (self.fireHeld or (self.autoShootOn and IsTouchPreferred()))
+	self:SyncShootingState(if gunAimActive then tool else nil, effectiveGunFire)
+	if effectiveGunFire and character and tool and level then
 		self:TryFire(character, tool, level, now)
 	end
 

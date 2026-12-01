@@ -5,7 +5,7 @@ B.workspace={
 	Raycast=function(_self, _origin, _dir, _params) return B.raycastResult end,
 }
 B.RaycastParams={new=function() return {} end}
-B.task={wait=function() end}
+B.task={wait=function() end,delay=function(_,callback) B.delayed=callback end}
 B.Net={
 	FireNotify=function(_,notice) table.insert(B.notices,notice) end,
 	Broadcast=function(notice) table.insert(B.broadcasts,notice) end,
@@ -26,10 +26,15 @@ B.Carry = {
 	end,
 }
 B.player={UserId=1}
-B.Players={GetPlayers=function() return {B.player} end}
+B.Players={
+	GetPlayers=function() return {B.player} end,
+	GetPlayerByUserId=function(_,id) return B.remotePlayers and B.remotePlayers[id] end,
+}
+B.GuiService={MenuIsOpen=false}
 B.healthHits={}
-B.UIManager={GetTargetGuiManager=function()
+B.UIManager={HasShowingWindow=function() return B.windowOpen == true end,GetTargetGuiManager=function()
 	return {ShowHit=function(_, id, version, hits) table.insert(B.healthHits, {id=id,version=version,hits=hits}) end}
 end}
-B.Sound={Play=function() end}
+B.sounds={}
+B.Sound={Play=function(name,position) table.insert(B.sounds,{name=name,position=position}) end}
 return B

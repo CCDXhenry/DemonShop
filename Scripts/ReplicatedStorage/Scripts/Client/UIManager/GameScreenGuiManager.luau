@@ -24,6 +24,7 @@ export type DisplayState = {
 	hasTarget: boolean,
 	windowOpen: boolean?,
 	canAttack: boolean?,
+	canAutoShoot: boolean?,
 	canThrow: boolean?,
 }
 export type Manager = typeof(setmetatable(
@@ -49,6 +50,7 @@ export type Manager = typeof(setmetatable(
 		reticleFrame: Frame?,
 		hitmarkerFrame: Frame?,
 		canAttack: boolean,
+		canAutoShoot: boolean,
 		canThrow: boolean,
 		painting: boolean,
 		windowOpen: boolean,
@@ -88,6 +90,7 @@ function Manager.new(): Manager
 			painting = false,
 			windowOpen = false,
 			canAttack = false,
+			canAutoShoot = false,
 			canThrow = false,
 			brushCursor = false,
 			reticleActive = false,
@@ -128,7 +131,7 @@ function Manager.RefreshTouchVisibility(self: Manager): ()
 		self.touchAttack.Visible = show and self.canAttack
 	end
 	if self.touchAutoShoot then
-		self.touchAutoShoot.Visible = show and self.canAttack
+		self.touchAutoShoot.Visible = show and self.canAutoShoot
 	end
 	if (not show or not self.canAttack) and self.touchFireHeld then
 		self.touchFireHeld = false
@@ -150,6 +153,7 @@ function Manager.Refresh(self: Manager, state: DisplayState): ()
 	self.painting = state.painting
 	self.windowOpen = state.windowOpen == true
 	self.canAttack = state.canAttack == true
+	self.canAutoShoot = if state.canAutoShoot ~= nil then state.canAutoShoot else self.canAttack
 	self.canThrow = state.canThrow == true
 	if not state.painting or GuiService.MenuIsOpen then
 		self:ApplyBrushCursor(false)

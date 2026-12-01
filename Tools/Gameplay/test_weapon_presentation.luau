@@ -32,6 +32,9 @@ local gunNames = {
 for _, legacyName in { "W01_RustyPan", "W02_IronCrowbar", "W03_DemonScimitar", "W04_ReaperScythe", "W05_VoidCannon", "W06_AbyssalHammer" } do
 	Check(weapons and weapons:FindFirstChild(legacyName) == nil, "legacy melee weapon removed: " .. legacyName)
 end
+local starterStick = weapons and weapons:FindFirstChild("Melee_WoodStick")
+Check(starterStick and starterStick:IsA("Tool") and not starterStick.CanBeDropped, "starter melee stick exists under Weapons")
+Check(starterStick and starterStick:FindFirstChild("Handle") and starterStick:FindFirstChild("SwingTrail", true) ~= nil, "starter stick has Handle and SwingTrail")
 for _, name in gunNames do
 	local tool = weapons and weapons:FindFirstChild(name)
 	Check(tool and tool:IsA("Tool") and not tool.CanBeDropped, "active gun template exists under Weapons: " .. name)

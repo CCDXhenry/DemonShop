@@ -24,6 +24,7 @@ local player = Players.LocalPlayer
 local WindowId = "BruteShop"
 local ToolCategories: { GameData.BruteUpgradeCategory } = GameData.GetBruteUpgradeOrder()
 local WeaponTypeTexts: { [string]: GameTexts.TextId } = {
+	Melee = "ShopWeaponMelee",
 	Pistol = "ShopWeaponPistol",
 	Shotgun = "ShopWeaponShotgun",
 	Rifle = "ShopWeaponRifle",

@@ -2,10 +2,28 @@ return {
 	[1] = {
 		["id"] = 1,
 		["level"] = 1,
+		["name_t"] = "WOODEN STICK",
+		["model"] = "Melee_WoodStick",
+		["weaponType"] = "Melee",
+		["cost"] = 0,
+		["damage"] = 10,
+		["fireInterval"] = 0.55,
+		["range"] = 8,
+		["bulletModel"] = "",
+		["knockback"] = 35,
+		["pelletHalfCount"] = 0,
+		["spreadAngle"] = 0,
+		["extraDamageRatio"] = 0,
+		["explosionRadius"] = 0,
+		["icon"] = "rbxassetid://87677302697959",
+	},
+	[2] = {
+		["id"] = 2,
+		["level"] = 2,
 		["name_t"] = "NIGHTBLADE",
 		["model"] = "Gun4_0",
 		["weaponType"] = "Pistol",
-		["cost"] = 0,
+		["cost"] = 30,
 		["damage"] = 10,
 		["fireInterval"] = 0.42,
 		["range"] = 48,
@@ -17,9 +35,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://106433031828249",
 	},
-	[2] = {
-		["id"] = 2,
-		["level"] = 2,
+	[3] = {
+		["id"] = 3,
+		["level"] = 3,
 		["name_t"] = "VOLT TRIGGER",
 		["model"] = "Gun4_2",
 		["weaponType"] = "Pistol",
@@ -35,9 +53,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://91462562988745",
 	},
-	[3] = {
-		["id"] = 3,
-		["level"] = 3,
+	[4] = {
+		["id"] = 4,
+		["level"] = 4,
 		["name_t"] = "BLAZEHAND",
 		["model"] = "Gun4_3",
 		["weaponType"] = "Pistol",
@@ -53,9 +71,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://122808025773433",
 	},
-	[4] = {
-		["id"] = 4,
-		["level"] = 4,
+	[5] = {
+		["id"] = 5,
+		["level"] = 5,
 		["name_t"] = "RUST BOLT",
 		["model"] = "Gun31_0",
 		["weaponType"] = "Shotgun",
@@ -71,9 +89,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://105705794811995",
 	},
-	[5] = {
-		["id"] = 5,
-		["level"] = 5,
+	[6] = {
+		["id"] = 6,
+		["level"] = 6,
 		["name_t"] = "CHRONO BURST",
 		["model"] = "Gun30_0",
 		["weaponType"] = "Shotgun",
@@ -89,9 +107,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://105737276775927",
 	},
-	[6] = {
-		["id"] = 6,
-		["level"] = 6,
+	[7] = {
+		["id"] = 7,
+		["level"] = 7,
 		["name_t"] = "VANGUARD",
 		["model"] = "Gun5_3",
 		["weaponType"] = "Rifle",
@@ -107,9 +125,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://113816656492025",
 	},
-	[7] = {
-		["id"] = 7,
-		["level"] = 7,
+	[8] = {
+		["id"] = 8,
+		["level"] = 8,
 		["name_t"] = "BOLT RIDER",
 		["model"] = "Gun9_2",
 		["weaponType"] = "Rifle",
@@ -125,9 +143,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://87795162268429",
 	},
-	[8] = {
-		["id"] = 8,
-		["level"] = 8,
+	[9] = {
+		["id"] = 9,
+		["level"] = 9,
 		["name_t"] = "AK-47 GOLDEN",
 		["model"] = "Gun25_0",
 		["weaponType"] = "Rifle",
@@ -143,9 +161,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://111528080743306",
 	},
-	[9] = {
-		["id"] = 9,
-		["level"] = 9,
+	[10] = {
+		["id"] = 10,
+		["level"] = 10,
 		["name_t"] = "YELLOW JACKET",
 		["model"] = "Gun8_2",
 		["weaponType"] = "MachineGun",
@@ -161,9 +179,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://129746170817234",
 	},
-	[10] = {
-		["id"] = 10,
-		["level"] = 10,
+	[11] = {
+		["id"] = 11,
+		["level"] = 11,
 		["name_t"] = "ARCTIC HAIL",
 		["model"] = "Gun12_1",
 		["weaponType"] = "MachineGun",
@@ -179,9 +197,9 @@ return {
 		["explosionRadius"] = 0,
 		["icon"] = "rbxassetid://130018138822502",
 	},
-	[11] = {
-		["id"] = 11,
-		["level"] = 11,
+	[12] = {
+		["id"] = 12,
+		["level"] = 12,
 		["name_t"] = "IRON HAIL",
 		["model"] = "Gun19_1",
 		["weaponType"] = "GrenadeLauncher",
@@ -197,9 +215,9 @@ return {
 		["explosionRadius"] = 18,
 		["icon"] = "rbxassetid://87265967700747",
 	},
-	[12] = {
-		["id"] = 12,
-		["level"] = 12,
+	[13] = {
+		["id"] = 13,
+		["level"] = 13,
 		["name_t"] = "HELL ROAR",
 		["model"] = "Gun17_3",
 		["weaponType"] = "Gatling",

@@ -740,7 +740,7 @@ do
 	m1.items[extraT3.id] = nil
 	extraT3.model:Destroy()
 	local top = m1:Carried(p1)[1]
-	local weapon = p1Char:FindFirstChild('Gun4_0')
+	local weapon = p1Char:FindFirstChild('Melee_WoodStick')
 	check(weapon ~= nil, 'pickup and stack preserve the equipped weapon')
 	local previousThrow = m1.players[p1].lastThrow
 	sendM1(p1, {action = 'Throw', target = top.id, version = top.version, direction = Vector3.zAxis})

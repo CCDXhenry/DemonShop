@@ -421,6 +421,175 @@ do
 		assert(part.id ~= 'Head', 'Demon Eye has no head rune and requires no head coverage')
 	end
 end
+-- 实机缩放/重叠白膜肢体与 35° 俯拍视角：总覆盖达标但阻挡部位只剩遮挡或边缘格时，UpdateAssist 仍必须给出可见提示点并支持补画/一笔收尾。
+do
+	local MaskData = require('./RuneTotemMaskData')
+	local Data = require('./BodySurfaceData')
+	local liveSpecs = {
+		Head = { pos = Roblox.Vector3.new(-16.1336002, 5.0000010, 16.5304165), size = Roblox.Vector3.new(1.1589776, 1.1820127, 1.1606383) },
+		UpperTorso = { pos = Roblox.Vector3.new(-16.1336002, 5.0, 15.1443892), size = Roblox.Vector3.new(1.6954771, 1.6980317, 0.9387400) },
+		LowerTorso = { pos = Roblox.Vector3.new(-16.1336002, 5.0, 14.1443701), size = Roblox.Vector3.new(1.6927004, 0.4006534, 0.9036000) },
+		LeftUpperArm = { pos = Roblox.Vector3.new(-17.3336124, 5.0000019, 15.3130808), size = Roblox.Vector3.new(0.6141189, 1.2415985, 0.6146097) },
+		LeftLowerArm = { pos = Roblox.Vector3.new(-17.3336086, 5.0000010, 14.7203302), size = Roblox.Vector3.new(0.5152667, 1.1175123, 0.5156785) },
+		LeftHand = { pos = Roblox.Vector3.new(-17.3336086, 5.0000010, 14.0943518), size = Roblox.Vector3.new(0.5413467, 0.3157657, 0.6683734) },
+		RightUpperArm = { pos = Roblox.Vector3.new(-14.9335909, 5.0, 15.3130808), size = Roblox.Vector3.new(0.6141189, 1.2415985, 0.6146097) },
+		RightLowerArm = { pos = Roblox.Vector3.new(-14.9335909, 5.0000005, 14.7203302), size = Roblox.Vector3.new(0.5152667, 1.1175123, 0.5156786) },
+		RightHand = { pos = Roblox.Vector3.new(-14.9335909, 5.0000010, 14.0943518), size = Roblox.Vector3.new(0.5413467, 0.3157657, 0.6683733) },
+		LeftUpperLeg = { pos = Roblox.Vector3.new(-16.6336040, 5.0000005, 13.5236101), size = Roblox.Vector3.new(0.7432668, 1.3629318, 0.7281880) },
+		LeftLowerLeg = { pos = Roblox.Vector3.new(-16.6336040, 5.0000014, 12.7434835), size = Roblox.Vector3.new(0.5833387, 1.3006644, 0.5715623) },
+		LeftFoot = { pos = Roblox.Vector3.new(-16.6336021, 5.0000014, 12.0943823), size = Roblox.Vector3.new(0.6961232, 0.3119938, 1.0010667) },
+		RightUpperLeg = { pos = Roblox.Vector3.new(-15.6335974, 4.9999533, 13.5236101), size = Roblox.Vector3.new(0.7432667, 1.3629318, 0.7281880) },
+		RightLowerLeg = { pos = Roblox.Vector3.new(-15.6335955, 5.0000014, 12.7434835), size = Roblox.Vector3.new(0.5833387, 1.3006644, 0.5715623) },
+		RightFoot = { pos = Roblox.Vector3.new(-15.6335955, 5.0000014, 12.0943823), size = Roblox.Vector3.new(0.6961231, 0.3119938, 1.0010667) },
+	}
+	local liveModel = Roblox.Instance.new('Model')
+	liveModel:SetAttribute('SurfaceVersion', Curve.Version)
+	local lieRot = C.fromMatrix(Roblox.Vector3.zero, Roblox.Vector3.new(-1, 0, 0), Roblox.Vector3.new(0, 0, 1), Roblox.Vector3.new(0, 1, 0))
+	local livePose = {}
+	for name, spec in liveSpecs do
+		local p = Roblox.Instance.new('Part')
+		p.Name, p.Size, p.CFrame = name, spec.size, C.new(spec.pos) * lieRot
+		p:SetAttribute('SurfaceVersion', Curve.Version)
+		p:SetAttribute('Paintable', true)
+		if name == 'UpperTorso' then
+			p:SetAttribute('RestPose', C.Angles(0, math.pi, 0))
+		end
+		p.Parent = liveModel
+		livePose[name] = p.CFrame
+	end
+	local liveCamOrigin = Rotation.CameraPose(Roblox.Vector3.new(-16.1336002, 5.0, 14.9444036), 1).Position
+	local liveBodyMesh = Curve.BodyMesh(liveModel)
+	local liveSide = Curve.FlatSide(liveModel, false)
+	local liveFront = if liveSide == 1 then 1 else -1
+
+	-- 1) GoldenCovenant：除 LeftLowerLeg 外全部涂满，LeftLowerLeg 也把所有非遮挡格涂满（只剩被 LeftUpperLeg 遮挡的格）
+	local gcCfg = TotemConfig.Get('GoldenCovenant')
+	local gcMask = MaskData.Get('GoldenCovenant')
+	local gcCovered, gcCount = {}, 0
+	for _, entry in gcMask.partCells do
+		if entry.id ~= 'LeftLowerLeg' then
+			for _, cell in entry.cells do
+				gcCovered[cell] = true
+				gcCount += 1
+			end
+		else
+			local legPart = liveModel:FindFirstChild('LeftLowerLeg')
+			local offset = Curve.ToModelRest('LeftLowerLeg', Roblox.Vector3.zero)
+			local radius = legPart.Size.Z
+			local geom = Curve.Geometry(legPart)
+			for _, cell in entry.cells do
+				local x = gcMask.minX + ((cell % gcMask.gridSize + 0.5) / gcMask.gridSize) * (gcMask.maxX - gcMask.minX)
+				local y = gcMask.maxY - ((math.floor(cell / gcMask.gridSize) + 0.5) / gcMask.gridSize) * (gcMask.maxY - gcMask.minY)
+				local start = Roblox.Vector3.new(x - offset.X, y - offset.Y, liveFront * radius)
+				local s = Curve.Intersect(legPart, start, -liveFront * Roblox.Vector3.zAxis, radius * 2)
+				local tri = s and s.triangle and geom.triangles[s.triangle]
+				if s and tri and Curve.FlatSideDot(tri.normal, liveSide) >= Curve.FlatCoverageMinDot then
+					local pt = legPart.CFrame:PointToWorldSpace(Curve.Point(legPart, s))
+					local dir = pt - liveCamOrigin
+					local h, d = Curve.FirstHit(liveBodyMesh, liveCamOrigin, dir.Unit, dir.Magnitude + 0.015)
+					if h and h.part == 'LeftLowerLeg' and math.abs(d - dir.Magnitude) <= 0.015 then
+						gcCovered[cell] = true
+						gcCount += 1
+					end
+				end
+			end
+		end
+	end
+	local gcSession = { token = 'gc-live', sequence = 0, last = 0, orientation = C.identity, bodyMesh = liveBodyMesh, bodyMeshModel = liveModel }
+	local gcItem = {
+		model = liveModel, covered = {}, totemId = 'GoldenCovenant',
+		totemCovered = gcCovered, totemCoveredCount = gcCount,
+		area = 0, totalArea = 100, paintSeconds = 0, progress = 0.99,
+		strokes = {}, strokePoints = 0, poseBody = livePose,
+	}
+	check(MaskData.ComputeProgress(gcCount, gcMask.totalCells, gcCfg.completeThreshold, gcMask, gcCovered, gcCfg.partMinCoverage) == 0.99,
+		'GoldenCovenant fixture reaches 99% blocked only by occluded LeftLowerLeg cells')
+
+	-- 先验证低于阈值时清空旧提示，且空提示不会被 assistCount 缓存住
+	gcSession.assistSamples, gcSession.assistCount, gcSession.assistSweep = { hitInside }, 0, false
+	gcItem.totemCoveredCount = 0
+	Painting.UpdateAssist(gcSession, gcItem, liveCamOrigin)
+	check(gcSession.assistSamples == nil and gcSession.assistCount == nil, 'UpdateAssist clears stale assist below threshold')
+
+	gcItem.totemCoveredCount = gcCount
+	gcSession.assistSamples, gcSession.assistCount, gcSession.assistSweep = {}, gcCount, false
+	Painting.UpdateAssist(gcSession, gcItem, liveCamOrigin)
+	check(gcSession.assistSamples and #gcSession.assistSamples >= 1,
+		'UpdateAssist recovers non-empty samples when only occluded LeftLowerLeg cells remain and never caches empty table')
+
+	local legBefore = 0
+	for _, entry in gcMask.partCells do
+		if entry.id == 'LeftLowerLeg' then
+			for _, cell in entry.cells do
+				if gcCovered[cell] then legBefore += 1 end
+			end
+		end
+	end
+	local chosen = gcSession.assistSamples[1]
+	local applyRes = Painting.Apply(gcSession, gcItem, { sequence = 1, samples = { chosen } }, C.identity, liveCamOrigin, 1.0)
+	local legAfter = 0
+	for _, entry in gcMask.partCells do
+		if entry.id == 'LeftLowerLeg' then
+			for _, cell in entry.cells do
+				if gcCovered[cell] then legAfter += 1 end
+			end
+		end
+	end
+	check(applyRes and applyRes.stroke and #applyRes.stroke.samples == 1,
+		'recommended occluded-cell sample passes server visibility and normal validation in Painting.Apply')
+	check(legAfter > legBefore or gcItem.progress == 1,
+		'painting the recommended sample increases LeftLowerLeg coverage or completes the totem')
+
+	-- 2) 遍历全部 8 套图腾：在实机缩放重叠几何下，任一部位只剩遮挡/边缘格时均能产出至少 1 个有效可见提示点
+	for _, totemEntry in Config.RuneTotems.entries do
+		local mask = MaskData.Get(totemEntry.id)
+		for _, blockedPart in mask.partCells do
+			local coveredMap, cnt = {}, 0
+			for _, entry in mask.partCells do
+				if entry.id ~= blockedPart.id then
+					for _, cell in entry.cells do
+						coveredMap[cell] = true
+						cnt += 1
+					end
+				else
+					local partObj = liveModel:FindFirstChild(entry.id)
+					local offset = Curve.ToModelRest(entry.id, Roblox.Vector3.zero)
+					local radius = partObj.Size.Z
+					local geom = Curve.Geometry(partObj)
+					for _, cell in entry.cells do
+						local x = mask.minX + ((cell % mask.gridSize + 0.5) / mask.gridSize) * (mask.maxX - mask.minX)
+						local y = mask.maxY - ((math.floor(cell / mask.gridSize) + 0.5) / mask.gridSize) * (mask.maxY - mask.minY)
+						local start = Roblox.Vector3.new(x - offset.X, y - offset.Y, liveFront * radius)
+						local s = Curve.Intersect(partObj, start, -liveFront * Roblox.Vector3.zAxis, radius * 2)
+						local tri = s and s.triangle and geom.triangles[s.triangle]
+						if s and tri and Curve.FlatSideDot(tri.normal, liveSide) >= Curve.FlatCoverageMinDot then
+							local pt = partObj.CFrame:PointToWorldSpace(Curve.Point(partObj, s))
+							local dir = pt - liveCamOrigin
+							local h, d = Curve.FirstHit(liveBodyMesh, liveCamOrigin, dir.Unit, dir.Magnitude + 0.015)
+							if h and h.part == entry.id and math.abs(d - dir.Magnitude) <= 0.015 then
+								coveredMap[cell] = true
+								cnt += 1
+							end
+						end
+					end
+				end
+			end
+			if not MaskData.ArePartsCovered(mask, coveredMap, totemEntry.partMinCoverage) then
+				local sSession = { token = 's-' .. totemEntry.id, sequence = 0, last = 0, orientation = C.identity, bodyMesh = liveBodyMesh, bodyMeshModel = liveModel }
+				local sItem = {
+					model = liveModel, covered = {}, totemId = totemEntry.id,
+					totemCovered = coveredMap, totemCoveredCount = cnt,
+					area = 0, totalArea = 100, paintSeconds = 0, progress = 0.99,
+					strokes = {}, strokePoints = 0, poseBody = livePose,
+				}
+				Painting.UpdateAssist(sSession, sItem, liveCamOrigin)
+				check(sSession.assistSamples and #sSession.assistSamples >= 1,
+					'UpdateAssist returns non-empty samples for ' .. totemEntry.id .. ' blocked on ' .. blockedPart.id)
+			end
+		end
+	end
+	liveModel:Destroy()
+end
 local sourceInk=Curve.CopyInk(nil)
 Curve.MarkInk(sourceInk,.2,.2)
 local mergedInk=Curve.MergeInk(nil,sourceInk)

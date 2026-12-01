@@ -1264,6 +1264,26 @@ ENTRIES = [
         }
     ),
     (
+        "", "WOODEN STICK", "", "",
+        {
+            "zh-hans": "木棍", "zh-hant": "木棍", "zh-cn": "木棍", "zh-tw": "木棍",
+            "ja": "木の棒", "ko": "나무 막대기", "es": "PALO DE MADERA", "fr": "BÂTON EN BOIS",
+            "de": "HOLZSTOCK", "it": "BASTONE DI LEGNO", "pt": "BASTÃO DE MADEIRA", "ru": "ДЕРЕВЯННАЯ ПАЛКА",
+            "pl": "DREWNIANY KIJ", "tr": "TAHTA SOPA", "vi": "GẬY GỖ", "th": "ไม้กระบอง",
+            "id": "TONGKAT KAYU", "ar": "عصا خشبية"
+        }
+    ),
+    (
+        "", "MELEE", "", "",
+        {
+            "zh-hans": "近战", "zh-hant": "近戰", "zh-cn": "近战", "zh-tw": "近戰",
+            "ja": "近接", "ko": "근접", "es": "CUERPO A CUERPO", "fr": "MÊLÉE",
+            "de": "NAHKAMPF", "it": "MISCHIA", "pt": "CORPO A CORPO", "ru": "БЛИЖНИЙ БОЙ",
+            "pl": "WALKA WRĘCZ", "tr": "YAKIN DÖVÜŞ", "vi": "CẬN CHIẾN", "th": "ระยะประชิด",
+            "id": "JARAK DEKAT", "ar": "قتال قريب"
+        }
+    ),
+    (
         "", "Club", "", "",
         {
             "zh-hans": "木棒", "zh-hant": "木棒", "zh-cn": "木棒", "zh-tw": "木棒",

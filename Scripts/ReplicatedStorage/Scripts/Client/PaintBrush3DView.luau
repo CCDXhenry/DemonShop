@@ -421,7 +421,8 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 		self.smoothedTip = prevTip:Lerp(targetTip, remoteAlpha)
 		self.smoothedNormal = SafeUnit(prevNormal:Lerp(targetNormal, remoteAlpha), targetNormal)
 	else
-		local localAlpha = 1 - math.exp(-safeDt * 42)
+		local localRate = if self.pressed then 42 else 26
+		local localAlpha = 1 - math.exp(-safeDt * localRate)
 		self.smoothedTip = prevTip:Lerp(targetTip, localAlpha)
 		self.smoothedNormal = SafeUnit(prevNormal:Lerp(targetNormal, localAlpha), targetNormal)
 	end

@@ -469,7 +469,7 @@ potionHandle.Parent = potionTemplate
 potionTemplate.Parent = itemsFolder
 
 local clubTemplate = Instance.new('Tool')
-clubTemplate.Name = 'Gun4_0'
+clubTemplate.Name = 'Melee_WoodStick'
 local clubHandle = Instance.new('Part')
 clubHandle.Name = 'Handle'
 clubHandle.Parent = clubTemplate

@@ -115,12 +115,15 @@ def run_hit_feedback_tests():
     subprocess.run(["lune","run",str(OUT/"test_hit_feedback.luau")],cwd=ROOT,check=True)
 
     source=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text(encoding="utf-8")
-    start=source.index("function Client.CancelHitFeedback(")
-    end=source.index("function Client.OnNotice(",start)
+    start=source.index("local function PulseSwingTrail(")
+    end=source.index("function Client.RequestPaintEnd(",start)
+    input_start=source.index("function Client.OnInput(")
+    input_end=source.index("function Client.ResetPaintView(",input_start)
     prefix=(
         "local R=require('@lune/roblox')\n"
-        "local Vector3,CFrame=R.Vector3,R.CFrame\n"
+        "local Vector2,Vector3,CFrame,Enum=R.Vector2,R.Vector3,R.CFrame,R.Enum\n"
         "local B=require('./AttackFeedbackBoundary')\n"
+        "local Players,task,GuiService=B.Players,B.task,B.GuiService\n"
         "local workspace,player,Net,Config,HitRules,Sound=B.workspace,B.player,B.Net,require('./GameConfig'),require('./HitFeedbackRules'),B.Sound or {Play=function()end}\n"
         "local UIManager=B.UIManager\n"
         "local GameData=require('./GameData')\n"
@@ -128,7 +131,7 @@ def run_hit_feedback_tests():
         "local PersonalRules=require('./PersonalUpgradeRules')\n"
         "local Client={}\n"
     )
-    (OUT/"AttackFeedbackClient.luau").write_text(prefix+source[start:end]+"\nreturn Client\n",encoding="utf-8")
+    (OUT/"AttackFeedbackClient.luau").write_text(prefix+source[start:end]+source[input_start:input_end]+"\nreturn Client\n",encoding="utf-8")
     gun_combat_src = (server / "ServerGunCombat.luau").read_text(encoding="utf-8")
     gun_combat_prefix = """local R = require('@lune/roblox')
 local Vector3, CFrame, Enum = R.Vector3, R.CFrame, R.Enum
@@ -150,6 +153,8 @@ local NPC = B.NPC
     end=source.index("function Manager.Paint(",start)
     throw_start = source.index("function Manager.Throw(")
     throw_end = source.index("local function SyncCarryRig(", throw_start)
+    request_start = source.index("function Manager.OnRequest(")
+    request_end = source.index("function Manager.ReleasePlayer(", request_start)
     server_prefix = """local B = require('./AttackFeedbackBoundary')
 local R = require('@lune/roblox')
 local Vector3, CFrame = R.Vector3, R.CFrame
@@ -165,7 +170,26 @@ local ServerGunCombat = require('./ServerGunCombat')
 local Manager = {}
 """
     (OUT / "AttackFeedbackServer.luau").write_text(
-        server_prefix + source[start:end] + source[throw_start:throw_end] + "\nreturn Manager\n",
+        server_prefix + source[start:end] + source[throw_start:throw_end] + source[request_start:request_end] + "\nreturn Manager\n",
+        encoding="utf-8",
+    )
+    gun = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/ClientGunController.luau").read_text(encoding="utf-8")
+    reticle_start = gun.index("function ClientGunController.UpdateReticle(")
+    reticle_end = gun.index("function ClientGunController.UpdateBullets(", reticle_start)
+    update_start = gun.index("function ClientGunController.Update(")
+    update_end = gun.index("function ClientGunController.OnRemoteBulletsFired(", update_start)
+    gun_view_prefix = """local R = require('@lune/roblox')
+local B = require('./AttackFeedbackBoundary')
+local Players, localPlayer, workspace = B.Players, B.player, B.workspace
+local Vector3, Enum = R.Vector3, R.Enum
+local Config = require('./GameConfig')
+local PersonalRules = require('./PersonalUpgradeRules')
+local function IsTouchPreferred() return true end
+local function IsKeyboardAndMousePreferred() return false end
+local ClientGunController = {}
+"""
+    (OUT / "AttackFeedbackGunView.luau").write_text(
+        gun_view_prefix + gun[reticle_start:reticle_end] + gun[update_start:update_end] + "\nreturn ClientGunController\n",
         encoding="utf-8",
     )
     source = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/ManualThrowController.luau").read_text(encoding="utf-8")
@@ -338,7 +362,7 @@ methods=[
     source[source.index("function Client.Notice("):source.index("function Client.ExitView(")],
     source[source.index("local function PaintControl("):source.index("function Client.Paint(")],
 ]
-for name in ("ExitView","EnterView","OnNotice","RequestPaintEnd","Paint","StepPaintRotation","Update","OnInput","OnMove","OnRelease","ResetPaintView","UpdateAltar"):
+for name in ("ExitView","EnterView","SetAttackHeld","OnNotice","RequestPaintEnd","Paint","StepPaintRotation","Update","OnInput","OnMove","OnRelease","ResetPaintView","UpdateAltar"):
     start=source.index("function Client."+name+"(")
     end=source.find("\nfunction Client.",start+1)
     methods.append(source[start:end])

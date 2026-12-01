@@ -324,6 +324,39 @@ function MaskData.HasAnyValidCell(mask: TotemMask, x: number, y: number, radius:
 	return false
 end
 
+function MaskData.HasAnyUncoveredCell(
+	mask: TotemMask,
+	x: number,
+	y: number,
+	radius: number,
+	covered: { [number]: boolean }?
+): boolean
+	local spanX = mask.maxX - mask.minX
+	local spanY = mask.maxY - mask.minY
+	if spanX <= 1e-6 or spanY <= 1e-6 or radius <= 0 then
+		return false
+	end
+	local n = mask.gridSize
+	local gxMin = math.max(0, math.floor(((x - radius - mask.minX) / spanX) * n))
+	local gxMax = math.min(n - 1, math.floor(((x + radius - mask.minX) / spanX) * n))
+	local gyMin = math.max(0, math.floor(((mask.maxY - (y + radius)) / spanY) * n))
+	local gyMax = math.min(n - 1, math.floor(((mask.maxY - (y - radius)) / spanY) * n))
+	local radiusSq = radius * radius
+	for gy = gyMin, gyMax do
+		local cy = mask.maxY - ((gy + 0.5) / n) * spanY
+		local dy = cy - y
+		local rowBase = gy * n
+		for gx = gxMin, gxMax do
+			local cx = mask.minX + ((gx + 0.5) / n) * spanX
+			local dx = cx - x
+			if dx * dx + dy * dy <= radiusSq and MaskData.IsValidCell(mask, gx, gy) and not (covered and covered[rowBase + gx]) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function MaskData.StampCircle(mask: TotemMask, x: number, y: number, radius: number, covered: { [number]: boolean }): number
 	local spanX = mask.maxX - mask.minX
 	local spanY = mask.maxY - mask.minY

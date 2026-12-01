@@ -47,6 +47,10 @@ function Rules.GetWeaponTier(level: number): GameData.WeaponConfig
 	return GameData.GetWeaponByLevel(level)
 end
 
+function Rules.IsMeleeWeapon(level: number): boolean
+	return GameData.IsMeleeWeapon(Rules.GetWeaponTier(level))
+end
+
 function Rules.WeaponLevel(name: string): number?
 	return GameData.GetWeaponLevelByModel(name)
 end

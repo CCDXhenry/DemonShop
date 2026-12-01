@@ -63,8 +63,10 @@ Check(not Protocol.Validate({ action = "BulletHit", bulletId = 0, target = "A" }
 Check(not Protocol.Validate({ action = "BulletHit", bulletId = 1, target = "" }), "empty BulletHit target rejected")
 Check(Protocol.Validate({ action = "ShootingState", shooting = true }), "valid ShootingState accepted")
 Check(not Protocol.Validate({ action = "ShootingState", shooting = 1 }), "non-boolean ShootingState rejected")
-Check(Protocol.Validate({ action = "PersonalUpgrade", category = "weapon", expectedNextLevel = 12 }), "tier 12 weapon accepted")
-Check(not Protocol.Validate({ action = "PersonalUpgrade", category = "weapon", expectedNextLevel = 13 }), "tier 13 weapon rejected")
+Check(Protocol.Validate({ action = "PersonalUpgrade", category = "weapon", expectedNextLevel = 13 }), "tier 13 weapon accepted")
+Check(not Protocol.Validate({ action = "PersonalUpgrade", category = "weapon", expectedNextLevel = 14 }), "tier 14 weapon rejected")
+Check(Protocol.Validate({ action = "Attack", attackSequence = 1, attackPose = R.CFrame.identity, targets = { "A", "B" } }), "valid Attack accepted")
+Check(not Protocol.Validate({ action = "Attack", attackSequence = 0 }), "invalid Attack sequence rejected")
 Check(not Protocol.Validate({ action = "PersonalUpgrade", category = "moveSpeed", expectedNextLevel = 6 }), "tier is bounded by category")
 Check(not Protocol.Validate({ action = "PersonalUpgrade", category = "unknown", expectedNextLevel = 2 }), "unknown upgrade category is rejected")
 Check(Protocol.Validate({ action = "Sprint", sprint = false }), "sprint release is accepted")
@@ -114,6 +116,7 @@ function client:Held() return clientHeld end
 function client:ShoulderOccupied() return clientHeld ~= nil and clientHeld.kind ~= "Body" end
 client.hitView = {
 	ResetCamera = function() end,
+	RejectPose = function() end,
 	Apply = function() end,
 	Play = function() calls.pose += 1 end,
 	Burst = function() calls.burst += 1 end,
@@ -190,7 +193,7 @@ local server = setmetatable({
 	closing = false,
 	runtime = world,
 	data = { IsActive = function() return true end },
-	players = { [B.player] = { closing = false, lastThrow = 0, levels = { weapon = 1 } } },
+	players = { [B.player] = { closing = false, lastThrow = 0, levels = { weapon = 2 } } },
 	items = { A = item },
 }, { __index = Server })
 function server:Root() return character.PrimaryPart end
@@ -278,17 +281,17 @@ Check(target2.hp == 30, "wall obstruction rejects server BulletHit")
 B.raycastResult = nil
 
 -- Out of range BulletHit rejected
-local farTarget = Citizen("Far", R.Vector3.new(0, 0, -(GameData.GetWeaponByLevel(1).range + Config.BulletServerRangeBuffer + 5)))
+local farTarget = Citizen("Far", R.Vector3.new(0, 0, -(GameData.GetWeaponByLevel(2).range + Config.BulletServerRangeBuffer + 5)))
 SetItems({ T2 = target2, Far = farTarget })
 server:BulletHit(B.player, { bulletId = 6, target = "Far" })
 Check(farTarget.hp == 30, "beyond range + server buffer rejected")
 server:BulletHit(B.player, { bulletId = 6, target = "T2" })
 Check(target2.hp == 20, "unconsumed bullet hits valid target once wall cleared")
 
--- GrenadeLauncher (tier 11 Gun19_1) AOE + BulletExplosion broadcast
+-- GrenadeLauncher (tier 12 Gun19_1) AOE + BulletExplosion broadcast
 local record = server.players[B.player]
-record.levels.weapon = 11
-tool.Name = GameData.GetWeaponByLevel(11).model
+record.levels.weapon = 12
+tool.Name = GameData.GetWeaponByLevel(12).model
 local mainG = Citizen("G1", R.Vector3.new(0, 0, -25))
 local nearG = Citizen("G2", R.Vector3.new(8, 0, -25))
 local farG = Citizen("G3", R.Vector3.new(30, 0, -25))
@@ -307,12 +310,172 @@ for idx = beforeExplode + 1, #B.broadcasts do
 end
 Check(sawExplosion and mainG.hp == 0 and nearG.hp == 0 and farG.hp == 30, "Gun19_1 explosion hits within radius and skips outside")
 
--- Holster/painting/shoulder guards + armed throw block
+-- Wood stick uses the original Attack route and reports the accepted subset.
 record.levels.weapon = 1
+record.lastAttack = 0
+tool.Name = "Melee_WoodStick"
+local mFront = Citizen("M1", R.Vector3.new(0, 0, -5))
+local mCone = Citizen("M2", R.Vector3.new(3, 0, -5))
+local mBehind = Citizen("M3", R.Vector3.new(0, 0, 6))
+local mFar = Citizen("M4", R.Vector3.new(0, 0, -30))
+local mHigh = Citizen("M5", R.Vector3.new(0, 20, -2))
+local mClose = Citizen("M6", R.Vector3.new(0, 0, 0.1))
+local meleeItems = { M1 = mFront, M2 = mCone, M3 = mBehind, M4 = mFar, M5 = mHigh, M6 = mClose }
+SetItems(meleeItems)
+B.now = 26
+local beforeMeleeFire = #B.broadcasts
+server:FireBullets(B.player, {
+	bullets = { { bulletId = 90, origin = R.Vector3.new(0, 2, -1), direction = R.Vector3.new(0, 0, -1), scatterIndex = 0 } },
+})
+Check(#B.broadcasts == beforeMeleeFire, "melee weapon rejects FireBullets")
+server.players[B.player].lastRequest = B.now
+server:OnRequest(B.player, { action = "Attack", attackSequence = 10, targets = { "M1", "M1", "M2", "M4" }, attackPose = R.CFrame.new(0, 0, 500) })
+local result = B.notices[#B.notices]
+Check(B.broadcasts[beforeMeleeFire + 1].kind == "Swing" and result.kind == "AttackResult" and result.attackSequence == 10, "Attack broadcasts swing and replies with the sequence")
+Check(result.hit and table.concat(result.acceptedTargets, ",") == "M1,M2", "Attack returns only unique, eligible target IDs")
+Check(mFront.hp == 20 and mCone.hp == 20 and mFar.hp == 30, "wood stick applies one hit per valid target")
+Check(B.attackerPosition == character.PrimaryPart.Position, "melee damage uses the authoritative attacker origin")
+B.now = 26.1
+local beforeCooldown = #B.broadcasts
+server:Attack(B.player, { attackSequence = 11, target = "M1" })
+Check(#B.broadcasts == beforeCooldown and B.notices[#B.notices].hit == false and mFront.hp == 20, "melee cooldown rejects a swing")
+B.now = 26.7
+B.raycastResult = { Distance = 2 }
+server:Attack(B.player, { attackSequence = 12, target = "M1" })
+B.raycastResult = nil
+Check(mFront.hp == 10, "range-valid player melee is independent of wall raycasts")
+B.now = 27.3
+server:Attack(B.player, { attackSequence = 13, target = "M1" })
+Check(mFront.hp == 0 and mFront.hits == 3, "three wood-stick hits stun a 30 HP NPC")
+B.now = 27.9
+server:Attack(B.player, { attackSequence = 14 })
+Check(B.broadcasts[#B.broadcasts].kind == "Swing" and B.notices[#B.notices].hit == false, "empty swing still broadcasts")
+B.now = 28.5
+server:Attack(B.player, { attackSequence = 15, target = "M4" })
+Check(B.notices[#B.notices].hit == false and mFar.hp == 30, "out-of-range only swing rejects all targets")
+
+local fullTargetList = table.create(Config.AttackMaxTargets, "M1")
+Check(Protocol.Validate({ action = "Attack", targets = fullTargetList }), "protocol accepts the target limit")
+table.insert(fullTargetList, "M2")
+Check(not Protocol.Validate({ action = "Attack", targets = fullTargetList }), "protocol rejects more than the target limit")
+
+-- The input entry point starts a prediction, but only the windup boundary sends it.
+local rejected, tracked, hitStops, swings = {}, {}, {}, 0
+client.items = meleeItems
+client.lastAttack, client.attackSequence = 0, 0
+client.initialized = true
+client.characterView = {
+	Swing = function() swings += 1 end,
+	HitStop = function(_, _, final) table.insert(hitStops, final) end,
+}
+client.bodies.GetVisualPart = function(_, id, partName)
+	return meleeItems[id].model:FindFirstChild(partName)
+end
+client.bodies.TrackPrediction = function(_, id) table.insert(tracked, id) end
+client.bodies.Reject = function(_, id) table.insert(rejected, id) end
+B.now = 40
+B.request = nil
+local click = { UserInputType = R.Enum.UserInputType.MouseButton1, Position = R.Vector3.zero }
+client:OnInput(click, false)
+Check(client.meleeHeld and swings == 1 and B.request == nil, "mouse press starts the local swing without sending damage")
+client:UpdateMelee(B.now + Config.AttackWindup - 0.001)
+Check(B.request == nil and #hitStops == 0, "windup delays hit prediction and request")
+B.now += Config.AttackWindup
+client:UpdateMelee(B.now)
+Check(B.request and B.request.action == "Attack" and B.request.attackSequence == 1, "windup sends the Attack sequence once")
+Check(table.concat(tracked, ",") == "M6,M2" and #hitStops == 1, "prediction includes close and front targets, skips rear, height, distance and stunned targets")
+client:OnNotice({ kind = "AttackResult", attackSequence = 1, hit = true, acceptedTargets = { "M2" } })
+Check(table.concat(rejected, ",") == "M6", "partial result rolls back only the rejected prediction")
+for index, id in { "M2", "M6" } do
+	client:OnHit({ id = id, version = 20 + index, hits = 3, hp = 0, maxHp = 30, started = B.now,
+		direction = R.Vector3.zAxis, position = meleeItems[id].model.PrimaryPart.Position, actor = 1, attackSequence = 1 })
+end
+Check(#hitStops == 2 and hitStops[2] == true, "two confirmed final hits play one final feedback")
+B.now = 40.55
+client:UpdateMelee(B.now)
+Check(swings == 2, "holding the mouse repeats after a weapon interval")
+client:OnRelease(click)
+B.now = 40.75
+client:UpdateMelee(B.now)
+client:OnNotice({ kind = "AttackResult", attackSequence = 2, hit = false })
+Check(not client.meleeHeld and #rejected == 3 and client.hitState.pending[2] == nil, "release stops repeat and a total rejection rolls back all predicted targets")
+B.now = 41.2
+client:SetAttackHeld(true)
+Check(swings == 3 and client.meleeHeld, "touch binding starts a swing through the shared input method")
+tool.Name = "Gun4_0"
+B.request = nil
+B.now = 41.5
+client:UpdateMelee(B.now)
+Check(not client.meleeHeld and B.request == nil, "switching to a gun cancels an unfinished swing")
+tool.Name = "Melee_WoodStick"
+
+B.now = 42
+client:SetAttackHeld(true)
+B.windowOpen = true
+B.request = nil
+B.now = 42.2
+client:UpdateMelee(B.now)
+B.windowOpen = false
+Check(not client.meleeHeld and B.request == nil, "opening a window cancels held melee and the outstanding windup")
+B.now = 43
+client:SetAttackHeld(true)
+character.PrimaryPart.CFrame = R.CFrame.Angles(0, math.pi, 0)
+B.now += Config.AttackWindup
+client:UpdateMelee(B.now)
+local turnedTargets = table.concat(B.request.targets, ",")
+Check(turnedTargets == "M6,M3", "hit scan should use the facing at the end of windup, got " .. turnedTargets)
+client:SetAttackHeld(false)
+client:CancelHitFeedback()
+character.PrimaryPart.CFrame = R.CFrame.identity
+
+local remote = Body("Remote", R.Vector3.new(8, 0, 2))
+local remoteTool = R.Instance.new("Tool")
+remoteTool.Name, remoteTool.Parent = "Melee_WoodStick", remote
+local trail = R.Instance.new("Trail")
+trail.Name, trail.Enabled, trail.Parent = "SwingTrail", false, remoteTool
+B.remotePlayers = { [2] = { Character = remote } }
+local soundsBefore = #B.sounds
+client:OnNotice({ kind = "Swing", actor = 1 })
+Check(#B.sounds == soundsBefore, "the local client ignores its own swing broadcast")
+client:OnNotice({ kind = "Swing", actor = 2 })
+Check(trail.Enabled and B.sounds[#B.sounds].position == remote.PrimaryPart.Position, "remote player swing plays trail and positional audio")
+B.delayed()
+Check(not trail.Enabled, "remote trail ends after the pulse")
+local brutePosition = R.Vector3.new(5, 0, 8)
+client:OnNotice({ kind = "Swing", actor = -1, bruteWeapon = true, position = brutePosition })
+Check(B.sounds[#B.sounds].name == "AttackSwing" and B.sounds[#B.sounds].position == brutePosition, "brute swing plays positional audio")
+
+local GunView = require("./AttackFeedbackGunView")
+local facing = { Health = 100, AutoRotate = true, CameraOffset = R.Vector3.zero, GetState = function() return R.Enum.HumanoidStateType.Running end }
+B.player.Character = {
+	FindFirstChildOfClass = function() return facing end,
+	FindFirstChild = function() return character.PrimaryPart end,
+	GetChildren = function() return { tool } end,
+}
+local aimIndicators, fired = {}, 0
+local gunView = setmetatable({
+	host = { isAimAllowed = function() return true end, ui = { SetReticleActive = function(_, active) table.insert(aimIndicators, active) end } },
+	reticleFrame = { Visible = false },
+	fireHeld = true,
+	weaponStates = {},
+	SyncShootingState = function() end,
+	TryFire = function() fired += 1 end,
+	UpdateBullets = function() end,
+}, { __index = GunView })
+tool.Name = "Gun4_0"
+gunView:Update(0.016)
+Check(not facing.AutoRotate and facing.CameraOffset == Config.TouchGunCameraOffset and gunView.reticleFrame.Visible and fired == 1, "equipped firearm still aims and fires")
+tool.Name = "Melee_WoodStick"
+gunView:Update(0.016)
+Check(facing.AutoRotate and facing.CameraOffset == R.Vector3.zero and not gunView.reticleFrame.Visible and not aimIndicators[#aimIndicators] and not gunView.fireHeld and fired == 1, "switching to a stick restores free third person and hides the reticle")
+B.player.Character = character
+
+-- Holster/painting/shoulder guards + armed throw block
+record.levels.weapon = 2
 tool.Name = "Gun4_0"
 SetItems({ T2 = target2 })
 tool.Parent = nil
-B.now = 27
+B.now = 29
 local beforeGuard = #B.broadcasts
 server:FireBullets(B.player, {
 	bullets = { { bulletId = 8, origin = R.Vector3.new(0, 2, -1), direction = R.Vector3.new(0, 0, -1), scatterIndex = 0 } },
@@ -320,14 +483,14 @@ server:FireBullets(B.player, {
 Check(#B.broadcasts == beforeGuard, "unequipped weapon rejects FireBullets")
 tool.Parent = character
 serverHeld = { kind = "Potion" }
-B.now = 28
+B.now = 30
 server:FireBullets(B.player, {
 	bullets = { { bulletId = 8, origin = R.Vector3.new(0, 2, -1), direction = R.Vector3.new(0, 0, -1), scatterIndex = 0 } },
 })
 Check(#B.broadcasts == beforeGuard, "non-body shoulder load blocks FireBullets")
 serverHeld = carriedBody
 server.paint = { player = B.player }
-B.now = 29
+B.now = 31
 server:FireBullets(B.player, {
 	bullets = { { bulletId = 8, origin = R.Vector3.new(0, 2, -1), direction = R.Vector3.new(0, 0, -1), scatterIndex = 0 } },
 })
@@ -340,7 +503,7 @@ function server:Carried() return stack end
 function server:Restack() end
 record.lastThrow = 0
 local throw = { target = top.id, version = top.version, direction = R.Vector3.zAxis }
-B.now = 30
+B.now = 32
 server:Throw(B.player, throw)
 Check(B.tossed == nil and record.lastThrow == 0, "equipped weapon blocks throw without spending cooldown")
 tool.Parent = nil
@@ -399,4 +562,4 @@ controller:OnMouseBegan(mouse)
 controller:OnInputEnded(mouse)
 Check(B.request and B.request.action == "Throw" and B.request.target == top.id, "new throw aim works after holstering")
 
-print(string.format("PASS: %d gun combat and hit feedback assertions (production methods; network/clock/physics mocked)", checks))
+print(string.format("PASS: %d melee, gun combat and hit feedback assertions (production methods; network/clock/physics mocked)", checks))

@@ -1111,6 +1111,20 @@ local entries: { Entry } = {
 	},
 	{
 		Key = "",
+		Source = "WOODEN STICK",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "عصا خشبية", ["de"] = "HOLZSTOCK", ["es"] = "PALO DE MADERA", ["fr"] = "BÂTON EN BOIS", ["id"] = "TONGKAT KAYU", ["it"] = "BASTONE DI LEGNO", ["ja"] = "木の棒", ["ko"] = "나무 막대기", ["pl"] = "DREWNIANY KIJ", ["pt"] = "BASTÃO DE MADEIRA", ["ru"] = "ДЕРЕВЯННАЯ ПАЛКА", ["th"] = "ไม้กระบอง", ["tr"] = "TAHTA SOPA", ["vi"] = "GẬY GỖ", ["zh-cn"] = "木棍", ["zh-hans"] = "木棍", ["zh-hant"] = "木棍", ["zh-tw"] = "木棍"},
+	},
+	{
+		Key = "",
+		Source = "MELEE",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "قتال قريب", ["de"] = "NAHKAMPF", ["es"] = "CUERPO A CUERPO", ["fr"] = "MÊLÉE", ["id"] = "JARAK DEKAT", ["it"] = "MISCHIA", ["ja"] = "近接", ["ko"] = "근접", ["pl"] = "WALKA WRĘCZ", ["pt"] = "CORPO A CORPO", ["ru"] = "БЛИЖНИЙ БОЙ", ["th"] = "ระยะประชิด", ["tr"] = "YAKIN DÖVÜŞ", ["vi"] = "CẬN CHIẾN", ["zh-cn"] = "近战", ["zh-hans"] = "近战", ["zh-hant"] = "近戰", ["zh-tw"] = "近戰"},
+	},
+	{
+		Key = "",
 		Source = "RUSTY PAN",
 		Context = "",
 		Example = "",

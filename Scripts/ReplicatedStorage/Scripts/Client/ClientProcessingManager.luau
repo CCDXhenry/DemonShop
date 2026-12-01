@@ -75,6 +75,9 @@ export type Client = typeof(setmetatable(
 		hitState: HitRules.State,
 		waitingHits: {Types.Notice},
 		attackSequence: number,
+		meleeHeld: boolean,
+		meleeTool: Tool?,
+		combatModal: GuiObject?,
 		lastAttack: number,
 		attackTarget: string?,
 		comboEnds: number,
@@ -99,6 +102,8 @@ export type Client = typeof(setmetatable(
 		finishPaint: boolean,
 		touch: InputObject?,
 		pointer: Vector2?,
+		drawPointer: Vector2?,
+		lastDrawStepAt: number?,
 		pointerOrigin: Vector2?,
 		hardwareOrigin: Vector2?,
 		rotationAnchor: Vector2?,
@@ -259,6 +264,9 @@ function Client.new(): Client
 			hitView = hitView,
 			hitState = HitRules.New(), waitingHits={},
 			attackSequence = 0,
+			meleeHeld = false,
+			meleeTool = nil,
+			combatModal = nil,
 			lastAttack = 0,
 			attackTarget = nil,
 			comboEnds = 0,
@@ -281,6 +289,8 @@ function Client.new(): Client
 			drawing = false,
 			finishPaint = false,
 			touch = nil,
+			drawPointer = nil,
+			lastDrawStepAt = nil,
 			rotationAnchor = nil,
 			paintSamples = {},
 			localCovered = {},
@@ -663,6 +673,7 @@ function Client.ExitView(self: Client, altarIntakeEnds: number?): ()
 	self.drawing = false
 	self.finishPaint = false
 	self.pointer, self.brushFrame = nil, nil
+	self.drawPointer, self.lastDrawStepAt = nil, nil
 	self.pointerOrigin, self.hardwareOrigin = nil, nil
 	self.ignoreMouseMove, self.catchHardwareOrigin = false, false
 	table.clear(self.paintSamples)
@@ -703,6 +714,17 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 		return
 	end
 	self:CancelHitFeedback()
+	local previousId = self.paintId
+	if previousId then
+		local curved = self.view.curved
+		if curved then
+			curved:SetAssistPart(previousId, nil, false)
+		end
+	end
+	self.view:SetAssistEffect(nil, nil, nil)
+	self.paintAssist, self.paintAssistChangedAt = nil, nil
+	self.paintAssistVisible = nil
+	self.paintAssistIndex, self.paintAssistCoverage = nil, nil
 	local item = self.items[id]
 	self.paintId, self.session, self.paintBatch = id, session, batch
 	self.paintReadyAt = readyAt
@@ -715,6 +737,7 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 	table.clear(self.paintSamples)
 	self.drawing, self.finishPaint = false, false
 	self.pointer, self.brushFrame, self.touch = nil, nil, nil
+	self.drawPointer, self.lastDrawStepAt = nil, nil
 	self.pointerOrigin, self.hardwareOrigin = nil, nil
 	self.rotationAnchor, self.angularSpeed = nil, 0
 	self.paintSequence = 0
@@ -763,31 +786,177 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 	HidePlayersForPaint(self)
 	self.ui:SetPainting(true)
 end
+local function PulseSwingTrail(tool: Tool?): ()
+	local trail = tool and tool:FindFirstChild("SwingTrail", true)
+	if trail and trail:IsA("Trail") then
+		trail.Enabled = true
+		task.delay(Config.MeleeSwingTrailSeconds, function(): ()
+			if trail.Parent then trail.Enabled = false end
+		end)
+	end
+end
+
+local function RejectMeleeTarget(self: Client, id: string, sequence: number, prediction: HitRules.Prediction): ()
+	self.bodies:Reject(id, player.UserId, sequence)
+	if prediction.playedAt then
+		self.hitView:RejectPose(id, prediction.playedAt)
+	end
+end
+
+function Client.IsCombatInputAllowed(self: Client): boolean
+	return self.initialized and not self.paintId and not self.visualClosing and not self:ShoulderOccupied()
+		and not UIManager.HasShowingWindow() and not GuiService.MenuIsOpen
+		and not (self.combatModal and self.combatModal.Visible)
+end
+
 function Client.CancelHitFeedback(self: Client): ()
+	self.meleeHeld, self.meleeTool = false, nil
 	for sequence, prediction in self.hitState.pending do
 		if not prediction.resolved then
 			if prediction.targets then
-				for targetId in prediction.targets do
-					self.bodies:Reject(targetId, player.UserId, sequence)
+				for id in prediction.targets do
+					RejectMeleeTarget(self, id, sequence, prediction)
 				end
-			else
-				self.bodies:Reject(prediction.target, player.UserId, sequence)
+			elseif prediction.target then
+				RejectMeleeTarget(self, prediction.target, sequence, prediction)
 			end
 			prediction.resolved = true
 		end
 	end
 	self.hitView:ResetCamera()
 end
+
 function Client.HitFeedback(self: Client, now: number, final: boolean, upgrade: boolean): ()
 	if self.paintId or self:ShoulderOccupied() then return end
-	local character=player.Character
-	local humanoid=character and character:FindFirstChildOfClass("Humanoid")
-	if not humanoid or humanoid.Health<=0 or not character or not PersonalRules.FindWeapon(character) then return end
-	if not self.bodies.pureModel then self.hitView:Shake(now,final,upgrade) end
-	if Sound then
-		Sound.Play(if final then "BodyStun" else "HitImpact")
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local weapon = PersonalRules.FindWeapon(character)
+	if not humanoid or humanoid.Health <= 0 or not weapon then return end
+	local level = PersonalRules.WeaponLevel(weapon.Name)
+	if level and PersonalRules.IsMeleeWeapon(level) then
+		if not self:IsCombatInputAllowed() or now - self.lastAttack > Config.HitFeedbackWindow then return end
+		self.characterView:HitStop(now, final)
+	end
+	if not self.bodies.pureModel then self.hitView:Shake(now, final, upgrade) end
+	Sound.Play(if final then "BodyStun" else "HitImpact")
+end
+
+function Client.Attack(self: Client, now: number, tool: Tool, level: number): ()
+	local tier = PersonalRules.GetWeaponTier(level)
+	if now < self.lastAttack + tier.fireInterval then return end
+	self.lastAttack = now
+	self.characterView:Swing(player.UserId, now, Config.WeaponSlashAnimation)
+	PulseSwingTrail(tool)
+	Sound.Play("AttackSwing")
+	self.attackSequence += 1
+	HitRules.Begin(self.hitState, self.attackSequence, nil, now + Config.AttackWindup, now + Config.HitPredictionLifetime, true, level)
+end
+
+function Client.SetAttackHeld(self: Client, held: boolean): ()
+	if not held then
+		self.meleeHeld = false
+		if self.gun then self.gun:SetFireHeld(false) end
+		return
+	end
+	local tool = PersonalRules.FindWeapon(player.Character)
+	local level = if tool then PersonalRules.WeaponLevel(tool.Name) else nil
+	if not tool or not level or not self:IsCombatInputAllowed()
+		or (self.worldInteraction and self.worldInteraction:IsInputBlocked())
+	then
+		return
+	end
+	if self.meleeTool and self.meleeTool ~= tool then self:CancelHitFeedback() end
+	if PersonalRules.IsMeleeWeapon(level) then
+		if self.gun then self.gun:SetFireHeld(false) end
+		self.meleeHeld, self.meleeTool = true, tool
+		self:UpdateMelee(workspace:GetServerTimeNow())
+	elseif self.gun then
+		self.gun:SetFireHeld(true)
 	end
 end
+
+local function SelectMeleeTargets(self: Client, pose: CFrame, range: number): { {id: string, position: Vector3, distance: number} }
+	local look = pose.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	local facing = if flatLook.Magnitude > 0.001 then flatLook.Unit else -Vector3.zAxis
+	local matches: { {id: string, position: Vector3, distance: number} } = {}
+	for id, item in self.items do
+		if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.StunHits then continue end
+		local model = item.model
+		if not model or not model.Parent then continue end
+		local part = self.bodies:GetVisualPart(id, "UpperTorso")
+			or self.bodies:GetVisualPart(id, "HumanoidRootPart") or model.PrimaryPart
+		if not part then continue end
+		local position = part.Position
+		local delta = position - pose.Position
+		local flatDelta = Vector3.new(delta.X, 0, delta.Z)
+		local distance = flatDelta.Magnitude
+		if distance <= range and math.abs(delta.Y) <= Config.MeleeHitboxHeight
+			and (distance <= Config.MeleeCloseHitRadius or flatDelta.Unit:Dot(facing) >= Config.MeleeSwingConeDot)
+		then
+			table.insert(matches, { id = id, position = position, distance = distance })
+		end
+	end
+	table.sort(matches, function(a, b): boolean
+		if a.distance == b.distance then return a.id < b.id end
+		return a.distance < b.distance
+	end)
+	return matches
+end
+
+function Client.UpdateMelee(self: Client, now: number): ()
+	HitRules.Prune(self.hitState, now)
+	local tool = self.meleeTool
+	if not tool then return end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local level = PersonalRules.WeaponLevel(tool.Name)
+	if not self:IsCombatInputAllowed() or not character or tool.Parent ~= character
+		or PersonalRules.FindWeapon(character) ~= tool or not humanoid or humanoid.Health <= 0
+		or not root or not root:IsA("BasePart") or not level or not PersonalRules.IsMeleeWeapon(level)
+	then
+		self:CancelHitFeedback()
+		return
+	end
+	for sequence, prediction in self.hitState.pending do
+		if prediction.resolved or not prediction.deferred or prediction.played or now < prediction.due then continue end
+		if prediction.weaponLevel ~= level then
+			prediction.resolved = true
+			continue
+		end
+		prediction.played, prediction.playedAt = true, now
+		local pose = root.CFrame
+		local matches = SelectMeleeTargets(self, pose, PersonalRules.GetWeaponTier(level).range)
+		local targetIds: { string } = {}
+		for index = 1, math.min(#matches, Config.AttackMaxTargets) do
+			table.insert(targetIds, matches[index].id)
+		end
+		HitRules.SetTargets(self.hitState, sequence, targetIds)
+		for index, id in targetIds do
+			local item = self.items[id]
+			local model = item.model
+			if not model then continue end
+			local position = matches[index].position
+			local delta = position - pose.Position
+			local flatDelta = Vector3.new(delta.X, 0, delta.Z)
+			local direction = if flatDelta.Magnitude > 0.001 then flatDelta.Unit else pose.LookVector
+			local predictedHits = math.min(item.hits + 1, Config.StunHits - 1)
+			self.bodies:TrackPrediction(id, sequence, prediction)
+			if not self.bodies:Hit(id, player.UserId, sequence, item.version + 1, predictedHits, direction, position, now, false, true) then
+				self.hitView:Play(id, model, predictedHits, direction, now)
+			end
+			if not self.bodies.pureModel then self.hitView:Burst(id, position, direction, false, now) end
+		end
+		if #targetIds > 0 then self:HitFeedback(now, false, false) end
+		Net.FireRequest({
+			action = "Attack", attackSequence = sequence, attackPose = pose,
+			target = targetIds[1], targets = if #targetIds > 0 then targetIds else nil,
+		})
+	end
+	if self.meleeHeld then self:Attack(now, tool, level) end
+end
+
 function Client.OnHit(self: Client, notice: Types.Notice): ()
 	local id,version,hits,started,direction,position=notice.id,notice.version,notice.hits,notice.started,notice.direction,notice.position
 	if not id or not version or not hits or not started or not direction or not position then return end
@@ -827,8 +996,15 @@ function Client.OnHit(self: Client, notice: Types.Notice): ()
 	if replay then
 		if not self.bodies.pureModel and age<(if final then Config.HitFinalEffectSeconds else Config.HitEffectSeconds) then self.hitView:Burst(id,position,direction,final,started) end
 	end
-	if localActor and replay then
-		self:HitFeedback(now, final, false)
+	if localActor then
+		if final and prediction and prediction.deferred then
+			if self.meleeTool and not prediction.finalFeedbackPlayed then
+				prediction.finalFeedbackPlayed = true
+				self:HitFeedback(now, true, false)
+			end
+		elseif replay then
+			self:HitFeedback(now, final, false)
+		end
 	end
 end
 function Client.OnNotice(self: Client, notice: Types.Notice): ()
@@ -843,6 +1019,42 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		if self.gun then
 			self.gun:OnBulletExplosion(notice)
 		end
+		return
+	end
+	if notice.kind == "AttackResult" then
+		local sequence = notice.attackSequence
+		local prediction = if sequence then self.hitState.pending[sequence] else nil
+		if sequence and prediction then
+			if notice.hit ~= true or notice.acceptedTargets then
+				local accepted: { [string]: boolean } = {}
+				if notice.hit and notice.acceptedTargets then
+					for _, id in notice.acceptedTargets do accepted[id] = true end
+				end
+				if prediction.targets then
+					for id in prediction.targets do
+						if not accepted[id] then RejectMeleeTarget(self, id, sequence, prediction) end
+					end
+				elseif prediction.target and not accepted[prediction.target] then
+					RejectMeleeTarget(self, prediction.target, sequence, prediction)
+				end
+			end
+			if notice.hit == true then prediction.resolved = true end
+			HitRules.Result(self.hitState, sequence, notice.hit == true)
+		end
+		return
+	end
+	if notice.kind == "Swing" then
+		local actor = notice.actor
+		if not actor or actor == player.UserId then return end
+		if actor <= 0 then
+			if notice.position then Sound.Play("AttackSwing", notice.position) end
+			return
+		end
+		local other = Players:GetPlayerByUserId(actor)
+		local character = other and other.Character
+		PulseSwingTrail(PersonalRules.FindWeapon(character))
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then Sound.Play("AttackSwing", root.Position) end
 		return
 	end
 	if (notice.kind == "State" or notice.kind == "Delta") and notice.snapshot then
@@ -1157,6 +1369,7 @@ function Client.RequestPaintEnd(self: Client): ()
 	self.finishPaint=self.drawing or self.finishPaint
 	self.drawing=false
 	self.brushFrame = nil
+	self.drawPointer, self.lastDrawStepAt = nil, nil
 	self.touch=nil
 	self.rotationAnchor=nil
 	self.angularSpeed=0
@@ -1264,7 +1477,7 @@ local function FilterNewCoverageSamples(
 		self.localTotemCovered = totemCovered
 		local mask = MaskData.Get(self.paintTotemId)
 		local brushRadius = Config.BrushRadius
-		local maxGap = brushRadius * 4.5
+		local maxGap = brushRadius * 3
 		local prevX: number? = nil
 		local prevY: number? = nil
 		local filtered: { Types.Sample } = {}
@@ -1280,6 +1493,10 @@ local function FilterNewCoverageSamples(
 			end
 			local tri = Curve.Geometry(part).triangles[sample.triangle :: number]
 			if not tri or not tri.allowed then
+				prevX, prevY = nil, nil
+				continue
+			end
+			if flatSide ~= nil and Curve.FlatSideDot(tri.normal, flatSide) < Curve.FlatCoverageMinDot then
 				prevX, prevY = nil, nil
 				continue
 			end
@@ -1300,12 +1517,23 @@ local function FilterNewCoverageSamples(
 			local nearAssist = false
 			local assists = self.paintAssist and self.paintAssist.samples
 			if added == 0 and assists then
+				local radiusSq = Config.PaintAssistTraceRadius ^ 2
 				for _, assist in assists do
-					if assist.part ~= sample.part then continue end
-					local offset = Curve.Point(part, assist) - localPoint
-					if offset.X * offset.X + offset.Y * offset.Y <= Config.PaintAssistTraceRadius ^ 2 then
-						nearAssist = true
-						break
+					if assist.part == sample.part then
+						local offset = Curve.Point(part, assist) - localPoint
+						if offset.X * offset.X + offset.Y * offset.Y <= radiusSq then
+							nearAssist = true
+							break
+						end
+					else
+						local assistPart = model:FindFirstChild(assist.part)
+						if assistPart and assistPart:IsA("BasePart") and Curve.IsPart(assistPart) and Curve.Valid(assistPart, assist) then
+							local offset = Curve.ToModelRest(assist.part, Curve.Point(assistPart, assist)) - restPoint
+							if offset.X * offset.X + offset.Y * offset.Y <= radiusSq then
+								nearAssist = true
+								break
+							end
+						end
 					end
 				end
 			end
@@ -1448,11 +1676,12 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 			end
 		end
 	end
-	if previous and previous.orientation == display.orientation and (previous.pointer - pointer).Magnitude < 1e-4 then
+	local activePointer = if not Config.PaintRotationEnabled and self.drawing then (self.drawPointer or pointer) else pointer
+	if previous and previous.orientation == display.orientation and (previous.pointer - activePointer).Magnitude < 1e-4 then
 		return previous.tip
 	end
 	local resolver = PaintBrush.Resolver(model, camera, basePose, geometry, display.orientation)
-	local samples, frame = PaintBrush.SamplePath(previous, pointer, display.orientation, geometry.radius, resolver, camera.ViewportSize, rotationAxis)
+	local samples, frame = PaintBrush.SamplePath(previous, activePointer, display.orientation, geometry.radius, resolver, camera.ViewportSize, rotationAxis)
 	self.brushFrame = frame
 	if #samples > 0 then
 		local flatSide: number? = if Config.PaintRotationEnabled then nil else Curve.FlatSide(model, false)
@@ -1525,13 +1754,79 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 	return frame.tip
 end
 
-function Client.Paint(self: Client, now: number): Vector2?
+local function MakeUncoveredRuneProbe(self: Client, camera: Camera): ((Vector2) -> boolean)?
+	local id = self.paintId
+	local display = self.presentation
+	local model, geometry = display.model, display.geometry
+	if not id or not model or not geometry or self.bodies:GetPaintModel(id) ~= model then
+		return nil
+	end
+	local basePose = TablePose()
+	local orientation = display.orientation
+	local resolver = PaintBrush.Resolver(model, camera, basePose, geometry, orientation)
+	if typeof(model) == "Instance" and model:GetAttribute("SurfaceVersion") == Curve.Version then
+		local mask = MaskData.Get(self.paintTotemId)
+		local covered = self.localTotemCovered
+		local brushRadius = Config.BrushRadius
+		return function(screenPoint: Vector2): boolean
+			local hit = resolver.cast(orientation, screenPoint)
+			if not hit then
+				return false
+			end
+			local part = model:FindFirstChild(hit.sample.part)
+			if not part or not part:IsA("BasePart") or not Surface.IsBody(part) or not Curve.Valid(part, hit.sample) then
+				return false
+			end
+			local tri = Curve.Geometry(part).triangles[hit.sample.triangle :: number]
+			if not tri or not tri.allowed then
+				return false
+			end
+			local restPoint = Curve.ToModelRest(hit.sample.part, Curve.Point(part, hit.sample))
+			return MaskData.HasAnyUncoveredCell(mask, restPoint.X, restPoint.Y, brushRadius, covered)
+		end
+	end
+	if typeof(model) ~= "Instance" then
+		local covered = self.localCovered
+		return function(screenPoint: Vector2): boolean
+			local hit = resolver.cast(orientation, screenPoint)
+			if not hit then
+				return false
+			end
+			if covered then
+				local key = string.format("%s:%d:%.3f:%.3f", hit.sample.part, hit.sample.face, hit.sample.u, hit.sample.v)
+				if covered[key] then
+					return false
+				end
+			end
+			return true
+		end
+	end
+	local covered = self.localCovered
+	local flatSide: number? = if Config.PaintRotationEnabled then nil else Curve.FlatSide(model, false)
+	return function(screenPoint: Vector2): boolean
+		local hit = resolver.cast(orientation, screenPoint)
+		if not hit then
+			return false
+		end
+		return PaintBrush.HasUncoveredSample(model, hit.sample, flatSide, covered)
+	end
+end
+
+function Client.Paint(self: Client, now: number, dt: number?): Vector2?
 	local session = self.session
 	if not self.paintId or not session then return nil end
 	if self.paintReadyAt and workspace:GetServerTimeNow() < self.paintReadyAt then return nil end
 	local flipping = self.presentation:IsFlipping()
 	if flipping then
 		self.brushFrame = nil
+		self.drawPointer, self.lastDrawStepAt = nil, nil
+	elseif self.drawing and not Config.PaintRotationEnabled and self.pointer then
+		local stepDt = if dt ~= nil then math.max(0, dt) elseif self.lastDrawStepAt then math.max(0, now - self.lastDrawStepAt) else 0
+		self.lastDrawStepAt = now
+		local camera = workspace.CurrentCamera
+		local viewport = if camera then camera.ViewportSize else Vector2.new(1920, 1080)
+		local probe = if camera then MakeUncoveredRuneProbe(self, camera) else nil
+		self.drawPointer = PaintBrush.StepPointer(self.drawPointer, self.pointer, stepDt, viewport, probe)
 	end
 	local tip = if self.drawing and not flipping then self:SamplePaint(now) else self.pointer
 	local moved = Rotation.Distance(self.sentOrientation, self.orientation) > 0.001
@@ -1614,7 +1909,7 @@ function Client.Update(self: Client, dt: number): ()
 			end
 			self.ui:SetProgress(math.max(item.progress, predicted))
 		end
-		local point = self:Paint(now)
+		local point = self:Paint(now, dt)
 		self.ui:UpdatePointer(point, self.drawing and not self.presentation:IsFlipping())
 		local pointerFor3D = point or self.pointer
 		local camera = workspace.CurrentCamera
@@ -1746,7 +2041,10 @@ function Client.Update(self: Client, dt: number): ()
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local alive = humanoid ~= nil and humanoid.Health > 0
-	local weaponEquipped = PersonalRules.FindWeapon(character) ~= nil
+	local weaponTool = PersonalRules.FindWeapon(character)
+	local weaponLevel = if weaponTool then PersonalRules.WeaponLevel(weaponTool.Name) else nil
+	local weaponEquipped = weaponTool ~= nil
+	local isMelee = weaponLevel ~= nil and PersonalRules.IsMeleeWeapon(weaponLevel)
 	local carryingBody = #carried > 0
 	local canAttack = alive and weaponEquipped and not self:ShoulderOccupied()
 	local canThrow = alive and carryingBody and not weaponEquipped
@@ -1770,7 +2068,7 @@ function Client.Update(self: Client, dt: number): ()
 		maxHp = focused and focused.maxHp,
 		touch = UserInputService.TouchEnabled,
 	})
-	self.ui:Refresh({painting=self.paintId~=nil,hasTarget=false,windowOpen=windowOpen,canAttack=canAttack,canThrow=canThrow})
+	self.ui:Refresh({painting=self.paintId~=nil,hasTarget=false,windowOpen=windowOpen,canAttack=canAttack,canAutoShoot=canAttack and not isMelee,canThrow=canThrow})
 	if self.paintId then
 		SyncHiddenPlayers(self)
 		local assist = self.paintAssist
@@ -1778,7 +2076,7 @@ function Client.Update(self: Client, dt: number): ()
 		local curvedView = self.view.curved
 		local visibleAssist = false
 		self.paintAssistIndex, self.paintAssistCoverage = nil, nil
-		if curvedView and assist and assist.samples and camera and self.paintCamera.ready and not self.visualClosing
+		if assist and assist.samples and #assist.samples > 0 and camera and self.paintCamera.ready and not self.visualClosing
 			and (not self.paintReadyAt or workspace:GetServerTimeNow() >= self.paintReadyAt)
 			and (assist.sweep or now - (self.paintAssistChangedAt or now) >= Config.PaintAssistIdleSeconds) then
 			local model = self.bodies:GetPaintModel(self.paintId)
@@ -1790,32 +2088,51 @@ function Client.Update(self: Client, dt: number): ()
 			local fallbackPartName: string? = nil
 			local fallbackPart: BasePart? = nil
 			local fallbackLocalPoint: Vector3? = nil
+			local anyFallbackIndex: number? = nil
+			local anyFallbackPartName: string? = nil
+			local anyFallbackPart: BasePart? = nil
+			local anyFallbackLocalPoint: Vector3? = nil
 			for index, sample in assist.samples do
 				local part = model and model:FindFirstChild(sample.part)
 				if not part or not part:IsA("BasePart") or not Curve.Valid(part, sample) then continue end
 				local localPoint = Curve.Point(part, sample)
+				if not anyFallbackPartName then
+					anyFallbackIndex, anyFallbackPartName, anyFallbackPart, anyFallbackLocalPoint = index, sample.part, part, localPoint
+				end
 				local projected, visible = camera:WorldToScreenPoint(part.CFrame:PointToWorldSpace(localPoint))
 				if not visible then continue end
 				if not fallbackPartName then
 					fallbackIndex, fallbackPartName, fallbackPart, fallbackLocalPoint = index, sample.part, part, localPoint
 				end
 				if self.ui:CanShowPaintAssist(Vector2.new(projected.X, projected.Y))
-					and curvedView:SetAssistPart(self.paintId, sample.part, assist.sweep) then
+					and (not curvedView or curvedView:SetAssistPart(self.paintId, sample.part, assist.sweep)) then
 					selectedIndex, selectedPartName, selectedPart, selectedLocalPoint = index, sample.part, part, localPoint
 					break
 				end
 			end
-			if not selectedPartName and fallbackPartName and curvedView:SetAssistPart(self.paintId, fallbackPartName, true) then
-				selectedIndex, selectedPartName, selectedPart, selectedLocalPoint = fallbackIndex, fallbackPartName, fallbackPart, fallbackLocalPoint
+			if not selectedPartName then
+				local chosenIndex = fallbackIndex or anyFallbackIndex
+				local chosenPartName = fallbackPartName or anyFallbackPartName
+				local chosenPart = fallbackPart or anyFallbackPart
+				local chosenLocalPoint = fallbackLocalPoint or anyFallbackLocalPoint
+				if chosenPartName and chosenPart and chosenLocalPoint then
+					if curvedView then
+						curvedView:SetAssistPart(self.paintId, chosenPartName, true)
+					end
+					selectedIndex, selectedPartName, selectedPart, selectedLocalPoint = chosenIndex, chosenPartName, chosenPart, chosenLocalPoint
+				end
 			end
 			if selectedPartName and selectedPart and selectedLocalPoint then
 				visibleAssist = true
-				self.view:SetAssistEffect(selectedPart, selectedLocalPoint, curvedView:GetAssistColor(self.paintId))
+				local assistColor = if curvedView then curvedView:GetAssistColor(self.paintId) else nil
+				self.view:SetAssistEffect(selectedPart, selectedLocalPoint, assistColor)
 				if assist.sweep then self.paintAssistIndex, self.paintAssistCoverage = selectedIndex, assist.coveredCount end
 			end
 		end
-		if curvedView and not visibleAssist and self.paintAssistVisible then
-			curvedView:SetAssistPart(self.paintId, nil, false)
+		if not visibleAssist and self.paintAssistVisible then
+			if curvedView then
+				curvedView:SetAssistPart(self.paintId, nil, false)
+			end
 			self.view:SetAssistEffect(nil, nil, nil)
 		end
 		self.paintAssistVisible = visibleAssist
@@ -1889,6 +2206,8 @@ function Client.OnInput(self: Client, input: InputObject, processed: boolean): (
 			self.pointer = PointerFromHardware(self, hardware)
 		end
 		self.rotationAnchor = if Config.PaintRotationEnabled then self.pointer else nil
+		self.drawPointer = self.pointer
+		self.lastDrawStepAt = os.clock()
 		self.brushFrame = nil
 		self.visualGesture += 1
 		self.finishPaint = false
@@ -1899,9 +2218,7 @@ function Client.OnInput(self: Client, input: InputObject, processed: boolean): (
 		if not PersonalRules.FindWeapon(player.Character) and self.throw and self.throw:OnMouseBegan(input) then
 			return
 		end
-		if self.gun and PersonalRules.FindWeapon(player.Character) and not (self.worldInteraction and self.worldInteraction:IsInputBlocked()) then
-			self.gun:SetFireHeld(true)
-		end
+		self:SetAttackHeld(true)
 	end
 end
 function Client.OnMove(self: Client, input: InputObject): ()
@@ -1919,8 +2236,8 @@ function Client.OnMove(self: Client, input: InputObject): ()
 	self.pointer = if input == self.touch then hardware else PointerFromHardware(self, hardware)
 end
 function Client.OnRelease(self: Client, input: InputObject): ()
-	if input.UserInputType == Enum.UserInputType.MouseButton1 and self.gun then
-		self.gun:SetFireHeld(false)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		self:SetAttackHeld(false)
 	end
 	if self.throw and self.throw:OnInputEnded(input) then
 		return
@@ -1956,6 +2273,7 @@ function Client.OnRelease(self: Client, input: InputObject): ()
 		self.angularSpeed = 0
 		self.rotationAnchor = nil
 		self.brushFrame = nil
+		self.drawPointer, self.lastDrawStepAt = nil, nil
 		if self.touch then self.pointer = nil end
 		self.touch = nil
 	end
@@ -1966,6 +2284,7 @@ function Client.ResetPaintView(self: Client): ()
 	self.drawing = false
 	self.finishPaint = #self.paintSamples > 0
 	self.brushFrame, self.touch = nil, nil
+	self.drawPointer, self.lastDrawStepAt = nil, nil
 	self.rotationAnchor = nil
 	self.angularSpeed = 0
 	self.orientation,self.sentOrientation=CFrame.identity,CFrame.identity
@@ -2108,6 +2427,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 	self.closeCameraHideWatch = FixedCamera.WatchAndHide(district)
 	self.ui:Init(gui)
 	local modal = gui:FindFirstChild("ModalButton")
+	self.combatModal = if modal and modal:IsA("GuiObject") then modal else nil
 	self.touchJump = TouchJumpController.new(self.ui:GetJumpButton(), function(): boolean
 		if not self.initialized or self.paintId ~= nil or UIManager.HasShowingWindow() or GuiService.MenuIsOpen then
 			return false
@@ -2240,24 +2560,11 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 			return if self.bodies then self.bodies:GetVisualModel(id) else item.model
 		end,
 		isAimAllowed = function(): boolean
-			if not self.initialized or self.paintId ~= nil or self:ShoulderOccupied() then
-				return false
-			end
-			if UIManager.HasShowingWindow() or GuiService.MenuIsOpen then
-				return false
-			end
-			if modal and modal:IsA("GuiObject") and modal.Visible then
-				return false
-			end
-			return true
+			return self:IsCombatInputAllowed()
 		end,
 	})
 	self.ui:BindActions({
-		setFireHeld=function(held: boolean): ()
-			if self.gun then
-				self.gun:SetFireHeld(held)
-			end
-		end,
+		setFireHeld=function(held: boolean): () self:SetAttackHeld(held) end,
 		toggleAutoShoot=function(): ()
 			if self.gun then
 				self.gun:ToggleAutoShoot()
@@ -2301,31 +2608,28 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		end
 		self.drawing, self.finishPaint, self.touch = false, true, nil
 		self.brushFrame = nil
+		self.drawPointer, self.lastDrawStepAt = nil, nil
 		self.rotationAnchor = nil
 		self.angularSpeed = 0
 	end
 	self.scope:Connect(UserInputService.WindowFocusReleased:Connect(function(): ()
 		OnPaintInputInterrupted()
-		if self.gun then
-			self.gun:SetFireHeld(false)
-		end
+		self:SetAttackHeld(false)
+		self:CancelHitFeedback()
 		if self.throw then
 			self.throw:Cancel()
 		end
 	end))
 	self.scope:Connect(GuiService.MenuOpened:Connect(function(): ()
 		OnPaintInputInterrupted()
-		if self.gun then
-			self.gun:SetFireHeld(false)
-		end
+		self:SetAttackHeld(false)
+		self:CancelHitFeedback()
 	end))
 	self.scope:Connect(player.CharacterAdded:Connect(function(): ()
 		self:CancelHitFeedback()
 		self:ExitView()
 		self.paintCamera:Exit(true)
-		if self.gun then
-			self.gun:SetFireHeld(false)
-		end
+		self:SetAttackHeld(false)
 		if self.throw then
 			self.throw:Cancel()
 		end
@@ -2378,6 +2682,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		if self.gun then
 			self.gun:Update(dt)
 		end
+		self:UpdateMelee(workspace:GetServerTimeNow())
 		ClientCarryCart.Step(dt)
 		self:Update(dt)
 	end))
@@ -2388,6 +2693,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 	end)
 end
 function Client.Destroy(self: Client): ()
+	self.meleeHeld, self.meleeTool, self.combatModal = false, nil, nil
 	if self.gun then
 		self.gun:Destroy()
 		self.gun = nil

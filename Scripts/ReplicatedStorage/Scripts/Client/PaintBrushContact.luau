@@ -53,6 +53,139 @@ local function SameContinuousSurface(a: Contact?, b: Contact?): boolean
 	return a ~= nil and b ~= nil and a.sample.part == b.sample.part and a.sample.face == b.sample.face
 end
 
+local CURVED_CELL_WEIGHTS = {
+	Vector2.new(1 / 6, 1 / 6),
+	Vector2.new(2 / 3, 1 / 6),
+	Vector2.new(1 / 6, 2 / 3),
+	Vector2.new(1 / 3, 1 / 3),
+}
+
+-- 只读检查非图腾遮罩模式下该采样点周围是否仍有未覆盖单元（不修改 covered）。
+function Brush.HasUncoveredSample(
+	model: Model,
+	sample: Types.Sample,
+	flatSide: number?,
+	covered: { [string]: boolean }?
+): boolean
+	local part = model:FindFirstChild(sample.part)
+	if not part or not part:IsA("BasePart") or not Surface.IsBody(part) or not Surface.IsPaintSample(part, sample) then
+		return false
+	end
+	if not covered then
+		return true
+	end
+	if Curve.IsPart(part) then
+		local geometryPart = Curve.Geometry(part)
+		local center = Curve.Point(part, sample)
+		local normal = geometryPart.triangles[sample.triangle :: number].normal
+		for _, index in Curve.Candidates(part, center, Config.BrushRadius) do
+			local tri = geometryPart.triangles[index]
+			if not tri.allowed or tri.normal:Dot(normal) < 0.2 then
+				continue
+			end
+			if flatSide ~= nil and Curve.FlatSideDot(tri.normal, flatSide) < Curve.FlatCoverageMinDot then
+				continue
+			end
+			for cell, weights in CURVED_CELL_WEIGHTS do
+				local point = tri.a + (tri.b - tri.a) * weights.X + (tri.c - tri.a) * weights.Y
+				if (point - center).Magnitude <= Config.BrushRadius then
+					local key = part.Name .. ":" .. tostring(index) .. ":" .. tostring(cell)
+					if not covered[key] then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+	if not Surface.Allowed(part, sample.face) then
+		return false
+	end
+	if flatSide ~= nil then
+		local expectedFace = if flatSide == 1 then 2 else 1
+		if sample.face ~= expectedFace then
+			return false
+		end
+	end
+	local d, grid = Surface.Dimensions(part.Size, sample.face), Config.PaintGrid
+	local subdivisions = math.max(1, math.ceil(math.max(d.X, d.Y) / (grid * Config.BrushRadius)))
+	local resolution = grid * subdivisions
+	local radius = Vector2.new(Config.BrushRadius / d.X, Config.BrushRadius / d.Y)
+	for x = math.max(0, math.floor((sample.u - radius.X) * resolution)), math.min(resolution - 1, math.floor((sample.u + radius.X) * resolution)) do
+		for y = math.max(0, math.floor((sample.v - radius.Y) * resolution)), math.min(resolution - 1, math.floor((sample.v + radius.Y) * resolution)) do
+			local dx, dy = ((x + 0.5) / resolution - sample.u) * d.X, ((y + 0.5) / resolution - sample.v) * d.Y
+			if dx * dx + dy * dy <= Config.BrushRadius ^ 2 and Surface.CellAllowed(part, sample.face, math.floor(x / subdivisions), math.floor(y / subdivisions)) then
+				local key = string.format("%s:%d:%d:%d", part.Name, sample.face, x, y)
+				if not covered[key] then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+-- 落笔绘画时仅在接触或途经未绘制符文时按最大速度限制推进；已绘制区或空白区按自由速率平滑追随。
+function Brush.StepPointer(
+	current: Vector2?,
+	target: Vector2,
+	dt: number,
+	viewport: Vector2,
+	hasUncoveredAt: ((Vector2) -> boolean)?
+): Vector2
+	if not current or Config.PaintDrawMaxSpeedPixels <= 0 then
+		return target
+	end
+	local delta = target - current
+	local dist = delta.Magnitude
+	if dist <= 1e-4 then
+		return target
+	end
+	local safeDt = math.clamp(dt, 0, 0.1)
+	if safeDt <= 0 then
+		return current
+	end
+	local shortSide = math.max(1, math.min(viewport.X, viewport.Y))
+	local maxSpeed = Config.PaintDrawMaxSpeedPixels * shortSide / 1080
+	local function StepSlow(from: Vector2, stepDt: number): Vector2
+		local remDelta = target - from
+		local remDist = remDelta.Magnitude
+		if remDist <= 1e-4 then
+			return target
+		end
+		if stepDt <= 0 then
+			return from
+		end
+		local response = Config.PaintDrawFollowResponse
+		local alpha = if response > 0 then 1 - math.exp(-response * stepDt) else 1
+		local stepDist = math.min(remDist * alpha, maxSpeed * stepDt)
+		if stepDist >= remDist then
+			return target
+		end
+		return from + remDelta * (stepDist / remDist)
+	end
+	if not hasUncoveredAt or hasUncoveredAt(current) then
+		return StepSlow(current, safeDt)
+	end
+	local freeResp = Config.PaintDrawFreeFollowResponse
+	local freeAlpha = if freeResp > 0 then 1 - math.exp(-freeResp * safeDt) else 1
+	local freeDist = dist * freeAlpha
+	local freeEnd = if freeDist >= dist then target else current + delta * (freeDist / dist)
+	local probeSpacing = math.max(12 * shortSide / 1080, 1)
+	local probeSteps = math.clamp(math.ceil(freeDist / probeSpacing), 1, 24)
+	for i = 1, probeSteps do
+		local t = i / probeSteps
+		local probePos = current + delta * ((freeDist * t) / dist)
+		if hasUncoveredAt(probePos) then
+			local entryT = (i - 1) / probeSteps
+			local entryPos = current + delta * ((freeDist * entryT) / dist)
+			local remDt = safeDt * (1 - entryT)
+			return StepSlow(entryPos, remDt)
+		end
+	end
+	return freeEnd
+end
+
 -- 将屏幕射线解析投影到旋转 3D 椭圆体表面：内部 1:1 跟随指针，外部精确贴合椭圆体轮廓地平线。
 function Brush.ProjectToEllipsoid(
 	ellipsoidFrame: CFrame,

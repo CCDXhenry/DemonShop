@@ -155,11 +155,12 @@ GameConfig.BodyCarryAnimation = "rbxassetid://99312106507906" -- 玩家肩扛身
 GameConfig.CarryAnimationFade = 0.15 -- 拾取肩扛动作淡入淡出时间，秒
 GameConfig.AttackRange = 7 -- 旧近战命中距离，studs，当前无运行时引用
 GameConfig.AttackServerRange = 14 -- 旧近战服务端校验距离上限，studs，当前无运行时引用
-GameConfig.AttackServerRangeBuffer = 12 -- 旧近战服务端在武器射程外附加的距离缓冲，studs，当前无运行时引用
+GameConfig.AttackServerRangeBuffer = 12 -- 近战服务端在武器射程外附加的距离缓冲，studs
+GameConfig.AttackMaxTargets = 32 -- 单次近战可上报的目标数上限
 GameConfig.DebugAttackLog = false -- 攻击链路双端诊断 print 开关，排查完毕后可设为 false
 GameConfig.AttackCooldown = 0.6 -- 旧近战攻击回退冷却时长，秒，当前无运行时引用
-GameConfig.AttackCooldownTolerance = 0.06 -- 旧近战服务端冷却宽限，秒，当前无运行时引用
-GameConfig.AttackWindup = 0.16 -- 旧近战从挥击到校验命中的前摇时长，秒，当前无运行时引用
+GameConfig.AttackCooldownTolerance = 0.06 -- 近战服务端冷却宽限，秒
+GameConfig.AttackWindup = 0.16 -- 近战从挥击到校验命中的前摇时长，秒
 GameConfig.AttackComboSeconds = 1.4 -- 旧近战连续挥击锁定同一目标的窗口时长，秒，当前无运行时引用
 GameConfig.NpcStrollSpeed = 4.5 -- 街道白膜平时闲逛的移动速度，studs/s
 GameConfig.NpcFleeSpeed = 10.5 -- 白膜受击后的逃跑速度，studs/秒
@@ -200,7 +201,7 @@ GameConfig.HitFlashColor = Color3.fromRGB(255, 249, 224) -- 命中特效中心�
 GameConfig.HitRayColor = Color3.fromRGB(255, 194, 66) -- 命中特效放射线和扩散环颜色
 GameConfig.HitStopSeconds = 0.045 -- 普通命中时本地挥击动画的短暂停顿时长，秒
 GameConfig.HitFinalStopSeconds = 0.07 -- 击倒时本地挥击动画的短暂停顿时长，秒
-GameConfig.HitFeedbackWindow = 0.5 -- 旧命中反馈时间窗，秒，当前无运行时引用
+GameConfig.HitFeedbackWindow = 0.5 -- 旧命中反馈时间窗，秒
 GameConfig.HitPredictionLifetime = 2 -- 客户端已撤销的受击预测记录保留时长，秒
 GameConfig.HitCameraSeconds = 0.12 -- 普通命中时镜头抖动时长，秒
 GameConfig.HitFinalCameraSeconds = 0.18 -- 击倒时镜头抖动时长，秒
@@ -262,6 +263,9 @@ GameConfig.PaintVisualWidth = GameConfig.BrushRadius * 2 -- 显示与覆盖共�
 GameConfig.PaintCoverageBatchSize = 128 -- 单个绘画覆盖进度数据包容纳的采样点上限，点
 GameConfig.PaintEllipsoidScale = 0.96 -- 旋转绘画 3D 椭圆体限制区域相对白膜半尺寸的缩放比例
 GameConfig.PaintSurfacePixels = 128 -- 每 stud 的表面画布像素
+GameConfig.PaintDrawMaxSpeedPixels = 550 -- 基准视口短边为 1080 像素时落笔绘画的画笔最大移动速度，像素/秒；不大于 0 时关闭限速
+GameConfig.PaintDrawFollowResponse = 18 -- 落笔绘画时画笔向真实光标平滑追随的指数速率，1/秒；不大于 0 时不做额外指数阻尼
+GameConfig.PaintDrawFreeFollowResponse = 28 -- 落笔但未命中未绘制符文（已画区域/非符文区/空白区）时向光标快速平滑追随的指数速率，1/秒；不大于 0 时直接对齐
 GameConfig.PaintDeadzonePixels = 1.5 -- 基准视口短边为 1080 像素时的拖动死区半径，像素
 GameConfig.PaintAngularSpeed = 10 -- 拖动旋转白膜的目标角速度上限，弧度/秒
 GameConfig.PaintRotationResponse = 30 -- 旋转角速度向目标值收敛的指数速率，1/秒，应大于 0
@@ -540,6 +544,12 @@ GameConfig.ShootAimAssistFanHalfAngleDegrees = 15 -- 射击辅助瞄准：前方
 GameConfig.TouchGunCameraOffset = Vector3.new(2, 2, 0) -- 触屏持枪时角色相机的本地偏移，studs
 GameConfig.ShootSoundFadeOutSpeed = 5 -- 松手后循环枪声每秒衰减的初始音量倍数
 GameConfig.ExplosionEffectScaleDivisor = 10 -- 榴弹爆炸特效基准缩放半径，studs
+
+-- 近战武器挥击判定参数
+GameConfig.MeleeSwingConeDot = 0.15 -- 近战挥击前方扇形判定点积下限，-1～1
+GameConfig.MeleeSwingTrailSeconds = 0.22 -- 木棍挥击时棒尖拖尾开启时长，秒
+GameConfig.MeleeHitboxHeight = 6 -- 近战挥击垂直高度容差，studs（避免跨楼层误击）
+GameConfig.MeleeCloseHitRadius = 2.8 -- 近战贴脸全向保底命中半径，studs
 
 -- R6 自动化打手标准动画资产
 GameConfig.R6IdleAnimation = "rbxassetid://180435571" -- Roblox 标准 R6 待机动画

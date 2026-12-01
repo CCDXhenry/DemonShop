@@ -209,7 +209,7 @@ local function BuildWeaponTable(rawTable: { { [string]: unknown } }, label: stri
 		assert(weaponType ~= "", context .. ".weaponType must not be empty")
 		assert(fireInterval > 0, context .. ".fireInterval must be > 0")
 		assert(range > 0, context .. ".range must be > 0")
-		assert(bulletModel ~= "", context .. ".bulletModel must not be empty")
+		assert(weaponType == "Melee" or bulletModel ~= "", context .. ".bulletModel must not be empty")
 		local idleAnim, shootAnim, equipSound, shootSounds = ReadGunPresentation(modelName)
 		local item: WeaponConfig = {
 			id = id,
@@ -571,6 +571,10 @@ end
 
 function GameData.GetAllFacilities(): { AutomationFacilityConfig }
 	return facilitiesList
+end
+
+function GameData.IsMeleeWeapon(tier: WeaponConfig): boolean
+	return tier.weaponType == "Melee"
 end
 
 table.freeze(GameData)

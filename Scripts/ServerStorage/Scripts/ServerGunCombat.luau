@@ -269,6 +269,9 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 		return
 	end
 	local tier = PersonalRules.GetWeaponTier(level)
+	if PersonalRules.IsMeleeWeapon(level) then
+		return
+	end
 	local weapon = character:FindFirstChild(tier.model)
 	if not weapon or not weapon:IsA("Tool") then
 		return

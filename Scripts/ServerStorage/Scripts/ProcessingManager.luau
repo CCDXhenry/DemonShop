@@ -2468,6 +2468,86 @@ end
 function Manager.SetShootingState(self: Manager, player: Player, request: Types.Request): ()
 	EnsureGunCombat(self):SetShootingState(player, request)
 end
+function Manager.Attack(self: Manager, player: Player, request: Types.Request): ()
+	local function OnResult(acceptedTargets: { string }?): ()
+		Net.FireNotify(player, {
+			kind = "AttackResult",
+			attackSequence = request.attackSequence,
+			hit = acceptedTargets ~= nil,
+			acceptedTargets = acceptedTargets,
+		})
+	end
+
+	local record = self.players[player]
+	local root = self:Root(player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not record or record.closing or self.closing or not self.data.IsActive(player)
+		or not root or not character or not humanoid or humanoid.Health <= 0
+		or self:ShoulderOccupied(player) or (self.paint and self.paint.player == player)
+	then
+		OnResult(nil)
+		return
+	end
+	local level = record.levels.weapon
+	local tier = PersonalRules.GetWeaponTier(level)
+	local tool = character:FindFirstChild(tier.model)
+	if not PersonalRules.IsMeleeWeapon(level) or not tool or not tool:IsA("Tool") then
+		OnResult(nil)
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	if now - record.lastAttack < math.max(0, tier.fireInterval - Config.AttackCooldownTolerance) then
+		OnResult(nil)
+		return
+	end
+	record.lastAttack = now
+	Net.Broadcast({ kind = "Swing", actor = player.UserId, weaponLevel = level, started = now })
+
+	local reported = request.targets
+	local targets: { string } = if reported and #reported > 0 then reported
+		elseif request.target then { request.target } else {}
+	local acceptedTargets: { string } = {}
+	local seen: { [string]: boolean } = {}
+	local origin = root.Position
+	local maxRange = tier.range + Config.AttackServerRangeBuffer
+	for index, id in targets do
+		if index > Config.AttackMaxTargets then break end
+		if seen[id] then continue end
+		seen[id] = true
+		local item = self.items[id]
+		if not item or item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.StunHits then
+			continue
+		end
+		local part = item.model.PrimaryPart
+		if not part then continue end
+		local position = part.Position
+		local delta = position - origin
+		if delta.Magnitude > maxRange then continue end
+		local flatDelta = Vector3.new(delta.X, 0, delta.Z)
+		local direction = if flatDelta.Magnitude > 0.001 then flatDelta.Unit else root.CFrame.LookVector
+		NPC.Hit(item, direction, tier.damage, nil, origin, self.items)
+		Net.Broadcast({
+			kind = "Hit", actor = player.UserId, attackSequence = request.attackSequence,
+			id = id, version = item.version, hits = item.hits, hp = item.hp, maxHp = item.maxHp,
+			started = now, direction = direction, position = position,
+		})
+		if #acceptedTargets == 0 then
+			if item.hits >= Config.StunHits then
+				self:Tell(player, "StunnedCarry")
+			else
+				self:Tell(player, "HitCount", {
+					NumberExtension.FormatBigNumberAA(item.hits),
+					NumberExtension.FormatBigNumberAA(Config.StunHits),
+				})
+			end
+		end
+		table.insert(acceptedTargets, id)
+	end
+	local hit = #acceptedTargets > 0
+	OnResult(if hit then acceptedTargets else nil)
+	if hit then self:Changed() end
+end
 function Manager.Paint(self: Manager, player: Player, request: Types.Request): ()
 	local session = self.paint
 	if not session or session.player ~= player or request.session ~= session.token then
@@ -2932,13 +3012,17 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 		end
 		return
 	end
-	-- 射击链路有独立冷却与命中校验，不参与通用 0.12s 请求节流。
+	-- 战斗链路有独立冷却与命中校验，不参与通用 0.12s 请求节流。
 	if request.action == "FireBullets" then
 		self:FireBullets(player, request)
 		return
 	end
 	if request.action == "BulletHit" then
 		self:BulletHit(player, request)
+		return
+	end
+	if request.action == "Attack" then
+		self:Attack(player, request)
 		return
 	end
 	if request.action == "ShootingState" then

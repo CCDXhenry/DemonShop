@@ -44,6 +44,10 @@ function Presentation.Remove(self: Presentation, id: string, retainCache: boolea
 	self.poses[id] = nil
 	if not retainCache then self.cache[id]=nil end
 end
+function Presentation.RejectPose(self: Presentation, id: string, started: number): ()
+	local pose = self.poses[id]
+	if pose and pose.started == started then self:Remove(id, true) end
+end
 function Presentation.Play(self: Presentation, id: string, model: Model, hits: number, direction: Vector3, started: number): ()
 	local pose: Pose? = self.poses[id]
 	if pose and pose.model ~= model then self:Remove(id); pose=nil end

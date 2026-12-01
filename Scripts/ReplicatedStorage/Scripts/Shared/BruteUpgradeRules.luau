@@ -48,6 +48,10 @@ function BruteUpgradeRules.GetWeaponTier(level: number): GameData.WeaponConfig
 	return GameData.GetBruteWeaponByLevel(level)
 end
 
+function BruteUpgradeRules.IsMeleeWeapon(level: number): boolean
+	return GameData.IsMeleeWeapon(BruteUpgradeRules.GetWeaponTier(level))
+end
+
 function BruteUpgradeRules.GetCarryTier(level: number): GameData.CarryToolConfig
 	return GameData.GetBruteCarryToolByLevel(level)
 end
