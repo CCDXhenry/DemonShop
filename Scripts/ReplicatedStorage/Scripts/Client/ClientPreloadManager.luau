@@ -141,7 +141,11 @@ local function RegisterBusinessAssets(run: Session): ()
 				end
 				local baseTex = root:GetAttribute("PaintBaseTexture")
 				if type(baseTex) == "string" and baseTex ~= "" then
-					preloader:AddUri(baseTex, "Image", { priority = 1, groups = { "Processing" } })
+					preloader:AddUri(baseTex, "Image", {
+						priority = 1,
+						groups = { "Processing" },
+						sourcePath = root:GetFullName() .. " [Attribute: PaintBaseTexture]",
+					})
 				end
 			end
 			local warmupKind: UnitWarmupKind? = ResolveModelWarmupKind(root)
@@ -206,6 +210,7 @@ local function RegisterBusinessAssets(run: Session): ()
 		Config.R6IdleAnimation,
 		Config.R6WalkAnimation,
 		Config.R6ToolHoldAnimation,
+		Config.R6ToolSlashAnimation,
 	} do
 		preloader:AddUri(uri, "Animation", { priority = 1 })
 	end
@@ -302,6 +307,11 @@ function Manager.GetStats(): { TierStats }
 	return snapshot
 end
 
+function Manager.GetDownloadDiagnostic(uri: string): AssetPreloader.DownloadDiagnostic?
+	local run = session
+	return if run then run.preloader:GetDownloadDiagnostic(uri) else nil
+end
+
 function Manager.Cancel(): ()
 	local run = session
 	session = nil
@@ -341,8 +351,8 @@ function Manager.PrepareGame(): ()
 				groups = GroupsToList(groups),
 			})
 		end,
-		onUnitReady = function(_unitId: string, root: Instance?, allSucceeded: boolean, groups: { [string]: boolean }, priority: number)
-			if not allSucceeded or not root then
+		onUnitReady = function(_unitId: string, root: Instance?, _allSucceeded: boolean, groups: { [string]: boolean }, priority: number)
+			if not root then
 				return
 			end
 			local warmupKind = unitWarmups[root]

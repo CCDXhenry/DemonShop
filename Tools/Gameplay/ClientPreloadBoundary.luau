@@ -20,6 +20,8 @@ local Boundary = {
 	warmedSounds = {},
 	pivots = {},
 	failures = {},
+	callbackUris = {},
+	warnings = {},
 	stageCreateCount = 0,
 	currentCamera = nil,
 	asyncYield = false,
@@ -38,6 +40,10 @@ local Boundary = {
 
 local task = require("@lune/task")
 local lastStageGui = nil
+
+function Boundary.warn(...: string)
+	table.insert(Boundary.warnings, table.concat({ ... }, " "))
+end
 
 local function GetUri(target)
 	if typeof(target) == "string" then
@@ -79,7 +85,10 @@ function ContentProvider:PreloadAsync(targets, onAssetFetched)
 		Boundary.preloadedUris[uri] = (Boundary.preloadedUris[uri] or 0) + 1
 		local failures = Boundary.failures[uri] or 0
 		Boundary.failures[uri] = math.max(failures - 1, 0)
-		onAssetFetched(uri, if failures > 0 then Enum.AssetFetchStatus.Failure else Enum.AssetFetchStatus.Success)
+		local callbackUri = Boundary.callbackUris[uri]
+		if callbackUri ~= false then
+			onAssetFetched(callbackUri or uri, if failures > 0 then Enum.AssetFetchStatus.Failure else Enum.AssetFetchStatus.Success)
+		end
 	end
 end
 Boundary.ContentProvider = ContentProvider
@@ -316,6 +325,8 @@ function Boundary.Reset()
 	table.clear(Boundary.warmedSounds)
 	table.clear(Boundary.pivots)
 	table.clear(Boundary.failures)
+	table.clear(Boundary.callbackUris)
+	table.clear(Boundary.warnings)
 	Boundary.stageCreateCount = 0
 	lastStageGui = nil
 	Boundary.currentCamera = nil

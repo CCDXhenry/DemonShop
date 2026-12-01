@@ -6,7 +6,7 @@ local RunService = game:GetService("RunService")
 local AssetPreloader = {}
 AssetPreloader.__index = AssetPreloader
 
-export type AssetKind = "Image" | "Decal" | "Animation" | "Sound" | "Mesh" | "Video" | "Unknown"
+export type AssetKind = "Image" | "Decal" | "Texture" | "Animation" | "Sound" | "Mesh" | "Video" | "Unknown"
 
 export type RegisterOptions = {
 	priority: number?,
@@ -14,6 +14,7 @@ export type RegisterOptions = {
 	filter: ((Instance) -> boolean)?,
 	extractGuiAttributes: boolean?,
 	id: string?,
+	sourcePath: string?,
 }
 
 export type PriorityStats = {
@@ -31,6 +32,15 @@ export type ProgressSnapshot = {
 	byPriority: { [number]: PriorityStats },
 }
 
+export type DownloadDiagnostic = {
+	uri: string,
+	callbackUri: string?,
+	status: Enum.AssetFetchStatus?,
+	attempts: number,
+	done: boolean,
+	sourcePaths: { string },
+}
+
 export type PreloaderOptions = {
 	batchSize: number?,
 	maxRetries: number?,
@@ -40,15 +50,19 @@ export type PreloaderOptions = {
 	onUnitReady: ((unitId: string, root: Instance?, success: boolean, groups: { [string]: boolean }, priority: number) -> ())?,
 }
 
+type FetchResult = { uri: string, status: Enum.AssetFetchStatus }
+
 type DownloadEntry = {
 	uri: string,
 	primaryKind: AssetKind,
 	kinds: { [string]: boolean },
 	notifiedKinds: { [string]: boolean },
 	meshSource: Instance?,
+	sourcePaths: { [string]: boolean },
 	priority: number,
 	groups: { [string]: boolean },
 	attempts: number,
+	lastResult: FetchResult?,
 	done: boolean,
 	success: boolean,
 }
@@ -115,8 +129,8 @@ local ContentProperties: { [string]: { string } } = {
 
 local function NormalizeUri(uri: string): string
 	local id = string.match(uri, "^rbxassetid://(%d+)$")
-		or string.match(uri, "^https?://www%.roblox%.com/asset/%?id=(%d+)$")
-		or string.match(uri, "^https?://assetdelivery%.roblox%.com/v1/asset/%?id=(%d+)$")
+		or string.match(uri, "^https?://www%.roblox%.com/asset/?%?id=(%d+)$")
+		or string.match(uri, "^https?://assetdelivery%.roblox%.com/v1/asset/?%?id=(%d+)$")
 	return if id then "rbxassetid://" .. id else uri
 end
 
@@ -175,7 +189,7 @@ local function CreateContentInstance(kind: AssetKind, uri: string): Instance?
 		label.Size = PixelSize
 		label.Image = uri
 		return label
-	elseif kind == "Decal" then
+	elseif kind == "Decal" or kind == "Texture" then
 		local decal = Instance.new("Decal")
 		decal.Texture = uri
 		return decal
@@ -404,13 +418,23 @@ local function FindNextRank(self: Preloader): number?
 	return best
 end
 
+local function GetSortedSourcePaths(entry: DownloadEntry): { string }
+	local paths: { string } = {}
+	for path in entry.sourcePaths do
+		table.insert(paths, path)
+	end
+	table.sort(paths)
+	return paths
+end
+
 local function RegisterDownload(
 	self: Preloader,
 	uri: string,
 	kind: AssetKind,
 	priority: number,
 	groups: { [string]: boolean },
-	meshSource: Instance?
+	meshSource: Instance?,
+	sourcePath: string?
 ): DownloadEntry?
 	local trimmed = string.gsub(uri, "^%s*(.-)%s*$", "%1")
 	if trimmed == "" then
@@ -424,11 +448,14 @@ local function RegisterDownload(
 		end
 		MergeGroups(existing.groups, groups)
 		existing.kinds[kind] = true
-		if existing.primaryKind == "Unknown" and kind ~= "Unknown" then
+		if existing.primaryKind == "Unknown" or (kind == "Texture" and existing.primaryKind == "Image") then
 			existing.primaryKind = kind
 		end
 		if existing.meshSource == nil and meshSource ~= nil then
 			existing.meshSource = meshSource
+		end
+		if sourcePath then
+			existing.sourcePaths[sourcePath] = true
 		end
 		if existing.done and self.started and not self.cancelled then
 			NotifyUriKinds(self, existing, self.generation)
@@ -441,6 +468,7 @@ local function RegisterDownload(
 		kinds = { [kind] = true },
 		notifiedKinds = {},
 		meshSource = meshSource,
+		sourcePaths = if sourcePath then { [sourcePath] = true } else {},
 		priority = priority,
 		groups = table.clone(groups),
 		attempts = 0,
@@ -460,31 +488,37 @@ local function CollectNode(
 	extractGuiAttributes: boolean,
 	dependencies: { [DownloadEntry]: boolean }
 ): ()
-	local function Add(uri: string, kind: AssetKind, meshSource: Instance?)
-		local entry = RegisterDownload(self, uri, kind, priority, groups, meshSource)
+	local nodePath: string? = nil
+	local function Add(uri: string, kind: AssetKind, sourceSuffix: string, meshSource: Instance?)
+		if uri == "" then
+			return
+		end
+		local path = nodePath or node:GetFullName()
+		nodePath = path
+		local entry = RegisterDownload(self, uri, kind, priority, groups, meshSource, path .. sourceSuffix)
 		if entry then
 			dependencies[entry] = true
 		end
 	end
 
 	if node:IsA("ImageLabel") or node:IsA("ImageButton") then
-		Add(node.Image, "Image", nil)
+		Add(node.Image, "Image", ".Image", nil)
 		if node:IsA("ImageButton") then
-			Add(node.HoverImage, "Image", nil)
-			Add(node.PressedImage, "Image", nil)
+			Add(node.HoverImage, "Image", ".HoverImage", nil)
+			Add(node.PressedImage, "Image", ".PressedImage", nil)
 		end
 	elseif node:IsA("ScrollingFrame") then
-		Add(node.TopImage, "Image", nil)
-		Add(node.MidImage, "Image", nil)
-		Add(node.BottomImage, "Image", nil)
+		Add(node.TopImage, "Image", ".TopImage", nil)
+		Add(node.MidImage, "Image", ".MidImage", nil)
+		Add(node.BottomImage, "Image", ".BottomImage", nil)
 	elseif node:IsA("Decal") then
-		Add(node.Texture, "Decal", nil)
+		Add(node.Texture, "Decal", ".Texture", nil)
 	elseif node:IsA("Sound") then
-		Add(node.SoundId, "Sound", nil)
+		Add(node.SoundId, "Sound", ".SoundId", nil)
 	elseif node:IsA("Animation") then
-		Add(node.AnimationId, "Animation", nil)
-	elseif node:IsA("VideoFrame") and node.Video ~= "" then
-		Add(node.Video, "Video", nil)
+		Add(node.AnimationId, "Animation", ".AnimationId", nil)
+	elseif node:IsA("VideoFrame") then
+		Add(node.Video, "Video", ".Video", nil)
 	end
 
 	local properties = ContentProperties[node.ClassName]
@@ -495,24 +529,21 @@ local function CollectNode(
 				then value
 				elseif typeof(value) == "number" and value > 0 then "rbxassetid://" .. tostring(value)
 				else ""
-			if uri == "" then
-				continue
-			end
 			if property == "MeshId" then
-				Add(uri, "Mesh", node)
+				Add(uri, "Mesh", "." .. property, node)
 			elseif node:IsA("Tool") or (node:IsA("Sky") and (property == "SunTextureId" or property == "MoonTextureId")) then
-				Add(uri, "Image", nil)
+				Add(uri, "Image", "." .. property, nil)
 			else
-				-- 网格与特效的贴图由各自模型/特效模板预热，这里仅下载内容不额外生成 2D 图片预热。
-				Add(uri, "Unknown", nil)
+				-- 贴图通过临时 Decal 下载，预热仍由所属实例处理。
+				Add(uri, "Texture", "." .. property, nil)
 			end
 		end
 	end
 
 	if extractGuiAttributes and (node:IsA("GuiObject") or node:IsA("LayerCollector")) then
-		for _, value in node:GetAttributes() do
+		for name, value in node:GetAttributes() do
 			if IsAssetUri(value) then
-				Add(value :: string, "Image", nil)
+				Add(value :: string, "Image", " [Attribute: " .. name .. "]", nil)
 			end
 		end
 	end
@@ -522,7 +553,7 @@ local function DownloadBatch(self: Preloader, rank: number, generation: number):
 	local entries: { DownloadEntry } = {}
 	local temporary: { Instance } = {}
 	local targets: { Instance | string } = {}
-	local results: { [string]: boolean } = {}
+	local results: { [string]: FetchResult } = {}
 	for _, entry in self.downloads do
 		if entry.done or EffectiveRank(self, entry) ~= rank then
 			continue
@@ -542,12 +573,17 @@ local function DownloadBatch(self: Preloader, rank: number, generation: number):
 	end
 
 	local function OnAssetFetched(uri: string, status: Enum.AssetFetchStatus)
-		if not self.cancelled and self.generation == generation then
-			results[NormalizeUri(uri)] = status == Enum.AssetFetchStatus.Success
+		if self.cancelled or self.generation ~= generation then
+			return
+		end
+		local key = NormalizeUri(uri)
+		local previous = results[key]
+		if not previous or previous.status ~= Enum.AssetFetchStatus.Success then
+			results[key] = { uri = uri, status = status }
 		end
 	end
 
-	AssetPreloader.PreloadAsync(targets, OnAssetFetched)
+	local batchCompleted = AssetPreloader.PreloadAsync(targets, OnAssetFetched)
 	ReleaseTemp(self, temporary)
 	if self.cancelled or self.generation ~= generation then
 		return
@@ -555,15 +591,20 @@ local function DownloadBatch(self: Preloader, rank: number, generation: number):
 
 	for _, entry in entries do
 		entry.attempts += 1
-		local success = results[entry.uri] == true
-		if success then
+		local result = results[entry.uri]
+		entry.lastResult = result
+		if result and result.status == Enum.AssetFetchStatus.Success then
 			entry.success = true
 			entry.done = true
 			NotifyUriKinds(self, entry, generation)
 		elseif entry.attempts >= self.maxAttempts then
 			entry.success = false
 			entry.done = true
-			warn(LogPrefix, "下载失败", entry.uri)
+			if not result and batchCompleted then
+				local paths = GetSortedSourcePaths(entry)
+				local sources = if #paths > 0 then table.concat(paths, ", ") else "无实例来源"
+				warn(LogPrefix, "预加载未收到匹配回调", entry.uri, "| 来源", sources)
+			end
 			NotifyUriKinds(self, entry, generation)
 		end
 	end
@@ -685,7 +726,7 @@ function AssetPreloader.AddUri(self: Preloader, uri: string, kind: AssetKind?, o
 	local opts: RegisterOptions = options or {}
 	local priority = NormalizePriority(opts.priority)
 	local groups = BuildGroupsMap(opts.groups)
-	local entry = RegisterDownload(self, uri, kind or "Unknown", priority, groups, nil)
+	local entry = RegisterDownload(self, uri, kind or "Unknown", priority, groups, nil, opts.sourcePath)
 	if not entry then
 		return nil
 	end
@@ -788,6 +829,23 @@ end
 
 function AssetPreloader.GetProgress(self: Preloader): ProgressSnapshot
 	return ComputeSnapshot(self)
+end
+
+function AssetPreloader.GetDownloadDiagnostic(self: Preloader, uri: string): DownloadDiagnostic?
+	local trimmed = string.gsub(uri, "^%s*(.-)%s*$", "%1")
+	local entry = self.byUri[NormalizeUri(trimmed)]
+	if not entry then
+		return nil
+	end
+	local result = entry.lastResult
+	return {
+		uri = entry.uri,
+		callbackUri = if result then result.uri else nil,
+		status = if result then result.status else nil,
+		attempts = entry.attempts,
+		done = entry.done,
+		sourcePaths = GetSortedSourcePaths(entry),
+	}
 end
 
 function AssetPreloader.Cancel(self: Preloader): ()

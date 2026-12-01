@@ -14,6 +14,22 @@ local Manager = require('./StationProcessingManager')
 local Replication = require('./StationReplication')
 local InteractionRules = require('./WorldInteractionRules')
 
+R.implementMethod('Animator', 'LoadAnimation', function(_, animation)
+	return {
+		id = animation.AnimationId,
+		playCount = 0,
+		IsPlaying = false,
+		Play = function(self)
+			self.playCount += 1
+			self.IsPlaying = true
+		end,
+		Stop = function(self)
+			self.IsPlaying = false
+		end,
+		Destroy = function() end,
+	}
+end)
+
 local checks = 0
 local function check(cond, msg)
 	assert(cond, msg)
@@ -226,6 +242,16 @@ end
 do
 	B.now = 200
 	local manager = makeTestManager()
+	local r6Arms = {}
+	for _, name in { 'HellBrute_1', 'HellBrute_2' } do
+		local template = B.ModelsFolder.Characters[name]
+		template:FindFirstChildOfClass('Humanoid').RigType = R.Enum.HumanoidRigType.R6
+		template.UpperTorso.Name = 'Torso'
+		local arm = R.Instance.new('Part')
+		arm.Name = 'Right Arm'
+		arm.Parent = template
+		table.insert(r6Arms, arm)
+	end
 	local p1, _, _, root1 = B.CreatePlayer(102, Scene.UnlockPads[F.FastChute].TriggerZone.Position)
 	p1:SetAttribute('Coins', 20000)
 	manager:AddPlayer(p1)
@@ -234,6 +260,12 @@ do
 	manager:TryUnlockFacility(p1, F.Brute1)
 	root1.CFrame = CFrame.new(Scene.UnlockPads[F.Brute2].TriggerZone.Position); root1.Position = Scene.UnlockPads[F.Brute2].TriggerZone.Position
 	manager:TryUnlockFacility(p1, F.Brute2)
+	for _, arm in r6Arms do
+		local template = arm.Parent
+		template:FindFirstChildOfClass('Humanoid').RigType = R.Enum.HumanoidRigType.R15
+		template.Torso.Name = 'UpperTorso'
+		arm:Destroy()
+	end
 
 	check(manager.agents.brutes.Brute1 ~= nil and manager.agents.brutes.Brute2 ~= nil, 'Both Brute1 and Brute2 spawned')
 	check((manager.agents.brutes.Brute2.floorPos - Scene.Brute2Spawn.Position).Magnitude < 1.0, 'Brute2 spawns at Brute2SpawnAnchor')
@@ -242,6 +274,12 @@ do
 	local solo = makeStreetBody(manager, Vector3.new(-20, 23.0, -62), 0)
 	stepSeconds(manager, 0.2, 0.1)
 	local b1, b2 = manager.agents.brutes.Brute1, manager.agents.brutes.Brute2
+	for _, brute in { b1, b2 } do
+		local slash = brute.tracks.slash
+		check(slash and slash.id == 'rbxassetid://129967390', brute.id .. ' loads the R6 slash track')
+		check(slash.Looped == false and slash.Priority == R.Enum.AnimationPriority.Action2,
+			brute.id .. ' slash is a one-shot above the weapon hold')
+	end
 	local claimedCount = (if b1.targetId == solo.id then 1 else 0) + (if b2.targetId == solo.id then 1 else 0)
 	check(claimedCount == 1, 'only one Brute claims solo street NPC while the other stays idle/unclaimed')
 	local idleBrute = if b1.targetId == solo.id then b2 else b1
@@ -264,6 +302,46 @@ do
 
 	stepSeconds(manager, 16.0 * bruteWindowScale, 0.1)
 	check(manager:ChuteCount() == 2 and manager:PoolCount() == 0, 'both Brutes deposit their distinct targets into chuteQueue cleanly')
+
+	local gun = R.Instance.new('Tool')
+	gun.Name = GameData.GetBruteWeaponByLevel(2).model
+	local handle = R.Instance.new('Part')
+	handle.Name = 'Handle'
+	handle.Parent = gun
+	gun.Parent = B.ModelsFolder.Weapons
+	for _, brute in { b1, b2 } do
+		local swings = 0
+		for _, notice in B.broadcasts do
+			if notice.kind == 'Swing' and notice.actor == -brute.variant then
+				swings += 1
+			end
+		end
+		check(swings > 1 and brute.tracks.slash.playCount == swings, brute.id .. ' plays one slash per melee attack')
+		manager:OnRequest(p1, {
+			action = 'BruteUpgrade',
+			bruteVariant = brute.variant,
+			category = 'weapon',
+			expectedNextLevel = 2,
+		})
+		check(brute.weaponLevel == 2, brute.id .. ' equips the upgraded ranged weapon')
+		B.now += 0.2 -- 等待同一玩家的升级请求冷却
+	end
+
+	local b1Slashes, b2Slashes = b1.tracks.slash.playCount, b2.tracks.slash.playCount
+	table.clear(B.broadcasts)
+	makeStreetBody(manager, Vector3.new(-30, 23.0, -60), 0)
+	makeStreetBody(manager, Vector3.new(-10, 23.0, -62), 0)
+	stepSeconds(manager, 16.0 * bruteWindowScale, 0.1)
+	local fired = {}
+	for _, notice in B.broadcasts do
+		if notice.kind == 'RemoteBulletsFired' and notice.bruteWeapon then
+			fired[notice.actor] = true
+		end
+	end
+	check(fired[-1] and fired[-2], 'both upgraded Brutes fire their ranged weapons')
+	check(b1.tracks.slash.playCount == b1Slashes and b2.tracks.slash.playCount == b2Slashes,
+		'ranged attacks do not play the R6 slash')
+	gun:Destroy()
 	manager:Destroy()
 end
 

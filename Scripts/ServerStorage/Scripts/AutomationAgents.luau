@@ -300,7 +300,7 @@ local function LoadAgentTracks(model: Model): Tracks
 			idle = LoadTrack(actualAnimator, Config.R6IdleAnimation, true, Enum.AnimationPriority.Idle),
 			walk = LoadTrack(actualAnimator, Config.R6WalkAnimation, true, Enum.AnimationPriority.Movement),
 			carry = nil,
-			slash = nil,
+			slash = LoadTrack(actualAnimator, Config.R6ToolSlashAnimation, false, Enum.AnimationPriority.Action2),
 		}
 	end
 	return {

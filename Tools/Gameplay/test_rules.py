@@ -258,7 +258,7 @@ def write_model_templates(out_name, rs_expr):
 
 write_model_templates("ClientPreloadModelTemplates.luau", "require('./ClientPreloadBoundary').ReplicatedStorage")
 preloader_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/AssetPreloader.luau").read_text(encoding="utf-8")
-preloader_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloadBoundary')\nlocal ContentProvider,RunService=B.ContentProvider,B.RunService\nlocal Instance,Enum,UDim2=B.Instance,B.Enum,B.UDim2\n"
+preloader_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloadBoundary')\nlocal ContentProvider,RunService=B.ContentProvider,B.RunService\nlocal Instance,Enum,UDim2,warn=B.Instance,B.Enum,B.UDim2,B.warn\n"
 (OUT/"AssetPreloader.luau").write_text(preloader_prefix+preloader_src[preloader_src.index("local AssetPreloader = {}"):],encoding="utf-8")
 
 warmup_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/AssetWarmup.luau").read_text(encoding="utf-8")

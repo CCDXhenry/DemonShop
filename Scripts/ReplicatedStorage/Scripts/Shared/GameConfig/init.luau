@@ -555,5 +555,6 @@ GameConfig.MeleeCloseHitRadius = 2.8 -- 近战贴脸全向保底命中半径，s
 GameConfig.R6IdleAnimation = "rbxassetid://180435571" -- Roblox 标准 R6 待机动画
 GameConfig.R6WalkAnimation = "rbxassetid://180426354" -- Roblox 标准 R6 行走动画
 GameConfig.R6ToolHoldAnimation = "rbxassetid://182393478" -- Roblox 标准 R6 持枪抬臂动画
+GameConfig.R6ToolSlashAnimation = "rbxassetid://129967390" -- 地狱打手木棍挥击动画
 
 return GameConfig

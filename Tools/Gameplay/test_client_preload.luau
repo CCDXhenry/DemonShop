@@ -93,6 +93,67 @@ do
 	preloader:Destroy()
 end
 
+do
+	Boundary.Reset()
+	local preloader = AssetPreloader.new()
+	local sharedUri = "rbxassetid://106"
+	local configUri = "rbxassetid://107"
+	local retryUri = "rbxassetid://108"
+	local root = Boundary.Instance.new("Folder")
+	root.Name = "Assets"
+
+	local second = Boundary.Instance.new("Pants")
+	second.Name = "Second"
+	second.PantsTemplate = "http://www.roblox.com/asset?id=106"
+	second.Parent = root
+	local first = Boundary.Instance.new("ImageLabel")
+	first.Name = "First"
+	first.Image = sharedUri
+	first:SetAttribute("AltImage", sharedUri)
+	first.Parent = root
+
+	preloader:AddTree(root)
+	preloader:AddTree(root)
+	preloader:AddUri(sharedUri, "Image", { sourcePath = "Assets.Model [Attribute: PaintBaseTexture]" })
+	preloader:AddUri(configUri)
+	preloader:AddUri(retryUri)
+	Boundary.failures[sharedUri] = 2
+	Boundary.failures[configUri] = 2
+	Boundary.failures[retryUri] = 1
+	Boundary.callbackUris[sharedUri] = "http://www.roblox.com/asset?id=106"
+	Boundary.callbackUris[configUri] = false
+	local sharedTargetWasDecal = nil
+	Boundary.onFetch = function(targets)
+		first.Parent = nil
+		for _, target in targets do
+			if typeof(target) == "Instance" and target:IsA("Decal") and target.Texture == sharedUri then
+				sharedTargetWasDecal = target
+			end
+		end
+	end
+	preloader:Start()
+	Check(preloader:WaitForIdle(), "failure diagnostics do not block preloading")
+	Check(Boundary.preloadedUris[sharedUri] == 2, "shared URI uses one download and one retry")
+	Check(Boundary.preloadedUris[retryUri] == 2, "transient failure retries once")
+	Check(sharedTargetWasDecal ~= nil, "instance texture submitted via Decal")
+	Check(not pcall(function() sharedTargetWasDecal.Parent = root end), "temporary Decal destroyed")
+	Check(#Boundary.warnings == 1, "engine failures and recovered retries don't generate a project warning")
+	Check(Boundary.warnings[1] == "[AssetPreloader] 预加载未收到匹配回调 " .. configUri .. " | 来源 无实例来源",
+		"config-only missing callback identifies the absence of an instance source")
+	local diagnostic = preloader:GetDownloadDiagnostic(sharedUri)
+	Check(diagnostic.status == Boundary.Enum.AssetFetchStatus.Failure and diagnostic.attempts == 2,
+		"normalized alias retains actual engine failure and retry counts")
+	Check(table.concat(diagnostic.sourcePaths, ", ") ==
+		"Assets.First [Attribute: AltImage], Assets.First.Image, Assets.Model [Attribute: PaintBaseTexture], Assets.Second.PantsTemplate",
+		"diagnostics retain sorted, unique registration-time sources")
+	Boundary.callbackUris["rbxassetid://109"] = false
+	preloader:AddUri("rbxassetid://109", nil, { sourcePath = "Assets.Missing.Image" })
+	Check(preloader:WaitForIdle(), "late registrations settle")
+	Check(Boundary.warnings[2] == "[AssetPreloader] 预加载未收到匹配回调 rbxassetid://109 | 来源 Assets.Missing.Image",
+		"missing callback warning contains the registered instance path")
+	preloader:Destroy()
+end
+
 -- =========================================================================
 -- 2. AssetWarmup 独立单元测试
 -- =========================================================================
@@ -165,6 +226,11 @@ Boundary.onFetch = function()
 end
 Boundary.failures[Boundary.lateImage] = 1
 Boundary.failures[Boundary.alwaysFails] = 2
+local failedModelTexture = "rbxassetid://111"
+local pants = Boundary.Instance.new("Pants")
+pants.PantsTemplate = failedModelTexture
+pants.Parent = Boundary.template
+Boundary.failures[failedModelTexture] = 2
 Manager.PrepareGame()
 
 Check(Boundary.template.Parent == parent, "warmup keeps the source template parent")
@@ -206,7 +272,11 @@ for _, totem in Config.RuneTotems.entries do
 	Check(Boundary.preloadedUris[totem.maskTextureUri] == 1 and Boundary.renderedImages[totem.maskTextureUri], "totem mask preloaded and warmed: " .. totem.id)
 end
 Check(Boundary.preloadedUris[Boundary.guideImage] == nil, "layout guide image excluded")
-Check(Boundary.renderedModels[Boundary.template.Name], "character template rendered")
+local modelDiagnostic = Manager.GetDownloadDiagnostic(failedModelTexture)
+Check(modelDiagnostic.status == Boundary.Enum.AssetFetchStatus.Failure and modelDiagnostic.attempts == 2,
+	"manager preserves a character dependency failure after retry")
+Check(Boundary.renderedModels[Boundary.template.Name], "character template staged despite failed texture")
+Check(not Boundary.renderedDecals[failedModelTexture], "standalone texture does not cause a separate decal warmup")
 Check(not Boundary.renderedModels[Boundary.hidden.Name], "non-archivable template excluded")
 Check(Boundary.preloadedUris[Boundary.newModelMesh] == 1 and Boundary.renderedModels[Boundary.newTemplate.Name], "new model contents automatically collected")
 Check(FindBatch(Boundary.sampleButtonImage) < FindBatch(Boundary.shopImage), "first screen outranks an early shop promotion")
@@ -220,6 +290,7 @@ local stats = Manager.GetStats()
 Check(stats[3].failed == 1 and stats[3].downloaded > 0, "download totals report failure and success")
 Check(stats[1].warmups == stats[1].warmed and stats[1].warmups > 0, "opening warmup totals")
 Manager.Cancel()
+pants:Destroy()
 
 Boundary.Reset()
 Boundary.onFetch = function()
