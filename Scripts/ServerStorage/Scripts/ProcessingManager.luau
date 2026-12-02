@@ -107,14 +107,16 @@ export type Manager = typeof(setmetatable(
 		autoPaintedVisible: { string },
 		autoPaintedOverflowCount: number,
 		autoOutputTakeSerial: number,
+		autoIntakeQueue: { string },
+		autoIntakeSlides: { [string]: { kind: "Entry" | "Shift", slot: number, startedAt: number, origin: CFrame, duration: number } },
 		autoRuneItemId: string?,
 		autoRuneEnds: number,
-		autoRuneIntake: { startedAt: number, origin: CFrame }?,
+		autoRuneIntake: { startedAt: number, origin: CFrame, fromQueue: boolean? }?,
 		autoRuneSegments: { Types.VisualSegment }?,
 		autoRuneCursor: number,
 		autoRuneVisualQueue: { { id: string, segments: { Types.VisualSegment }, revision: number } },
 		autoOutputSlides: { [string]: { kind: "Ramp" | "Shift", startedAt: number, origin: CFrame, duration: number } },
-		autoOverflowSlides: { { model: Model, startedAt: number, origin: CFrame, target: CFrame, duration: number } },
+		autoOverflowSlides: { { id: string, model: Model, startedAt: number, origin: CFrame, target: CFrame, duration: number } },
 		autoSmelterItemId: string?,
 		autoTransfer: { startedAt: number, origin: CFrame, fromOutput: boolean }?,
 		autoSmelterEnds: number,
@@ -173,6 +175,8 @@ function Manager.new(data: PlayerData?): Manager
 		autoPaintedVisible = {},
 		autoPaintedOverflowCount = 0,
 		autoOutputTakeSerial = 0,
+		autoIntakeQueue = {},
+		autoIntakeSlides = {},
 		autoRuneItemId = nil,
 		autoRuneEnds = 0,
 		autoRuneIntake = nil,
@@ -227,7 +231,7 @@ function Manager.AutoShelfCount(self: Manager): number
 	return self.autoShelfCount
 end
 local function IsAutomationLocation(location: string): boolean
-	return location == "Chute" or location == "AutoOutput" or location == "AutoRune" or location == "AutoSmelter" or location == "BruteCarried"
+	return location == "Chute" or location == "AutoIntake" or location == "AutoOutput" or location == "AutoOverflow" or location == "AutoRune" or location == "AutoSmelter" or location == "BruteCarried"
 end
 local function ModelPivot(model: Model): CFrame
 	local ok, pivot = pcall(function(): CFrame
@@ -661,14 +665,18 @@ function Manager.PushAutoPaintedItem(self: Manager, item: Types.Item, now: numbe
 		table.insert(self.autoPaintedVisible, item.id)
 	else
 		local origin = if animateFromBed and item.model.Parent ~= nil then ModelPivot(item.model) else nil
-		Carry.Detach(item, false)
-		NPC.StopMotion(item)
 		self.autoOutputSlides[item.id] = nil
-		self.items[item.id] = nil
 		self.autoPaintedOverflowCount += 1
 		if animateFromBed and origin and item.model.Parent ~= nil then
+			item.location = "AutoOverflow"
+			item.stage = "Painted"
+			item.progress = 1
+			item.streetSlot = false
+			item.version += 1
+			MarkAutoPaintedAppearance(item)
 			Carry.Static(item, origin, false)
 			table.insert(self.autoOverflowSlides, {
+				id = item.id,
 				model = item.model,
 				startedAt = now or workspace:GetServerTimeNow(),
 				origin = origin,
@@ -676,6 +684,9 @@ function Manager.PushAutoPaintedItem(self: Manager, item: Types.Item, now: numbe
 				duration = Config.AutoRampToOutputSeconds,
 			})
 		else
+			Carry.Detach(item, false)
+			NPC.StopMotion(item)
+			self.items[item.id] = nil
 			item.model:Destroy()
 		end
 	end
@@ -922,6 +933,105 @@ local function BeginAutoTransfer(self: Manager, item: Types.Item?, now: number):
 	end
 	self.autoTransfer = { startedAt = now, origin = origin, fromOutput = fromOutput }
 end
+local function SyncAutoIntakeSlots(self: Manager, now: number): boolean
+	local changed = false
+	for index = #self.autoIntakeQueue, 1, -1 do
+		local id = self.autoIntakeQueue[index]
+		local item = self.items[id]
+		if not item or item.model.Parent == nil or item.location ~= "AutoIntake" then
+			table.remove(self.autoIntakeQueue, index)
+			self.autoIntakeSlides[id] = nil
+			changed = true
+		end
+	end
+	for index, id in self.autoIntakeQueue do
+		local item = self.items[id]
+		if not item then
+			continue
+		end
+		local slide = self.autoIntakeSlides[id]
+		if slide then
+			if slide.kind == "Entry" then
+				slide.slot = index
+				continue
+			elseif slide.kind == "Shift" and slide.slot == index then
+				continue
+			end
+		end
+		local target = Scene.AutoIntakeSlotPose(index)
+		local currentPivot = ModelPivot(item.model)
+		if (currentPivot.Position - target.Position).Magnitude > 0.05 then
+			self.autoIntakeSlides[id] = {
+				kind = "Shift",
+				slot = index,
+				startedAt = now,
+				origin = currentPivot,
+				duration = Config.AutoIntakeShiftSeconds,
+			}
+		else
+			self.autoIntakeSlides[id] = nil
+		end
+	end
+	return changed
+end
+local function FillAutoIntakeQueue(self: Manager, now: number): boolean
+	if not self:IsFacilityUnlocked(GameData.FacilityId.AutoRune) then
+		return false
+	end
+	local changed = SyncAutoIntakeSlots(self, now)
+	while #self.autoIntakeQueue < Config.AutoIntakeQueueLimit and self:ChuteCount() > 0 do
+		local nextItem = self:TakeReadyChuteItem(now)
+		if not nextItem then
+			break
+		end
+		local model = nextItem.model
+		local origin = ModelPivot(model)
+		nextItem.location = "AutoIntake"
+		nextItem.stage = "Unpainted"
+		nextItem.chuteEnteredAt = nil
+		nextItem.chuteSettledSince = nil
+		nextItem.version += 1
+		Carry.Static(nextItem, origin, false)
+		table.insert(self.autoIntakeQueue, nextItem.id)
+		self.autoIntakeSlides[nextItem.id] = {
+			kind = "Entry",
+			slot = #self.autoIntakeQueue,
+			startedAt = now,
+			origin = origin,
+			duration = Config.AutoIntakeEntrySeconds,
+		}
+		changed = true
+	end
+	return changed
+end
+local function AdvanceAutoIntakeSlides(self: Manager, now: number): ()
+	for index, id in self.autoIntakeQueue do
+		local slide = self.autoIntakeSlides[id]
+		if not slide then
+			continue
+		end
+		local item = self.items[id]
+		if not item or item.model.Parent == nil then
+			self.autoIntakeSlides[id] = nil
+			continue
+		end
+		local target = Scene.AutoIntakeSlotPose(index)
+		local duration = math.max(slide.duration, 1e-3)
+		local alpha = math.clamp((now - slide.startedAt) / duration, 0, 1)
+		local pose: CFrame
+		if alpha >= 1 then
+			pose = target
+			self.autoIntakeSlides[id] = nil
+		elseif slide.kind == "Entry" then
+			pose = Scene.AutoIntakeEntryPose(alpha, slide.origin, target)
+		else
+			local eased = alpha * alpha * (3 - 2 * alpha)
+			pose = slide.origin:Lerp(target, eased)
+		end
+		local model = item.model
+		model:PivotTo(pose)
+	end
+end
 local function AdvanceAutoRuneIntake(self: Manager, now: number): ()
 	local intake = self.autoRuneIntake
 	local id = self.autoRuneItemId
@@ -932,25 +1042,19 @@ local function AdvanceAutoRuneIntake(self: Manager, now: number): ()
 	end
 	local duration = math.max(Config.AutoRuneIntakeSeconds, 1e-3)
 	local alpha = math.clamp((now - intake.startedAt) / duration, 0, 1)
-	local entry = Scene.AutoRuneIntakeEntry()
 	local bed = Scene.AutoRunePose()
 	local pose: CFrame
 	if alpha >= 1 then
 		pose = bed
 		self.autoRuneIntake = nil
-	elseif alpha < 0.55 then
-		local t = alpha / 0.55
-		local eased = t * t * (3 - 2 * t)
-		pose = intake.origin:Lerp(entry, eased) + Vector3.yAxis * (math.sin(t * math.pi) * 0.9)
 	else
-		local t = (alpha - 0.55) / 0.45
-		local eased = t * t * (3 - 2 * t)
-		pose = entry:Lerp(bed, eased)
+		pose = Scene.AutoIntakePose(alpha, intake.origin, bed, intake.fromQueue)
 	end
 	local model = item.model
 	model:PivotTo(pose)
 end
-local function AdvanceAutoOutputSlides(self: Manager, now: number): ()
+local function AdvanceAutoOutputSlides(self: Manager, now: number): boolean
+	local changed = false
 	for index, id in self.autoPaintedVisible do
 		local slide = self.autoOutputSlides[id]
 		if not slide then
@@ -982,15 +1086,23 @@ local function AdvanceAutoOutputSlides(self: Manager, now: number): ()
 		local duration = math.max(slide.duration, 1e-3)
 		local alpha = math.clamp((now - slide.startedAt) / duration, 0, 1)
 		if alpha >= 1 or slide.model.Parent == nil then
+			local item = self.items[slide.id]
+			if item then
+				Carry.Detach(item, false)
+				NPC.StopMotion(item)
+				self.items[slide.id] = nil
+			end
 			if slide.model.Parent ~= nil then
 				slide.model:Destroy()
 			end
 			table.remove(self.autoOverflowSlides, index)
+			changed = true
 		else
 			local model = slide.model
 			model:PivotTo(Scene.AutoRampPose(alpha, slide.origin, slide.target))
 		end
 	end
+	return changed
 end
 local function AdvanceAutoTransfer(self: Manager, now: number): boolean
 	local transfer = self.autoTransfer
@@ -1033,9 +1145,11 @@ local function AdvanceAutoTransfer(self: Manager, now: number): boolean
 end
 function Manager.StepAutomation(self: Manager, now: number): boolean
 	local changed = false
+	AdvanceAutoIntakeSlides(self, now)
 	AdvanceAutoRuneIntake(self, now)
-	AdvanceAutoOutputSlides(self, now)
+	changed = AdvanceAutoOutputSlides(self, now) or changed
 	if self:IsFacilityUnlocked(GameData.FacilityId.AutoRune) then
+		changed = FillAutoIntakeQueue(self, now) or changed
 		if self.autoRuneItemId ~= nil and now >= self.autoRuneEnds then
 			AdvanceAutoRuneVisual(self, now)
 			local doneId = self.autoRuneItemId
@@ -1071,9 +1185,15 @@ function Manager.StepAutomation(self: Manager, now: number): boolean
 		elseif self.autoRuneItemId ~= nil then
 			AdvanceAutoRuneVisual(self, now)
 		end
-		if self.autoRuneItemId == nil and self:ChuteCount() > 0 then
-			local nextItem = self:TakeReadyChuteItem(now)
-			if nextItem then
+		if self.autoRuneItemId == nil then
+			local frontId = self.autoIntakeQueue[1]
+			local frontSlide = if frontId then self.autoIntakeSlides[frontId] else nil
+			local nextItem = if frontId and (not frontSlide or frontSlide.kind ~= "Entry") then self.items[frontId] else nil
+			if nextItem and nextItem.model.Parent ~= nil then
+				table.remove(self.autoIntakeQueue, 1)
+				self.autoIntakeSlides[nextItem.id] = nil
+				SyncAutoIntakeSlots(self, now)
+				FillAutoIntakeQueue(self, now)
 				local model = nextItem.model
 				local origin = ModelPivot(model)
 				local bedPose = Scene.AutoRunePose()
@@ -1089,11 +1209,11 @@ function Manager.StepAutomation(self: Manager, now: number): boolean
 				Carry.Static(nextItem, bedPose, false)
 				self.autoRuneSegments = AutoRunePattern.Build(model, nextItem.totemId)
 				model:PivotTo(origin)
-				self.autoRuneIntake = { startedAt = now, origin = origin }
+				self.autoRuneIntake = { startedAt = now, origin = origin, fromQueue = true }
 				self.autoRuneCursor = 0
 				AdvanceAutoRuneVisual(self, now)
 				changed = true
-			elseif #self.chuteVisible == 0 and self.chuteOverflowCount > 0 then
+			elseif #self.autoIntakeQueue == 0 and #self.chuteVisible == 0 and self.chuteOverflowCount > 0 then
 				self.chuteOverflowCount -= 1
 				self.autoRuneItemId = HttpService:GenerateGUID(false)
 				self.autoRuneIntake = nil
@@ -1515,7 +1635,7 @@ function Manager.ShelfKey(self: Manager): string
 end
 function Manager.LaunchToAltar(self: Manager, item: Types.Item, started: number?): ()
 	local now = started or workspace:GetServerTimeNow()
-	local fromTable = started ~= nil or item.location == "Table"
+	local fromTable = item.location == "Table"
 	item.stage = "Converting"
 	item.location = "Altar"
 	item.flyEnds = nil
@@ -2083,18 +2203,18 @@ function Manager.Table(self: Manager, player: Player): boolean
 	return self:BeginPaint(player, item)
 end
 function Manager.Altar(self: Manager, player: Player): boolean
-	local chosen: Types.Item? = nil
+	local started = workspace:GetServerTimeNow()
+	local count = 0
 	for _, item in self:Carried(player) do
 		if item.stage == "Painted" then
-			chosen = item
-			break
+			self:LaunchToAltar(item, started + count * Physics.AltarToss.BatchStaggerSeconds)
+			count += 1
 		end
 	end
-	if not chosen then
+	if count == 0 then
 		self:Tell(player, "AltarNeedsCompleted")
 		return false
 	end
-	self:LaunchToAltar(chosen)
 	return true
 end
 function Manager.OwnedPotion(self: Manager, player: Player, quality: number): Types.Item?
@@ -2311,9 +2431,27 @@ function Manager.AutoOutput(self: Manager, player: Player): boolean
 		self:Tell(player, "AutoOutputEmpty")
 		return false
 	end
-	if self:TakeBody(player, item) then
+	local record = self.players[player]
+	local carryLevel = if record then record.levels.carryTool else 1
+	local remaining = PersonalRules.GetCarryTier(carryLevel).capacity - self:CarryCount(player, record)
+	if remaining <= 0 then
+		self:Tell(player, "HandsFull")
+		return false
+	end
+	local taken = 0
+	local limit = math.min(remaining, self:AutoPaintedCount())
+	while item and taken < limit do
+		if not self:TakeBody(player, item) then
+			break
+		end
 		self.autoOutputSlides[item.id] = nil
 		table.remove(self.autoPaintedVisible, 1)
+		taken += 1
+		if taken < limit then
+			item = self:PeekAutoPaintedItem()
+		end
+	end
+	if taken > 0 then
 		self.autoOutputTakeSerial += 1
 		self:ReplenishAutoPaintedVisible(workspace:GetServerTimeNow())
 		return true
@@ -3571,12 +3709,15 @@ function Manager.Close(self: Manager): ()
 	self.closing = true
 	Scene.SetAutoTransferLight(false)
 	for _, slide in self.autoOverflowSlides do
+		self.items[slide.id] = nil
 		if slide.model.Parent ~= nil then
 			slide.model:Destroy()
 		end
 	end
 	table.clear(self.autoOverflowSlides)
 	table.clear(self.autoOutputSlides)
+	table.clear(self.autoIntakeSlides)
+	table.clear(self.autoIntakeQueue)
 	self.autoRuneIntake = nil
 	for player in self.players do self:RemovePlayer(player) end
 end

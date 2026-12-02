@@ -18,9 +18,7 @@ local Magenta = Color3.fromRGB(255, 68, 214)
 
 local RipplePoolSize = 8
 local RippleSeconds = 0.45
-local BeamCount = 2
 local LaserCount = 3
-local BeltFlowCount = 4
 local TrailCount = 5
 local FlightSeconds = 0.32
 local ImpactSeconds = 0.24
@@ -57,10 +55,8 @@ export type View = typeof(setmetatable(
 		chimneyPart: BasePart?,
 		restores: { VisualRestore },
 		restoreMap: { [BasePart]: VisualRestore },
-		tractorBeams: { BasePart },
 		lasers: { BasePart },
 		laserHits: { BasePart },
-		beltFlows: { BasePart },
 		scanCurtain: BasePart,
 		scanStarted: number,
 		prevPassLit: boolean,
@@ -212,31 +208,40 @@ function View.new(district: Instance, paintView: PaintView.View): View?
 	local rampPart = FindBasePart(runeMachine, "Colliders", "Ramp")
 
 	local emitters: { BasePart } = {}
-	for _, name in { "light52", "light51", "light53" } do
+	for _, name in { "LaserEmitter_1", "LaserEmitter_2", "LaserEmitter_3" } do
 		local found = if runeMachine then runeMachine:FindFirstChild(name, true) else nil
 		if found and found:IsA("BasePart") then
 			table.insert(emitters, found)
 		end
 	end
-
-	local function VisualPart(parent: Instance?, name: string): BasePart?
-		local found = if parent then parent:FindFirstChild(name, true) else nil
-		return if found and found:IsA("BasePart") then RecordVisual(restores, restoreMap, found) else nil
+	if #emitters == 0 and runeMachine then
+		for _, name in { "light52", "light51", "light53" } do
+			local found = runeMachine:FindFirstChild(name, true)
+			if found and found:IsA("BasePart") then
+				table.insert(emitters, found)
+			end
+		end
 	end
 
-	local tractorBeams: { BasePart } = {}
-	for i = 1, BeamCount do
-		table.insert(tractorBeams, MakePart(folder, "TractorBeam_" .. tostring(i), if i == 1 then Cyan else Violet))
+	local function VisualPart(parent: Instance?, ...: string): BasePart?
+		if not parent then
+			return nil
+		end
+		for i = 1, select("#", ...) do
+			local name = select(i, ...)
+			local found = parent:FindFirstChild(name, true)
+			if found and found:IsA("BasePart") then
+				return RecordVisual(restores, restoreMap, found)
+			end
+		end
+		return nil
 	end
+
 	local lasers: { BasePart } = {}
 	local laserHits: { BasePart } = {}
 	for i = 1, LaserCount do
 		table.insert(lasers, MakePart(folder, "RuneLaser_" .. tostring(i), if i % 2 == 1 then Cyan else Magenta))
 		table.insert(laserHits, MakePart(folder, "LaserSpark_" .. tostring(i), Magenta, Enum.PartType.Ball))
-	end
-	local beltFlows: { BasePart } = {}
-	for i = 1, BeltFlowCount do
-		table.insert(beltFlows, MakePart(folder, "BeltFlow_" .. tostring(i), if i % 2 == 0 then Cyan else Violet))
 	end
 
 	local scanCurtain = MakePart(folder, "TransferScanCurtain", Cyan)
@@ -276,19 +281,17 @@ function View.new(district: Instance, paintView: PaintView.View): View?
 		furnaceBelt = furnaceBelt,
 		rampPart = rampPart,
 		emitters = emitters,
-		gantryWest = VisualPart(runeMachine, "light48"),
-		gantryEast = VisualPart(runeMachine, "light47"),
-		gantryTop = VisualPart(runeMachine, "light33"),
+		gantryWest = VisualPart(runeMachine, "light28", "light48"),
+		gantryEast = VisualPart(runeMachine, "light49", "light47"),
+		gantryTop = VisualPart(runeMachine, "light36", "Runelaserbar1", "light33"),
 		reactorWindow = VisualPart(smelterMachine, "light58"),
 		reactorSideL = VisualPart(smelterMachine, "light55"),
 		reactorSideR = VisualPart(smelterMachine, "light57"),
 		chimneyPart = VisualPart(smelterMachine, "light56"),
 		restores = restores,
 		restoreMap = restoreMap,
-		tractorBeams = tractorBeams,
 		lasers = lasers,
 		laserHits = laserHits,
-		beltFlows = beltFlows,
 		scanCurtain = scanCurtain,
 		scanStarted = -math.huge,
 		prevPassLit = false,
@@ -363,10 +366,10 @@ function View.OnSnapshot(
 		if item.location == "Chute" and (not prior or prior.location ~= "Chute") then
 			local pos = BodyAnchorPos(item)
 			if pos then
-				SpawnRipple(self, Vector3.new(pos.X, 1.28, pos.Z), now)
+				SpawnRipple(self, Vector3.new(pos.X, 1.50, pos.Z), now)
 			end
 		end
-		if prior and prior.location == "AutoRune" and (item.location == "AutoOutput" or item.location == "AutoSmelter") then
+		if prior and prior.location == "AutoRune" and (item.location == "AutoOutput" or item.location == "AutoSmelter" or item.location == "AutoOverflow") then
 			self.eastFlashStarted = now
 			self.runeFlashes[id] = { id = id, started = now }
 			self.paintView:ActivateAll(id, true)
@@ -400,8 +403,8 @@ function View.OnSnapshot(
 		end
 	end
 	if #addedShelfIds > 0 or (prevShelfCount >= 0 and nextShelfCount > prevShelfCount) then
-		local center = if self.smelterCenter then self.smelterCenter.Position else Vector3.new(2.5, 4.5, -27.5)
-		local origin = center + Vector3.new(4.8, 1.0, -2.5)
+		local center = if self.smelterCenter then self.smelterCenter.Position else Vector3.new(-3.78, 4.45, -26.53)
+		local origin = center + Vector3.new(5.2, 1.0, -2.8)
 		table.insert(self.flights, {
 			ids = addedShelfIds,
 			origin = origin,
@@ -443,7 +446,7 @@ local function StepRuneFlashes(self: View, now: number): ()
 end
 
 local function StepFlights(self: View, slots: { [string]: CFrame }, now: number): ()
-	local fallbackTarget = Vector3.new(15.1, 4.2, -29.2)
+	local fallbackTarget = Vector3.new(9.50, 5.70, -29.50)
 	for index = #self.flights, 1, -1 do
 		local flight = self.flights[index]
 		local target = fallbackTarget
@@ -495,21 +498,14 @@ function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Typ
 
 	-- 查找处于 AutoRune 阶段的白膜并判断是在滑入床面还是已经上床画符
 	local runeItem: Types.ItemView? = nil
-	local hasMovingOnBeltOrRamp = false
 	for _, item in items do
 		if item.location == "AutoRune" then
 			runeItem = item
-		elseif item.location == "AutoSmelter" and item.stage ~= "Converting" then
-			hasMovingOnBeltOrRamp = true
-		elseif item.location == "AutoOutput" then
-			local pos = BodyAnchorPos(item)
-			if pos and self.rampPart and math.abs(pos.X - self.rampPart.Position.X) < 5.5 then
-				hasMovingOnBeltOrRamp = true
-			end
+			break
 		end
 	end
 
-	local bedPos = if self.workBed then self.workBed.Position else Vector3.new(-32.2, 0.94, -27.5)
+	local bedPos = if self.workBed then self.workBed.Position else Vector3.new(-25.70, 4.55, -26.84)
 	local runePos = if runeItem then BodyAnchorPos(runeItem) else nil
 	local isIntaking = runePos ~= nil and Vector3.new(runePos.X - bedPos.X, 0, runePos.Z - bedPos.Z).Magnitude > 1.25
 	local isEngraving = runePos ~= nil and not isIntaking and snapshot ~= nil and (snapshot.autoRuneEnds or 0) > serverNow
@@ -524,31 +520,14 @@ function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Typ
 		end
 	end
 
-	-- 1. 牵引光束（落料池 -> 绘画床）
-	if isIntaking and runePos then
-		local westPos = if self.gantryWest then self.gantryWest.Position else bedPos + Vector3.new(-6.7, 2.8, 0)
-		for i, beam in self.tractorBeams do
-			local zOff = if i == 1 then -1.9 else 1.9
-			DrawLine(beam, westPos + Vector3.new(0, 0.5, zOff), runePos + Vector3.new(0, 0.25, zOff * 0.25), 0.12, 0.25 + 0.12 * math.sin(now * 16 + i))
-		end
-		if self.gantryWest then
-			self.gantryWest.Color = Cyan
-		end
-	else
-		for _, beam in self.tractorBeams do
-			beam.Transparency = 1
-		end
-		RestorePartColor(self, self.gantryWest, Violet)
-	end
-
-	-- 2. 三头激光扫射 + 落点火花
+	-- 1. 三头激光扫射 + 落点火花（适配脚朝玩家平躺姿态：X 横向窄、Z 纵向长）
 	if isEngraving and runePos then
 		for i = 1, LaserCount do
 			local emitter = self.emitters[i]
 			local startPos = if emitter then emitter.Position else bedPos + Vector3.new((i - 2) * 3.8, 4.6, 1.1)
-			local sweepX = math.sin(now * (7.5 + i * 1.3) + i * 2.1) * 1.45
-			local sweepZ = math.cos(now * (6.2 + i * 1.1) + i * 1.7) * 0.85
-			local targetPos = runePos + Vector3.new(sweepX, 0.32, sweepZ)
+			local sweepX = math.sin(now * (6.2 + i * 1.1) + i * 1.7) * 0.85
+			local sweepZ = math.cos(now * (7.5 + i * 1.3) + i * 2.1) * 1.85
+			local targetPos = runePos + Vector3.new(sweepX, 0.45, sweepZ)
 			DrawLine(self.lasers[i], startPos, targetPos, 0.085, 0.15)
 			local spark = self.laserHits[i]
 			spark.Position = targetPos
@@ -575,7 +554,7 @@ function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Typ
 		end
 	end
 
-	-- 3. 检测台扫描光幕 + 斜坡/传送带流光
+	-- 2. 检测台扫描光幕
 	local passLit = self.passLight ~= nil and self.passLight.Enabled
 	if passLit and not self.prevPassLit then
 		self.scanStarted = now
@@ -593,22 +572,7 @@ function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Typ
 		self.scanCurtain.Transparency = 1
 	end
 
-	if hasMovingOnBeltOrRamp and self.rampPart and self.inletAnchor then
-		local startPos = self.rampPart.Position - Vector3.new(2.2, 0.8, 0)
-		local endPos = self.inletAnchor.Position
-		for i, flow in self.beltFlows do
-			local phase = (now * 1.15 + (i - 1) / BeltFlowCount) % 1
-			local headPos = startPos:Lerp(endPos, phase) + Vector3.yAxis * 0.45
-			local tailPos = startPos:Lerp(endPos, math.max(0, phase - 0.08)) + Vector3.yAxis * 0.45
-			DrawLine(flow, tailPos, headPos, 0.14, 0.2 + 0.6 * math.abs(phase - 0.5) * 2)
-		end
-	else
-		for _, flow in self.beltFlows do
-			flow.Transparency = 1
-		end
-	end
-
-	-- 4. 炼化炉反应窗呼吸蓄能 + 烟囱魔力火星
+	-- 3. 炼化炉反应窗呼吸蓄能 + 烟囱魔力火星
 	local smelterEnds = if snapshot then (snapshot.autoSmelterEnds or 0) else 0
 	local smelting = smelterEnds > serverNow
 	local pulse = math.clamp(1 - (now - self.furnacePulseStarted) / FlashSeconds, 0, 1)
@@ -616,7 +580,7 @@ function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Typ
 		local remaining = if smelting then math.max(0, smelterEnds - serverNow) else 0
 		local progress = if smelting then math.clamp(1 - remaining / math.max(Config.AutoSmelterSeconds, 0.1), 0, 1) else 0
 		local breathe = 0.5 + 0.5 * math.sin(now * (5 + progress * 10))
-		local centerPos = if self.smelterCenter then self.smelterCenter.Position else Vector3.new(2.5, 4.0, -27.5)
+		local centerPos = if self.smelterCenter then self.smelterCenter.Position else Vector3.new(-3.78, 4.45, -26.53)
 		self.furnaceLightRoot.Position = centerPos + Vector3.new(0, 1.0, 2.5)
 		self.furnaceLight.Enabled = true
 		self.furnaceLight.Brightness = 0.6 + progress * 1.4 + breathe * 0.45 + pulse * 1.2

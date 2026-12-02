@@ -14,18 +14,18 @@ local district = workspace:WaitForChild("NeonContractDistrict")
 local pool = district:WaitForChild("SoulHoldingPool")
 local StreetFloorProbeSpacing = 2.5
 local PointRowBand = 0.5 -- 同一排点位的高度差上限，studs
-local ChuteFallbackLanding = Vector3.new(-58.8, 1.15, -28.5)
+local ChuteFallbackLanding = Vector3.new(-58.29, 1.65, -27.19)
 local ChuteSpawnSpread = 1.8
 local ChuteEdgeClearance = 2.5
 local ChuteFallTolerance = 4
 local ShelfPivotOffset = -0.35 -- 相对符文托位下调瓶身枢轴，studs
 local ShelfSlotOffsets = {
-	Vector3.new(0, ShelfPivotOffset, 0.85),
-	Vector3.new(-1.20, ShelfPivotOffset, 0.85),
-	Vector3.new(1.20, ShelfPivotOffset, 0.85),
-	Vector3.new(0.45, ShelfPivotOffset, -0.35),
-	Vector3.new(-0.75, ShelfPivotOffset, -0.35),
-	Vector3.new(1.65, ShelfPivotOffset, -0.35),
+	Vector3.new(0, ShelfPivotOffset, 0.75),
+	Vector3.new(-1.05, ShelfPivotOffset, 0.75),
+	Vector3.new(1.05, ShelfPivotOffset, 0.75),
+	Vector3.new(0.35, ShelfPivotOffset, -0.45),
+	Vector3.new(-0.70, ShelfPivotOffset, -0.45),
+	Vector3.new(1.15, ShelfPivotOffset, -0.45),
 }
 local function Part(root: Instance, name: string): BasePart
 	local p = root:WaitForChild(name)
@@ -208,7 +208,14 @@ Scene.ChuteDropZone = OptionalPart(autoLine, "FastChuteLanding", "DropZone")
 Scene.ChuteLanding = OptionalPart(autoLine, "FastChuteLanding", "LandingAnchor")
 Scene.ChutePickup = OptionalPart(autoLine, "FastChuteLanding", "ChutePickupAnchor")
 Scene.AutoRuneMachine = OptionalModel(autoLine, "AutoRuneMachine")
+Scene.AutoIntakeBelt = OptionalPart(autoLine, "AutoRuneMachine", "Colliders", "IntakeBelt")
+Scene.AutoIntakeEntry = OptionalPart(autoLine, "AutoRuneMachine", "AutoIntakeEntryAnchor")
+Scene.AutoIntakeRampStart = OptionalPart(autoLine, "AutoRuneMachine", "AutoIntakeRampStartAnchor")
+Scene.AutoIntakeRampTop = OptionalPart(autoLine, "AutoRuneMachine", "AutoIntakeRampTopAnchor")
+Scene.AutoWorkBedCollider = OptionalPart(autoLine, "AutoRuneMachine", "Colliders", "WorkBed")
 Scene.AutoRuneWorkBed = OptionalPart(autoLine, "AutoRuneMachine", "WorkBedAnchor")
+Scene.AutoOutputBelt = OptionalPart(autoLine, "AutoRuneMachine", "Colliders", "Ramp")
+	or OptionalPart(autoLine, "AutoSmelterMachine", "Colliders", "FurnaceBelt")
 Scene.AutoRuneOutputPad = OptionalPart(autoLine, "AutoRuneMachine", "OutputPadAnchor")
 Scene.AutoRuneOutputPrompt = OptionalPart(autoLine, "AutoRuneMachine", "OutputPromptAnchor")
 Scene.AutoSmelterMachine = OptionalModel(autoLine, "AutoSmelterMachine")
@@ -572,56 +579,144 @@ function Scene.ChuteFloorTopY(): number
 	end
 	return if Scene.ChuteLanding then Scene.ChuteLanding.Position.Y else ChuteFallbackLanding.Y
 end
+local AUTO_BODY_ROT = CFrame.fromMatrix(Vector3.zero, -Vector3.xAxis, -Vector3.zAxis) -- 脚朝玩家(+Z)、头朝后墙(-Z)、胸朝上(+Y)
+local AUTO_BODY_HALF_THICKNESS = 0.56 -- WhiteR15 平躺背部至 Pivot 的贴合偏移
+local AUTO_OUTPUT_LAYER_STEP = 1.12
+local AUTO_INTAKE_SLOT_SPACING = 4.1
+
+local function SurfaceTopY(part: BasePart?, fallbackTopY: number): number
+	if part then
+		return part.Position.Y + part.Size.Y * 0.5
+	end
+	return fallbackTopY
+end
+
+local function AutoFlatPose(position: Vector3): CFrame
+	return CFrame.new(position) * AUTO_BODY_ROT
+end
+
+function Scene.AutoIntakeSlotPose(slot: number): CFrame
+	local belt = Scene.AutoIntakeBelt
+	local centerX = if belt then belt.Position.X elseif Scene.AutoIntakeEntry then Scene.AutoIntakeEntry.Position.X else -41.45
+	local centerZ = if belt then belt.Position.Z elseif Scene.AutoIntakeEntry then Scene.AutoIntakeEntry.Position.Z else -26.86
+	local y = SurfaceTopY(belt, 1.10) + AUTO_BODY_HALF_THICKNESS
+	local index = math.max(1, slot)
+	local offsetX = AUTO_INTAKE_SLOT_SPACING * 0.5 - (index - 1) * AUTO_INTAKE_SLOT_SPACING
+	return AutoFlatPose(Vector3.new(centerX + offsetX, y, centerZ))
+end
+
+function Scene.AutoIntakeEntryPose(t: number, origin: CFrame, target: CFrame): CFrame
+	local clamped = math.clamp(t, 0, 1)
+	local eased = clamped * clamped * (3 - 2 * clamped)
+	return origin:Lerp(target, eased) + Vector3.yAxis * (math.sin(clamped * math.pi) * 0.35)
+end
+
 function Scene.AutoOutputPose(slot: number): CFrame
 	local index = math.max(0, slot - 1)
-	local col = (index % 3) - 1
+	local col = 1 - (index % 3)
 	local layer = math.floor(index / 3) % 2
-	local base = if Scene.AutoRuneOutputPad then Scene.AutoRuneOutputPad.Position else Vector3.new(-14.8, 4.05, -27.5)
-	return CFrame.new(base + Vector3.new(col * 2.95, 0.76 + layer * 1.36, 0)) * CFrame.Angles(math.pi / 2, 0, 0)
+	local base = if Scene.AutoRuneOutputPad then Scene.AutoRuneOutputPad.Position else Vector3.new(-14.07, 4.45, -26.84)
+	local baseY = SurfaceTopY(Scene.AutoOutputBelt, 3.89) + AUTO_BODY_HALF_THICKNESS
+	return AutoFlatPose(Vector3.new(base.X + col * 2.95, baseY + layer * AUTO_OUTPUT_LAYER_STEP, base.Z))
 end
+
 function Scene.AutoRunePose(): CFrame
-	local base = if Scene.AutoRuneWorkBed then Scene.AutoRuneWorkBed.Position else Vector3.new(-19.0, 4.4, -27.0)
-	return PaintRotation.TablePose(base + Vector3.new(0, 0.25, 0))
+	local base = if Scene.AutoRuneWorkBed then Scene.AutoRuneWorkBed.Position else Vector3.new(-25.70, 4.55, -26.84)
+	local y = SurfaceTopY(Scene.AutoWorkBedCollider, 4.20) + AUTO_BODY_HALF_THICKNESS
+	return AutoFlatPose(Vector3.new(base.X, y, base.Z))
 end
+
 function Scene.AutoRuneIntakeEntry(): CFrame
-	local bed = Scene.AutoRunePose()
-	return bed + Vector3.new(-7.3, 0.60, 0)
+	return Scene.AutoIntakeSlotPose(1)
 end
-function Scene.AutoSmelterPose(): CFrame
-	local base = if Scene.AutoSmelterCenter then Scene.AutoSmelterCenter.Position else Vector3.new(-1.0, 4.5, -27.0)
-	return PaintRotation.TablePose(base)
-end
-function Scene.AutoTransferPoses(): (CFrame, CFrame, CFrame, CFrame)
-	local ramp = if Scene.AutoTransferRamp then Scene.AutoTransferRamp.Position else Vector3.new(-18, 2.5, -27)
-	local rampTop = if Scene.AutoTransferRampTop then Scene.AutoTransferRampTop.Position else Vector3.new(-14, 4.5, -27)
-	local pass = if Scene.AutoTransferPass then Scene.AutoTransferPass.Position else Vector3.new(-12, 4.5, -27)
-	local inlet = if Scene.AutoSmelterInlet then Scene.AutoSmelterInlet.Position else Vector3.new(-5, 4.5, -27)
-	return PaintRotation.TablePose(ramp), PaintRotation.TablePose(rampTop), PaintRotation.TablePose(pass), PaintRotation.TablePose(inlet)
-end
-function Scene.AutoRampPose(t: number, origin: CFrame, target: CFrame): CFrame
+
+function Scene.AutoIntakePose(t: number, origin: CFrame, target: CFrame, fromQueue: boolean?): CFrame
 	local clamped = math.clamp(t, 0, 1)
-	local ramp, rampTop = Scene.AutoTransferPoses()
-	local slopeDelta = rampTop.Position - ramp.Position
+	local entry = Scene.AutoIntakeSlotPose(1)
+	local rampStartPart = Scene.AutoIntakeRampStart
+	local rampTopPart = Scene.AutoIntakeRampTop
+	if not rampStartPart or not rampTopPart then
+		local eased = clamped * clamped * (3 - 2 * clamped)
+		return origin:Lerp(target, eased)
+	end
+	local beltTopY = SurfaceTopY(Scene.AutoIntakeBelt, 1.10)
+	local bedTopY = SurfaceTopY(Scene.AutoWorkBedCollider, 4.20)
+	local rampStartPos = Vector3.new(rampStartPart.Position.X, beltTopY, rampStartPart.Position.Z)
+	local rampTopPos = Vector3.new(rampTopPart.Position.X, bedTopY, rampTopPart.Position.Z)
+	local slopeDelta = rampTopPos - rampStartPos
 	local flatSpan = math.sqrt(slopeDelta.X * slopeDelta.X + slopeDelta.Z * slopeDelta.Z)
-	local pitch = if flatSpan > 0.01 then math.atan2(slopeDelta.Y, flatSpan) else 0
-	local climbRot = ramp.Rotation * CFrame.Angles(pitch, 0, 0)
-	local rampClimbed = CFrame.new(ramp.Position) * climbRot
-	local rampTopClimbed = CFrame.new(rampTop.Position) * climbRot
-	if clamped < 0.35 then
-		local alpha = clamped / 0.35
+	local slopeAngle = if flatSpan > 0.01 then math.atan2(slopeDelta.Y, flatSpan) else 0
+	local normal = Vector3.new(-math.sin(slopeAngle), math.cos(slopeAngle), 0)
+	local climbRot = CFrame.Angles(0, 0, slopeAngle) * AUTO_BODY_ROT
+	local rampStartClimbed = CFrame.new(rampStartPos + normal * AUTO_BODY_HALF_THICKNESS) * climbRot
+	local rampTopClimbed = CFrame.new(rampTopPos + normal * AUTO_BODY_HALF_THICKNESS) * climbRot
+	if fromQueue then
+		if clamped < 0.22 then
+			local alpha = clamped / 0.22
+			local eased = alpha * alpha * (3 - 2 * alpha)
+			return origin:Lerp(rampStartClimbed, eased)
+		elseif clamped < 0.72 then
+			local alpha = (clamped - 0.22) / 0.50
+			return rampStartClimbed:Lerp(rampTopClimbed, alpha)
+		else
+			local alpha = (clamped - 0.72) / 0.28
+			local eased = alpha * alpha * (3 - 2 * alpha)
+			return rampTopClimbed:Lerp(target, eased)
+		end
+	end
+	if clamped < 0.36 then
+		local alpha = clamped / 0.36
+		return Scene.AutoIntakeEntryPose(alpha, origin, entry)
+	elseif clamped < 0.56 then
+		local alpha = (clamped - 0.36) / 0.20
 		local eased = alpha * alpha * (3 - 2 * alpha)
-		return origin:Lerp(rampClimbed, eased)
-	elseif clamped < 0.72 then
-		local alpha = (clamped - 0.35) / 0.37
-		return rampClimbed:Lerp(rampTopClimbed, alpha)
+		return entry:Lerp(rampStartClimbed, eased)
+	elseif clamped < 0.80 then
+		local alpha = (clamped - 0.56) / 0.24
+		return rampStartClimbed:Lerp(rampTopClimbed, alpha)
 	else
-		local alpha = (clamped - 0.72) / 0.28
+		local alpha = (clamped - 0.80) / 0.20
 		local eased = alpha * alpha * (3 - 2 * alpha)
 		return rampTopClimbed:Lerp(target, eased)
 	end
 end
+
+function Scene.AutoSmelterPose(): CFrame
+	local base = if Scene.AutoSmelterCenter then Scene.AutoSmelterCenter.Position else Vector3.new(-3.78, 4.45, -26.53)
+	local y = SurfaceTopY(Scene.AutoOutputBelt, 3.89) + AUTO_BODY_HALF_THICKNESS
+	return AutoFlatPose(Vector3.new(base.X, y, base.Z))
+end
+
+function Scene.AutoTransferPoses(): (CFrame, CFrame, CFrame, CFrame)
+	local y = SurfaceTopY(Scene.AutoOutputBelt, 3.89) + AUTO_BODY_HALF_THICKNESS
+	local ramp = if Scene.AutoTransferRamp then Scene.AutoTransferRamp.Position else Vector3.new(-18.10, y, -26.84)
+	local rampTop = if Scene.AutoTransferRampTop then Scene.AutoTransferRampTop.Position else Vector3.new(-15.80, y, -26.84)
+	local pass = if Scene.AutoTransferPass then Scene.AutoTransferPass.Position else Vector3.new(-12.60, y, -26.84)
+	local inlet = if Scene.AutoSmelterInlet then Scene.AutoSmelterInlet.Position else Vector3.new(-9.90, y, -26.84)
+	return AutoFlatPose(ramp), AutoFlatPose(rampTop), AutoFlatPose(pass), AutoFlatPose(inlet)
+end
+
+function Scene.AutoRampPose(t: number, origin: CFrame, target: CFrame): CFrame
+	local clamped = math.clamp(t, 0, 1)
+	local ramp, rampTop = Scene.AutoTransferPoses()
+	if clamped < 0.35 then
+		local alpha = clamped / 0.35
+		local eased = alpha * alpha * (3 - 2 * alpha)
+		return origin:Lerp(ramp, eased)
+	elseif clamped < 0.72 then
+		local alpha = (clamped - 0.35) / 0.37
+		return ramp:Lerp(rampTop, alpha)
+	else
+		local alpha = (clamped - 0.72) / 0.28
+		local eased = alpha * alpha * (3 - 2 * alpha)
+		return rampTop:Lerp(target, eased)
+	end
+end
 local transferPassLight = if Scene.AutoTransferPass then Scene.AutoTransferPass:FindFirstChild("TransferPassLight") else nil
-local transferPassStrip = if Scene.AutoRuneMachine then Scene.AutoRuneMachine:FindFirstChild("TransferPassStrip", true) else nil
+local transferPassStrip = if Scene.AutoRuneMachine
+	then (Scene.AutoRuneMachine:FindFirstChild("TransferPassStrip", true) or (if Scene.AutoSmelterMachine then Scene.AutoSmelterMachine:FindFirstChild("light54", true) else nil))
+	elseif Scene.AutoSmelterMachine then Scene.AutoSmelterMachine:FindFirstChild("light54", true)
+	else nil
 function Scene.SetAutoTransferLight(enabled: boolean): ()
 	if transferPassLight and transferPassLight:IsA("Light") then
 		if enabled then
@@ -642,7 +737,7 @@ function Scene.SetAutoTransferLight(enabled: boolean): ()
 end
 function Scene.AutoShelfPose(slot: number): CFrame
 	if #autoPotionPoints == 0 then
-		return CFrame.new(10.0, 5.245, -31.0)
+		return CFrame.new(9.50, 8.905, -29.50)
 	end
 	local point = autoPotionPoints[math.clamp(slot, 1, #autoPotionPoints)]
 	return point.CFrame * CFrame.new(0, 0.345, 0)

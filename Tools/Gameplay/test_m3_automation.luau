@@ -514,19 +514,47 @@ do
 	check(manager:TryUnlockFacility(p1, F.AutoRune), 'unlock A03 does not pull unsettled chute body immediately')
 	check(manager:ChuteCount() == 9 and manager.autoRuneItemId == nil, 'chute body waits to settle before entering AutoRune')
 
-	-- 模拟落料池落稳停留时长 (AutoChuteDwellSeconds = 0.65s) 到期后拉入绘画机
+	-- 模拟落料池落稳停留时长 (AutoChuteDwellSeconds = 0.65s) 到期后先拉入轨道 1 进料排队（最多 2 具）
 	B.now = 200.65
 	manager:Update()
-	check(manager:ChuteCount() == 8 and manager.autoRuneItemId == nextInChute.id and manager.autoRuneEnds == 202.65, 'A03 pulls settled body after dwell and starts 2.0s period')
+	check(manager:ChuteCount() == 7 and #manager.autoIntakeQueue == 2 and manager.autoRuneItemId == nil, 'A03 pulls up to 2 settled bodies onto Track 1 intake queue')
+	for _, intakeId in manager.autoIntakeQueue do
+		local intakeItem = manager.items[intakeId]
+		check(intakeItem ~= nil and intakeItem.location == 'AutoIntake', 'queued body on Track 1 has AutoIntake location')
+	end
 
-	-- 进床滑入阶段 (0 ~ 0.50s) 处于池与床之间，尚未瞬移到 WorkBed
-	B.now = 200.9
+	-- 进料 Entry 动画 (0.35s) 完成后队头进入 AutoRune 2.0s 周期，原槽位 2 白膜向右补位
+	B.now = 201.05
+	manager:Update()
+	check(manager.autoRuneItemId == nextInChute.id and manager.autoRuneEnds == 203.05, 'A03 starts 2.0s period from Track 1 queue head after Entry finishes')
+	check(#manager.autoIntakeQueue == 1 and manager:ChuteCount() == 7, 'Track 1 advances remaining queued body while waiting for next chute item to settle')
+
+	-- 进床滑入阶段 (0 ~ 0.50s) 处于轨道与床之间，且朝向保持脚朝玩家(+Z)、胸朝上(+Y)
+	local runePose = Scene.AutoRunePose()
+	check(runePose.YVector.Z < -0.99 and runePose.ZVector.Y < -0.99, 'AutoRunePose lies flat with feet facing +Z (player) and chest facing +Y (up)')
+	B.now = 201.30
 	manager:Update()
 	local midIntakePos = nextInChute.model.WorldPivot.Position
-	check((midIntakePos - Scene.AutoRunePose().Position).Magnitude > 1.0, 'intake smoothly slides body toward WorkBed instead of teleporting')
+	check((midIntakePos - runePose.Position).Magnitude > 1.0, 'intake smoothly slides body toward WorkBed instead of teleporting')
 
-	-- 进床完成后进入画符阶段，在 1.9s 后（202.55s）仍未完工，绑定 totemId 且波纹进度 > 0.8（不刷屏发送逐点增量）
-	B.now = 202.55
+	-- 队列补位滑移 (0.30s) 完成后，原队尾落定在槽位 1；待落料池兜底等待到期(199.9+2.0=201.9)后再补入第 2 具且两者不重叠
+	B.now = 201.50
+	manager:Update()
+	local intake1 = manager.items[manager.autoIntakeQueue[1]]
+	check(intake1 ~= nil and (intake1.model.WorldPivot.Position - Scene.AutoIntakeSlotPose(1).Position).Magnitude < 0.05, 'Track 1 front body settles cleanly at slot 1')
+	B.now = 201.95
+	manager:Update()
+	check(#manager.autoIntakeQueue == 2 and manager:ChuteCount() == 6, 'Track 1 refills queue tail once next chute body reaches settle timeout')
+	B.now = 202.35
+	manager:Update()
+	intake1 = manager.items[manager.autoIntakeQueue[1]]
+	local intake2 = manager.items[manager.autoIntakeQueue[2]]
+	check(intake1 ~= nil and (intake1.model.WorldPivot.Position - Scene.AutoIntakeSlotPose(1).Position).Magnitude < 0.05, 'Track 1 front body remains at slot 1')
+	check(intake2 ~= nil and (intake2.model.WorldPivot.Position - Scene.AutoIntakeSlotPose(2).Position).Magnitude < 0.05, 'Track 1 back body settles cleanly at slot 2')
+	check(math.abs(intake1.model.WorldPivot.Position.X - intake2.model.WorldPivot.Position.X) >= 4.0, 'Track 1 queued bodies stay separated without overlapping')
+
+	-- 进床完成后进入画符阶段，在 1.9s 后（202.95s）仍未完工，绑定 totemId 且波纹进度 > 0.8（不刷屏发送逐点增量）
+	B.now = 202.95
 	manager:Update()
 	check(manager:AutoPaintedCount() == 0, 'A03 does not finish before 2.0s')
 	local working = manager.items[manager.autoRuneItemId]
@@ -535,9 +563,9 @@ do
 	local waveProg = AutoRunePattern.WaveProgress(B.now, manager.autoRuneEnds)
 	check(waveProg > 0.8 and waveProg < 1, 'WaveProgress advances smoothly during 2.0s engraving window')
 
-	B.now = 202.65
+	B.now = 203.05
 	manager:Update()
-	check(manager:AutoPaintedCount() == 1 and manager:ChuteCount() == 7, 'A03 completes 1 painted body at 2.0s and feeds next')
+	check(manager:AutoPaintedCount() == 1 and manager:ChuteCount() == 5 and #manager.autoIntakeQueue == 2, 'A03 completes 1 painted body at 2.0s and feeds next from Track 1')
 	local firstOut = manager.items[manager.autoPaintedVisible[1]]
 	check(firstOut ~= nil and firstOut.stage == 'Painted' and firstOut.model:GetAttribute('AutoPainted') == true, 'autoPainted body has Painted stage & AutoPainted attribute')
 	check(firstOut.visualState ~= nil and firstOut.visualState.count == 1, 'A03 finalizes with single completion visual record')
@@ -550,25 +578,45 @@ do
 	check(sawCompleteVisual, 'A03 broadcasts single completion VisualDelta at 2.0s')
 	check(firstOut.model.UpperTorso.Color ~= Config.AutoPaintedColor, 'auto rune keeps the membrane color')
 
-	-- 并行斜坡过渡验证：刚画完第 0 帧留在 WorkBed，0.4s 时沿斜坡上行，0.85s 到达摆放台槽位
-	check((firstOut.model.WorldPivot.Position - Scene.AutoRunePose().Position).Magnitude < 0.05, 'output body starts ramp climb from WorkBed instead of teleporting')
-	B.now = 203.10
+	-- 并行出料过渡验证：刚画完第 0 帧留在 WorkBed，0.45s 时位于途中，0.90s 到达摆放台槽位
+	check((firstOut.model.WorldPivot.Position - Scene.AutoRunePose().Position).Magnitude < 0.05, 'output body starts transition from WorkBed instead of teleporting')
+	B.now = 203.50
 	manager:Update()
 	local midRampPos = firstOut.model.WorldPivot.Position
-	check((midRampPos - Scene.AutoRunePose().Position).Magnitude > 1.0 and (midRampPos - Scene.AutoOutputPose(1).Position).Magnitude > 0.5, 'output body smoothly climbs ramp mid-transition')
-	B.now = 203.55
+	check((midRampPos - Scene.AutoRunePose().Position).Magnitude > 1.0 and (midRampPos - Scene.AutoOutputPose(1).Position).Magnitude > 0.5, 'output body smoothly moves toward Track 2 mid-transition')
+	B.now = 203.95
 	manager:Update()
 	check((firstOut.model.WorldPivot.Position - Scene.AutoOutputPose(1).Position).Magnitude < 0.05, 'output body settles cleanly at AutoOutputPose(1)')
 
 	-- 再推进 8 个 2.0s 节拍消化剩余 8 具（共 9 具全部画符完毕）-> autoPaintedQueue = 9 (6 实体 + 3 虚拟溢出)
+	local sawOverflowSlide = false
 	for step = 1, 8 do
-		B.now = 202.65 + step * 2.0
+		B.now = 203.05 + step * 2.0
 		manager:Update()
+		if step == 6 then
+			B.now += 0.3
+			manager:Update()
+			for _, item in manager.items do
+				if item.location == 'AutoOverflow' and item.stage == 'Painted' then
+					sawOverflowSlide = true
+					break
+				end
+			end
+		end
 	end
-	-- 等最后一具爬坡到达摆放台
-	B.now = 202.65 + 8 * 2.0 + 1.0
+	check(sawOverflowSlide, 'overflow body remains in manager.items as AutoOverflow during slide so runes stay visible')
+	-- 等最后一具滑行到达摆放台并清理完成
+	B.now = 203.05 + 8 * 2.0 + 1.0
 	manager:Update()
-	check(manager:ChuteCount() == 0 and manager.autoRuneItemId == nil and manager:AutoPaintedCount() == 9 and #manager.autoPaintedVisible == 6 and manager.autoPaintedOverflowCount == 3, 'A03 produces 9 bodies into infinite autoPaintedQueue capped at 6 visible')
+	local residualOverflow = false
+	for _, item in manager.items do
+		if item.location == 'AutoOverflow' then
+			residualOverflow = true
+			break
+		end
+	end
+	check(not residualOverflow, 'AutoOverflow item is cleaned up after slide completes')
+	check(manager:ChuteCount() == 0 and #manager.autoIntakeQueue == 0 and manager.autoRuneItemId == nil and manager:AutoPaintedCount() == 9 and #manager.autoPaintedVisible == 6 and manager.autoPaintedOverflowCount == 3, 'A03 produces 9 bodies into infinite autoPaintedQueue capped at 6 visible')
 	check(manager:PoolCount() == 0 and manager.tableId == nil and manager.altarId == nil and manager:ShelfCount() == 0, 'strict isolation after A03 batch')
 
 	-- 断点手取 1 具已画符白膜（剩 8 具），并验证队列平滑补位（非瞬移）
@@ -668,7 +716,10 @@ do
 	check(fresh.location == 'Chute', 'just-settled body still waits for dwell duration')
 	B.now += Config.AutoChuteDwellSeconds + 0.05
 	manager:Update()
-	check(fresh.location == 'AutoRune', 'settled body enters AutoRune after dwell')
+	check(fresh.location == 'AutoIntake', 'settled body enters Track 1 intake queue after dwell')
+	B.now += Config.AutoIntakeEntrySeconds + 0.05
+	manager:Update()
+	check(fresh.location == 'AutoRune', 'queued body enters AutoRune after Track 1 Entry completes')
 	local paintStart = B.now
 	B.now = paintStart + 1.5
 	manager:Update()

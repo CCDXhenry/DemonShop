@@ -169,8 +169,12 @@ local function Anchor(station: string, name: string): BasePart
 	return district:WaitForChild(station):WaitForChild(name) :: BasePart
 end
 local submitAnchor = district:WaitForChild("SummoningSubmitAnchor") :: BasePart
+local altarModel = district:WaitForChild("SoulConversionAltar")
+local altarSeaNode = altarModel:FindFirstChild("Sea", true)
+local altarSea: BasePart? = if altarSeaNode and altarSeaNode:IsA("BasePart") then altarSeaNode else nil
 local furnaceMouth = Anchor("SoulConversionAltar", "BodyRest"):WaitForChild("FurnaceMouth") :: Attachment
-local shelfSign = Anchor("SoulCrystalDisplay", "StationPlaque")
+local displayModel = district:WaitForChild("SoulCrystalDisplay")
+local shelfSign = (displayModel:FindFirstChild("StationPlaque") or displayModel:WaitForChild("StockPickupAnchor")) :: BasePart
 local interactionAnchors: {[string]: BasePart} = {
 	Pool = Anchor("SoulHoldingPool", "PickupPointAnchor"),
 	Table = tableInteract,
@@ -272,10 +276,10 @@ function Client.new(): Client
 			attackTarget = nil,
 			comboEnds = 0,
 			bodies = bodies,
-			altarFx = AltarFurnace.new(furnaceMouth, shelfSign),
+			altarFx = AltarFurnace.new(furnaceMouth, shelfSign, altarSea),
 			altarLoopSound = nil,
 			potionShelf = PotionShelf.new(positions.Shelf),
-			autoPotionShelf = PotionShelf.new(positions.AutoShelf or Vector3.new(10.0, 2.0, -27.2), "AutoPotionShelfPresentation"),
+			autoPotionShelf = PotionShelf.new(positions.AutoShelf or Vector3.new(9.50, 2.10, -25.20), "AutoPotionShelfPresentation"),
 			automationView = AutomationLineView.new(district, paint),
 			lastHeldId = nil,
 			lastHeldKind = nil,

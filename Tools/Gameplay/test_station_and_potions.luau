@@ -229,16 +229,23 @@ movePlayer(rootA, stationPositions.Table + Vector3.new(0, 0, 5.5))
 sendRequest(playerA, { action = 'TakeTable' })
 check(manager.tableId == nil and tableBody.holder == playerA and #B.broadcasts == 1, 'TakeTable within 6 studs succeeds and broadcasts Delta once')
 
--- Altar 在 9.5 studs (<= 10) 投入已完成白膜
+-- Altar 在 9.5 studs (<= 10) 一次投入整批已完成白膜
+local secondPainted = makeBodyItem('second-painted-body', 'Painted', 'Carried')
+secondPainted.holder = playerA
+local rawBody = makeBodyItem('raw-pool-body', 'Raw', 'Carried')
+rawBody.holder = playerA
 table.clear(B.broadcasts)
 table.clear(B.notices)
 movePlayer(rootA, stationPositions.Altar + Vector3.new(0, 0, 9.5))
 sendRequest(playerA, { action = 'Interact', target = 'Altar', version = manager.stationVersions.Altar })
-check(tableBody.location == 'Altar' and tableBody.stage == 'Converting' and #B.broadcasts == 1, 'Altar within 10 studs accepts painted body')
+check(tableBody.location == 'Altar' and tableBody.stage == 'Converting', 'Altar within 10 studs accepts painted body')
+check(secondPainted.location == 'Altar' and secondPainted.stage == 'Converting' and #B.broadcasts == 1,
+	'one Altar interaction submits every painted body in one update')
+check(rawBody.holder == playerA and rawBody.location == 'Carried', 'Altar leaves unfinished bodies carried')
+manager.items[secondPainted.id] = nil
+secondPainted.model:Destroy()
 
 -- Pool 在 11 studs (<= 12) 存入并取出未完成白膜
-local rawBody = makeBodyItem('raw-pool-body', 'Raw', 'Carried')
-rawBody.holder = playerA
 table.clear(B.broadcasts)
 movePlayer(rootA, stationPositions.Pool + Vector3.new(0, 0, 11))
 sendRequest(playerA, { action = 'Interact', target = 'Pool', version = manager.stationVersions.Pool })
@@ -1102,6 +1109,38 @@ do
 	check(#B.notices == 0, 'Throw using Client:Carried()[1] succeeds without ItemChanged rejection')
 	check(b3.location == 'Thrown' and b3.holder == nil, 'top carried body transitions to Thrown on server')
 	check(m2:Carried(tp)[1].id == b2.id, 'next highest carryOrder body becomes top of shoulder stack')
+end
+
+do
+	local player, _, _, root = B.CreatePlayer(503, Scene.AutoRuneOutputPrompt.Position)
+	manager:AddPlayer(player)
+	manager.players[player].levels.carryTool = 4 -- 14 具
+	local unfinished = makeBodyItem('auto-output-carried-raw', 'Unpainted', 'Carried')
+	unfinished.holder = player
+	for index = 1, 15 do
+		local body = makeBodyItem('auto-output-batch-' .. tostring(index), 'Painted', 'AutoOutput')
+		body.model.Parent = manager.runtime
+		manager:PushAutoPaintedItem(body)
+	end
+	manager:Changed()
+	movePlayer(root, Scene.AutoRuneOutputPrompt.Position)
+	table.clear(B.notices)
+	local outputVersion = manager.stationVersions.AutoOutput
+	sendRequest(player, { action = 'Interact', target = 'AutoOutput', version = outputVersion })
+	check(manager:CarryCount(player) == 14 and manager:AutoPaintedCount() == 2
+		and manager.stationVersions.AutoOutput == outputVersion + 1 and #B.notices == 0,
+		'one AutoOutput interaction fills remaining capacity across visible and overflow stock')
+	for _, body in manager:Carried(player) do
+		check(body == unfinished or (body.stage == 'Painted' and body.progress == 1), 'AutoOutput carries completed rune bodies')
+	end
+	sendRequest(player, { action = 'Interact', target = 'AutoOutput', version = manager.stationVersions.AutoOutput })
+	check(manager:AutoPaintedCount() == 2 and B.notices[1].notice.textId == 'HandsFull', 'full load leaves output stock intact')
+	movePlayer(root, Scene.Altar.Position)
+	sendRequest(player, { action = 'Interact', target = 'Altar', version = manager.stationVersions.Altar })
+	check(manager:CarryCount(player) == 1 and unfinished.holder == player, 'Altar takes all painted bodies from a mixed load')
+	movePlayer(root, Scene.AutoRuneOutputPrompt.Position)
+	sendRequest(player, { action = 'Interact', target = 'AutoOutput', version = manager.stationVersions.AutoOutput })
+	check(manager:CarryCount(player) == 3 and manager:AutoPaintedCount() == 0, 'AutoOutput takes all stock when it is below remaining capacity')
 end
 
 print(string.format('PASS: %d station distance, toolbar potion isolation, respawn rescue and audio loop assertions', checks))

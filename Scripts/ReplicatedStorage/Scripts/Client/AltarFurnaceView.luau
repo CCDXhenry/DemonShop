@@ -1,4 +1,4 @@
--- 手动祭坛炉口表现：复用符文、聚能粒子、出药光迹与落位闪光。
+-- 手动祭坛炉口表现：统一驱动岩浆沸腾、蒸汽、炉口灯光、出药光迹与落位闪光。
 --!strict
 local Config = require(script.Parent.Parent.Shared.GameConfig)
 local Types = require(script.Parent.Parent.Shared.GameTypes)
@@ -8,13 +8,28 @@ View.__index = View
 
 local Cyan = Color3.fromRGB(108, 241, 255)
 local Violet = Color3.fromRGB(187, 93, 255)
-local GlyphCount = 8
-local SparkCount = 6
 local TrailCount = 5
 local PulseSeconds = 0.36
 local FlightSeconds = 0.32
 local ImpactSeconds = 0.24
 local RecentBodyLimit = 256
+
+local DefaultBubbleCount = 20
+local MaximumBubbleCount = 100
+local DefaultGrowthSpeed = 1.5
+local DefaultRiseSpeed = 0.5
+local DefaultSeaSpeed = 1
+local SeaAmplitude = 0.5
+local MinimumDiameter = 0.8
+local MaximumDiameter = 1.65
+local MinimumDuration = 0.9
+local MaximumDuration = 1.65
+local SurfaceMargin = MaximumDiameter * 0.6
+local BubbleColor = Color3.fromRGB(255, 99, 78)
+local BubbleTransparency = 0.3
+local BurstStart = 0.78
+local PopTime = 0.9
+local SurfaceLift = 0.06
 
 type Flight = {
 	ids: { string },
@@ -27,14 +42,46 @@ type Flight = {
 
 type Impact = { part: BasePart, started: number }
 
+type BubbleInfo = {
+	part: Part,
+	age: number,
+	duration: number,
+	diameter: number,
+	x: number,
+	z: number,
+	riseDistance: number,
+}
+
+type SeaState = {
+	sea: BasePart,
+	mesh: SpecialMesh?,
+	texture: Texture?,
+	steam: ParticleEmitter?,
+	bubbleFolder: Folder,
+	bubbles: { BubbleInfo },
+	random: Random,
+	connections: { RBXScriptConnection },
+	baseSpeed: number,
+	waterTransparency: number,
+	baseBubbleCount: number,
+	baseGrowthSpeed: number,
+	baseRiseSpeed: number,
+	boilingEnabled: boolean,
+	baseSteamRate: number,
+	baseSteamSpeed: NumberRange,
+	initialOffsetU: number,
+	initialOffsetV: number,
+	initialTextureTransparency: number,
+	seaElapsed: number,
+}
+
 export type View = typeof(setmetatable({} :: {
 	folder: Folder,
 	mouth: Attachment,
 	shelfSign: BasePart,
-	glyphs: { { BasePart } },
-	sparks: { BasePart },
 	light: PointLight,
 	lightRoot: BasePart,
+	seaState: SeaState?,
 	freeTrails: { { BasePart } },
 	freeImpacts: { BasePart },
 	flights: { Flight },
@@ -43,6 +90,7 @@ export type View = typeof(setmetatable({} :: {
 	lastIntake: number,
 	pulseStarted: number,
 	outputStarted: number,
+	lastNow: number?,
 	recentBodies: { string },
 	completed: { [string]: boolean },
 	active: boolean,
@@ -74,22 +122,196 @@ local function DrawLine(part: BasePart, from: Vector3, to: Vector3, width: numbe
 	part.Transparency = transparency
 end
 
-function View.new(mouth: Attachment, shelfSign: BasePart): View
+local function ReadNumberAttribute(inst: Instance, name: string, defaultValue: number, minimum: number, maximum: number): number
+	local raw = inst:GetAttribute(name)
+	if typeof(raw) ~= "number" or raw ~= raw then
+		return defaultValue
+	end
+	return math.clamp(raw, minimum, maximum)
+end
+
+local function GetSeaSurface(state: SeaState): (Vector3, Vector3)
+	local size = state.sea.Size
+	local offset = Vector3.zero
+	if state.mesh then
+		size *= state.mesh.Scale
+		offset = state.mesh.Offset
+	end
+	return size, offset
+end
+
+local function ResetBubble(state: SeaState, info: BubbleInfo): ()
+	local size = GetSeaSurface(state)
+	local halfX = math.max(0, size.X / 2 - SurfaceMargin)
+	local halfZ = math.max(0, size.Z / 2 - SurfaceMargin)
+	info.age = 0
+	info.riseDistance = 0
+	info.duration = state.random:NextNumber(MinimumDuration, MaximumDuration)
+	info.diameter = state.random:NextNumber(MinimumDiameter, MaximumDiameter)
+	info.x = state.random:NextNumber(-halfX, halfX)
+	info.z = state.random:NextNumber(-halfZ, halfZ)
+end
+
+local function UpdateBubble(state: SeaState, info: BubbleInfo, deltaTime: number, growthRate: number, riseRate: number, visible: boolean): ()
+	info.age += deltaTime * growthRate
+	info.riseDistance += deltaTime * riseRate
+	if info.age >= info.duration then
+		ResetBubble(state, info)
+	end
+	if not visible then
+		info.part.Transparency = 1
+		return
+	end
+	local progress = info.age / info.duration
+	if progress >= PopTime then
+		info.part.Transparency = 1
+		return
+	end
+	local size, offset = GetSeaSurface(state)
+	local growth = math.min(progress / BurstStart, 1)
+	local diameter = info.diameter * (0.45 + 0.55 * math.sin(growth * math.pi / 2))
+	local rise = -diameter * 0.32 + math.min(info.riseDistance, diameter * 0.38)
+	info.part.Size = Vector3.new(diameter, diameter, diameter)
+	info.part.CFrame = state.sea.CFrame * CFrame.new(offset + Vector3.new(info.x, size.Y / 2 + rise + SurfaceLift, info.z))
+	local fadeIn = math.clamp(progress / 0.12, 0, 1)
+	info.part.Transparency = 1 - (1 - BubbleTransparency) * fadeIn
+end
+
+local function RebuildBubbles(state: SeaState): ()
+	state.bubbleFolder:ClearAllChildren()
+	table.clear(state.bubbles)
+	local count = state.baseBubbleCount
+	if count <= 0 then return end
+	local safeGrowth = math.max(state.baseGrowthSpeed, 0.001)
+	for index = 1, count do
+		local part = Instance.new("Part")
+		part.Name = string.format("Bubble%02d", index)
+		part.Shape = Enum.PartType.Ball
+		part.Material = Enum.Material.Ice
+		part.Color = BubbleColor
+		part.Reflectance = 0.02
+		part.Transparency = 1
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.CastShadow = false
+		part.Parent = state.bubbleFolder
+		local info: BubbleInfo = {
+			part = part,
+			age = 0,
+			duration = 1,
+			diameter = 1,
+			x = 0,
+			z = 0,
+			riseDistance = 0,
+		}
+		ResetBubble(state, info)
+		info.age = info.duration * (index - 1) / count
+		info.riseDistance = info.age / safeGrowth * state.baseRiseSpeed
+		UpdateBubble(state, info, 0, state.baseGrowthSpeed, state.baseRiseSpeed, state.boilingEnabled)
+		table.insert(state.bubbles, info)
+	end
+end
+
+local function CreateSeaState(folder: Folder, sea: BasePart): SeaState
+	local mesh = sea:FindFirstChildWhichIsA("SpecialMesh")
+	local textureNode = sea:FindFirstChild("Texture")
+	local texture = if textureNode and textureNode:IsA("Texture") then textureNode else nil
+	local steamNode = sea:FindFirstChild("Steam")
+	local steam = if steamNode and steamNode:IsA("ParticleEmitter") then steamNode else nil
+	local settings = sea:FindFirstChild("Settings")
+	local speedNode = if settings then settings:FindFirstChild("Speed") else nil
+	local speedValue = if speedNode and speedNode:IsA("NumberValue") then speedNode else nil
+	local waterNode = if settings then settings:FindFirstChild("WaterTransparency") else nil
+	local waterValue = if waterNode and waterNode:IsA("NumberValue") then waterNode else nil
+
+	local bubbleFolder = Instance.new("Folder")
+	bubbleFolder.Name = "BoilingSphereModels"
+	bubbleFolder.Parent = folder
+
+	local state: SeaState = {
+		sea = sea,
+		mesh = mesh,
+		texture = texture,
+		steam = steam,
+		bubbleFolder = bubbleFolder,
+		bubbles = {},
+		random = Random.new(),
+		connections = {},
+		baseSpeed = if speedValue then math.max(speedValue.Value, 0) else DefaultSeaSpeed,
+		waterTransparency = if waterValue then math.clamp(waterValue.Value, 0, 1) else 0,
+		baseBubbleCount = math.floor(ReadNumberAttribute(sea, "BoilingBubbleCount", DefaultBubbleCount, 0, MaximumBubbleCount)),
+		baseGrowthSpeed = ReadNumberAttribute(sea, "BoilingGrowthSpeed", DefaultGrowthSpeed, 0.1, 10),
+		baseRiseSpeed = ReadNumberAttribute(sea, "BoilingRiseSpeed", DefaultRiseSpeed, 0, 10),
+		boilingEnabled = sea:GetAttribute("BoilingEnabled") ~= false,
+		baseSteamRate = if steam then steam.Rate else 0,
+		baseSteamSpeed = if steam then steam.Speed else NumberRange.new(0),
+		initialOffsetU = if texture then texture.OffsetStudsU else 0,
+		initialOffsetV = if texture then texture.OffsetStudsV else 0,
+		initialTextureTransparency = if texture then texture.Transparency else 0,
+		seaElapsed = 0,
+	}
+
+	if texture then
+		texture.Transparency = state.waterTransparency
+	end
+
+	local function SyncAttributes(): ()
+		local nextCount = math.floor(ReadNumberAttribute(sea, "BoilingBubbleCount", DefaultBubbleCount, 0, MaximumBubbleCount))
+		state.baseGrowthSpeed = ReadNumberAttribute(sea, "BoilingGrowthSpeed", DefaultGrowthSpeed, 0.1, 10)
+		state.baseRiseSpeed = ReadNumberAttribute(sea, "BoilingRiseSpeed", DefaultRiseSpeed, 0, 10)
+		local nextEnabled = sea:GetAttribute("BoilingEnabled") ~= false
+		local countChanged = nextCount ~= state.baseBubbleCount
+		local enableChanged = nextEnabled ~= state.boilingEnabled
+		state.baseBubbleCount = nextCount
+		state.boilingEnabled = nextEnabled
+		if countChanged or (enableChanged and state.boilingEnabled) then
+			RebuildBubbles(state)
+		end
+		if state.steam then
+			state.steam.Enabled = state.boilingEnabled
+			if not state.boilingEnabled and enableChanged then
+				state.steam:Clear()
+			end
+		end
+		if not state.boilingEnabled then
+			for _, info in state.bubbles do
+				info.part.Transparency = 1
+			end
+		end
+	end
+
+	table.insert(state.connections, sea.AttributeChanged:Connect(SyncAttributes))
+	if speedValue then
+		table.insert(state.connections, speedValue.Changed:Connect(function(value: number)
+			state.baseSpeed = math.max(value, 0)
+		end))
+	end
+	if waterValue then
+		table.insert(state.connections, waterValue.Changed:Connect(function(value: number)
+			state.waterTransparency = math.clamp(value, 0, 1)
+			if state.texture then
+				state.texture.Transparency = state.waterTransparency
+			end
+		end))
+	end
+
+	RebuildBubbles(state)
+	if state.steam then
+		state.steam.Enabled = state.boilingEnabled
+		if not state.boilingEnabled then
+			state.steam:Clear()
+		end
+	end
+
+	return state
+end
+
+function View.new(mouth: Attachment, shelfSign: BasePart, sea: BasePart?): View
 	local folder = Instance.new("Folder")
 	folder.Name = "SoulAltarPresentation"
 	folder.Parent = workspace
-	local glyphs: { { BasePart } } = {}
-	for index = 1, GlyphCount do
-		local edges = {}
-		for _ = 1, 4 do
-			table.insert(edges, MakePart(folder, "FurnaceRune", if index % 2 == 0 then Cyan else Violet))
-		end
-		table.insert(glyphs, edges)
-	end
-	local sparks = {}
-	for index = 1, SparkCount do
-		table.insert(sparks, MakePart(folder, "FurnaceSpark", if index % 2 == 0 then Cyan else Violet, true))
-	end
 	local lightRoot = MakePart(folder, "FurnaceLight", Cyan)
 	local light = Instance.new("PointLight")
 	light.Color = Violet
@@ -97,11 +319,12 @@ function View.new(mouth: Attachment, shelfSign: BasePart): View
 	light.Brightness = 0
 	light.Enabled = false
 	light.Parent = lightRoot
+	local seaState = if sea then CreateSeaState(folder, sea) else nil
 	return setmetatable({
-		folder = folder, mouth = mouth, shelfSign = shelfSign, glyphs = glyphs, sparks = sparks,
-		light = light, lightRoot = lightRoot, freeTrails = {}, freeImpacts = {},
+		folder = folder, mouth = mouth, shelfSign = shelfSign,
+		light = light, lightRoot = lightRoot, seaState = seaState, freeTrails = {}, freeImpacts = {},
 		flights = {}, impacts = {}, intakes = {}, lastIntake = -math.huge, pulseStarted = -math.huge, outputStarted = -math.huge,
-		recentBodies = {}, completed = {}, active = false,
+		lastNow = nil, recentBodies = {}, completed = {}, active = false,
 	}, View)
 end
 
@@ -134,54 +357,69 @@ local function ConsumeIntakes(self: View, items: { [string]: Types.ItemView }, n
 	return pulse
 end
 
-local function DrawFurnace(self: View, earliest: number?, now: number): ()
+local function ComputeFurnaceState(self: View, earliest: number?, now: number): (number, number, number, number)
 	local pulseAge = now - self.pulseStarted
 	local pulse = math.clamp(1 - pulseAge / PulseSeconds, 0, 1)
 	local flare = math.clamp(1 - (now - self.outputStarted) / PulseSeconds, 0, 1)
-	if not earliest and pulse == 0 and flare == 0 then
-		if not self.active then return end
-		self.active = false
-		self.light.Enabled = false
-		for _, edges in self.glyphs do
-			for _, edge in edges do edge.Transparency = 1 end
-		end
-		for _, spark in self.sparks do spark.Transparency = 1 end
-		return
-	end
-	self.active = true
-	local mouth = self.mouth.WorldCFrame
 	local remaining = if earliest then math.max(earliest - now, 0) else Config.ConversionSeconds
 	local elapsed = math.clamp(Config.ConversionSeconds - remaining, 0, Config.ConversionSeconds)
 	local charge = math.max(Config.ConversionSeconds - Config.AltarClimaxSeconds, 0.001)
 	local climax = math.clamp((elapsed - charge) / Config.AltarClimaxSeconds, 0, 1)
 	local gathering = climax ^ 1.5
-	local radius = (2.1 - gathering * 1.62) + pulse * 0.5
-	local orbit = elapsed * 0.6 + climax * climax * 3.5
+	local activeRatio = if earliest then 0.45 + 0.35 * (elapsed / math.max(Config.ConversionSeconds, 0.001)) + 0.55 * gathering else 0
+	local intensity = math.clamp(activeRatio + pulse * 0.45 + flare * 0.55, 0, 1.8)
+	return pulse, flare, gathering, intensity
+end
+
+local function DrawFurnace(self: View, earliest: number?, pulse: number, flare: number, gathering: number): ()
+	if not earliest and pulse == 0 and flare == 0 then
+		if not self.active then return end
+		self.active = false
+		self.light.Enabled = false
+		return
+	end
+	self.active = true
+	local mouth = self.mouth.WorldCFrame
 	local visibility = if earliest then 0.88 - gathering * 0.2 else pulse
 	self.lightRoot.CFrame = mouth * CFrame.new(0, 0.55, 0)
 	self.light.Enabled = true
 	self.light.Brightness = 0.55 * visibility + gathering * 0.95 + pulse * 1.35 + flare * 1.6
-	for index, edges in self.glyphs do
-		local angle = orbit + (index - 1) * (2 * math.pi / GlyphCount)
-		local height = 0.45 + 0.14 * math.sin(angle * 2) + gathering * 0.35
-		local glyph = mouth * CFrame.Angles(0, angle, 0) * CFrame.new(radius, height, 0)
-			* CFrame.Angles(math.rad(27), 0, 0)
-		local size = 0.22 - gathering * 0.07 + pulse * 0.06
-		local points = {
-			glyph * Vector3.new(-size, 0, 0), glyph * Vector3.new(0, 0, size * 0.8),
-			glyph * Vector3.new(size, 0, 0), glyph * Vector3.new(0, 0, -size * 0.8),
-		}
-		for side, edge in edges do
-			DrawLine(edge, points[side], points[side % #points + 1], 0.055, 1 - visibility)
+end
+
+local function StepSea(self: View, dt: number, intensity: number): ()
+	local state = self.seaState
+	if not state or not state.sea:IsDescendantOf(workspace) then return end
+
+	state.seaElapsed += dt * state.baseSpeed * (0.55 + intensity * 1.05)
+	if state.texture then
+		local amp = SeaAmplitude * (0.75 + math.min(intensity, 1.5) * 0.35)
+		state.texture.OffsetStudsU = math.sin(state.seaElapsed) * amp
+		state.texture.OffsetStudsV = math.cos(state.seaElapsed * 0.7) * amp
+	end
+
+	if state.steam then
+		state.steam.Enabled = state.boilingEnabled
+		if state.boilingEnabled then
+			local rateScale = 0.45 + intensity * 1.15
+			local speedScale = 0.7 + intensity * 0.65
+			state.steam.Rate = state.baseSteamRate * rateScale
+			state.steam.Speed = NumberRange.new(state.baseSteamSpeed.Min * speedScale, state.baseSteamSpeed.Max * speedScale)
 		end
 	end
-	for index, spark in self.sparks do
-		local phase = (elapsed * 0.8 + climax * climax * 2 + index / SparkCount) % 1
-		local angle = -orbit + index * (2 * math.pi / SparkCount) + phase
-		local distance = (2.5 - gathering * 0.75) * (1 - phase)
-		spark.Position = mouth * Vector3.new(math.cos(angle) * distance, 1.65 - phase * 1.3, math.sin(angle) * distance)
-		spark.Size = Vector3.one * (0.07 + (1 - phase) * 0.07)
-		spark.Transparency = 1 - visibility * math.sin(phase * math.pi)
+
+	if not state.boilingEnabled then
+		for _, info in state.bubbles do
+			info.part.Transparency = 1
+		end
+		return
+	end
+
+	local total = #state.bubbles
+	local activeCount = math.clamp(math.floor(state.baseBubbleCount * (0.45 + math.min(intensity, 1) * 0.55) + 0.5), 0, total)
+	local growthRate = state.baseGrowthSpeed * (0.55 + intensity * 0.95)
+	local riseRate = state.baseRiseSpeed * (0.55 + intensity * 0.95)
+	for index, info in state.bubbles do
+		UpdateBubble(state, info, dt, growthRate, riseRate, index <= activeCount)
 	end
 end
 
@@ -282,13 +520,33 @@ local function StepOutput(self: View, slots: { [string]: CFrame }, now: number):
 end
 
 function View.Step(self: View, items: { [string]: Types.ItemView }, earliest: number?, slots: { [string]: CFrame }, now: number): boolean
+	local dt = if self.lastNow then math.clamp(now - self.lastNow, 0, 0.1) else 1 / 60
+	self.lastNow = now
 	local pulse = ConsumeIntakes(self, items, now)
-	DrawFurnace(self, earliest, now)
+	local pulseWeight, flare, gathering, intensity = ComputeFurnaceState(self, earliest, now)
+	DrawFurnace(self, earliest, pulseWeight, flare, gathering)
+	StepSea(self, dt, intensity)
 	StepOutput(self, slots, now)
 	return pulse
 end
 
 function View.Destroy(self: View): ()
+	local state = self.seaState
+	if state then
+		for _, connection in state.connections do
+			connection:Disconnect()
+		end
+		table.clear(state.connections)
+		if state.steam then
+			state.steam.Rate = state.baseSteamRate
+			state.steam.Speed = state.baseSteamSpeed
+		end
+		if state.texture then
+			state.texture.OffsetStudsU = state.initialOffsetU
+			state.texture.OffsetStudsV = state.initialOffsetV
+			state.texture.Transparency = state.initialTextureTransparency
+		end
+	end
 	self.folder:Destroy()
 end
 
