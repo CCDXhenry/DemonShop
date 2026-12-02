@@ -60,7 +60,24 @@ local Input={TouchEnabled=false}
 local Players=B.Players
 local R=require('@lune/roblox')
 local Vector3,Vector2,CFrame,Instance=R.Vector3,R.Vector2,R.CFrame,R.Instance
-local GameConfig={StunHits=3,HitPredictionLifetime=2}
+local GameConfig={
+	StunHits=3,
+	HitPredictionLifetime=2,
+	NpcFaceTransitionSeconds=0.3,
+	NpcFaceTremorSeconds=0.24,
+	NpcFaceTremorOffset=0.022,
+	NpcFaceTremorRoll=0.08,
+	NpcFacePaintingThresholds={Panic=1/3, Numb=2/3},
+	NpcFaceTextures={
+		Normal="rbxassetid://78350979935544",
+		Panic="rbxassetid://139784704663645",
+		Hit="rbxassetid://109580485818132",
+		Stunned="rbxassetid://77684885960227",
+		Painting="rbxassetid://131720148652101",
+		PaintingPanic="rbxassetid://83467318617114",
+		PaintingNumb="rbxassetid://106926481235759",
+	},
+}
 """, [
     ("workspace:GetServerTimeNow()", '(B.now or 0)'),
     ("model:PivotTo(arrival.from", "B.PivotTo(model, arrival.from"),

@@ -194,7 +194,7 @@ local function RegisterBusinessAssets(run: Session): ()
 	local faces = Config.NpcFaceTextures :: { [string]: string }?
 	if faces then
 		for key, uri in faces do
-			local isPainting = key == "Painting"
+			local isPainting = key == "Painting" or key == "PaintingPanic" or key == "PaintingNumb"
 			preloader:AddUri(uri, "Decal", {
 				priority = if isPainting then 2 else 1,
 				groups = if isPainting then { "Processing" } else nil,

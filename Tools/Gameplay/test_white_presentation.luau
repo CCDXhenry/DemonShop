@@ -38,9 +38,10 @@ local function rig(animation)
 	model.Parent=B.world
 	return model
 end
-local tableView={model=nil}
+local tableView={model=nil,faceShellOffset=R.CFrame.identity}
 function tableView:Attach(_,model) self.model=model end
-function tableView:Clear() self.model=nil end
+function tableView:Clear() self.model=nil; self.faceShellOffset=R.CFrame.identity end
+function tableView:SetFaceShellOffset(offset) self.faceShellOffset=offset end
 local hit={Remove=function() end,Sample=function() return R.CFrame.Angles(.1,0,0) end}
 local routed={}
 local detachCount=0
@@ -617,6 +618,129 @@ do
 	carriedSrc:Destroy()
 	agentsFolder:Destroy()
 	B.Players.LocalPlayer = nil
+end
+
+-- 绘画阶段三段表情、Painted 保持生无可恋、双 Decal 交叉淡入淡出与 FaceShell 自身微颤回归
+do
+	local faceMgr = Manager.new(tableView, { Remove = function() end }, function() end)
+	local function ensureFaceRig()
+		local m2 = rig(false)
+		local head = m2:FindFirstChild("Head")
+		local shell = m2:FindFirstChild("FaceShell")
+		if not shell then
+			shell = R.Instance.new("Part")
+			shell.Name = "FaceShell"
+			shell.Anchored = true
+			shell.LocalTransparencyModifier = 0
+			shell.CFrame = head.CFrame * R.CFrame.new(0, 0, -0.5)
+			shell.Parent = m2
+		end
+		head:SetAttribute("RestPose", head.CFrame)
+		shell:SetAttribute("RestPose", shell.CFrame)
+		local decal = shell:FindFirstChild("FaceDecal")
+		if not decal then
+			decal = R.Instance.new("Decal")
+			decal.Name = "FaceDecal"
+			decal.Texture = ""
+			decal.Transparency = 0
+			decal.ZIndex = 1
+			decal.Face = R.Enum.NormalId.Front
+			decal.Color3 = R.Color3.new(1, 1, 1)
+			decal.LocalTransparencyModifier = 0
+			decal.Parent = shell
+		end
+		return m2
+	end
+
+	local tex1 = "rbxassetid://131720148652101"
+	local tex2 = "rbxassetid://83467318617114"
+	local tex3 = "rbxassetid://106926481235759"
+
+	-- 1. 手动工作台 (Table) 三阶段表情切换 + 交叉淡入淡出 + tableView FaceShell 微颤
+	local tableSrc = ensureFaceRig()
+	local torsoBefore = tableSrc.UpperTorso.CFrame
+	local tableItem = { id = "paint-face-table", kind = "Body", location = "Table", stage = "Stunned", version = 1, hits = 3, progress = 0.0, model = tableSrc }
+	faceMgr:UpdateState({ ["paint-face-table"] = tableItem })
+	faceMgr:Step(0, 1/60, true)
+	local tableVis = faceMgr:GetVisualModel("paint-face-table")
+	check(tableVis ~= nil, "Table item creates visual model")
+	local visShell = tableVis:FindFirstChild("FaceShell")
+	local visBase = visShell:FindFirstChild("FaceDecal")
+	check(visBase.Texture == tex1 and visBase.Transparency == 0, "Table progress 0.0 shows Stage 1 Painting face")
+
+	-- progress = 0.33 stays Stage 1; progress = 0.34 switches to Stage 2 with crossfade + tremor
+	tableItem.progress = 0.33
+	faceMgr:Step(0.05, 1/60, true)
+	check(visBase.Texture == tex1 and visShell:FindFirstChild("FaceDecalOverlay") == nil, "Table progress 0.33 stays Stage 1 without transition")
+
+	tableItem.progress = 0.34
+	faceMgr:Step(1.0, 1/60, true)
+	faceMgr:Step(1.15, 1/60, true)
+	local visOverlay = visShell:FindFirstChild("FaceDecalOverlay")
+	check(visOverlay ~= nil and visOverlay:IsA("Decal"), "Stage transition creates FaceDecalOverlay")
+	check(visOverlay.Face == visBase.Face and visOverlay.Color3 == visBase.Color3 and visOverlay.ZIndex == visBase.ZIndex + 1, "FaceDecalOverlay inherits base Decal Face/Color3/ZIndex")
+	local okRot, baseRot = pcall(function() return (visBase :: any).Rotation end)
+	if okRot then
+		check((visOverlay :: any).Rotation == baseRot, "FaceDecalOverlay inherits base Decal Rotation")
+	end
+	check(visBase.Texture == tex2 and visOverlay.Texture == tex1, "Mid-transition binds new texture on base and previous texture on overlay")
+	check(visBase.Transparency > 0 and visBase.Transparency < 1 and visOverlay.Transparency > 0 and visOverlay.Transparency < 1, "Mid-transition crossfades base and overlay transparencies")
+	check(tableView.faceShellOffset ~= R.CFrame.identity, "FaceShell tremor offset is active during transition")
+	check(tableSrc.UpperTorso.CFrame == torsoBefore, "Face transition does not move body UpperTorso")
+
+	-- After transition & tremor end, base=0, overlay=1, offset=identity
+	faceMgr:Step(1.5, 1/60, true)
+	check(visBase.Texture == tex2 and visBase.Transparency == 0 and visOverlay.Transparency == 1, "Completed transition restores base=0 and overlay=1")
+	check(tableView.faceShellOffset == R.CFrame.identity, "Completed FaceShell tremor resets to identity")
+
+	-- progress = 0.66 stays Stage 2; progress = 0.67 switches to Stage 3
+	tableItem.progress = 0.66
+	faceMgr:Step(2.0, 1/60, true)
+	check(visBase.Texture == tex2, "Table progress 0.66 stays Stage 2")
+
+	tableItem.progress = 0.67
+	faceMgr:Step(2.1, 1/60, true)
+	faceMgr:Step(2.5, 1/60, true)
+	check(visBase.Texture == tex3 and visBase.Transparency == 0 and visOverlay.Transparency == 1, "Table progress 0.67 transitions to Stage 3 PaintingNumb")
+
+	-- Painted stage keeps PaintingNumb after leaving table (e.g. Carried / Altar / Ground)
+	tableItem.location = "Carried"
+	tableItem.stage = "Painted"
+	tableItem.progress = 1.0
+	faceMgr:Step(3.0, 1/60, false)
+	local srcBase = tableSrc:FindFirstChild("FaceShell"):FindFirstChild("FaceDecal")
+	check(srcBase.Texture == tex3, "Painted body keeps PaintingNumb face after leaving table")
+
+	-- 2. 自动画符台 (AutoRune) 同样按进度切换三阶段，且Anchored FaceShell 自身微颤并归正
+	local autoSrc = ensureFaceRig()
+	local autoShell = autoSrc:FindFirstChild("FaceShell")
+	autoShell.Anchored = true
+	local autoRestCFrame = autoShell.CFrame
+	local autoItem = { id = "paint-face-auto", kind = "Body", location = "AutoRune", stage = "Stunned", version = 1, hits = 3, progress = 0.1, model = autoSrc }
+	faceMgr:UpdateState({ ["paint-face-auto"] = autoItem })
+	faceMgr:Step(4.0, 1/60, false)
+	local autoBase = autoShell:FindFirstChild("FaceDecal")
+	check(autoBase.Texture == tex1, "AutoRune progress 0.1 shows Stage 1")
+
+	autoItem.progress = 0.45
+	faceMgr:Step(4.1, 1/60, false)
+	faceMgr:Step(4.15, 1/60, false)
+	check(autoBase.Texture == tex2, "AutoRune progress 0.45 transitions to Stage 2")
+	check((autoShell.CFrame.Position - autoRestCFrame.Position).Magnitude > 0, "AutoRune anchored FaceShell trembles on phase transition")
+
+	faceMgr:Step(4.6, 1/60, false)
+	check((autoShell.CFrame.Position - autoRestCFrame.Position).Magnitude < 1e-4, "AutoRune FaceShell settles back to rest pose after tremor")
+
+	autoItem.progress = 0.80
+	faceMgr:Step(5.0, 1/60, false)
+	faceMgr:Step(5.5, 1/60, false)
+	check(autoBase.Texture == tex3 and autoBase.Transparency == 0, "AutoRune progress 0.80 finishes transition to Stage 3")
+
+	faceMgr:Unbind("paint-face-table")
+	faceMgr:Unbind("paint-face-auto")
+	faceMgr:Destroy()
+	tableSrc:Destroy()
+	autoSrc:Destroy()
 end
 
 print("PASS",count,"presentation assertions; 50 rebinds, 0 remaining clones, tracks, hidden parts or connections")

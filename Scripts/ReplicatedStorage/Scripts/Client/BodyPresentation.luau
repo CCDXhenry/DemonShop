@@ -19,6 +19,7 @@ export type Presentation=typeof(setmetatable({} :: {
 	targetBodyPose: Types.BodyPose?,restBodyPose: Types.BodyPose?,
 	geometry: Rotation.Geometry?, center: Vector3?,
 	faceShellOffset: CFrame?,
+	faceShellTremorOffset: CFrame,
 },Presentation))
 function Presentation.new(): Presentation
 	return setmetatable({
@@ -26,6 +27,7 @@ function Presentation.new(): Presentation
 		orientation=CFrame.identity,targetOrientation=CFrame.identity,
 		dynamic=false,spinning=false,flipped=false,flipAnim=nil,flipLift=0,targetBodyPose=nil,restBodyPose=nil,
 		faceShellOffset=nil,
+		faceShellTremorOffset=CFrame.identity,
 	},Presentation)
 end
 function Presentation.Clear(self: Presentation): ()
@@ -48,6 +50,7 @@ function Presentation.Clear(self: Presentation): ()
 	table.clear(self.parts)
 	self.model,self.targetBodyPose,self.restBodyPose=nil,nil,nil
 	self.geometry,self.center,self.faceShellOffset=nil,nil,nil
+	self.faceShellTremorOffset=CFrame.identity
 	self.dynamic,self.spinning=false,false
 	self.flipped,self.flipAnim,self.flipLift=false,nil,0
 end
@@ -98,9 +101,11 @@ function Presentation.Attach(self: Presentation,source: Model,model: Model,rootD
 			instance.Massless=isFaceShell or instance.Name=="HumanoidRootPart"
 			instance.LocalTransparencyModifier=0
 			if isFaceShell then
-				local decal=instance:FindFirstChild("FaceDecal")
-				if decal and decal:IsA("Decal") then
-					(decal :: any).LocalTransparencyModifier=0
+				for _, decalName in { "FaceDecal", "FaceDecalOverlay" } do
+					local decal=instance:FindFirstChild(decalName)
+					if decal and decal:IsA("Decal") then
+						(decal :: any).LocalTransparencyModifier=0
+					end
 				end
 			end
 			instance.AssemblyLinearVelocity,instance.AssemblyAngularVelocity=Vector3.zero,Vector3.zero
@@ -167,6 +172,10 @@ function Presentation.CapturePose(self: Presentation): Types.BodyPose?
 	if not self.dynamic or not self.model then return nil end
 	return Pose.Capture(self.model)
 end
+function Presentation.SetFaceShellOffset(self: Presentation, offset: CFrame): ()
+	self.faceShellTremorOffset = offset
+end
+
 function Presentation.StartTremor(self: Presentation, duration: number?, amplitude: number?): ()
 	self.tremor = {
 		started = os.clock(),
@@ -339,7 +348,7 @@ function Presentation.Update(self: Presentation,pose: CFrame,dt: number,immediat
 		end
 		local head,shell,offset=self.parts.Head,self.parts.FaceShell,self.faceShellOffset
 		if head and shell and offset then
-			shell.CFrame=head.CFrame*offset
+			shell.CFrame=head.CFrame*offset*self.faceShellTremorOffset
 		end
 	end
 end

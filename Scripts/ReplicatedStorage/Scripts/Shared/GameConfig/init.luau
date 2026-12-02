@@ -366,12 +366,22 @@ GameConfig.NpcStuckSeconds = 1.2 -- 持续移动受阻后判定为卡住并重�
 GameConfig.NpcCrowdStepInterval = 0.05 -- 街道人群 RVO 模拟的更新步长，秒
 
 GameConfig.NpcFaceHitSeconds = 0.6 -- 白膜 NPC 受击瞬间痛苦表情持续时长，秒
+GameConfig.NpcFaceTransitionSeconds = 0.3 -- 白膜表情切换交叉淡入淡出时长，秒
+GameConfig.NpcFaceTremorSeconds = 0.24 -- 白膜绘画表情切换时 FaceShell 自身微颤时长，秒
+GameConfig.NpcFaceTremorOffset = 0.022 -- 白膜绘画表情切换时 FaceShell 局部偏移幅值，studs
+GameConfig.NpcFaceTremorRoll = 0.08 -- 白膜绘画表情切换时 FaceShell 局部滚转幅值，弧度
+GameConfig.NpcFacePaintingThresholds = { -- 绘画进度对应的表情阶段阈值（0~1，按序递增）
+	Panic = 1 / 3, -- ≥ 33.3% 切换为惊恐慌张
+	Numb = 2 / 3, -- ≥ 66.7% 切换为彻底生无可恋
+}
 GameConfig.NpcFaceTextures = { -- 街道白膜各表现状态使用的面部纹理资产 URI
 	Normal = "rbxassetid://78350979935544", -- 正常闲逛或待机时的面部纹理
 	Panic = "rbxassetid://139784704663645", -- 惊慌或逃跑时的面部纹理
 	Hit = "rbxassetid://109580485818132", -- 受击时的面部纹理
 	Stunned = "rbxassetid://77684885960227", -- 昏倒时的面部纹理
-	Painting = "rbxassetid://131720148652101", -- 画符阶段的面部纹理
+	Painting = "rbxassetid://131720148652101", -- 画符阶段 1（0%~33%）无语冷汗的面部纹理
+	PaintingPanic = "rbxassetid://83467318617114", -- 画符阶段 2（33%~66%）惊恐慌张的面部纹理
+	PaintingNumb = "rbxassetid://106926481235759", -- 画符阶段 3（66%~100%）生无可恋的面部纹理
 }
 
 type GuideEffect = { enabled: boolean, color: Color3, opacity: number }

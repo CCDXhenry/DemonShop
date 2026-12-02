@@ -31,6 +31,16 @@
       "assetId": "rbxassetid://131720148652101",
       "file": "Assets/Models/WhiteBody/Faces/Face_Painting.png",
       "source": "vector_4x_supersampled"
+    },
+    "Face_PaintingPanic": {
+      "assetId": "rbxassetid://83467318617114",
+      "file": "Assets/Models/WhiteBody/Faces/Face_PaintingPanic.png",
+      "source": "vector_4x_supersampled"
+    },
+    "Face_PaintingNumb": {
+      "assetId": "rbxassetid://106926481235759",
+      "file": "Assets/Models/WhiteBody/Faces/Face_PaintingNumb.png",
+      "source": "vector_4x_supersampled"
     }
   }
 }

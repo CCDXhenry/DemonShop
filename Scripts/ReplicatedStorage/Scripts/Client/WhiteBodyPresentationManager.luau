@@ -94,6 +94,15 @@ type BodyView = {
 	physicsMask: {[string]: boolean}, predictionTokens: {[number]: HitRules.Prediction},
 	cleanup: {RBXScriptConnection}, hidden: {[BasePart]: number}, dirty: boolean, retryAt: number, diagnostic: string?,
 }
+type FaceTransition = {
+	currentKey: string,
+	currentTexture: string,
+	previousTexture: string?,
+	startedAt: number,
+	duration: number,
+	tremorStartedAt: number?,
+	tremorDuration: number,
+}
 export type Manager = typeof(setmetatable({} :: {
 	views: {[string]: BodyView}, items: {[string]: Types.ItemView}, enabled: boolean, destroyed: boolean,
 	contactEnabled: boolean, impactEnabled: boolean, fallEnabled: boolean, pureModel: boolean, contacts: {[string]: Contact.State},
@@ -107,13 +116,14 @@ export type Manager = typeof(setmetatable({} :: {
 	baffleCooldowns: { [string]: number },
 	baffleBound: boolean,
 	hitFaceUntil: { [string]: number },
+	faceTransitions: { [string]: FaceTransition },
 	agentsFolder: Folder?,
 }, Manager))
 function Manager.new(tableView: TableView.Presentation, hitView: HitView.Presentation, onDisplay: (string, Model?) -> ()): Manager
 	local self: Manager = setmetatable({views={}, items={}, enabled=true, destroyed=false, generation=0, step=0,
 		contacts={}, retiredAt={}, lastPositions={}, queries=0, contactEnabled=true, impactEnabled=true, fallEnabled=true, pureModel=false,
 		tableView=tableView, hitView=hitView, onDisplay=onDisplay, phases={}, flyOrigin={}, rootMissingAt={}, rootWarned={},
-		manualImpacts={}, softCageState={}, baffleConnections={}, baffleCooldowns={}, baffleBound=false, hitFaceUntil={}, agentsFolder=nil}, Manager)
+		manualImpacts={}, softCageState={}, baffleConnections={}, baffleCooldowns={}, baffleBound=false, hitFaceUntil={}, faceTransitions={}, agentsFolder=nil}, Manager)
 	hitView.managed = function(id, source)
 		local v = self.views[id]
 		return v ~= nil and v.mode == "Street" and v.authorityModel == source
@@ -150,21 +160,28 @@ end
 local function SetPartVisibility(part: BasePart, modifier: number): ()
 	part.LocalTransparencyModifier = modifier
 	if part.Name == "FaceShell" then
-		local decal = part:FindFirstChild("FaceDecal")
-		if decal and decal:IsA("Decal") then
-			(decal :: any).LocalTransparencyModifier = modifier
+		for _, decalName in { "FaceDecal", "FaceDecalOverlay" } do
+			local decal = part:FindFirstChild(decalName)
+			if decal and decal:IsA("Decal") then
+				(decal :: any).LocalTransparencyModifier = modifier
+			end
 		end
 	end
 end
 
-local function SyncFaceShell(model: Model): ()
+local function SyncFaceShell(model: Model, tremorOffset: CFrame?): ()
 	local head = model:FindFirstChild("Head")
 	local shell = model:FindFirstChild("FaceShell")
 	if not head or not head:IsA("BasePart") or not shell or not shell:IsA("BasePart") then return end
+	if not shell.Anchored then return end
 	local headRest, shellRest = head:GetAttribute("RestPose"), shell:GetAttribute("RestPose")
 	if typeof(headRest) == "CFrame" and typeof(shellRest) == "CFrame" then
-		shell.CFrame = head.CFrame * headRest:ToObjectSpace(shellRest)
+		shell.CFrame = head.CFrame * headRest:ToObjectSpace(shellRest) * (tremorOffset or CFrame.identity)
 	end
+end
+
+local function IsPaintingFaceKey(key: string): boolean
+	return key == "Painting" or key == "PaintingPanic" or key == "PaintingNumb"
 end
 
 local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: number?, now: number): string
@@ -172,7 +189,19 @@ local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: num
 		return "Hit"
 	end
 	if item.location == "Table" or item.location == "AutoRune" then
+		local progress = math.clamp(item.progress or 0, 0, 1)
+		local thresholds = (GameConfig :: any).NpcFacePaintingThresholds :: { Panic: number?, Numb: number? }?
+		local numbAt = if thresholds and type(thresholds.Numb) == "number" then thresholds.Numb else (2 / 3)
+		local panicAt = if thresholds and type(thresholds.Panic) == "number" then thresholds.Panic else (1 / 3)
+		if progress >= numbAt then
+			return "PaintingNumb"
+		elseif progress >= panicAt then
+			return "PaintingPanic"
+		end
 		return "Painting"
+	end
+	if item.stage == "Painted" then
+		return "PaintingNumb"
 	end
 	if item.hits >= GameConfig.StunHits or source:GetAttribute("MotionState") == "Down" or item.location ~= "Street" then
 		return "Stunned"
@@ -183,13 +212,74 @@ local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: num
 	return "Normal"
 end
 
-local function ApplyFace(model: Model?, texture: string): ()
+local function EnsureOverlayDecal(shell: BasePart, baseDecal: Decal): Decal
+	local existing = shell:FindFirstChild("FaceDecalOverlay")
+	if existing and existing:IsA("Decal") then
+		return existing
+	end
+	local overlay = baseDecal:Clone()
+	overlay.Name = "FaceDecalOverlay"
+	overlay.ZIndex = baseDecal.ZIndex + 1
+	overlay.Transparency = 1
+	overlay.Parent = shell
+	return overlay
+end
+
+local function ApplyFaceState(model: Model?, state: FaceTransition, now: number): ()
 	if not model or not model.Parent then return end
 	local shell = model:FindFirstChild("FaceShell")
-	local decal = if shell then shell:FindFirstChild("FaceDecal") else nil
-	if decal and decal:IsA("Decal") and decal.Texture ~= texture then
-		decal.Texture = texture
+	if not shell or not shell:IsA("BasePart") then return end
+	local baseDecal = shell:FindFirstChild("FaceDecal")
+	if not baseDecal or not baseDecal:IsA("Decal") then return end
+
+	local previousTexture = state.previousTexture
+	local rawAlpha = if previousTexture and state.duration > 0
+		then math.clamp((now - state.startedAt) / state.duration, 0, 1)
+		else 1
+	if previousTexture ~= nil and rawAlpha < 1 then
+		local alpha = rawAlpha * rawAlpha * (3 - 2 * rawAlpha)
+		if baseDecal.Texture ~= state.currentTexture then
+			baseDecal.Texture = state.currentTexture
+		end
+		baseDecal.Transparency = 1 - alpha
+		local overlay = EnsureOverlayDecal(shell, baseDecal)
+		if overlay.Texture ~= previousTexture then
+			overlay.Texture = previousTexture
+		end
+		overlay.Transparency = alpha
+	else
+		if baseDecal.Texture ~= state.currentTexture then
+			baseDecal.Texture = state.currentTexture
+		end
+		if baseDecal.Transparency ~= 0 then
+			baseDecal.Transparency = 0
+		end
+		local overlay = shell:FindFirstChild("FaceDecalOverlay")
+		if overlay and overlay:IsA("Decal") and overlay.Transparency ~= 1 then
+			overlay.Transparency = 1
+		end
 	end
+end
+
+local function ComputeFaceShellTremor(state: FaceTransition, now: number): CFrame
+	local startedAt = state.tremorStartedAt
+	if not startedAt or state.tremorDuration <= 0 then
+		return CFrame.identity
+	end
+	local elapsed = now - startedAt
+	if elapsed < 0 or elapsed >= state.tremorDuration then
+		return CFrame.identity
+	end
+	local decay = 1 - elapsed / state.tremorDuration
+	local env = decay * decay
+	local phase = elapsed * 42 * math.pi * 2
+	local amp = ((GameConfig :: any).NpcFaceTremorOffset :: number?) or 0.022
+	local rollAmp = ((GameConfig :: any).NpcFaceTremorRoll :: number?) or 0.08
+	return CFrame.new(
+		math.sin(phase) * amp * env,
+		math.cos(phase * 1.31) * amp * 0.6 * env,
+		0
+	) * CFrame.Angles(0, 0, math.sin(phase * 0.93) * rollAmp * env)
 end
 
 local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number): ()
@@ -200,10 +290,55 @@ local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number):
 	local key = ResolveFaceKey(item, source, self.hitFaceUntil[item.id], now)
 	local texture = textures[key] or textures.Normal
 	if not texture then return end
-	ApplyFace(source, texture)
+
+	local state = self.faceTransitions[item.id]
+	if not state then
+		state = {
+			currentKey = key,
+			currentTexture = texture,
+			previousTexture = nil,
+			startedAt = now,
+			duration = 0,
+			tremorStartedAt = nil,
+			tremorDuration = 0,
+		}
+		self.faceTransitions[item.id] = state
+	elseif state.currentKey ~= key then
+		if state.currentTexture ~= texture then
+			state.previousTexture = state.currentTexture
+			state.startedAt = now
+			state.duration = math.max(0, ((GameConfig :: any).NpcFaceTransitionSeconds :: number?) or 0.3)
+		end
+		if IsPaintingFaceKey(key) or IsPaintingFaceKey(state.currentKey) then
+			state.tremorStartedAt = now
+			state.tremorDuration = math.max(0, ((GameConfig :: any).NpcFaceTremorSeconds :: number?) or 0.24)
+		end
+		state.currentKey = key
+		state.currentTexture = texture
+	end
+
+	ApplyFaceState(source, state, now)
 	local view = self.views[item.id]
-	if view and view.visualModel then
-		ApplyFace(view.visualModel, texture)
+	local visual = if view then view.visualModel else nil
+	if visual then
+		ApplyFaceState(visual, state, now)
+	end
+
+	local tremorOffset = ComputeFaceShellTremor(state, now)
+	if visual and self.tableView.model == visual then
+		self.tableView:SetFaceShellOffset(tremorOffset)
+	elseif state.tremorStartedAt ~= nil then
+		SyncFaceShell(source, tremorOffset)
+		if visual then
+			SyncFaceShell(visual, tremorOffset)
+		end
+	end
+
+	if state.previousTexture ~= nil and (state.duration <= 0 or (now - state.startedAt) >= state.duration) then
+		state.previousTexture = nil
+	end
+	if state.tremorStartedAt ~= nil and (state.tremorDuration <= 0 or (now - state.tremorStartedAt) >= state.tremorDuration) then
+		state.tremorStartedAt = nil
 	end
 end
 
@@ -276,6 +411,7 @@ function Manager.Unbind(self: Manager, id: string)
 	self.rootWarned[id] = nil
 	self.softCageState[id] = nil
 	self.hitFaceUntil[id] = nil
+	self.faceTransitions[id] = nil
 	ReleaseManualImpact(self, id)
 	if v then Release(self,v); self.onDisplay(id,nil) end
 end
@@ -2076,6 +2212,7 @@ function Manager.Destroy(self: Manager)
 	table.clear(self.softCageState)
 	table.clear(self.baffleCooldowns)
 	table.clear(self.hitFaceUntil)
+	table.clear(self.faceTransitions)
 	for _, conn in self.baffleConnections do conn:Disconnect() end
 	table.clear(self.baffleConnections)
 	for id in self.items do self:Unbind(id) end
