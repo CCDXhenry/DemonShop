@@ -716,6 +716,29 @@ B.Ragdoll = {
 	SetCageContained = function(model, cage)
 		model:SetAttribute('CageContained', cage)
 	end,
+	SetCageStatic = function(model, cage, torsoCollide, preservePose)
+		local Physics = require('./PhysicsConfig')
+		model:SetAttribute('PhysicsMode', 'CageStatic')
+		model:SetAttribute('CageContained', cage)
+		for _, p in model:GetDescendants() do
+			if p:IsA('BasePart') then
+				p.Anchored = true
+				if p.Name == 'UpperTorso' then
+					p.CollisionGroup = Physics.SceneryGroup
+					p.CanCollide = (torsoCollide == true)
+				else
+					p.CollisionGroup = Physics.CageContainedGroup
+					p.CanCollide = false
+				end
+			end
+		end
+	end,
+	SetCageTorsoCollide = function(model, enabled)
+		local torso = model:FindFirstChild('UpperTorso')
+		if torso and torso:IsA('BasePart') then
+			torso.CanCollide = enabled
+		end
+	end,
 	Init = function() end,
 	Setup = function() end,
 	SetMode = function() end,
@@ -775,6 +798,8 @@ B.Carry = {
 		item.carryTransition = nil
 		item.carrySupport = nil
 		item.carryBaseOffset = nil
+		item.cageState = nil
+		item.pendingCageCollide = nil
 	end,
 	TakeBySupport = function(item, support, scale, carryLevel, bodyLayer, now)
 		local CarryLayoutRules = require('./CarryLayoutRules')
@@ -922,6 +947,92 @@ B.Carry = {
 			owner = thrower.UserId, started = B.now, chuteDropFrom = dropFrom, contact = contact, canEnterChute = canEnterChute,
 		}
 	end,
+	BeginKinematicCageToss = function(item, cage, from, targetSlot, duration, ownerUserId, poseSeed, overflowRecycle, segments, locationOverride, _restoreTool, floorTopY, chuteDropFrom)
+		local Physics = require('./PhysicsConfig')
+		item.holder = nil
+		item.carryTarget = nil
+		item.carryTransition = nil
+		item.carrySupport = nil
+		item.carryBaseOffset = nil
+		local span = math.max(0, duration or 0)
+		local arriveAt = B.now + span
+		B.PivotTo(item.model, targetSlot)
+		B.Ragdoll.SetCageStatic(item.model, cage, false, false)
+		item.cageState = {
+			cage = cage,
+			slotCFrame = targetSlot,
+			poseSeed = poseSeed,
+			arriveAt = arriveAt,
+			floorTopY = floorTopY,
+			preservePose = false,
+			overflowRecycle = overflowRecycle,
+			recycleAt = if overflowRecycle then arriveAt + Physics.CageStack.OverflowRecycleDelay else nil,
+		}
+		item.pendingCageCollide = not overflowRecycle
+		local loc = locationOverride or cage
+		local motion = if loc == 'Thrown' then 'ManualToss' elseif cage == 'Chute' then 'ChutePile' else 'Pool'
+		item.location = loc
+		item.stage = 'Unpainted'
+		item.streetSlot = false
+		item.motionState = motion
+		item.model:SetAttribute('MotionState', motion)
+		item.cageEnteredAt = arriveAt
+		if cage == 'Chute' then
+			item.chuteEnteredAt = arriveAt
+			item.chuteSettledSince = nil
+		end
+		if span > 0 then
+			item.poolToss = {
+				kind = if loc == 'Thrown' then 'Manual' else cage,
+				kinematic = true,
+				from = from,
+				target = targetSlot,
+				started = B.now,
+				owner = ownerUserId,
+				duration = span,
+				chuteDropFrom = chuteDropFrom,
+				segments = segments,
+				arriveAt = arriveAt,
+				destKind = cage,
+				poseSeed = poseSeed,
+				overflowRecycle = overflowRecycle,
+			}
+		else
+			item.poolToss = nil
+		end
+		item.version += 1
+	end,
+	FreezeManualCageBody = function(item, cage, poseSeed, floorTopY, overflowRecycle)
+		local Physics = require('./PhysicsConfig')
+		item.fall = nil
+		item.poolToss = nil
+		B.Ragdoll.SetCageStatic(item.model, cage, false, true)
+		local okPivot, pivot = pcall(function() return item.model.WorldPivot end)
+		local slotPose = if okPivot then pivot elseif item.model.PrimaryPart then item.model.PrimaryPart.CFrame else CFrame.identity
+		item.cageState = {
+			cage = cage,
+			slotCFrame = slotPose,
+			poseSeed = poseSeed,
+			arriveAt = B.now,
+			floorTopY = floorTopY,
+			preservePose = true,
+			overflowRecycle = overflowRecycle,
+			recycleAt = if overflowRecycle then B.now + Physics.CageStack.OverflowRecycleDelay else nil,
+		}
+		item.pendingCageCollide = not overflowRecycle
+		local motion = if cage == 'Chute' then 'ChutePile' else 'Pool'
+		item.location = cage
+		item.stage = 'Unpainted'
+		item.streetSlot = false
+		item.motionState = motion
+		item.model:SetAttribute('MotionState', motion)
+		item.cageEnteredAt = B.now
+		if cage == 'Chute' then
+			item.chuteEnteredAt = B.now
+			item.chuteSettledSince = nil
+		end
+		item.version += 1
+	end,
 	BeginAltarToss = function(item, _fromTable, now)
 		item.holder = nil
 		item.altarToss = {
@@ -940,8 +1051,23 @@ B.Carry = {
 	end,
 	AdvanceTransition = function() end,
 	AdvanceAltarToss = function() return false end,
-	AdvanceManualToss = function() return false end,
-	AdvancePoolToss = function() return false end,
+	AdvanceManualToss = function(item, now, onSettled)
+		local toss = item.poolToss
+		if toss and toss.kinematic and now >= (toss.arriveAt or (toss.started + (toss.duration or 0))) then
+			onSettled(item)
+			return true
+		end
+		return false
+	end,
+	AdvancePoolToss = function(item, now)
+		local toss = item.poolToss
+		if toss and toss.kinematic and now >= (toss.arriveAt or (toss.started + (toss.duration or 0))) then
+			item.poolToss = nil
+			item.version += 1
+			return true
+		end
+		return false
+	end,
 	RecoverPool = function() end,
 	Update = function() return false end,
 }

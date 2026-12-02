@@ -192,6 +192,63 @@ function Ragdoll.SetMode(model: Model, mode: string, owner: Player?): ()
 		end
 	end
 end
+function Ragdoll.SetCageStatic(model: Model, cage: string, torsoCollide: boolean, preservePose: boolean?): ()
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local base = if model.PrimaryPart then model.PrimaryPart.CFrame else model:GetPivot()
+	model:SetAttribute("PhysicsMode", "CageStatic")
+	model:SetAttribute("PhysicsOwnerUserId", nil)
+	model:SetAttribute("CarryPose", nil)
+	model:SetAttribute("CageContained", cage)
+	if humanoid then
+		humanoid.EvaluateStateMachine = false
+		humanoid.PlatformStand = true
+		humanoid.AutoRotate = false
+		humanoid.WalkSpeed = 0
+	end
+	for _, v in model:GetDescendants() do
+		if v:IsA("Motor6D") then
+			local rootJoint = v.Name == "Root" or v.Name == "RootJoint"
+			v.Enabled = rootJoint and preservePose ~= true
+			if preservePose ~= true then
+				ApplyMotorRestPose(v, nil)
+			end
+		elseif v:IsA("AnimationConstraint") then
+			local rootJoint = v.Name == "Root" or v.Name == "RootJoint"
+			v.Enabled = rootJoint and preservePose ~= true
+			v.IsKinematic = true
+			v.MaxTorque = if rootJoint and preservePose ~= true then 3000 else 0
+			v.MaxForce = 0
+			if preservePose ~= true then
+				v.Transform = CFrame.identity
+			end
+		elseif v:IsA("BallSocketConstraint") then
+			v.Enabled = false
+		elseif v:IsA("BasePart") then
+			v.Anchored = true
+			local isUpperTorso = v.Name == "UpperTorso"
+			v.CollisionGroup = if isUpperTorso then Config.SceneryGroup else Config.CageContainedGroup
+			;(v :: any).CustomPhysicalProperties = nil
+			if preservePose ~= true then
+				local rest = v:GetAttribute("RestPose")
+				if typeof(rest) == "CFrame" then
+					v.CFrame = base * rest
+				end
+			end
+			v.CanCollide = isUpperTorso and torsoCollide
+			v.CanTouch = false
+			v.CanQuery = isUpperTorso
+			v.Massless = not isUpperTorso
+			v.AssemblyLinearVelocity = Vector3.zero
+			v.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+end
+function Ragdoll.SetCageTorsoCollide(model: Model, enabled: boolean): ()
+	local torso = model:FindFirstChild("UpperTorso")
+	if torso and torso:IsA("BasePart") then
+		torso.CanCollide = enabled
+	end
+end
 function Ragdoll.SetThrowPhysics(model: Model, inFlight: boolean): ()
 	local manual = Config.ManualThrow
 	local props = if inFlight

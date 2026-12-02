@@ -228,6 +228,21 @@ check(Contact.Update(bodies,actors,states,1/60,cfg)==12,"global query cap")
 for _,c in states do check(size(c.touches)<=3 and c.springs.Waist.Position.Magnitude<=math.rad(cfg.Contact.StrongDegrees)+0.0001,"per body budget and saturation") end
 
 local pulses={}
+for _,localDirection in {V.xAxis,-V.xAxis,V.zAxis,-V.zAxis} do
+	local frame=F.Angles(0,math.rad(37),0)
+	local directional={}
+	Impact.Input(directional,"hit",map,frame,V.zero,frame:VectorToWorldSpace(localDirection),1,0,true,true,cfg)
+	local early=Impact.Step(directional,0.04,cfg)
+	check(early.Waist:Cross(V.yAxis):Dot(localDirection)>math.rad(17),"upper body clearly yields in the incoming direction")
+	check(early.LeftShoulder.Magnitude==0 and early.RightShoulder.Magnitude==0,"shoulders lag behind the waist")
+	local follow,shift=Impact.Step(directional,0.10,cfg)
+	check(math.abs(shift:Dot(localDirection))<0.016,"ordinary hits keep the root near its original position")
+	if localDirection.X~=0 then
+		local near=if localDirection.X>0 then follow.LeftShoulder else follow.RightShoulder
+		local far=if localDirection.X>0 then follow.RightShoulder else follow.LeftShoulder
+		check(near.Magnitude>far.Magnitude,"the shoulder on the impact side recoils more")
+	end
+end
 local function input(key,degree,confirm,canCreate,dir)
 	Impact.Input(pulses,key,map,F.identity,V.yAxis,dir or V.zAxis,degree,0,confirm,canCreate,cfg)
 end

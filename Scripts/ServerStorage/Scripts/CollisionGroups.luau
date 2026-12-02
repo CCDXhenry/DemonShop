@@ -15,7 +15,7 @@ function CollisionGroups.Init(): ()
 		end
 	end
 	PhysicsService:CollisionGroupSetCollidable(Body, Body, true)
-	PhysicsService:CollisionGroupSetCollidable(Contained, Contained, true)
+	PhysicsService:CollisionGroupSetCollidable(Contained, Contained, false)
 	PhysicsService:CollisionGroupSetCollidable(Walking, Walking, false)
 	for _, group in PhysicsService:GetRegisteredCollisionGroups() do
 		local name = group.name

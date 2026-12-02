@@ -24,25 +24,31 @@ function Impact.Input(state: State, key: string, joints: Adapter.Map, frame: CFr
 	dir = Spring.Limit(Vector3.new(dir.X,0,dir.Z),1)
 	local bend = Vector3.yAxis:Cross(dir)
 	local amplitude = math.rad(if hits==1 then cfg.Hit.FirstDegrees else cfg.Hit.SecondDegrees)
+	local final = hits>=GameConfig.StunHits
+	local balance = if hits>=2 then 1 else 0.4
 	local axes: {[string]: Vector3} = {}
 	for name,joint in joints do
 		local pivot = frame:PointToObjectSpace((joint.parent.CFrame*joint.c0).Position)
 		local torque = Spring.Limit((point-pivot):Cross(dir),1)
 		local family = Family(name)
 		local side = if name:sub(1,4)=="Left" then -1 else 1
-		local balance = if hits>=2 then 1 else 0.4
 		local axis = bend
-		if family=="Waist" then axis=bend*0.85+torque*0.35
-		elseif family=="Root" then axis=bend*(if hits==1 then 0.14 else 0.38)
-		elseif family=="Hip" then axis=-bend*0.32+Vector3.xAxis*0.16*balance
+		if family=="Waist" then
+			axis = if final then bend*0.85+torque*0.35 else bend*1.12+torque*0.25+Vector3.yAxis*(dir.X*0.24)
+		elseif family=="Root" then axis=bend*(if final then 0.38 elseif hits==1 then 0.07 else 0.16)
+		elseif family=="Hip" then axis=-bend*(if final then 0.32 else 0.18)+Vector3.xAxis*0.16*balance
 		elseif family=="Knee" then axis=Vector3.xAxis*(0.22+0.36*balance)
-		elseif family=="Shoulder" then axis=-bend*0.55+Vector3.zAxis*side*(0.3+balance*0.55)
+		elseif family=="Shoulder" then
+			local spread = Vector3.zAxis*side*(0.3+balance*0.55)
+			-- 上身先让开，随后来击侧的肩臂顺势甩开。
+			axis = if final then -bend*0.55+spread else bend*0.65+spread
 		elseif family=="Neck" then axis=-bend*0.52+torque*0.12
 		elseif family=="Elbow" then axis=-Vector3.xAxis*0.53*balance
 		elseif family=="Wrist" or family=="Ankle" then axis=-bend*0.18 end
 		axes[name] = axis*amplitude
 	end
-	local shift = dir*(if hits==1 then 0.035 else 0.08) - Vector3.yAxis*(if hits==1 then 0.04 else 0.10)
+	local shift = dir*(if final then 0.08 elseif hits==1 then 0.015 else 0.03)
+		- Vector3.yAxis*(if hits==1 then 0.06 else 0.10)
 	if pulse then
 		if confirmed and not pulse.confirmed then
 			pulse.confirmed, pulse.rejected = true, false
@@ -58,7 +64,7 @@ function Impact.Input(state: State, key: string, joints: Adapter.Map, frame: CFr
 		spring:Impulse(Vector3.xAxis*(2*math.pi*cfg.Hit.FrequencyHz*math.exp(1)))
 		table.insert(channels,spring)
 	end
-	state[key]={age=0,gain=1,final=hits>=GameConfig.StunHits,rejected=false,confirmed=confirmed,axes=axes,desired=axes,shift=shift,desiredShift=shift,
+	state[key]={age=0,gain=1,final=final,rejected=false,confirmed=confirmed,axes=axes,desired=axes,shift=shift,desiredShift=shift,
 		point=point,channels=channels,delays=delays,started=started}
 end
 function Impact.Reject(state: State, key: string)

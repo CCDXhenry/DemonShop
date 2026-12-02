@@ -19,6 +19,9 @@ local Impact = require(script.Parent.ImpactReaction)
 local Mixer = require(script.Parent.PoseMixer)
 local Fall = require(script.Parent.LocalRagdoll)
 local ManualThrow = require(script.Parent.ManualThrowPresentation)
+local CageLimbSpring = require(script.Parent.CageLimbSpring)
+local CageStackRules = require(script.Parent.Parent.Shared.CageStackRules)
+local ThrowArc = require(script.Parent.Parent.Shared.ThrowArc)
 local CageImpactView = require(script.Parent.CageImpactView)
 local Sound = require(script.Parent.Parent.Shared.GameSoundTool)
 local Input = game:GetService("UserInputService")
@@ -81,12 +84,40 @@ type LocalBruteCarry = {
 	anchor: Attachment?,
 	torso: BasePart?,
 }
+type LocalCageView = {
+	cage: "Pool" | "Chute",
+	spring: CageLimbSpring.Controller,
+	slotCFrame: CFrame,
+	floorTopY: number,
+	preservePose: boolean,
+	poseSeed: number,
+	arriveAt: number,
+	active: boolean,
+	phase: "Flight" | "Drop" | "Rest",
+	flightFrom: CFrame,
+	flightStarted: number,
+	flightDuration: number,
+	chuteDropFrom: Vector3?,
+	segments: { Types.TossSegment }?,
+	dropFrom: CFrame?,
+	dropStarted: number,
+	dropDuration: number,
+	dropSeed: number,
+	impactFired: boolean,
+	impactAt: number?,
+	overflowRecycle: boolean,
+	recycleStarted: number?,
+	lastTossStarted: number?,
+	lastDropStarted: number?,
+	prevVel: Vector3,
+}
 type BodyView = {
 	id: string, authorityModel: Model, visualModel: Model?, bindGeneration: number, appliedVersion: number,
 	fall: Fall.State?, history: Fall.History?, sampleDt: number?,
 	handoff: AuthorityHandoff?,
 	altarToss: LocalAltarToss?,
 	bruteCarry: LocalBruteCarry?,
+	cage: LocalCageView?,
 	manualToss: ManualThrow.State?,
 	manualVisible: boolean?,
 	streetLookYaw: number?,
@@ -362,6 +393,7 @@ local function Release(self: Manager, v: BodyView)
 		end
 		v.bruteCarry = nil
 	end
+	v.cage = nil
 	v.manualToss = nil
 	table.clear(v.impacts)
 	for part, value in v.hidden do SetPartVisibility(part, value) end
@@ -433,6 +465,12 @@ local function LocalRootPosition(): Vector3?
 end
 
 local function Mode(item: Types.ItemView, source: Model, enabled: boolean): string
+	if item.toss and not item.toss.kinematic then
+		return "Authority"
+	end
+	if enabled and GameConfig.KinematicCageEnabled and ((item.toss and item.toss.kinematic) or item.cageState ~= nil or ((item.location == "Pool" or item.location == "Chute") and source:GetAttribute("PhysicsMode") == "CageStatic")) then
+		return "Cage"
+	end
 	if item.toss then return "Authority" end
 	if item.location == "Table" then
 		local arrival = item.paintArrival
@@ -488,13 +526,14 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 	v.visualModel = clone
 	local clonedRoot = clone:FindFirstChild("HumanoidRootPart")
 	if not HasPrimaryRoot(clone) and clonedRoot and clonedRoot:IsA("BasePart") then clone.PrimaryPart = clonedRoot end
-	clone.Name = if v.requested == "Table" then "LocalRuneBody" elseif v.requested == "Altar" then "LocalAltarBody" elseif v.requested == "BruteCarried" then "LocalBruteCarriedBody" else "LocalWhiteBody"
+	clone.Name = if v.requested == "Table" then "LocalRuneBody" elseif v.requested == "Altar" then "LocalAltarBody" elseif v.requested == "BruteCarried" then "LocalBruteCarriedBody" elseif v.requested == "Cage" then "LocalCageBody" else "LocalWhiteBody"
 	local forTable = v.requested == "Table"
 	local forArrival = v.requested == "TableArrival"
 	local forAltar = v.requested == "Altar"
 	local forManual = v.requested == "ManualToss"
 	local forBruteCarry = v.requested == "BruteCarried"
-	local freezePose = forTable or forArrival or forAltar or forManual or forBruteCarry
+	local forCage = v.requested == "Cage"
+	local freezePose = forTable or forArrival or forAltar or forManual or forBruteCarry or forCage
 	Sanitize(clone,clone,freezePose,forTable or forBruteCarry)
 	v.jointMap = Adapter.Map(clone)
 	v.rootTarget = source.PrimaryPart
@@ -1346,6 +1385,332 @@ local function StepBruteCarry(self: Manager, v: BodyView, now: number, dt: numbe
 	SyncFaceShell(visual)
 end
 
+local function ResolveCageFloorTopY(cageKind: "Pool" | "Chute", fallbackSlot: CFrame): number
+	local district = workspace:FindFirstChild("NeonContractDistrict")
+	if district then
+		if cageKind == "Pool" then
+			local pool = district:FindFirstChild("SoulHoldingPool")
+			local floor = if pool then pool:FindFirstChild("PoolFloor") else nil
+			if floor and floor:IsA("BasePart") then
+				return floor.Position.Y + floor.Size.Y * 0.5
+			end
+		else
+			local autoLine = district:FindFirstChild("AutomationLine")
+			local landing = if autoLine then autoLine:FindFirstChild("FastChuteLanding") else nil
+			local dropZone = if landing then landing:FindFirstChild("DropZone") else nil
+			if dropZone and dropZone:IsA("BasePart") then
+				return dropZone.Position.Y + dropZone.Size.Y * 0.5
+			end
+		end
+	end
+	return fallbackSlot.Position.Y - Physics.CageStack.CenterOffsetY
+end
+
+local function SetupLocalCageState(v: BodyView, item: Types.ItemView, now: number): ()
+	local visual = assert(v.visualModel)
+	local root = assert(visual.PrimaryPart)
+	local cageState = item.cageState
+	local toss = item.toss
+	local poseSeed = if cageState then cageState.poseSeed elseif toss and toss.poseSeed then toss.poseSeed else 1
+	local slotCFrame = if cageState then cageState.slotCFrame elseif toss then toss.target else root.CFrame
+	local arriveAt = if cageState then cageState.arriveAt elseif toss and toss.arriveAt then toss.arriveAt else now
+	local cageKind: "Pool" | "Chute" = if cageState then cageState.cage elseif item.location == "Chute" then "Chute" else "Pool"
+	local floorTopY = if cageState and cageState.floorTopY then cageState.floorTopY else ResolveCageFloorTopY(cageKind, slotCFrame)
+	local preservePose = cageState ~= nil and cageState.preservePose == true
+	local overflowRecycle = (cageState ~= nil and cageState.overflowRecycle == true) or (toss ~= nil and toss.overflowRecycle == true)
+	local spring = CageLimbSpring.Create(root, v.jointMap, poseSeed)
+
+	local phase: "Flight" | "Drop" | "Rest" = "Rest"
+	local flightFrom = if toss then toss.from else slotCFrame
+	local flightStarted = if toss then toss.started else now
+	local flightDuration = if toss then math.max(0.01, (toss.arriveAt or arriveAt) - toss.started) else 0
+	local drop = if cageState then cageState.drop else nil
+	local active = false
+	if toss and toss.kinematic and now < arriveAt then
+		preservePose = false
+		phase = "Flight"
+		active = true
+		visual:PivotTo(flightFrom)
+		CageLimbSpring.SnapToRest(spring, flightFrom, floorTopY, true)
+	elseif drop and now < drop.started + drop.duration then
+		preservePose = false
+		phase = "Drop"
+		active = true
+		visual:PivotTo(drop.from)
+		CageLimbSpring.SnapToRest(spring, drop.from, floorTopY, false)
+	elseif preservePose then
+		-- 手动投掷真实布娃娃落地冻结：直接保留由 Prepare 从权威模型复制过来的真实四肢 CFrame，零跳变
+		if overflowRecycle then
+			active = true
+		end
+	else
+		visual:PivotTo(slotCFrame)
+		CageLimbSpring.SnapToRest(spring, slotCFrame, floorTopY, false)
+	end
+	SyncFaceShell(visual)
+	v.cage = {
+		cage = cageKind,
+		spring = spring,
+		slotCFrame = slotCFrame,
+		floorTopY = floorTopY,
+		preservePose = preservePose,
+		poseSeed = poseSeed,
+		arriveAt = arriveAt,
+		active = active,
+		phase = phase,
+		flightFrom = flightFrom,
+		flightStarted = flightStarted,
+		flightDuration = flightDuration,
+		chuteDropFrom = if toss then toss.chuteDropFrom else nil,
+		segments = if toss then toss.segments else nil,
+		dropFrom = if drop then drop.from else nil,
+		dropStarted = if drop then drop.started else 0,
+		dropDuration = if drop then drop.duration else 0,
+		dropSeed = if drop then drop.seed else poseSeed,
+		impactFired = not active,
+		impactAt = if not active or preservePose then now else nil,
+		overflowRecycle = overflowRecycle,
+		recycleStarted = nil,
+		lastTossStarted = if toss then toss.started else nil,
+		lastDropStarted = if drop then drop.started else nil,
+		prevVel = Vector3.zero,
+	}
+end
+
+local function SyncLocalCageState(v: BodyView, item: Types.ItemView, now: number): ()
+	local cage = v.cage
+	if not cage then
+		SetupLocalCageState(v, item, now)
+		return
+	end
+	local cageState = item.cageState
+	local toss = item.toss
+	if cageState then
+		cage.cage = cageState.cage
+		cage.slotCFrame = cageState.slotCFrame
+		cage.arriveAt = cageState.arriveAt
+		cage.floorTopY = cageState.floorTopY or cage.floorTopY
+		cage.overflowRecycle = cageState.overflowRecycle == true
+		if cageState.preservePose == false then
+			cage.preservePose = false
+		end
+	elseif toss then
+		cage.slotCFrame = toss.target
+		cage.arriveAt = toss.arriveAt or (toss.started + (toss.duration or 0))
+		cage.overflowRecycle = toss.overflowRecycle == true
+	end
+	if toss and toss.kinematic and toss.started ~= cage.lastTossStarted then
+		cage.lastTossStarted = toss.started
+		cage.preservePose = false
+		cage.phase = "Flight"
+		cage.flightFrom = toss.from
+		cage.flightStarted = toss.started
+		cage.flightDuration = math.max(0.01, (toss.arriveAt or cage.arriveAt) - toss.started)
+		cage.chuteDropFrom = toss.chuteDropFrom
+		cage.segments = toss.segments
+		cage.impactFired = false
+		cage.impactAt = nil
+		cage.active = true
+	end
+	local drop = if cageState then cageState.drop else nil
+	if drop and drop.started ~= cage.lastDropStarted then
+		cage.lastDropStarted = drop.started
+		cage.preservePose = false
+		cage.phase = "Drop"
+		cage.dropFrom = drop.from
+		cage.dropStarted = drop.started
+		cage.dropDuration = math.max(0.05, drop.duration)
+		cage.dropSeed = drop.seed
+		cage.impactFired = false
+		cage.impactAt = nil
+		cage.active = true
+	end
+end
+
+local function RippleNearbyCageBodies(self: Manager, originView: BodyView, nowClock: number): ()
+	local originCage = originView.cage
+	if not originCage then
+		return
+	end
+	local cfg = Physics.CageSpring
+	local originPos = originCage.slotCFrame.Position
+	local maxDistSq = cfg.NeighborRippleRadius * cfg.NeighborRippleRadius
+	local candidates: { { view: BodyView, distSq: number } } = {}
+	for _, other in self.views do
+		if other ~= originView and other.mode == "Cage" and other.cage and other.cage.cage == originCage.cage and other.cage.phase == "Rest" then
+			local delta = other.cage.slotCFrame.Position - originPos
+			local distSq = delta.X * delta.X + delta.Z * delta.Z
+			if distSq <= maxDistSq and math.abs(delta.Y) <= 2.2 then
+				table.insert(candidates, { view = other, distSq = distSq })
+			end
+		end
+	end
+	table.sort(candidates, function(a, b): boolean
+		return a.distSq < b.distSq
+	end)
+	local count = math.min(#candidates, cfg.NeighborRippleMax)
+	for i = 1, count do
+		local neighbor = candidates[i].view
+		local nCage = neighbor.cage :: LocalCageView
+		if nCage.preservePose then
+			continue
+		end
+		nCage.active = true
+		nCage.impactAt = nowClock
+		CageLimbSpring.InjectImpact(nCage.spring, cfg.NeighborRippleScale, nCage.poseSeed + math.floor(nowClock * 10), nowClock)
+	end
+end
+
+local function StepLocalCage(self: Manager, v: BodyView, now: number, nowClock: number, dt: number, lod: number, budgetLeft: boolean): ()
+	local cage = v.cage
+	local visual = v.visualModel
+	if not cage or not visual or not cage.active then
+		return
+	end
+	if cage.preservePose then
+		if cage.overflowRecycle then
+			local delaySpan = math.max(0.15, Physics.CageStack.OverflowRecycleDelay)
+			local startClock = cage.impactAt or nowClock
+			cage.impactAt = startClock
+			local fadeT = math.clamp((nowClock - startClock) / delaySpan, 0, 1)
+			local sink = -Vector3.yAxis * (math.min(dt, 0.05) * (0.85 / delaySpan))
+			for _, part in visual:GetDescendants() do
+				if part:IsA("BasePart") then
+					part.CFrame += sink
+				end
+			end
+			for part, original in v.hidden do
+				local copy = visual:FindFirstChild(part.Name)
+				if copy and copy:IsA("BasePart") then
+					SetPartVisibility(copy, original + (1 - original) * fadeT)
+				end
+			end
+			if fadeT >= 1 then
+				cage.active = false
+			end
+		else
+			cage.active = false
+		end
+		return
+	end
+	local springCfg = Physics.CageSpring
+	local rootCFrame = cage.slotCFrame
+	local forceWake = false
+	local inFlight = false
+
+	if cage.phase == "Flight" then
+		local duration = math.max(cage.flightDuration, 0.01)
+		local elapsed = math.max(0, now - cage.flightStarted)
+		local t = math.clamp(elapsed / duration, 0, 1)
+		if t < 1 then
+			forceWake = true
+			inFlight = true
+			if cage.segments and #cage.segments > 0 then
+				local pos, vel, accel = ThrowArc.SampleSegments(cage.segments, elapsed, workspace.Gravity)
+				local smooth = SmoothStep(t)
+				local spin = CFrame.Angles(t * math.pi * 2.2, t * math.pi * 0.9, math.sin(t * math.pi) * 0.45)
+				local rot = cage.flightFrom.Rotation:Lerp(cage.slotCFrame.Rotation, smooth) * spin
+				rootCFrame = CFrame.new(pos) * rot
+				local localAccel = rootCFrame:VectorToObjectSpace(accel)
+				local localVel = rootCFrame:VectorToObjectSpace(vel)
+				CageLimbSpring.ApplyFlightExcitation(cage.spring, localAccel, localVel, Vector3.new(6, 2, 0))
+				cage.prevVel = vel
+			elseif cage.chuteDropFrom then
+				local pos, vel, stage = CageStackRules.SampleChuteTwoStagePosition(
+					cage.flightFrom.Position,
+					cage.chuteDropFrom,
+					cage.slotCFrame.Position,
+					elapsed,
+					Physics.PoolTossSeconds,
+					duration,
+					Physics.PoolTossArcHeight,
+					Physics.PoolDropSpeed,
+					workspace.Gravity
+				)
+				local spin = CFrame.Angles(t * math.pi * 2, 0, math.sin(t * math.pi * 2) * 0.35)
+				local rot = cage.flightFrom.Rotation:Lerp(cage.slotCFrame.Rotation, SmoothStep(t)) * spin
+				rootCFrame = CFrame.new(pos) * rot
+				local gravityScale = if stage == 1 then 0.65 else 0.85
+				local spinRate = Vector3.new(if stage == 1 then 7.5 else 8.5, 0.8, 1.4)
+				CageLimbSpring.ApplyFlightExcitation(cage.spring, Vector3.new(0, -workspace.Gravity * gravityScale, 0), rootCFrame:VectorToObjectSpace(vel), spinRate)
+			else
+				local fromPos = cage.flightFrom.Position
+				local toPos = cage.slotCFrame.Position
+				local mid = Vector3.new((fromPos.X + toPos.X) * 0.5, math.max(fromPos.Y, toPos.Y) + Physics.PoolTossArcHeight, (fromPos.Z + toPos.Z) * 0.5)
+				local pos = fromPos:Lerp(mid, t):Lerp(mid:Lerp(toPos, t), t)
+				local flatDelta = Vector3.new(toPos.X - fromPos.X, 0, toPos.Z - fromPos.Z)
+				local tumblePitch = t * math.pi * 2
+				local tumbleRoll = math.sin(t * math.pi * 2) * 0.35
+				local spin = CFrame.Angles(tumblePitch, 0, tumbleRoll)
+				local rot = cage.flightFrom.Rotation:Lerp(cage.slotCFrame.Rotation, SmoothStep(t)) * spin
+				rootCFrame = CFrame.new(pos) * rot
+				local approxVel = Vector3.new(flatDelta.X, (1 - 2 * t) * Physics.PoolTossArcHeight * 2.5, flatDelta.Z) / math.max(duration, 0.15)
+				CageLimbSpring.ApplyFlightExcitation(cage.spring, Vector3.new(0, -workspace.Gravity * 0.75, 0), rootCFrame:VectorToObjectSpace(approxVel), Vector3.new(7.5, 0.8, 1.5))
+			end
+		else
+			cage.phase = "Rest"
+			cage.impactAt = nowClock
+			if not cage.impactFired then
+				cage.impactFired = true
+				CageLimbSpring.InjectImpact(cage.spring, 1.0, cage.poseSeed, nowClock)
+				RippleNearbyCageBodies(self, v, nowClock)
+			end
+		end
+	elseif cage.phase == "Drop" and cage.dropFrom then
+		local t = math.clamp((now - cage.dropStarted) / math.max(cage.dropDuration, 0.05), 0, 1)
+		if t < 1 then
+			forceWake = true
+			local u = t * t
+			rootCFrame = cage.dropFrom:Lerp(cage.slotCFrame, u)
+			CageLimbSpring.ApplyFlightExcitation(cage.spring, Vector3.new(0, -Physics.CageStack.DropGravity * 0.5, 0), Vector3.new(0, -8 * t, 0), Vector3.zero)
+		else
+			cage.phase = "Rest"
+			cage.impactAt = nowClock
+			if not cage.impactFired then
+				cage.impactFired = true
+				CageLimbSpring.InjectImpact(cage.spring, 0.72, cage.dropSeed, nowClock)
+				RippleNearbyCageBodies(self, v, nowClock)
+			end
+		end
+	end
+
+	if cage.phase == "Rest" and cage.impactAt then
+		local bounceAge = nowClock - cage.impactAt
+		if bounceAge >= 0 and bounceAge < springCfg.ImpactBounceSeconds then
+			local bt = bounceAge / springCfg.ImpactBounceSeconds
+			local dip = math.sin(bt * math.pi) * (1 - bt) * springCfg.ImpactBounceDepth
+			rootCFrame = rootCFrame - Vector3.yAxis * dip
+			forceWake = true
+		end
+		if cage.overflowRecycle then
+			local delaySpan = math.max(0.15, Physics.CageStack.OverflowRecycleDelay)
+			local fadeT = math.clamp(bounceAge / delaySpan, 0, 1)
+			rootCFrame = rootCFrame - Vector3.yAxis * (fadeT * 0.85)
+			for part, original in v.hidden do
+				local copy = visual:FindFirstChild(part.Name)
+				if copy and copy:IsA("BasePart") then
+					SetPartVisibility(copy, original + (1 - original) * fadeT)
+				end
+			end
+			if fadeT < 1 then
+				forceWake = true
+			end
+		end
+	end
+
+	local stillAwake = false
+	if budgetLeft then
+		stillAwake = CageLimbSpring.Step(cage.spring, rootCFrame, dt, lod, nowClock, cage.floorTopY, inFlight, forceWake)
+	else
+		CageLimbSpring.SnapToRest(cage.spring, rootCFrame, cage.floorTopY, inFlight)
+		stillAwake = forceWake
+	end
+	SyncFaceShell(visual)
+	if not stillAwake and not forceWake then
+		cage.active = false
+	end
+end
+
 local function ManualMode(_self: Manager, _item: Types.ItemView, _source: Model, _view: BodyView?): boolean
 	return false
 end
@@ -1406,7 +1771,7 @@ function Manager.Bind(self: Manager, item: Types.ItemView, receivedPose: Types.B
 		end
 		Release(self, v)
 		v = nil
-	elseif self.enabled and v and v.mode == "Ground" and v.authorityModel == source and mode == "Authority"
+	elseif self.enabled and v and (v.mode == "Ground" or v.mode == "Cage") and v.authorityModel == source and mode == "Authority"
 		and not item.toss and (carried or (item.version == v.appliedVersion and item.fall)) then
 		local version = if carried then item.version else item.version + 1
 		if BeginHandoff(v, version, Physics.CarryStack.HandoffSeconds, false) then return end
@@ -1437,6 +1802,8 @@ function Manager.Bind(self: Manager, item: Types.ItemView, receivedPose: Types.B
 		v.appliedVersion = item.version
 		if mode == "Altar" then
 			SyncAltarToss(v, item)
+		elseif mode == "Cage" then
+			SyncLocalCageState(v, item, workspace:GetServerTimeNow())
 		end
 		return
 	end
@@ -1470,6 +1837,8 @@ function Manager.Bind(self: Manager, item: Types.ItemView, receivedPose: Types.B
 				BeginAltarToss(view, item, false)
 			elseif mode == "BruteCarried" then
 				BeginBruteCarry(self, view, item, capturedLiftFrom)
+			elseif mode == "Cage" then
+				SetupLocalCageState(view, item, workspace:GetServerTimeNow())
 			elseif mode == "ManualToss" and item.toss then
 				view.manualToss = ManualThrow.Begin(assert(view.visualModel), source, view.jointMap, view.sourceJoints, item.toss, item.version)
 				view.manualVisible = true
@@ -1737,7 +2106,7 @@ local function DrivePoolToss(item: Types.ItemView, now: number): ()
 	local toss = item.toss
 	local player = Players.LocalPlayer
 	local model = item.model
-	if not toss or toss.kind == "Manual" or not player or toss.owner ~= player.UserId or not model or not model.Parent then return end
+	if not toss or toss.kinematic or toss.kind == "Manual" or not player or toss.owner ~= player.UserId or not model or not model.Parent then return end
 	local root = model.PrimaryPart
 	if (root and root.Anchored) or model:GetAttribute("MotionState") == "ChutePile" then return end
 	local duration = Physics.PoolTossSeconds
@@ -1872,7 +2241,7 @@ local function StepSoftCages(self: Manager, dt: number): ()
 			self.softCageState[id] = nil
 			continue
 		end
-		if model:GetAttribute("PhysicsMode") == "CageSleep" then
+		if model:GetAttribute("PhysicsMode") == "CageSleep" or model:GetAttribute("PhysicsMode") == "CageStatic" then
 			self.softCageState[id] = nil
 			continue
 		end
@@ -1942,7 +2311,7 @@ end
 local function DriveManualToss(self: Manager, item: Types.ItemView, now: number): ()
 	local toss = item.toss
 	local model = item.model
-	if item.location ~= "Thrown" or not toss or toss.kind ~= "Manual" or not model or not model.Parent then
+	if item.location ~= "Thrown" or not toss or toss.kinematic or toss.kind ~= "Manual" or not model or not model.Parent then
 		if item.location ~= "Thrown" then
 			local entry = self.manualImpacts[item.id]
 			if entry and #entry.connections > 0 then
@@ -2021,6 +2390,34 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 	end
 	BindLocalBaffles(self)
 	StepSoftCages(self, dt)
+	local cageBudget = if Input.TouchEnabled then Physics.CageSpring.MobileActiveBudget else Physics.CageSpring.DesktopActiveBudget
+	local camPos = LocalRootPosition()
+	local nowClock = os.clock()
+	local activeCages: { { view: BodyView, distSq: number, priority: number } } = {}
+	for _, item in self.items do
+		local cv = self.views[item.id]
+		if cv and cv.mode == "Cage" and cv.cage and cv.cage.active then
+			local visualRoot = if cv.visualModel then cv.visualModel.PrimaryPart else nil
+			local refPos = if visualRoot then visualRoot.Position else cv.cage.slotCFrame.Position
+			local delta = if camPos then (refPos - camPos) else Vector3.zero
+			local priority = if cv.cage.phase == "Rest" then 1 else 0
+			table.insert(activeCages, { view = cv, distSq = delta:Dot(delta), priority = priority })
+		end
+	end
+	if #activeCages > cageBudget then
+		table.sort(activeCages, function(a, b): boolean
+			if a.priority ~= b.priority then
+				return a.priority < b.priority
+			end
+			return a.distSq < b.distSq
+		end)
+	end
+	for index, entry in activeCages do
+		local cv = entry.view
+		local dist = math.sqrt(entry.distSq)
+		local lod = if dist <= Physics.CageSpring.NearLodStuds then 0 elseif dist <= Physics.CageSpring.FarLodStuds then 1 else 2
+		StepLocalCage(self, cv, now, nowClock, dt, lod, index <= cageBudget)
+	end
 	for _,item in self.items do
 		local v = self.views[item.id]
 		if not v then continue end
@@ -2147,6 +2544,7 @@ function Manager.GetDebugStats(self: Manager)
 		local tableController = visual ~= nil and self.tableView.model == visual
 		local streetController = visual ~= nil and (v.mode == "Street" or v.mode=="Ground")
 		local altarController = visual ~= nil and v.mode == "Altar"
+		local cageController = visual ~= nil and v.mode == "Cage"
 		local authorityController = not visual and v.authorityModel:IsDescendantOf(workspace)
 		if authorityController and not v.diagnostic then
 			-- Bypass has no retained rig/connection cache. Inspect it only for an explicit diagnostics request.
@@ -2160,6 +2558,8 @@ function Manager.GetDebugStats(self: Manager)
 				owner=if self.tableView.dynamic and name ~= "Root" then "Physics" else "Table"
 			elseif altarController then
 				owner="Altar"
+			elseif cageController then
+				owner="Cage"
 			elseif authorityController then
 				local drive=joint.drive
 				if not Adapter.IsKinematic(joint) then owner="AuthorityPhysics"
@@ -2168,7 +2568,7 @@ function Manager.GetDebugStats(self: Manager)
 			elseif v.physicsMask[name] then owner="Physics" end
 			joints[name] = {owner=owner, submissions=submissions}
 		end
-		local controllers=(if streetController or v.handoff or v.manualToss then 1 else 0)+(if tableController then 1 else 0)+(if altarController then 1 else 0)+(if authorityController then 1 else 0)
+		local controllers=(if streetController or v.handoff or v.manualToss or cageController then 1 else 0)+(if tableController then 1 else 0)+(if altarController then 1 else 0)+(if authorityController then 1 else 0)
 		local contact=self.contacts[id]
 		local touches,springs,pulses,predictions={},{},{},{}
 		for sequence,p in v.predictionTokens do predictions[sequence]={due=p.due,played=p.played,resolved=p.resolved} end

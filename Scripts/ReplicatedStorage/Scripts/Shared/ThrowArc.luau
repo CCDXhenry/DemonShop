@@ -1,6 +1,7 @@
 -- 手动丢置弹道：斜抛初速、采样、体积扫掠时刻与 Beam 曲线拟合
 --!strict
 local Physics = require(script.Parent.PhysicsConfig)
+local Types = require(script.Parent.GameTypes)
 local Config = Physics.ManualThrow
 local Arc = {}
 export type Cast = (CFrame, Vector3, Vector3) -> RaycastResult?
@@ -131,6 +132,98 @@ function Arc.Sweep(origin: Vector3, velocity: Vector3, gravity: number, step: nu
 		elapsed = time
 	end
 	return elapsed, last, nil
+end
+
+function Arc.SweepBounce(
+	origin: Vector3,
+	velocity: Vector3,
+	gravity: number,
+	step: number,
+	limit: number,
+	size: Vector3,
+	cast: Cast,
+	maxBounces: number?,
+	isChuteWall: ((Vector3, Vector3) -> boolean)?,
+	chuteDropStart: ((Vector3) -> Vector3)?
+): ({ Types.TossSegment }, number, Vector3, Vector3?, Instance?, boolean)
+	local segments: { Types.TossSegment } = {}
+	local curOrigin = origin
+	local curVel = velocity
+	local elapsedTotal = 0
+	local remainTime = math.max(limit, 0.05)
+	local bouncesLeft = math.max(0, maxBounces or Physics.CageStack.MaxBounces or 2)
+	local lastNormal: Vector3? = nil
+	local lastInstance: Instance? = nil
+	local hitChuteWall = false
+	local finalPos = origin
+
+	for _ = 0, bouncesLeft do
+		if remainTime <= 1e-4 then
+			break
+		end
+		local segDuration, landing, hitPos, hitNormal, hitInstance = Arc.Sweep(curOrigin, curVel, gravity, step, remainTime, size, cast)
+		table.insert(segments, {
+			from = curOrigin,
+			velocity = curVel,
+			started = elapsedTotal,
+			duration = segDuration,
+		})
+		elapsedTotal += segDuration
+		remainTime -= segDuration
+		finalPos = landing
+		lastNormal = hitNormal
+		lastInstance = hitInstance
+
+		if not hitNormal or not hitPos then
+			break
+		end
+		if isChuteWall and isChuteWall(hitPos, hitNormal) then
+			hitChuteWall = true
+			if chuteDropStart then
+				finalPos = chuteDropStart(landing)
+			end
+			break
+		end
+		if math.abs(hitNormal.Y) > 0.35 or bouncesLeft == 0 then
+			break
+		end
+		local n = hitNormal.Unit
+		local hitVel = Arc.Velocity(curVel, gravity, segDuration)
+		local vn = n * hitVel:Dot(n)
+		local vt = hitVel - vn
+		local bounced = vt * Physics.CageStack.BounceTangentRetention - vn * Physics.CageStack.BounceNormalRestitution
+		if bounced.Y > 8 then
+			bounced = Vector3.new(bounced.X, 8, bounced.Z)
+		end
+		curOrigin = landing + n * 0.15
+		curVel = bounced
+		if curVel.Magnitude < 2.0 then
+			break
+		end
+		bouncesLeft -= 1
+	end
+
+	return segments, elapsedTotal, finalPos, lastNormal, lastInstance, hitChuteWall
+end
+
+function Arc.SampleSegments(segments: { Types.TossSegment }, elapsed: number, gravity: number): (Vector3, Vector3, Vector3)
+	local count = #segments
+	if count == 0 then
+		return Vector3.zero, Vector3.zero, Vector3.zero
+	end
+	local t = math.max(0, elapsed)
+	for i = 1, count do
+		local seg = segments[i]
+		local segEnd = seg.started + seg.duration
+		if t <= segEnd or i == count then
+			local localT = math.clamp(t - seg.started, 0, seg.duration)
+			local pos = Arc.Position(seg.from, seg.velocity, gravity, localT)
+			local vel = Arc.Velocity(seg.velocity, gravity, localT)
+			return pos, vel, Vector3.new(0, -gravity, 0)
+		end
+	end
+	local last = segments[count]
+	return Arc.Position(last.from, last.velocity, gravity, last.duration), Vector3.zero, Vector3.zero
 end
 
 -- 屏幕上方为镜头水平前方。死区内返回空，由调用方决定轻点或取消。

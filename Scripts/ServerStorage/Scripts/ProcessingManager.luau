@@ -30,6 +30,7 @@ local PaintRotation = require(Shared.PaintRotation)
 local CurvedSurface = require(Shared.CurvedSurface)
 local ThrowArc = require(Shared.ThrowArc)
 local CageGeometry = require(Shared.CageGeometry)
+local CageStackRules = require(Shared.CageStackRules)
 local AutomationRules = require(Shared.AutomationRules)
 local AutoRunePattern = require(Shared.AutoRunePattern)
 local RuneTotemConfig = require(Shared.RuneTotemConfig)
@@ -96,6 +97,7 @@ export type Manager = typeof(setmetatable(
 		removing: { [Player]: boolean },
 		pool: { string },
 		poolOverflowCount: number,
+		poolStack: { CageStackRules.StackNode },
 		shelfCounts: { [number]: number },
 		shelfVisible: { [number]: { string } },
 		unlockedFacilities: { [number]: boolean },
@@ -103,6 +105,9 @@ export type Manager = typeof(setmetatable(
 		hiddenFacilities: { [Model]: { () -> () } },
 		chuteVisible: { string },
 		chuteOverflowCount: number,
+		chuteStack: { CageStackRules.StackNode },
+		pendingCageCollide: { [string]: boolean },
+		nextPoseSeed: number,
 		chuteTakeSerial: number,
 		autoPaintedVisible: { string },
 		autoPaintedOverflowCount: number,
@@ -164,6 +169,7 @@ function Manager.new(data: PlayerData?): Manager
 		removing = {},
 		pool = {},
 		poolOverflowCount = 0,
+		poolStack = {},
 		shelfCounts = {},
 		shelfVisible = {},
 		unlockedFacilities = {},
@@ -171,6 +177,9 @@ function Manager.new(data: PlayerData?): Manager
 		hiddenFacilities = {},
 		chuteVisible = {},
 		chuteOverflowCount = 0,
+		chuteStack = {},
+		pendingCageCollide = {},
+		nextPoseSeed = 1,
 		chuteTakeSerial = 0,
 		autoPaintedVisible = {},
 		autoPaintedOverflowCount = 0,
@@ -375,6 +384,228 @@ local function CollectCageOccupied(self: Manager, cage: string): ({ Vector3 }, {
 	end
 	return occupied, avoidPlayers
 end
+local function CageSpace(cage: "Pool" | "Chute"): CageStackRules.StackSpace?
+	local floor = Scene.CageFloor(cage)
+	if not floor then
+		return nil
+	end
+	return {
+		floorFrame = floor.CFrame,
+		floorSize = floor.Size,
+		inset = Scene.CageInset(cage),
+		maxStackHeight = if cage == "Pool" then Physics.PoolStackHeight else Physics.ChuteStackHeight,
+	}
+end
+local function CageStack(self: Manager, cage: "Pool" | "Chute"): { CageStackRules.StackNode }
+	return if cage == "Pool" then self.poolStack else self.chuteStack
+end
+local function PruneCageStack(self: Manager, cage: "Pool" | "Chute"): ()
+	local stack = CageStack(self, cage)
+	for index = #stack, 1, -1 do
+		local node = stack[index]
+		local item = self.items[node.id]
+		if not item or item.model.Parent == nil or (item.location ~= cage and item.location ~= "Thrown") then
+			table.remove(stack, index)
+		end
+	end
+end
+local function NextPoseSeed(self: Manager): number
+	self.nextPoseSeed += 1
+	return self.nextPoseSeed
+end
+local function CollectCagePlayerPositions(self: Manager, cage: "Pool" | "Chute"): { Vector3 }
+	local avoidPlayers: { Vector3 } = {}
+	if not self.players then
+		return avoidPlayers
+	end
+	for player in self.players do
+		local root = self:Root(player)
+		if root then
+			local inside = if cage == "Pool" then Scene.PoolContains(root.Position) else Scene.ChutePileContains(root.Position)
+			if inside or Scene.CageRetains(cage, root.Position) then
+				table.insert(avoidPlayers, root.Position)
+			end
+		end
+	end
+	return avoidPlayers
+end
+local function IsPlayerOverlappingTorso(self: Manager, torso: BasePart): boolean
+	if not self.players then
+		return false
+	end
+	local radiusXZ = Physics.CageStack.PlayerOverlapRadiusXZ
+	local halfY = Physics.CageStack.PlayerOverlapHalfY
+	local torsoFrame = torso.CFrame
+	for player in self.players do
+		local root = self:Root(player)
+		if root then
+			local localPos = torsoFrame:PointToObjectSpace(root.Position)
+			if math.abs(localPos.X) <= radiusXZ and math.abs(localPos.Z) <= radiusXZ and math.abs(localPos.Y) <= halfY then
+				return true
+			end
+		end
+	end
+	return false
+end
+local function TryEnableCageCollide(self: Manager, item: Types.Item, now: number): ()
+	local cageState = item.cageState
+	if not cageState or cageState.overflowRecycle then
+		item.pendingCageCollide = nil
+		self.pendingCageCollide[item.id] = nil
+		return
+	end
+	if now < cageState.arriveAt then
+		item.pendingCageCollide = true
+		self.pendingCageCollide[item.id] = true
+		return
+	end
+	local torso = item.model:FindFirstChild("UpperTorso")
+	if not torso or not torso:IsA("BasePart") then
+		item.pendingCageCollide = nil
+		self.pendingCageCollide[item.id] = nil
+		return
+	end
+	if IsPlayerOverlappingTorso(self, torso) then
+		Ragdoll.SetCageTorsoCollide(item.model, false)
+		item.pendingCageCollide = true
+		self.pendingCageCollide[item.id] = true
+		return
+	end
+	Ragdoll.SetCageTorsoCollide(item.model, true)
+	item.pendingCageCollide = nil
+	self.pendingCageCollide[item.id] = nil
+end
+local function PlaceIntoCageKinematic(
+	self: Manager,
+	item: Types.Item,
+	cage: "Pool" | "Chute",
+	from: CFrame,
+	duration: number,
+	ownerUserId: number,
+	preferredWorldPos: Vector3?,
+	segments: { Types.TossSegment }?,
+	locationOverride: string?,
+	restoreTool: boolean?
+): ()
+	local space = CageSpace(cage)
+	if not space then
+		return
+	end
+	PruneCageStack(self, cage)
+	local queue = if cage == "Pool" then self.pool else self.chuteVisible
+	local limit = if cage == "Pool" then Config.PoolVisibleLimit else Config.ChuteVisibleLimit
+	local alreadyQueued = table.find(queue, item.id) ~= nil
+	local overflowRecycle = (not alreadyQueued) and (#queue >= limit)
+	local stack = CageStack(self, cage)
+	local poseSeed = NextPoseSeed(self)
+	local avoidPlayers = CollectCagePlayerPositions(self, cage)
+	local targetSlot: CFrame
+	if overflowRecycle then
+		local _, tempSlot = CageStackRules.PlaceNode(space, stack, item.id, poseSeed, preferredWorldPos, avoidPlayers)
+		targetSlot = tempSlot
+	else
+		local node, placedSlot = CageStackRules.PlaceNode(space, stack, item.id, poseSeed, preferredWorldPos, avoidPlayers)
+		table.insert(stack, node)
+		targetSlot = placedSlot
+		if locationOverride ~= "Thrown" and not alreadyQueued then
+			table.insert(queue, item.id)
+		end
+	end
+	local chuteDropFrom: Vector3? = nil
+	local effectiveDuration = duration
+	if cage == "Chute" and duration > 0 and segments == nil and Scene.FastChuteOpening then
+		local opening = Scene.FastChuteOpening
+		chuteDropFrom = CageStackRules.ComputeChuteOpeningWaypoint(
+			opening.CFrame,
+			opening.Size,
+			from.Position,
+			targetSlot.Position,
+			Physics.Cage.BodyEdgeMargin + 0.4
+		)
+		if chuteDropFrom then
+			effectiveDuration = Physics.PoolTossSeconds + CageStackRules.ComputeChuteDropSeconds(
+				chuteDropFrom,
+				targetSlot.Position,
+				Physics.PoolDropSpeed,
+				196.2
+			)
+		end
+	end
+	Carry.BeginKinematicCageToss(
+		item,
+		cage,
+		from,
+		targetSlot,
+		effectiveDuration,
+		ownerUserId,
+		poseSeed,
+		overflowRecycle,
+		segments,
+		locationOverride,
+		restoreTool,
+		space.floorFrame.Position.Y + space.floorSize.Y * 0.5,
+		chuteDropFrom
+	)
+	if effectiveDuration <= 0 then
+		TryEnableCageCollide(self, item, workspace:GetServerTimeNow())
+	else
+		self.pendingCageCollide[item.id] = not overflowRecycle
+	end
+end
+local function RemoveFromCageAndCollapse(self: Manager, cage: "Pool" | "Chute", removedId: string, now: number): ()
+	local space = CageSpace(cage)
+	if not space then
+		return
+	end
+	self.pendingCageCollide[removedId] = nil
+	local stack = CageStack(self, cage)
+	local updates = CageStackRules.RemoveAndCollapse(space, stack, removedId, now)
+	PruneCageStack(self, cage)
+	for _, upd in updates do
+		local affected = self.items[upd.id]
+		if affected and affected.model.Parent ~= nil and affected.location == cage then
+			local model = affected.model
+			model:PivotTo(upd.to)
+			if affected.poolToss ~= nil then
+				affected.poolToss.target = upd.to
+				if affected.cageState then
+					affected.cageState.slotCFrame = upd.to
+				end
+				affected.version += 1
+				continue
+			end
+			Ragdoll.SetCageStatic(affected.model, cage, false, false)
+			local state = affected.cageState
+			local poseSeed = if state then state.poseSeed else NextPoseSeed(self)
+			local arriveAt = upd.started + upd.duration
+			affected.cageState = {
+				cage = cage,
+				slotCFrame = upd.to,
+				poseSeed = poseSeed,
+				arriveAt = arriveAt,
+				floorTopY = space.floorFrame.Position.Y + space.floorSize.Y * 0.5,
+				preservePose = false,
+				overflowRecycle = false,
+				drop = {
+					from = upd.from,
+					to = upd.to,
+					started = upd.started,
+					duration = upd.duration,
+					seed = upd.seed,
+				},
+			}
+			affected.pendingCageCollide = true
+			self.pendingCageCollide[affected.id] = true
+			affected.cageEnteredAt = arriveAt
+			if cage == "Chute" then
+				affected.chuteEnteredAt = arriveAt
+				affected.chuteSettledSince = nil
+				affected.chuteRecoverAt = arriveAt + Config.AutoChuteDwellSeconds
+			end
+			affected.version += 1
+		end
+	end
+end
 local function WakeCageAbove(self: Manager, cage: string, removedPos: Vector3, now: number): ()
 	local radiusSq = Physics.Cage.WakeRadius * Physics.Cage.WakeRadius
 	local vertTol = Physics.Cage.WakeVerticalTolerance
@@ -472,6 +703,21 @@ local function CreateStationBody(self: Manager, location: string, stage: string,
 	return item
 end
 function Manager.SpawnPoolBody(self: Manager): Types.Item?
+	if Config.KinematicCageEnabled then
+		local space = CageSpace("Pool")
+		local item = CreateStationBody(self, "Pool", "Unpainted", Scene.PoolPose(#self.pool + 1))
+		if item and space then
+			local seed = NextPoseSeed(self)
+			local node, slot = CageStackRules.PlaceNode(space, self.poolStack, item.id, seed, nil, CollectCagePlayerPositions(self, "Pool"))
+			table.insert(self.poolStack, node)
+			local floorTopY = space.floorFrame.Position.Y + space.floorSize.Y * 0.5
+			Carry.BeginKinematicCageToss(item, "Pool", slot, slot, 0, 0, seed, false, nil, "Pool", false, floorTopY)
+			TryEnableCageCollide(self, item, workspace:GetServerTimeNow())
+		elseif item then
+			Carry.RecoverPool(item)
+		end
+		return item
+	end
 	local item = CreateStationBody(self, "Pool", "Unpainted", Scene.PoolPose(#self.pool + 1))
 	if item then
 		Carry.RecoverPool(item)
@@ -479,7 +725,8 @@ function Manager.SpawnPoolBody(self: Manager): Types.Item?
 	return item
 end
 function Manager.ReplenishPoolVisible(self: Manager): ()
-	while self.poolOverflowCount > 0 do
+	local maxVisible = if Config.KinematicCageEnabled then Config.PoolVisibleLimit else math.huge
+	while self.poolOverflowCount > 0 and #self.pool < maxVisible do
 		local item = self:SpawnPoolBody()
 		if not item then
 			break
@@ -494,6 +741,11 @@ local function MarkChuteEntered(item: Types.Item, enterNow: number): ()
 	item.chuteRecoverAt = enterNow + Config.AutoChuteDwellSeconds
 end
 function Manager.ReleaseChuteBody(self: Manager, item: Types.Item, pose: CFrame, restoreTool: boolean?): ()
+	if Config.KinematicCageEnabled then
+		local from = ModelPivot(item.model)
+		PlaceIntoCageKinematic(self, item, "Chute", from, Physics.PoolTossSeconds, 0, nil, nil, "Chute", restoreTool)
+		return
+	end
 	local pile = {}
 	for _, id in self.chuteVisible do
 		local other = self.items[id]
@@ -510,6 +762,18 @@ function Manager.SpawnChuteBody(self: Manager): Types.Item?
 	local pose = Scene.ChuteDropPose(random)
 	local item = CreateStationBody(self, "Chute", "Unpainted", pose)
 	if item then
+		if Config.KinematicCageEnabled then
+			local space = CageSpace("Chute")
+			if space then
+				local seed = NextPoseSeed(self)
+				local node, slot = CageStackRules.PlaceNode(space, self.chuteStack, item.id, seed, nil, CollectCagePlayerPositions(self, "Chute"))
+				table.insert(self.chuteStack, node)
+				local floorTopY = space.floorFrame.Position.Y + space.floorSize.Y * 0.5
+				Carry.BeginKinematicCageToss(item, "Chute", slot, slot, 0, 0, seed, false, nil, "Chute", false, floorTopY)
+				TryEnableCageCollide(self, item, workspace:GetServerTimeNow())
+				return item
+			end
+		end
 		self:ReleaseChuteBody(item, pose, false)
 	end
 	return item
@@ -531,7 +795,8 @@ function Manager.ReplenishChuteVisible(self: Manager): ()
 			table.remove(self.chuteVisible, index)
 		end
 	end
-	while self.chuteOverflowCount > 0 do
+	local maxVisible = if Config.KinematicCageEnabled then Config.ChuteVisibleLimit else math.huge
+	while self.chuteOverflowCount > 0 and #self.chuteVisible < maxVisible do
 		local item = self:SpawnChuteBody()
 		if not item then
 			break
@@ -622,6 +887,12 @@ function Manager.PeekChuteItem(self: Manager): Types.Item?
 	return if id then self.items[id] else nil
 end
 function Manager.PushChuteItem(self: Manager, item: Types.Item, restoreTool: boolean?, landing: CFrame?): ()
+	if Config.KinematicCageEnabled then
+		local from = if landing then landing else ModelPivot(item.model)
+		local preferred = if landing then landing.Position else nil
+		PlaceIntoCageKinematic(self, item, "Chute", from, Physics.PoolTossSeconds + 0.15, 0, preferred, nil, "Chute", restoreTool)
+		return
+	end
 	self:ReleaseChuteBody(item, Scene.ChuteDropPose(random, landing), restoreTool)
 	item.location = "Chute"
 	item.stage = "Unpainted"
@@ -875,11 +1146,19 @@ local function IsChuteItemReadyForAutoRune(item: Types.Item, now: number): boole
 	if item.model.Parent == nil then
 		return false
 	end
+	local physicsMode = item.model:GetAttribute("PhysicsMode")
+	if physicsMode == "CageStatic" then
+		if item.poolToss ~= nil then
+			return false
+		end
+		local arriveAt = math.max(item.chuteEnteredAt or 0, if item.cageState then item.cageState.arriveAt else 0)
+		return now >= arriveAt + Config.AutoChuteDwellSeconds
+	end
 	local enteredAt = item.chuteEnteredAt or 0
 	if now - enteredAt >= Config.AutoChuteMaxSettleWaitSeconds then
 		return true
 	end
-	local asleep = item.model:GetAttribute("PhysicsMode") == "CageSleep"
+	local asleep = physicsMode == "CageSleep"
 	local torso = item.model:FindFirstChild("UpperTorso") or item.model.PrimaryPart
 	if not torso or not torso:IsA("BasePart") then
 		item.chuteSettledSince = item.chuteSettledSince or now
@@ -908,7 +1187,9 @@ function Manager.TakeReadyChuteItem(self: Manager, now: number): Types.Item?
 		if item and IsChuteItemReadyForAutoRune(item, now) then
 			local removedPos = BodyPosition(item)
 			table.remove(self.chuteVisible, index)
-			if removedPos then
+			if Config.KinematicCageEnabled then
+				RemoveFromCageAndCollapse(self, "Chute", id, now)
+			elseif removedPos then
 				WakeCageAbove(self, "Chute", removedPos, now)
 			end
 			self:ReplenishChuteVisible()
@@ -1353,6 +1634,22 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 				duration = item.poolToss.duration,
 				chuteDropFrom = item.poolToss.chuteDropFrom,
 				releaseRotation = item.poolToss.releaseRotation,
+				segments = item.poolToss.segments,
+				arriveAt = item.poolToss.arriveAt,
+				destKind = item.poolToss.destKind,
+				kinematic = item.poolToss.kinematic,
+				poseSeed = item.poolToss.poseSeed,
+				overflowRecycle = item.poolToss.overflowRecycle,
+			} else nil,
+			cageState = if item.cageState then {
+				cage = item.cageState.cage,
+				slotCFrame = item.cageState.slotCFrame,
+				poseSeed = item.cageState.poseSeed,
+				arriveAt = item.cageState.arriveAt,
+				floorTopY = item.cageState.floorTopY,
+				preservePose = item.cageState.preservePose,
+				overflowRecycle = item.cageState.overflowRecycle,
+				drop = item.cageState.drop,
 			} else nil,
 			altarToss = if item.altarToss then {
 				from = item.altarToss.from,
@@ -1590,7 +1887,9 @@ function Manager.PickUpItem(self: Manager, player: Player, id: string, version: 
 	if not self:TakeBody(player, item) then return false end
 	if queue and queueIndex then
 		table.remove(queue, queueIndex)
-		if removedPos then
+		if Config.KinematicCageEnabled and (location == "Pool" or location == "Chute") then
+			RemoveFromCageAndCollapse(self, location :: ("Pool" | "Chute"), id, workspace:GetServerTimeNow())
+		elseif removedPos then
 			WakeCageAbove(self, location, removedPos, workspace:GetServerTimeNow())
 		end
 		if location == "Pool" then
@@ -1703,6 +2002,10 @@ local function ReturnBatchBody(self: Manager, body: Types.Item): ()
 	body.visualState = nil
 	body.location, body.stage = "Pool", "Unpainted"
 	body.version += 1
+	if Config.KinematicCageEnabled then
+		PlaceIntoCageKinematic(self, body, "Pool", ModelPivot(body.model), 0.25, 0, nil, nil, "Pool", false)
+		return
+	end
 	table.insert(self.pool, body.id)
 	Carry.RecoverPool(body)
 end
@@ -1720,7 +2023,9 @@ local function TakePoolBody(self: Manager, freshOnly: boolean, settledOnly: bool
 			and (not freshOnly or (item.progress == 0 and item.visualState == nil and item.stage ~= "Painted")) then
 			local removedPos = BodyPosition(item)
 			table.remove(self.pool, index)
-			if removedPos then
+			if Config.KinematicCageEnabled then
+				RemoveFromCageAndCollapse(self, "Pool", item.id, workspace:GetServerTimeNow())
+			elseif removedPos then
 				WakeCageAbove(self, "Pool", removedPos, workspace:GetServerTimeNow())
 			end
 			if not assignedOnly then self:ReplenishPoolVisible() end
@@ -1988,6 +2293,15 @@ local function HasValidBatchItem(self: Manager, player: Player, batch: DepositBa
 	return false
 end
 
+local function ResolveCarryLaunchFrom(self: Manager, player: Player, chosen: Types.Item): CFrame
+	local from = ModelPivot(chosen.model)
+	local root = self:Root(player)
+	if root and (from.Position - root.Position).Magnitude > 12 then
+		return root.CFrame * CFrame.new(0, 1.5, 0)
+	end
+	return from
+end
+
 local function LaunchNextDeposit(self: Manager, player: Player, record: PlayerRecord, now: number): boolean
 	local batch = record.depositQueue
 	if not batch then
@@ -2030,24 +2344,31 @@ local function LaunchNextDeposit(self: Manager, player: Player, record: PlayerRe
 		local willReplenish = batch.overflowRemaining > 0 and record.carryOverflowCount > 0
 		local hasMore = willReplenish or HasValidBatchItem(self, player, batch) or self:HasOtherBodies(player, chosen)
 		local restore = not hasMore
-		local occupied, avoidPlayers = CollectCageOccupied(self, batch.kind)
-		if batch.kind == "Pool" then
-			local target = Scene.PoolDropTarget(random, occupied, avoidPlayers)
-			chosen.location = "Pool"
-			chosen.stage = "Unpainted"
-			chosen.version += 1
-			table.insert(self.pool, chosen.id)
-			Carry.TossIntoPool(chosen, restore, target)
-			chosen.cageEnteredAt = now
+		if Config.KinematicCageEnabled then
+			local from = ResolveCarryLaunchFrom(self, player, chosen)
+			local tossKind: "Pool" | "Chute" = if batch.kind == "Pool" then "Pool" else "Chute"
+			local duration = if tossKind == "Chute" then Physics.PoolTossSeconds + 0.2 else Physics.PoolTossSeconds
+			PlaceIntoCageKinematic(self, chosen, tossKind, from, duration, player.UserId, nil, nil, tossKind, restore)
 		else
-			local target = Scene.ChuteDropTarget(random, occupied, avoidPlayers, true)
-			chosen.location = "Chute"
-			chosen.stage = "Unpainted"
-			chosen.streetSlot = false
-			chosen.version += 1
-			table.insert(self.chuteVisible, chosen.id)
-			Carry.TossIntoChute(chosen, restore, target)
-			chosen.cageEnteredAt = now
+			local occupied, avoidPlayers = CollectCageOccupied(self, batch.kind)
+			if batch.kind == "Pool" then
+				local target = Scene.PoolDropTarget(random, occupied, avoidPlayers)
+				chosen.location = "Pool"
+				chosen.stage = "Unpainted"
+				chosen.version += 1
+				table.insert(self.pool, chosen.id)
+				Carry.TossIntoPool(chosen, restore, target)
+				chosen.cageEnteredAt = now
+			else
+				local target = Scene.ChuteDropTarget(random, occupied, avoidPlayers, true)
+				chosen.location = "Chute"
+				chosen.stage = "Unpainted"
+				chosen.streetSlot = false
+				chosen.version += 1
+				table.insert(self.chuteVisible, chosen.id)
+				Carry.TossIntoChute(chosen, restore, target)
+				chosen.cageEnteredAt = now
+			end
 		end
 		if willReplenish then
 			local root = self:Root(player)
@@ -2109,21 +2430,27 @@ local function EnqueueDeposit(self: Manager, player: Player, kind: "Pool" | "Chu
 			local item = self.items[id]
 			if item then
 				local restore = index == #depositIds and #depositIds == #stack
-				local occupied, avoidPlayers = CollectCageOccupied(self, kind)
-				if kind == "Pool" then
-					item.location = "Pool"
-					item.version += 1
-					table.insert(self.pool, item.id)
-					Carry.TossIntoPool(item, restore, Scene.PoolDropTarget(random, occupied, avoidPlayers))
-					item.cageEnteredAt = now
+				if Config.KinematicCageEnabled then
+					local from = ResolveCarryLaunchFrom(self, player, item)
+					local duration = if kind == "Chute" then Physics.PoolTossSeconds + 0.2 else Physics.PoolTossSeconds
+					PlaceIntoCageKinematic(self, item, kind, from, duration, player.UserId, nil, nil, kind, restore)
 				else
-					item.location = "Chute"
-					item.stage = "Unpainted"
-					item.streetSlot = false
-					item.version += 1
-					table.insert(self.chuteVisible, item.id)
-					Carry.TossIntoChute(item, restore, Scene.ChuteDropTarget(random, occupied, avoidPlayers, true))
-					item.cageEnteredAt = now
+					local occupied, avoidPlayers = CollectCageOccupied(self, kind)
+					if kind == "Pool" then
+						item.location = "Pool"
+						item.version += 1
+						table.insert(self.pool, item.id)
+						Carry.TossIntoPool(item, restore, Scene.PoolDropTarget(random, occupied, avoidPlayers))
+						item.cageEnteredAt = now
+					else
+						item.location = "Chute"
+						item.stage = "Unpainted"
+						item.streetSlot = false
+						item.version += 1
+						table.insert(self.chuteVisible, item.id)
+						Carry.TossIntoChute(item, restore, Scene.ChuteDropTarget(random, occupied, avoidPlayers, true))
+						item.cageEnteredAt = now
+					end
 				end
 			end
 		end
@@ -2765,7 +3092,7 @@ function Manager.SettleThrown(self: Manager, item: Types.Item): ()
 		return
 	end
 	local torso = item.model:FindFirstChild("UpperTorso")
-	local position = if torso and torso:IsA("BasePart") then torso.Position else item.model:GetPivot().Position
+	local position = if torso and torso:IsA("BasePart") then torso.Position else ModelPivot(item.model).Position
 	local inChute = Scene.ChuteLandingContains(position)
 	local inPool = Scene.PoolBasinContains(position)
 	local kind = ThrowArc.CanStoreThrow(
@@ -2776,15 +3103,46 @@ function Manager.SettleThrown(self: Manager, item: Types.Item): ()
 		self:PoolCount(),
 		nil
 	)
-	if kind == "Pool" then
-		table.insert(self.pool, item.id)
-		Carry.FinishPool(item)
-		return
-	elseif kind == "Chute" then
-		table.insert(self.chuteVisible, item.id)
-		Carry.FinishChute(item)
-		MarkChuteEntered(item, workspace:GetServerTimeNow())
-		self:StepAutomation(workspace:GetServerTimeNow())
+	if kind == "Pool" or kind == "Chute" then
+		if Config.KinematicCageEnabled then
+			local cage: "Pool" | "Chute" = if kind == "Pool" then "Pool" else "Chute"
+			local space = CageSpace(cage)
+			if space then
+				PruneCageStack(self, cage)
+				local queue = if cage == "Pool" then self.pool else self.chuteVisible
+				local limit = if cage == "Pool" then Config.PoolVisibleLimit else Config.ChuteVisibleLimit
+				local alreadyQueued = table.find(queue, item.id) ~= nil
+				local overflowRecycle = (not alreadyQueued) and (#queue >= limit)
+				local poseSeed = NextPoseSeed(self)
+				local floorTopY = space.floorFrame.Position.Y + space.floorSize.Y * 0.5
+				if not overflowRecycle then
+					local stack = CageStack(self, cage)
+					CageStackRules.RegisterLandedNode(space, stack, item.id, poseSeed, position, ModelPivot(item.model))
+					if not alreadyQueued then
+						table.insert(queue, item.id)
+					end
+				end
+				Carry.FreezeManualCageBody(item, cage, poseSeed, floorTopY, overflowRecycle)
+				local now = workspace:GetServerTimeNow()
+				if not overflowRecycle then
+					TryEnableCageCollide(self, item, now)
+				end
+				if cage == "Chute" then
+					MarkChuteEntered(item, now)
+					self:StepAutomation(now)
+				end
+				return
+			end
+		end
+		if kind == "Pool" then
+			table.insert(self.pool, item.id)
+			Carry.FinishPool(item)
+		else
+			table.insert(self.chuteVisible, item.id)
+			Carry.FinishChute(item)
+			MarkChuteEntered(item, workspace:GetServerTimeNow())
+			self:StepAutomation(workspace:GetServerTimeNow())
+		end
 		return
 	end
 	local cage = item.model:GetAttribute("CageContained") :: string?
@@ -3481,6 +3839,12 @@ function Manager.Update(self: Manager): ()
 				changedMotion = true
 			end
 		elseif item.poolToss and Carry.AdvancePoolToss(item, now) then
+			if Config.KinematicCageEnabled and item.cageState and not item.cageState.overflowRecycle then
+				TryEnableCageCollide(self, item, now)
+				if item.location == "Chute" then
+					MarkChuteEntered(item, now)
+				end
+			end
 			changedMotion = true
 		elseif item.kind == "Body" and item.model.Parent and item.poolToss == nil
 			and not item.fall and item.model:GetAttribute("PhysicsMode") == "Loose"
@@ -3577,6 +3941,44 @@ function Manager.Update(self: Manager): ()
 	end
 	self.nextUpdate = now + 0.1
 	local changed = changedMotion
+	if Config.KinematicCageEnabled then
+		local recycleIds: { string } = {}
+		for id, item in self.items do
+			local cageState = item.cageState
+			if cageState and cageState.overflowRecycle and cageState.recycleAt and now >= cageState.recycleAt then
+				table.insert(recycleIds, id)
+			end
+		end
+		for _, id in recycleIds do
+			local item = self.items[id]
+			if item and item.cageState then
+				local cage = item.cageState.cage
+				self.pendingCageCollide[id] = nil
+				self.items[id] = nil
+				if item.model.Parent then
+					item.model:Destroy()
+				end
+				if cage == "Pool" then
+					self.poolOverflowCount += 1
+				else
+					self.chuteOverflowCount += 1
+				end
+				changed = true
+			end
+		end
+		local pendingIds: { string } = {}
+		for id in self.pendingCageCollide do
+			table.insert(pendingIds, id)
+		end
+		for _, id in pendingIds do
+			local item = self.items[id]
+			if not item or item.model.Parent == nil or not item.cageState then
+				self.pendingCageCollide[id] = nil
+			else
+				TryEnableCageCollide(self, item, now)
+			end
+		end
+	end
 	local count, bodies = 0, 0
 	for _, item in self.items do
 		local carrier = item.holder
@@ -3606,7 +4008,9 @@ function Manager.Update(self: Manager): ()
 		local torso = if primary then (item.model:FindFirstChild("UpperTorso") :: BasePart?) or primary else nil
 		local bodyPos = if torso and torso:IsA("BasePart") then torso.Position elseif primary then primary.Position else nil
 		if item.kind == "Body" and item.location == "Pool" and item.poolToss == nil and bodyPos then
-			if not Scene.PoolContains(bodyPos) then
+			if item.model:GetAttribute("PhysicsMode") == "CageStatic" then
+				-- 运动学静态池内白膜不再执行物理越界回拉与睡眠检测
+			elseif not Scene.PoolContains(bodyPos) then
 				local occupied, avoidPlayers = CollectCageOccupied(self, "Pool")
 				Carry.RecoverInCage(item, "Pool", Scene.PoolDropTarget(random, occupied, avoidPlayers), now)
 				changed = true
@@ -3614,7 +4018,9 @@ function Manager.Update(self: Manager): ()
 				StepCageSleep(self, item, "Pool", now)
 			end
 		elseif item.kind == "Body" and item.location == "Chute" and item.poolToss == nil and bodyPos then
-			if not Scene.ChutePileContains(bodyPos) then
+			if item.model:GetAttribute("PhysicsMode") == "CageStatic" then
+				-- 运动学静态落料区白膜不再执行物理越界回拉与睡眠检测
+			elseif not Scene.ChutePileContains(bodyPos) then
 				local occupied, avoidPlayers = CollectCageOccupied(self, "Chute")
 				Carry.RecoverInCage(item, "Chute", Scene.ChuteDropTarget(random, occupied, avoidPlayers, false), now)
 				changed = true
@@ -3628,17 +4034,25 @@ function Manager.Update(self: Manager): ()
 		then
 			if PartSpeed(torso) <= Physics.ManualThrow.PoolSettleSpeed then
 				if Scene.PoolBasinContains(bodyPos) then
-					if not table.find(self.pool, item.id) then
-						table.insert(self.pool, item.id)
+					if Config.KinematicCageEnabled then
+						PlaceIntoCageKinematic(self, item, "Pool", ModelPivot(item.model), 0, 0, bodyPos, nil, "Pool", false)
+					else
+						if not table.find(self.pool, item.id) then
+							table.insert(self.pool, item.id)
+						end
+						Carry.FinishPool(item)
 					end
-					Carry.FinishPool(item)
 					changed = true
 				elseif self:IsFacilityUnlocked(GameData.FacilityId.FastChute) and Scene.ChuteLandingContains(bodyPos) then
-					if not table.find(self.chuteVisible, item.id) then
-						table.insert(self.chuteVisible, item.id)
+					if Config.KinematicCageEnabled then
+						PlaceIntoCageKinematic(self, item, "Chute", ModelPivot(item.model), 0, 0, bodyPos, nil, "Chute", false)
+					else
+						if not table.find(self.chuteVisible, item.id) then
+							table.insert(self.chuteVisible, item.id)
+						end
+						Carry.FinishChute(item)
+						MarkChuteEntered(item, now)
 					end
-					Carry.FinishChute(item)
-					MarkChuteEntered(item, now)
 					changed = true
 				end
 			end

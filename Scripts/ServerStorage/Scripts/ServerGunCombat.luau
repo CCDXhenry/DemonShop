@@ -340,14 +340,16 @@ local function ApplyHitToItem(
 	self: Controller,
 	player: Player,
 	item: Types.Item,
-	direction: Vector3?,
+	direction: Vector3,
+	applyKnockback: boolean,
 	damage: number,
 	attackerPos: Vector3,
 	now: number,
 	showToast: boolean
 ): ()
 	local hitPos = TargetPosition(item) or attackerPos
-	local pushDir = if direction then FlatDirection(direction) else nil
+	local flatDirection = FlatDirection(direction)
+	local pushDir = if applyKnockback then flatDirection else nil
 	NPC.Hit(item, pushDir, damage, nil, attackerPos, self.host.items)
 	Net.Broadcast({
 		kind = "Hit",
@@ -358,7 +360,7 @@ local function ApplyHitToItem(
 		hp = item.hp,
 		maxHp = item.maxHp,
 		started = now,
-		direction = pushDir or Vector3.zAxis,
+		direction = flatDirection or FlatDirection(hitPos - attackerPos) or Vector3.zero,
 		position = hitPos,
 	})
 	if showToast then
@@ -422,8 +424,7 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 
 	local damage = PersonalRules.GetBulletDamage(pending.weaponLevel, pending.scatterIndex)
 	local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage) <= 0
-	local knockDir = if tier.knockback > 0 or willStun then pending.direction else nil
-	ApplyHitToItem(self, player, item, knockDir, damage, root.Position, now, true)
+	ApplyHitToItem(self, player, item, pending.direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
 
 	if tier.explosionRadius > 0 then
 		local explosionCenter = targetPos
@@ -454,8 +455,7 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		end
 		for _, aoeItem in aoeTargets do
 			local aoePos = TargetPosition(aoeItem) or explosionCenter
-			local aoeDir = FlatDirection(aoePos - explosionCenter)
-			ApplyHitToItem(self, player, aoeItem, aoeDir, tier.damage, explosionCenter, now, false)
+			ApplyHitToItem(self, player, aoeItem, aoePos - explosionCenter, true, tier.damage, explosionCenter, now, false)
 		end
 	end
 

@@ -832,7 +832,7 @@ do
 	thrownBody.poolToss = { kind = 'Manual', from = CFrame.identity, target = CFrame.new(stationPositions.Pool), started = B.now, owner = p1.UserId }
 	m1:SettleThrown(thrownBody)
 	check(#m1.pool == 11 and m1.poolOverflowCount == 0 and m1:PoolCount() == 11, 'SettleThrown keeps 11th body in pool without overflow destroy')
-	check(thrownBody.model.Parent ~= nil and m1.items[thrownBody.id] == thrownBody and thrownBody.model:GetAttribute('PhysicsMode') == 'Loose', 'SettleThrown keeps body as live Loose ragdoll')
+	check(thrownBody.model.Parent ~= nil and m1.items[thrownBody.id] == thrownBody and thrownBody.model:GetAttribute('PhysicsMode') == 'CageStatic' and thrownBody.model.UpperTorso.Anchored == true, 'SettleThrown stores body as anchored kinematic CageStatic')
 
 	-- 池锚点只存入。按 ID 拾取非队首白膜，保留队首给画符台。
 	local poolHead = m1.pool[1]
@@ -888,36 +888,45 @@ do
 	check(m1:PoolCount() == 9 and #m1.pool == 9 and m1.poolOverflowCount == 0, 'Table fetch takes directly from pool list')
 	m1:EndPaint(p2)
 
-	-- 已入池白膜越界时自动拉回池内保持 Pool 不掉出；未涂符 Ground 落入池内自动吸纳；落稳休眠与取底层局部唤醒
+	-- 静态入池：未涂符 Ground 落入池内自动吸纳为 CageStatic；抽走底层时上方重合白膜保持静态并触发局部塌落
 	local knockedOut = m1.items[m1.pool[#m1.pool]]
-	knockedOut.model.UpperTorso.Position = stationPositions.Pool + Vector3.new(30, 0, 0)
 	m1.nextUpdate = 0
 	m1:Update()
-	check(knockedOut.location == 'Pool' and knockedOut.model:GetAttribute('CageContained') == 'Pool' and m1:PoolCount() == 9, 'pool body knocked outside recovers back into pool instead of dropping to Ground')
+	check(knockedOut.location == 'Pool' and knockedOut.model:GetAttribute('CageContained') == 'Pool' and knockedOut.model:GetAttribute('PhysicsMode') == 'CageStatic' and m1:PoolCount() == 9, 'pool body remains anchored CageStatic inside pool')
 	local groundSettled = makeWorldBody('m1-ground-settled', 'Unpainted', 'Ground')
 	groundSettled.model.UpperTorso.Position = stationPositions.Pool
 	m1.nextUpdate = 0
 	m1:Update()
-	check(groundSettled.location == 'Pool' and m1:PoolCount() == 10, 'unpainted Ground body settled inside pool is absorbed into pool')
-	-- 落稳休眠 + 取底层时局部唤醒上方叠压白膜
+	check(groundSettled.location == 'Pool' and groundSettled.model:GetAttribute('PhysicsMode') == 'CageStatic' and m1:PoolCount() == 10, 'unpainted Ground body settled inside pool is absorbed into pool as CageStatic')
+	-- 2.5D 叠压 + 抽底触发局部塌落（不唤醒物理）
+	B.now += Physics.PoolTossSeconds + 0.1
+	m1:Update()
 	local bottomSleep = m1.items[m1.pool[1]]
 	local topSleep = m1.items[m1.pool[2]]
-	bottomSleep.model.PrimaryPart.Position = stationPositions.Pool
-	bottomSleep.model.UpperTorso.Position = stationPositions.Pool
-	topSleep.model.PrimaryPart.Position = stationPositions.Pool + Vector3.new(0.5, 2.0, 0)
-	topSleep.model.UpperTorso.Position = stationPositions.Pool + Vector3.new(0.5, 2.0, 0)
-	bottomSleep.model:SetAttribute('PhysicsMode', 'Loose')
-	topSleep.model:SetAttribute('PhysicsMode', 'Loose')
-	bottomSleep.cageEnteredAt = B.now
-	topSleep.cageEnteredAt = B.now
-	B.now += Physics.Cage.SleepMinActiveSeconds + Physics.Cage.SleepStableSeconds + 0.15
-	m1.nextUpdate = 0
-	m1:Update()
-	check(bottomSleep.model:GetAttribute('PhysicsMode') == 'CageSleep' and bottomSleep.model.UpperTorso.Anchored == true, 'settled pool body sleeps and anchors in pose')
-	check(topSleep.model:GetAttribute('PhysicsMode') == 'CageSleep' and topSleep.model.UpperTorso.Anchored == true, 'upper stacked pool body sleeps too')
+	local stackRef = nil
+	for _, n in m1.poolStack do
+		if n.id == bottomSleep.id then stackRef = n break end
+	end
+	if stackRef then
+		stackRef.baseY += 5.0
+		stackRef.topY = stackRef.baseY + stackRef.thickness
+		for _, n in m1.poolStack do
+			if n.id == topSleep.id then
+				n.localX = stackRef.localX
+				n.localZ = stackRef.localZ
+				n.baseY = stackRef.topY
+				n.topY = n.baseY + n.thickness
+				n.layer = stackRef.layer + 1
+				break
+			end
+		end
+	end
 	movePlayer(p2Root, bottomSleep.model.PrimaryPart.Position + Vector3.new(0, 0, 2))
 	sendM1(p2, { action = 'Interact', target = bottomSleep.id, version = bottomSleep.version })
-	check(bottomSleep.holder == p2 and topSleep.model:GetAttribute('PhysicsMode') == 'Loose' and topSleep.model.UpperTorso.Anchored == false, 'picking bottom body wakes stacked sleeping body above it')
+	check(bottomSleep.holder == p2 and topSleep.model:GetAttribute('PhysicsMode') == 'CageStatic' and topSleep.model.UpperTorso.Anchored == true, 'picking bottom body keeps upper body anchored without physics wake')
+	if stackRef then
+		check(topSleep.cageState ~= nil and topSleep.cageState.drop ~= nil and topSleep.cageState.drop.to.Position.Y < topSleep.cageState.drop.from.Position.Y, 'picking bottom body triggers local kinematic collapse for stacked body above it')
+	end
 	m1:ReleasePlayer(p2)
 	m1.items[bottomSleep.id] = nil
 	bottomSleep.model:Destroy()

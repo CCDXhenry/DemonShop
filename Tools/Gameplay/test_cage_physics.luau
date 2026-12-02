@@ -22,9 +22,10 @@ for _, group in { "Default", "Custom", arms, scenery, body, walking, contained, 
 	check(arms, group, group == scenery)
 	check(walking, group, group == "Default" or group == "Custom" or group == scenery)
 end
-for _, group in { "Default", "Custom", scenery, body, contained } do
+for _, group in { "Default", "Custom", scenery, body } do
 	check(contained, group, true)
 end
+check(contained, contained, false)
 check(scenery, "Custom", false)
 check(body, body, true)
 assert(Service.registrations == 7, "init registered a group twice")

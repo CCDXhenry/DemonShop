@@ -416,6 +416,8 @@ do
 
 	local verBeforeChute = manager.stationVersions.ChutePickup
 	manager:OnRequest(p1, { action = 'Interact', target = 'Chute', version = manager.stationVersions.Chute })
+	local launchItem = manager.items[manager.chuteVisible[#manager.chuteVisible]]
+	check(launchItem ~= nil and launchItem.poolToss ~= nil and launchItem.poolToss.chuteDropFrom ~= nil and (launchItem.poolToss.chuteDropFrom :: Vector3).Y > 21.5, 'upstairs Chute button deposit uses two-stage FastChuteOpening waypoint')
 	for _ = 1, 20 do
 		if not manager.players[p1].depositQueue then break end
 		B.now += 0.1
@@ -432,7 +434,7 @@ do
 			torso.Position = primary.Position
 		end
 		local pm = item.model:GetAttribute('PhysicsMode')
-		check(pm == 'Loose' or pm == 'CageSleep', 'each visible body enters physical chute storage')
+		check(pm == 'CageStatic', 'each visible body enters anchored CageStatic chute storage')
 	end
 	check(manager:PoolCount() == 0 and manager:ShelfCount() == 0 and manager.stationVersions.ChutePickup > verBeforeChute, 'manual pool/shelf untouched by chute deposit')
 
@@ -456,7 +458,7 @@ do
 	thrownLanding.model.UpperTorso.CFrame = CFrame.new(-58.8, 2.0, -28.5)
 	thrownLanding.model.UpperTorso.Position = Vector3.new(-58.8, 2.0, -28.5)
 	manager:SettleThrown(thrownLanding)
-	check(manager:ChuteCount() == 10 and #manager.chuteVisible == 10 and manager.chuteOverflowCount == 0 and thrownLanding.model:GetAttribute('PhysicsMode') == 'Loose', 'thrown onto FastChuteLanding enters live chuteVisible without overflow')
+	check(manager:ChuteCount() == 10 and #manager.chuteVisible == 10 and manager.chuteOverflowCount == 0 and thrownLanding.model:GetAttribute('PhysicsMode') == 'CageStatic', 'thrown onto FastChuteLanding enters live CageStatic chuteVisible without overflow')
 
 	local thrownPainted = makeTestBody(manager, 'Painted')
 	thrownPainted.location = 'Thrown'
@@ -527,7 +529,7 @@ do
 	B.now = 201.05
 	manager:Update()
 	check(manager.autoRuneItemId == nextInChute.id and manager.autoRuneEnds == 203.05, 'A03 starts 2.0s period from Track 1 queue head after Entry finishes')
-	check(#manager.autoIntakeQueue == 1 and manager:ChuteCount() == 7, 'Track 1 advances remaining queued body while waiting for next chute item to settle')
+	check(#manager.autoIntakeQueue == 2 and manager:ChuteCount() == 6, 'Track 1 advances remaining queued body and immediately refills from settled CageStatic chute')
 
 	-- 进床滑入阶段 (0 ~ 0.50s) 处于轨道与床之间，且朝向保持脚朝玩家(+Z)、胸朝上(+Y)
 	local runePose = Scene.AutoRunePose()

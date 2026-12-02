@@ -108,6 +108,8 @@ end
 function Carry.Detach(item: Types.Item, restoreTool: boolean?): ()
 	item.fall=nil
 	item.poolToss=nil
+	item.cageState = nil
+	item.pendingCageCollide = nil
 	item.altarToss = nil
 	item.paintArrival = nil
 	if item.carryTween then item.carryTween:Cancel(); item.carryTween:Destroy(); item.carryTween = nil end
@@ -933,8 +935,132 @@ local function AdvanceToss(item: Types.Item, now: number, release: (Types.Item, 
 	end
 	return true
 end
+function Carry.BeginKinematicCageToss(
+	item: Types.Item,
+	cage: "Pool" | "Chute",
+	from: CFrame,
+	targetSlot: CFrame,
+	duration: number,
+	ownerUserId: number,
+	poseSeed: number,
+	overflowRecycle: boolean,
+	segments: { Types.TossSegment }?,
+	locationOverride: string?,
+	restoreTool: boolean?,
+	floorTopY: number?,
+	chuteDropFrom: Vector3?
+): ()
+	Carry.Detach(item, restoreTool)
+	NPC.StopMotion(item)
+	local now = workspace:GetServerTimeNow()
+	local span = math.max(0, duration)
+	local arriveAt = now + span
+	item.model:PivotTo(targetSlot)
+	Ragdoll.SetCageStatic(item.model, cage, false, false)
+	item.cageState = {
+		cage = cage,
+		slotCFrame = targetSlot,
+		poseSeed = poseSeed,
+		arriveAt = arriveAt,
+		floorTopY = floorTopY,
+		preservePose = false,
+		overflowRecycle = overflowRecycle,
+		recycleAt = if overflowRecycle then arriveAt + Config.CageStack.OverflowRecycleDelay else nil,
+	}
+	item.pendingCageCollide = not overflowRecycle
+	local loc = locationOverride or cage
+	local motion = if loc == "Thrown" then "ManualToss" elseif cage == "Chute" then "ChutePile" else "Pool"
+	item.location = loc
+	item.stage = "Unpainted"
+	item.streetSlot = false
+	item.motionState = motion
+	item.model:SetAttribute("MotionState", motion)
+	item.cageEnteredAt = arriveAt
+	item.cageStableSince = nil
+	if cage == "Chute" then
+		item.chuteEnteredAt = arriveAt
+		item.chuteSettledSince = nil
+		item.chuteRecoverAt = arriveAt + GameConfig.AutoChuteDwellSeconds
+	end
+	if span > 0 then
+		item.poolToss = {
+			kind = if loc == "Thrown" then "Manual" else cage,
+			kinematic = true,
+			from = from,
+			target = targetSlot,
+			started = now,
+			owner = ownerUserId,
+			duration = span,
+			chuteDropFrom = chuteDropFrom,
+			segments = segments,
+			arriveAt = arriveAt,
+			destKind = cage,
+			poseSeed = poseSeed,
+			overflowRecycle = overflowRecycle,
+		}
+	else
+		item.poolToss = nil
+	end
+	item.version += 1
+end
+
+function Carry.FreezeManualCageBody(
+	item: Types.Item,
+	cage: "Pool" | "Chute",
+	poseSeed: number,
+	floorTopY: number,
+	overflowRecycle: boolean
+): ()
+	item.fall = nil
+	item.poolToss = nil
+	ClearRelease(item)
+	SetOwner(item.model, nil)
+	NPC.StopMotion(item)
+	local now = workspace:GetServerTimeNow()
+	Ragdoll.SetCageStatic(item.model, cage, false, true)
+	local okPivot, pivot = pcall(function(): CFrame
+		return item.model:GetPivot()
+	end)
+	local primary = item.model.PrimaryPart
+	local slotPose = if okPivot then pivot elseif primary then primary.CFrame else CFrame.identity
+	item.cageState = {
+		cage = cage,
+		slotCFrame = slotPose,
+		poseSeed = poseSeed,
+		arriveAt = now,
+		floorTopY = floorTopY,
+		preservePose = true,
+		overflowRecycle = overflowRecycle,
+		recycleAt = if overflowRecycle then now + Config.CageStack.OverflowRecycleDelay else nil,
+	}
+	item.pendingCageCollide = not overflowRecycle
+	local motion = if cage == "Chute" then "ChutePile" else "Pool"
+	item.location = cage
+	item.stage = "Unpainted"
+	item.streetSlot = false
+	item.motionState = motion
+	item.model:SetAttribute("MotionState", motion)
+	item.cageEnteredAt = now
+	item.cageStableSince = nil
+	if cage == "Chute" then
+		item.chuteEnteredAt = now
+		item.chuteSettledSince = nil
+		item.chuteRecoverAt = now + GameConfig.AutoChuteDwellSeconds
+	end
+	item.version += 1
+end
+
 function Carry.AdvancePoolToss(item: Types.Item, now: number): boolean
 	local toss = item.poolToss
+	if toss and toss.kinematic then
+		local arriveAt = toss.arriveAt or (toss.started + (toss.duration or Config.PoolTossSeconds))
+		if now < arriveAt then
+			return false
+		end
+		item.poolToss = nil
+		item.version += 1
+		return true
+	end
 	if toss and toss.kind == "Chute" then
 		return AdvanceToss(item, now, ReleaseChute)
 	end
@@ -943,6 +1069,18 @@ end
 function Carry.AdvanceManualToss(item: Types.Item, now: number, onSettled: (Types.Item) -> (), chuteUnlocked: boolean?): boolean
 	local toss = item.poolToss
 	if not toss or toss.kind ~= "Manual" then return false end
+	if toss.kinematic then
+		if not item.model.Parent then
+			item.poolToss = nil
+			return false
+		end
+		local arriveAt = toss.arriveAt or (toss.started + (toss.duration or 0))
+		if now >= arriveAt then
+			onSettled(item)
+			return true
+		end
+		return false
+	end
 	if not item.model.Parent then
 		item.poolToss = nil
 		return false

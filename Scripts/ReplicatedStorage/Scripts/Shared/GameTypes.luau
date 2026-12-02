@@ -40,6 +40,40 @@ export type FireBulletNetInfo = {
 }
 export type Request = { assistIndex: number?, assistCoverage: number?, action: string, category: string?, expectedNextLevel: number?, bruteVariant: number?, facilityId: number?, sprint: boolean?, attackSequence: number?, target: string?, targets: { string }?, attackPose: CFrame?, version: number?, session: string?, samples: { Sample }?, orientation: CFrame?, sequence: number?, segments: { VisualSegment }?, started: number?, bodyPose: BodyPose?, direction: Vector3?, continuePaint: boolean?, bullets: { FireBulletNetInfo }?, bulletId: number?, hitPosition: Vector3?, shooting: boolean?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
 export type GroundFall = {target: CFrame, started: number, velocity: Vector3}
+export type TossSegment = {
+	from: Vector3,
+	velocity: Vector3,
+	started: number,
+	duration: number,
+}
+export type CageDrop = {
+	from: CFrame,
+	to: CFrame,
+	started: number,
+	duration: number,
+	seed: number,
+}
+export type CageState = {
+	cage: "Pool" | "Chute",
+	slotCFrame: CFrame,
+	poseSeed: number,
+	arriveAt: number,
+	floorTopY: number?,
+	preservePose: boolean?,
+	overflowRecycle: boolean?,
+	recycleAt: number?,
+	drop: CageDrop?,
+}
+export type CageStateView = {
+	cage: "Pool" | "Chute",
+	slotCFrame: CFrame,
+	poseSeed: number,
+	arriveAt: number,
+	floorTopY: number?,
+	preservePose: boolean?,
+	overflowRecycle: boolean?,
+	drop: CageDrop?,
+}
 export type PoolToss = {
 	from: CFrame,
 	target: CFrame,
@@ -57,6 +91,12 @@ export type PoolToss = {
 	canEnterChute: boolean?,
 	poolStableSince: number?,
 	chuteStableSince: number?,
+	segments: { TossSegment }?,
+	arriveAt: number?,
+	destKind: ("Pool" | "Chute" | "Ground")?,
+	kinematic: boolean?,
+	poseSeed: number?,
+	overflowRecycle: boolean?,
 }
 export type AltarToss = {
 	from: CFrame,
@@ -151,6 +191,8 @@ export type Item = {
 	releaseUntil: number?,
 	releaseCharacter: Model?,
 	poolToss: PoolToss?,
+	cageState: CageState?,
+	pendingCageCollide: boolean?,
 	altarToss: AltarToss?,
 	poolRecoverAt: number?,
 	cageEnteredAt: number?,
@@ -163,7 +205,7 @@ export type Item = {
 	altarHeld: boolean?,
 }
 export type ItemView =
-	{ id: string, kind: string, stage: string, location: string, version: number, model: Model, hits: number, hp: number?, maxHp: number?, progress: number, holder: number?, carryOrder: number?, paintSlot: number?, paintArrival: PaintArrival?, visualCount: number?, paintFlipped: boolean?, totemId: string?, fall: GroundFall?, flyEnds: number?, convertEnds: number?, toss: PoolToss?, altarToss: AltarTossView?, altarTossStarted: number? }
+	{ id: string, kind: string, stage: string, location: string, version: number, model: Model, hits: number, hp: number?, maxHp: number?, progress: number, holder: number?, carryOrder: number?, paintSlot: number?, paintArrival: PaintArrival?, visualCount: number?, paintFlipped: boolean?, totemId: string?, fall: GroundFall?, flyEnds: number?, convertEnds: number?, toss: PoolToss?, cageState: CageStateView?, altarToss: AltarTossView?, altarTossStarted: number? }
 export type Snapshot = {
 	bodyPose: BodyPose?,
 	revision: number,

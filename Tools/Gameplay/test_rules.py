@@ -556,6 +556,13 @@ movement_text = (server / "PersonalMovement.luau").read_text(encoding="utf-8")
     + movement_text[movement_text.index("local Movement ="):],
     encoding="utf-8",
 )
+rules_src = (shared / "CageStackRules.luau").read_text(encoding="utf-8")
+(OUT / "CageStackRules.luau").write_text(
+    "local R=require('@lune/roblox')\nlocal Vector3,CFrame=R.Vector3,R.CFrame\n"
+    "local Physics=require('./PhysicsConfig')\nlocal CageGeometry=require('./CageGeometry')\n"
+    + rules_src[rules_src.index("local Rules = {}"):],
+    encoding="utf-8",
+)
 pm_src = (server / "ProcessingManager.luau").read_text(encoding="utf-8")
 pm_body = pm_src[pm_src.index("type PlayerData ="):]
 pm_body = re.sub(r"\b([A-Za-z_]\w*):WaitForChild\(", r"B.WaitForChild(\1, ", pm_body)
@@ -587,6 +594,7 @@ pm_prefix = (
     "local Surface=require('./PaintSurface')\n"
     "local ThrowArc=require('./ThrowArc')\n"
     "local CageGeometry=require('./CageGeometry')\n"
+    "local CageStackRules=require('./CageStackRules')\n"
     "local AutomationRules=require('./AutomationRules')\n"
     "local AutoRunePattern=require('./AutoRunePattern')\n"
     "local RuneTotemConfig=require('./RuneTotemConfig')\n"
@@ -792,5 +800,7 @@ return B
 )
 (OUT / "test_cage_physics.luau").write_bytes((ROOT / "Tools/Gameplay/test_cage_physics.luau").read_bytes())
 subprocess.run(["lune", "run", str(OUT / "test_cage_physics.luau")], cwd=ROOT, check=True)
+(OUT / "test_cage_stack.luau").write_bytes((ROOT / "Tools/Gameplay/test_cage_stack.luau").read_bytes())
+subprocess.run(["lune", "run", str(OUT / "test_cage_stack.luau")], cwd=ROOT, check=True)
 (OUT / "test_body_placement_markers.luau").write_bytes((ROOT / "Tools/Gameplay/test_body_placement_markers.luau").read_bytes())
 subprocess.run(["lune", "run", str(OUT / "test_body_placement_markers.luau")], cwd=ROOT, check=True)

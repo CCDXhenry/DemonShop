@@ -290,6 +290,20 @@ Check(target2.hp == 20, "unconsumed bullet hits valid target once wall cleared")
 
 -- GrenadeLauncher (tier 12 Gun19_1) AOE + BulletExplosion broadcast
 local record = server.players[B.player]
+record.levels.weapon = 10
+tool.Name = GameData.GetWeaponByLevel(10).model
+local lightTarget = Citizen("LightShot", R.Vector3.new(12, 0, -16))
+SetItems({ LightShot = lightTarget })
+B.now = 24
+local lightDirection = R.Vector3.new(0.6, 0, -0.8)
+server:FireBullets(B.player, {
+	bullets = { { bulletId = 10, origin = R.Vector3.new(0, 2, -1), direction = lightDirection, scatterIndex = 0 } },
+})
+server:BulletHit(B.player, { bulletId = 10, target = "LightShot" })
+local lightHit = B.broadcasts[#B.broadcasts]
+Check(lightHit.kind == "Hit" and lightHit.id == "LightShot" and (lightHit.direction - lightDirection).Magnitude < 0.0001
+	and B.hitDirection == nil and lightTarget.hp == 12, "no-knockback gun uses the projectile heading for presentation only")
+
 record.levels.weapon = 12
 tool.Name = GameData.GetWeaponByLevel(12).model
 local mainG = Citizen("G1", R.Vector3.new(0, 0, -25))
