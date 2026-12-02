@@ -103,6 +103,7 @@ export type Manager = typeof(setmetatable(
 		unlockedFacilities: { [number]: boolean },
 		unlockLocks: { [number]: boolean },
 		hiddenFacilities: { [Model]: { () -> () } },
+		dimmedFacilityLights: { [number]: { () -> () } },
 		chuteVisible: { string },
 		chuteOverflowCount: number,
 		chuteStack: { CageStackRules.StackNode },
@@ -175,6 +176,7 @@ function Manager.new(data: PlayerData?): Manager
 		unlockedFacilities = {},
 		unlockLocks = {},
 		hiddenFacilities = {},
+		dimmedFacilityLights = {},
 		chuteVisible = {},
 		chuteOverflowCount = 0,
 		chuteStack = {},
@@ -226,6 +228,15 @@ function Manager.new(data: PlayerData?): Manager
 		nextCrowdStep = 0,
 		nextToolbarOrder = 0,
 	}, Manager)
+end
+function Manager.Root(_self: Manager, player: Player): BasePart?
+	local character = player.Character
+	local h = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if h and h.Health > 0 and root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
 end
 function Manager.PoolCount(self: Manager): number
 	return #self.pool + self.poolOverflowCount
@@ -979,6 +990,27 @@ function Manager.IsNearPad(self: Manager, player: Player, facilityId: number): b
 	return (dx * dx + dz * dz) <= Config.UnlockPadTriggerRadius * Config.UnlockPadTriggerRadius
 		and dy <= Config.UnlockPadHeightTolerance
 end
+local function DisableEffectDescendant(descendant: Instance, includeLayerCollector: boolean): (() -> ())?
+	if (includeLayerCollector and descendant:IsA("LayerCollector"))
+		or descendant:IsA("Light")
+		or descendant:IsA("ParticleEmitter")
+		or descendant:IsA("Beam")
+		or descendant:IsA("Trail")
+		or descendant:IsA("Smoke")
+		or descendant:IsA("Fire")
+		or descendant:IsA("Sparkles")
+		or descendant:IsA("Highlight")
+	then
+		-- 这些实例都具有可写的 Enabled 属性，统一记录和恢复。
+		local effect = (descendant :: unknown) :: { Enabled: boolean }
+		local enabled = effect.Enabled
+		effect.Enabled = false
+		return function()
+			effect.Enabled = enabled
+		end
+	end
+	return nil
+end
 local function HideFacilityDescendant(descendant: Instance): (() -> ())?
 	if descendant:IsA("BasePart") then
 		if descendant.CollisionGroup == Physics.CageWallGroup then return nil end
@@ -1002,19 +1034,21 @@ local function HideFacilityDescendant(descendant: Instance): (() -> ())?
 		return function()
 			descendant.Transparency = transparency
 		end
-	elseif descendant:IsA("LayerCollector") or descendant:IsA("Light") or descendant:IsA("ParticleEmitter")
-		or descendant:IsA("Beam") or descendant:IsA("Trail") or descendant:IsA("Smoke")
-		or descendant:IsA("Fire") or descendant:IsA("Sparkles") or descendant:IsA("Highlight")
-	then
-		-- 这些实例都具有可写的 Enabled 属性，统一记录和恢复。
-		local enabled = descendant.Enabled
-		local effect = (descendant :: unknown) :: { Enabled: boolean }
-		effect.Enabled = false
+	end
+	return DisableEffectDescendant(descendant, true)
+end
+local function DimFacilityLightDescendant(descendant: Instance): (() -> ())?
+	if descendant:IsA("BasePart") and descendant.Material == Enum.Material.Neon then
+		local material = descendant.Material
+		local color = descendant.Color
+		descendant.Material = Enum.Material.SmoothPlastic
+		descendant.Color = Color3.fromRGB(48, 48, 54)
 		return function()
-			effect.Enabled = enabled
+			descendant.Material = material
+			descendant.Color = color
 		end
 	end
-	return nil
+	return DisableEffectDescendant(descendant, false)
 end
 function Manager.InitFacilityWorldState(self: Manager): ()
 	Scene.SetChuteBarriersEnabled(self:IsFacilityUnlocked(FacilityId.FastChute))
@@ -1029,6 +1063,21 @@ function Manager.InitFacilityWorldState(self: Manager): ()
 			end
 			self.hiddenFacilities[model] = restoreDescendants
 			model:SetAttribute("Unlocked", false)
+		end
+	end
+	for facilityId, folder in Scene.FacilityLights do
+		if self:IsFacilityUnlocked(facilityId) then
+			folder:SetAttribute("Unlocked", true)
+		else
+			local restoreDescendants = {}
+			for _, descendant in folder:GetDescendants() do
+				local restore = DimFacilityLightDescendant(descendant)
+				if restore then
+					table.insert(restoreDescendants, restore)
+				end
+			end
+			self.dimmedFacilityLights[facilityId] = restoreDescendants
+			folder:SetAttribute("Unlocked", false)
 		end
 	end
 end
@@ -1060,6 +1109,17 @@ function Manager.ApplyFacilityWorldState(self: Manager, facilityId: number): ()
 			end
 		end
 		model:SetAttribute("Unlocked", true)
+	end
+	local lightFolder = Scene.FacilityLights[facilityId]
+	if lightFolder then
+		local restoreLights = self.dimmedFacilityLights[facilityId]
+		if restoreLights then
+			self.dimmedFacilityLights[facilityId] = nil
+			for _, restore in restoreLights do
+				restore()
+			end
+		end
+		lightFolder:SetAttribute("Unlocked", true)
 	end
 	if facilityId == FacilityId.FastChute then
 		Scene.SetChuteBarriersEnabled(true)
@@ -1829,15 +1889,6 @@ function Manager.Restack(self: Manager, player: Player): ()
 		table.insert(bottomUp, stack[index])
 	end
 	Carry.Restack(bottomUp, carryLevel)
-end
-function Manager.Root(_self: Manager, player: Player): BasePart?
-	local character = player.Character
-	local h = character and character:FindFirstChildOfClass("Humanoid")
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if h and h.Health > 0 and root and root:IsA("BasePart") then
-		return root
-	end
-	return nil
 end
 function Manager.CanReachItem(self: Manager, player: Player, item: Types.Item, range: number): boolean
 	local playerRoot = self:Root(player)

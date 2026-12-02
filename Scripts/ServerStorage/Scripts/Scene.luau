@@ -255,6 +255,19 @@ if padsFolder then
 	end
 end
 Scene.UnlockPads = unlockPads
+local facilityLights: { [number]: Folder } = {}
+local lightsFolder = if autoLine then autoLine:FindFirstChild("FacilityLights") else nil
+if lightsFolder then
+	for _, child in lightsFolder:GetChildren() do
+		if child:IsA("Folder") then
+			local fid = child:GetAttribute("FacilityId")
+			if typeof(fid) == "number" and fid >= 1 and fid % 1 == 0 then
+				facilityLights[fid] = child
+			end
+		end
+	end
+end
+Scene.FacilityLights = facilityLights
 local stationRanges: { [string]: number } = {
 	Pool = PromptRange(Scene.PoolPickup),
 	Table = PromptRange(Scene.TableInteract),
