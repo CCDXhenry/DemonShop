@@ -62,6 +62,7 @@ for layer = 0, 31 do
 	local unjittered = item.carryBaseOffset * item.carryJitter:Inverse()
 	local position = unjittered.Position
 	if layer == 0 then
+		check(Physics.ShoulderOffset.X < 0, "left shoulder anchor uses negative X offset")
 		check(sameFrame(unjittered, F.new(Physics.ShoulderOffset) * Physics.ShoulderRotation), "base shoulder pose")
 	else
 		local previous = (items[layer].carryBaseOffset * items[layer].carryJitter:Inverse()).Position

@@ -119,8 +119,8 @@ local Config = {
 	TableJointPositionTolerance = 0.22,
 	TableJointAngleTolerance = math.rad(12),
 	TableObserverResponse = 18,
-	-- 锚点以玩家 UpperTorso 局部坐标表达；身体 UpperTorso 对齐该点。
-	ShoulderOffset = Vector3.new(0.65, 0.85, 0.65),
+	-- 锚点以玩家 UpperTorso 局部坐标表达；身体 UpperTorso 对齐该点（左肩 -X）。
+	ShoulderOffset = Vector3.new(-0.65, 0.85, 0.65),
 	-- 肩位及入肩路径的距离均为未缩放的 studs。
 	CarryStack = table.freeze({
 		SecondGap = 1.15, ThirdGap = 0.95, NextGap = 0.72, GapDecay = 0.84,

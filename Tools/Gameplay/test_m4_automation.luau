@@ -171,9 +171,13 @@ do
 	local observedShoulderHandoff = false
 	local observedBend = false
 
+	local observedCarryWeaponIdle = false
 	for _ = 1, 140 do
 		B.now += 0.1
 		manager:Update()
+		if (brute1.state == 'LiftBody' or brute1.state == 'CarryToChute') and brute1.weaponIdleTrack and brute1.weaponIdleTrack.IsPlaying then
+			observedCarryWeaponIdle = true
+		end
 		if npc1.location == 'BruteCarried' and not observedCarried then
 			observedCarried = true
 			check(brute1.state == 'LiftBody', 'Brute claims the body before walking to the chute')
@@ -219,6 +223,7 @@ do
 	end
 
 	check(observedCarried and rejectedPlayerSteal, 'Brute1 stuns, carries and blocks player steal attempt')
+	check(observedCarryWeaponIdle, 'Brute1 keeps right-hand weaponIdleTrack playing during LiftBody/CarryToChute')
 	check(observedBend and observedIntermediateLift and observedShoulderHandoff, 'Brute1 bends, lifts the body across simulation steps and then carries it')
 	check(observedDoorway and observedChuteStand, 'Brute1 carries body legally through NewShop_Noodles doorway to the new standing strip')
 	check(manager:ChuteCount() == 1 and manager:PoolCount() == 0 and manager:ShelfCount() == 0, 'Brute1 deposits directly into chuteQueue with zero manual pool/shelf touch')
@@ -537,9 +542,12 @@ do
 	manager.players[pActive2].levels.sellBonus = 5
 	manager:AddPlayer(pLeft)
 
+	B.ModelsFolder.Characters.AutoClerk:FindFirstChildOfClass('Humanoid').RigType = R.Enum.HumanoidRigType.R15
 	unlockClerkLine(manager, pActive1, rootA1)
 	local clerk = manager.agents.clerk
 	check(clerk ~= nil and (clerk.floorPos - Scene.ClerkSpawn.Position).Magnitude < 1.0, 'AutoClerk spawns at ClerkSpawnAnchor')
+	check(clerk.tracks.carry ~= nil and clerk.tracks.carry.id == Config.ClerkCarryAnimation and clerk.tracks.carry.Priority == R.Enum.AnimationPriority.Action,
+		'AutoClerk keeps dedicated ClerkCarryAnimation at Action priority')
 	for _, desc in clerk.model:GetDescendants() do
 		if desc:IsA('BasePart') then
 			check(desc.CanCollide == false and desc.CanTouch == false and desc.CanQuery == false, 'AutoClerk parts disable collision/query: ' .. desc.Name)

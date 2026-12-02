@@ -151,7 +151,8 @@ GameConfig.WeaponSourceAsset = 47433 -- 历史经典剑参考资产 ID，当前�
 GameConfig.WeaponSlashAnimation = "rbxassetid://18297503195" -- 武器 Tool 未挂 Slash 时的回退挥击，自动化店员共用
 GameConfig.WeaponSlashSound = "rbxassetid://12222216" -- 武器 Tool 未挂 SlashSound 时的回退挥击音效
 GameConfig.WeaponAnimationFade = 0.05 -- 挥击动画播放与停止时的淡入淡出时长，秒
-GameConfig.BodyCarryAnimation = "rbxassetid://99312106507906" -- 玩家肩扛身体动画资产
+GameConfig.BodyCarryAnimation = "rbxassetid://89598260606497" -- 玩家与 R15 打手左手徒手扛人动画资产
+GameConfig.ClerkCarryAnimation = "rbxassetid://99312106507906" -- 自动店员搬运药水动画资产
 GameConfig.CarryAnimationFade = 0.15 -- 拾取肩扛动作淡入淡出时间，秒
 GameConfig.AttackRange = 7 -- 旧近战命中距离，studs，当前无运行时引用
 GameConfig.AttackServerRange = 14 -- 旧近战服务端校验距离上限，studs，当前无运行时引用
@@ -571,5 +572,6 @@ GameConfig.R6IdleAnimation = "rbxassetid://180435571" -- Roblox 标准 R6 待机
 GameConfig.R6WalkAnimation = "rbxassetid://180426354" -- Roblox 标准 R6 行走动画
 GameConfig.R6ToolHoldAnimation = "rbxassetid://182393478" -- Roblox 标准 R6 持枪抬臂动画
 GameConfig.R6ToolSlashAnimation = "rbxassetid://129967390" -- 地狱打手木棍挥击动画
+GameConfig.R6BodyCarryAnimation = "rbxassetid://80288880701579" -- 预留 R6 打手左手徒手扛人动画资产（非空时生效）
 
 return GameConfig

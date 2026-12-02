@@ -113,7 +113,7 @@ function Presentation.StartCarry(self: Presentation, character: Model, humanoid:
 	end
 	local ok, result = pcall(function(): AnimationTrack return animator:LoadAnimation(self.carryAnimation) end)
 	if not ok then warn("[Carry] 无法加载肩扛动画", result); return end
-	result.Priority = Enum.AnimationPriority.Action
+	result.Priority = Enum.AnimationPriority.Action4
 	result.Looped = true
 	created.track = result
 	result:Play(Config.CarryAnimationFade)
@@ -219,11 +219,10 @@ function Presentation.Apply(self: Presentation, now: number): ()
 	local localChar = localPlayer.Character
 	local localHumanoid = localChar and localChar:FindFirstChildOfClass("Humanoid")
 	local isCarrier = self.carriers[localPlayer.UserId] == true
-	local hasWeapon = localChar ~= nil and PersonalRules.FindWeapon(localChar) ~= nil
 	local carryLevelAttr = if localChar then localChar:GetAttribute("Upgrade_carryTool") else nil
 	local carryLevel = if typeof(carryLevelAttr) == "number" then carryLevelAttr else 1
 	local hasCarryRig = localChar ~= nil and localChar:FindFirstChild("CarryBackRig") ~= nil
-	local shouldPlayCarry = isCarrier and not hasWeapon and carryLevel <= 1 and not hasCarryRig
+	local shouldPlayCarry = isCarrier and carryLevel <= 1 and not hasCarryRig
 	local swing = attack and attack.track
 	if swing and swing.IsPlaying then
 		-- 搬运状态也可能在挥击过程中改变，重叠关节由挥击优先控制。

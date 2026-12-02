@@ -293,7 +293,7 @@ local function LoadTrack(animator: Animator, animId: string, looped: boolean, pr
 	return nil
 end
 
-local function LoadAgentTracks(model: Model): Tracks
+local function LoadAgentTracks(model: Model, isClerk: boolean?): Tracks
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if not humanoid then
 		return {}
@@ -309,14 +309,18 @@ local function LoadAgentTracks(model: Model): Tracks
 		return {
 			idle = LoadTrack(actualAnimator, Config.R6IdleAnimation, true, Enum.AnimationPriority.Idle),
 			walk = LoadTrack(actualAnimator, Config.R6WalkAnimation, true, Enum.AnimationPriority.Movement),
-			carry = nil,
+			carry = if not isClerk and Config.R6BodyCarryAnimation ~= ""
+				then LoadTrack(actualAnimator, Config.R6BodyCarryAnimation, true, Enum.AnimationPriority.Action4)
+				else nil,
 			slash = LoadTrack(actualAnimator, Config.R6ToolSlashAnimation, false, Enum.AnimationPriority.Action2),
 		}
 	end
 	return {
 		idle = LoadTrack(actualAnimator, Config.IdleAnimation, true, Enum.AnimationPriority.Idle),
 		walk = LoadTrack(actualAnimator, Config.WalkAnimation, true, Enum.AnimationPriority.Movement),
-		carry = LoadTrack(actualAnimator, Config.BodyCarryAnimation, true, Enum.AnimationPriority.Action),
+		carry = if isClerk
+			then LoadTrack(actualAnimator, Config.ClerkCarryAnimation, true, Enum.AnimationPriority.Action)
+			else LoadTrack(actualAnimator, Config.BodyCarryAnimation, true, Enum.AnimationPriority.Action4),
 		slash = LoadTrack(actualAnimator, Config.WeaponSlashAnimation, false, Enum.AnimationPriority.Action2),
 	}
 end
@@ -987,7 +991,7 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 	local facing = -Vector3.zAxis
 	SetModelPose(model, FacingFrame(RootPosFromFloor(floorPos), facing))
 	model.Parent = state.folder
-	local tracks = LoadAgentTracks(model)
+	local tracks = LoadAgentTracks(model, false)
 	local levels = if state.host.getBruteLevels then state.host.getBruteLevels(variant) else nil
 	local weaponLevel = if levels and levels.weapon then levels.weapon else 1
 	local carryLevel = if levels and levels.carryTool then levels.carryTool else 1
@@ -1076,7 +1080,7 @@ local function SpawnClerk(state: State): ()
 	local facing = Vector3.zAxis
 	SetModelPose(model, FacingFrame(RootPosFromFloor(floorPos), facing))
 	model.Parent = state.folder
-	local tracks = LoadAgentTracks(model)
+	local tracks = LoadAgentTracks(model, true)
 	local clerk: ClerkAgent = {
 		id = "AutoClerk",
 		model = model,
@@ -1405,17 +1409,12 @@ local function ValidateCarryingIds(host: Host, state: State, agent: BruteAgent):
 	agent.carryingIds = kept
 end
 
-local function SyncBruteWeaponIdle(agent: BruteAgent, wantMotion: string): ()
+local function SyncBruteWeaponIdle(agent: BruteAgent, _wantMotion: string): ()
 	local track = agent.weaponIdleTrack
 	if not track then
 		return
 	end
-	local useShoulderCarry = wantMotion == "Lift" or (wantMotion == "Carry" and agent.carryLevel <= 1)
-	if useShoulderCarry then
-		if track.IsPlaying then
-			track:Stop(Config.MotionFadeSeconds)
-		end
-	elseif not track.IsPlaying then
+	if not track.IsPlaying then
 		pcall(function(): ()
 			track:Play(Config.MotionFadeSeconds)
 		end)
@@ -1473,7 +1472,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 				local blend = SmoothStep(math.clamp((progress - BruteReachFraction) / (1 - BruteReachFraction), 0, 1))
 				liftBend = if progress < BruteReachFraction then SmoothStep(progress / BruteReachFraction) else 1 - blend
 				if progress >= BruteReachFraction then
-					wantMotion = "Lift"
+					wantMotion = if agent.carryLevel <= 1 then "Lift" else "Idle"
 					local pose = lift.from:Lerp(BruteCarrySlotPose(agent, slotIndex), blend)
 					SetModelPose(liftingItem.model, pose + Vector3.yAxis * (4 * BruteLiftArc * blend * (1 - blend)))
 				end

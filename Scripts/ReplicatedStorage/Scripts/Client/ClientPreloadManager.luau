@@ -204,6 +204,7 @@ local function RegisterBusinessAssets(run: Session): ()
 	for _, uri in {
 		Config.WeaponSlashAnimation,
 		Config.BodyCarryAnimation,
+		Config.ClerkCarryAnimation,
 		Config.IdleAnimation,
 		Config.WalkAnimation,
 		Config.NpcRunAnimation,
@@ -211,8 +212,11 @@ local function RegisterBusinessAssets(run: Session): ()
 		Config.R6WalkAnimation,
 		Config.R6ToolHoldAnimation,
 		Config.R6ToolSlashAnimation,
+		Config.R6BodyCarryAnimation,
 	} do
-		preloader:AddUri(uri, "Animation", { priority = 1 })
+		if uri ~= "" then
+			preloader:AddUri(uri, "Animation", { priority = 1 })
+		end
 	end
 	preloader:AddUri(Config.WeaponSlashSound, "Sound", { priority = 1 })
 	preloader:AddUri(Config.PotionIcon, "Image", { priority = 2, groups = { "Equipment:Potion" } })
