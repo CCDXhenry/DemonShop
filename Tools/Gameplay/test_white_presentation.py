@@ -57,8 +57,9 @@ local Sound={Play=function() end}
 local Physics=require('./PhysicsConfig')
 local BodyPlacementMarkers={RestoreModel=function() end,ApplyToModel=function() end,TransformBatchPart=function(c) return c end,ResolveForModel=function(_,spec) return spec.pose, spec.bodyPose end}
 local Input={TouchEnabled=false}
-local Players={LocalPlayer=nil,GetPlayers=function() return {} end,GetPlayerByUserId=function() return nil end}
-local Vector3,CFrame=require('@lune/roblox').Vector3,require('@lune/roblox').CFrame
+local Players=B.Players
+local R=require('@lune/roblox')
+local Vector3,Vector2,CFrame,Instance=R.Vector3,R.Vector2,R.CFrame,R.Instance
 local GameConfig={StunHits=3,HitPredictionLifetime=2}
 """, [
     ("workspace:GetServerTimeNow()", '(B.now or 0)'),
@@ -67,14 +68,22 @@ local GameConfig={StunHits=3,HitPredictionLifetime=2}
     ("source.DescendantAdded", 'B.signal(source,"added")'),
     ("source.DescendantRemoving", 'B.signal(source,"removing")'),
     ('source:GetPropertyChangedSignal("PrimaryPart")', 'B.signal(source,"root")'),
+    ("torso.AssemblyMass", "1"),
+    ("visual:GetPivot()", "visual.PrimaryPart.CFrame"),
+    ("visual:PivotTo(", "B.PivotTo(visual, "),
+    ("(torso.Position - desiredWorld.Position)", "(torso.CFrame.Position - desiredWorld.Position)"),
 ])
 (OUT / "Boundary.luau").write_text("""
 local R=require('@lune/roblox')
-local B={world=R.Instance.new('Folder'),run={IsStudio=function() return true end,IsClient=function() return true end}}
+local B={world=R.Instance.new('Folder'),run={IsStudio=function() return true end,IsClient=function() return true end},Players={LocalPlayer=nil,GetPlayers=function() return {} end,GetPlayerByUserId=function() return nil end}}
 function B.PivotTo(model, frame)
     local origin=model.PrimaryPart.CFrame
     for _,part in model:GetChildren() do
-        if part:IsA("BasePart") then part.CFrame=frame*origin:ToObjectSpace(part.CFrame) end
+        if part:IsA("BasePart") then
+            local cf=frame*origin:ToObjectSpace(part.CFrame)
+            part.CFrame=cf
+            part.Position=cf.Position
+        end
     end
 end
 B.signals={}

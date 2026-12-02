@@ -31,6 +31,7 @@ local Tuning = require(script.Parent.PresentationTuning)
 local CharacterPresentation = require(script.Parent.CharacterPresentation)
 local HitPresentation = require(script.Parent.HitPresentation)
 local HitRules = require(Shared.HitFeedbackRules)
+local MeleeHitbox = require(Shared.MeleeHitbox)
 local Physics = require(Shared.PhysicsConfig)
 local FixedCamera = require(Shared:WaitForChild("FixedCamera"))
 local PaintCamera = require(script.Parent.PaintCamera)
@@ -876,9 +877,6 @@ function Client.SetAttackHeld(self: Client, held: boolean): ()
 end
 
 local function SelectMeleeTargets(self: Client, pose: CFrame, range: number): { {id: string, position: Vector3, distance: number} }
-	local look = pose.LookVector
-	local flatLook = Vector3.new(look.X, 0, look.Z)
-	local facing = if flatLook.Magnitude > 0.001 then flatLook.Unit else -Vector3.zAxis
 	local matches: { {id: string, position: Vector3, distance: number} } = {}
 	for id, item in self.items do
 		if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.StunHits then continue end
@@ -888,12 +886,8 @@ local function SelectMeleeTargets(self: Client, pose: CFrame, range: number): { 
 			or self.bodies:GetVisualPart(id, "HumanoidRootPart") or model.PrimaryPart
 		if not part then continue end
 		local position = part.Position
-		local delta = position - pose.Position
-		local flatDelta = Vector3.new(delta.X, 0, delta.Z)
-		local distance = flatDelta.Magnitude
-		if distance <= range and math.abs(delta.Y) <= Config.MeleeHitboxHeight
-			and (distance <= Config.MeleeCloseHitRadius or flatDelta.Unit:Dot(facing) >= Config.MeleeSwingConeDot)
-		then
+		local distance = MeleeHitbox.GetTargetDistance(pose, position, range)
+		if distance ~= nil then
 			table.insert(matches, { id = id, position = position, distance = distance })
 		end
 	end

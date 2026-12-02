@@ -42,11 +42,7 @@ local function makeStreetBody(manager, pos, hits)
 	model.Name = 'WhiteNPC'
 	model:SetAttribute('ItemId', id)
 	model.Parent = manager.runtime
-	model.WorldPivot = CFrame.new(pos)
-	if model.PrimaryPart then
-		model.PrimaryPart.CFrame = CFrame.new(pos)
-		model.PrimaryPart.Position = pos
-	end
+	B.PivotTo(model, CFrame.new(pos))
 	local item = {
 		id = id,
 		kind = 'Body',
@@ -235,6 +231,61 @@ do
 		end
 	end
 	check(hitBroadcasts == Config.StunHits, 'Brute1 emits 3 authoritative Hit broadcasts during stun')
+	manager:Destroy()
+end
+
+-- 木棍主目标与附带目标统一受距离、高度、朝向和遮挡限制。
+do
+	B.now = 180
+	local manager = makeTestManager()
+	local player, _, _, root = B.CreatePlayer(106, Scene.UnlockPads[F.FastChute].TriggerZone.Position)
+	player:SetAttribute('Coins', 10000)
+	manager:AddPlayer(player)
+	check(manager:TryUnlockFacility(player, F.FastChute), 'unlock chute for Brute melee')
+	root.Position = Scene.UnlockPads[F.Brute1].TriggerZone.Position
+	check(manager:TryUnlockFacility(player, F.Brute1), 'unlock Brute for melee')
+	local brute = manager.agents.brutes.Brute1
+	local floor = Vector3.new(-20, 20, -60)
+	local origin = floor + Vector3.new(0, Config.AgentRootHeight, 0)
+	local function body(offset)
+		return makeStreetBody(manager, origin + offset, 0)
+	end
+	local main = body(Vector3.new(0, 0, -6))
+	local edge = body(Vector3.new(0, 0, -8))
+	local far = body(Vector3.new(0, 0, -12))
+	local high = body(Vector3.new(0, 7, -4))
+	local behind = body(Vector3.new(0, 0, 4))
+	local close = body(Vector3.new(0, 0, 2))
+	local blocked = body(Vector3.new(2, 0, -4))
+	local raycast = B.workspace.Raycast
+	B.workspace.Raycast = function(self, start, direction, params)
+		if (start + direction - blocked.model.UpperTorso.Position).Magnitude < 0.01 then
+			return { Distance = 1 }
+		end
+		return raycast(self, start, direction, params)
+	end
+	brute.floorPos, brute.facing = floor, -Vector3.zAxis
+	brute.state, brute.targetId = 'SeekTarget', main.id
+	brute.waypoints, brute.waypointIndex = {}, 1
+	brute.retargetAt = B.now + 10
+	manager.agents.targetLocks[main.id] = brute.id
+	local Agents = require('./AutomationAgents')
+	Agents.Step(manager.agents, B.now)
+	check(main.hits == 1 and edge.hits == 1, 'Brute hits its main target and a white body at exactly eight studs')
+	check(far.hits == 0, 'Brute melee does not turn the player latency allowance into splash range')
+	check(high.hits == 0 and behind.hits == 0, 'Brute melee rejects targets above the height limit or behind the swing')
+	check(close.hits == 1 and blocked.hits == 0, 'Brute melee retains close all-direction hits and respects cover')
+
+	B.PivotTo(main.model, CFrame.new(origin + Vector3.new(0, 0, -8.2)))
+	Agents.Step(manager.agents, B.now + 0.1)
+	check(main.hits == 1 and brute.floorPos.Z < floor.Z and not brute.isShootingTarget,
+		'Brute immediately resumes chasing a target that retreats past eight studs during recovery')
+	B.PivotTo(main.model, CFrame.new(origin + Vector3.new(0, 7, -4)))
+	brute.floorPos, brute.facing = floor, -Vector3.zAxis
+	brute.nextHitAt, brute.shootLockUntil = 0, 0
+	Agents.Step(manager.agents, B.now + 0.2)
+	check(main.hits == 1, 'Brute applies the height limit to the locked main target')
+	B.workspace.Raycast = raycast
 	manager:Destroy()
 end
 
@@ -553,6 +604,78 @@ do
 		'full A00->A01->A03->A04->A05 pipeline applies personal payout for one street NPC')
 	check(manager:ShelfCount() == 5 and manager:PoolCount() == 2,
 		'manual shelf and pool remain completely untouched across full automation pipeline')
+	-- 6c. 补齐打手 Trail 拖车锚定与客户端统一驱动车轮回归（ISSUE-20261202-01）
+	local trailTemplate = R.Instance.new('Model')
+	trailTemplate.Name = 'CarryRig_T2'
+	trailTemplate:SetAttribute('CarryMode', 'Trail')
+	trailTemplate:SetAttribute('TrailDistance', 4.5)
+	trailTemplate:SetAttribute('GroundOffset', 0)
+	trailTemplate:SetAttribute('WheelRadius', 0.5)
+	local trailRoot = R.Instance.new('Part')
+	trailRoot.Name = 'RootPart'
+	trailRoot.Anchored = true
+	trailRoot.Parent = trailTemplate
+	trailTemplate.PrimaryPart = trailRoot
+	local wheelPart = R.Instance.new('Part')
+	wheelPart.Name = 'Wheel_1'
+	wheelPart.Anchored = true
+	wheelPart.Parent = trailTemplate
+	local wheelMotor = R.Instance.new('Motor6D')
+	wheelMotor.Name = 'WheelMotor_1'
+	wheelMotor.Part0 = trailRoot
+	wheelMotor.Part1 = wheelPart
+	wheelMotor.C1 = CFrame.identity
+	wheelMotor.Parent = trailRoot
+	trailTemplate.Parent = B.ModelsFolder.CarryRigs
+
+	local carryToolLevel = 3
+	check(GameData.GetBruteCarryToolByLevel(carryToolLevel).model == 'CarryRig_T2', 'Brute carry lv3 uses Trail CarryRig_T2')
+	pActive1:SetAttribute('Coins', 100000)
+	manager:OnRequest(pActive1, {
+		action = 'BruteUpgrade',
+		bruteVariant = 1,
+		category = 'carryTool',
+		expectedNextLevel = 2,
+	})
+	B.now += 0.2
+	manager:OnRequest(pActive1, {
+		action = 'BruteUpgrade',
+		bruteVariant = 1,
+		category = 'carryTool',
+		expectedNextLevel = 3,
+	})
+	local brute1Rig = manager.agents.brutes.Brute1.carryRig
+	check(brute1Rig ~= nil and brute1Rig.PrimaryPart ~= nil, 'Brute1 spawns Trail carryRig at level 3')
+	check(brute1Rig.PrimaryPart.Anchored == true, 'Trail carryRig PrimaryPart stays anchored')
+	local rigWheel = brute1Rig:FindFirstChild('Wheel_1')
+	check(rigWheel ~= nil and rigWheel.Anchored == false, 'Trail carryRig wheel parts stay unanchored for Motor6D spin')
+	local rigMotor = brute1Rig.PrimaryPart:FindFirstChild('WheelMotor_1')
+	check(rigMotor ~= nil and rigMotor.C1 == CFrame.identity, 'Trail carryRig WheelMotor_1 starts at identity')
+
+	makeStreetBody(manager, Vector3.new(-35, 23.0, -60), 0)
+	stepSeconds(manager, 1.0, 0.1)
+	check(rigMotor.C1 == CFrame.identity, 'Server AutomationAgents.Step does not write WheelMotor_1.C1')
+
+	local ClientCarryCart = require('./ClientCarryCart')
+	local prevFindFirstChild = B.workspace.FindFirstChild
+	B.workspace.FindFirstChild = function(_, name, recursive)
+		if recursive and name == 'AutomationAgents' then
+			return manager.agents.folder
+		end
+		return prevFindFirstChild(B.workspace, name)
+	end
+	ClientCarryCart.Step(0.05) -- 首帧记录位置，不旋转
+	check(rigMotor.C1 == CFrame.identity, 'ClientCarryCart first sample records initial Brute cart position without spinning')
+	local rootCFrame = brute1Rig.PrimaryPart.CFrame
+	brute1Rig.PrimaryPart.CFrame = rootCFrame + rootCFrame.LookVector * 1.0
+	ClientCarryCart.Step(0.05)
+	local spunC1 = rigMotor.C1
+	check(spunC1 ~= CFrame.identity, 'ClientCarryCart spins Brute Trail wheel on movement')
+	ClientCarryCart.Step(0.05)
+	check(rigMotor.C1 == spunC1, 'ClientCarryCart does not rewrite WheelMotor_1.C1 when Brute cart is stationary')
+	B.workspace.FindFirstChild = prevFindFirstChild
+
+	trailTemplate:Destroy()
 	manager:Destroy()
 end
 

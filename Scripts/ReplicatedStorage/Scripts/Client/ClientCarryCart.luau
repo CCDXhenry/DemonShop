@@ -5,10 +5,35 @@ local Players = game:GetService("Players")
 local ClientCarryCart = {}
 
 local wheelAngles: { [Model]: number } = {}
+local lastBruteCartPos: { [Model]: Vector3 } = {}
+local cachedAutomationFolder: Instance? = nil
 local smoothedRig: Model? = nil
 local smoothedLook: Vector3? = nil
 
 local LOOK_DAMPING = 10
+local BRUTE_CART_TELEPORT_THRESHOLD = 20
+
+local function FindAutomationFolder(): Instance?
+	if cachedAutomationFolder and cachedAutomationFolder.Parent ~= nil then
+		return cachedAutomationFolder
+	end
+	cachedAutomationFolder = workspace:FindFirstChild("AutomationAgents", true)
+	return cachedAutomationFolder
+end
+
+local function ApplyWheelSpin(rig: Model, cartRoot: BasePart, deltaAngle: number): ()
+	if math.abs(deltaAngle) <= 1e-5 then
+		return
+	end
+	local angle = ((wheelAngles[rig] or 0) + deltaAngle) % (math.pi * 2)
+	wheelAngles[rig] = angle
+	local spinCf = CFrame.Angles(angle, 0, 0)
+	for _, child in cartRoot:GetChildren() do
+		if child:IsA("Motor6D") and string.sub(child.Name, 1, 11) == "WheelMotor_" then
+			child.C1 = spinCf
+		end
+	end
+end
 
 local function HorizontalUnit(v: Vector3, fallback: Vector3): Vector3
 	local flat = Vector3.new(v.X, 0, v.Z)
@@ -82,6 +107,11 @@ local function StepWheelSpin(dt: number): ()
 			wheelAngles[rig] = nil
 		end
 	end
+	for rig in lastBruteCartPos do
+		if not rig.Parent then
+			lastBruteCartPos[rig] = nil
+		end
+	end
 
 	for _, player in Players:GetPlayers() do
 		local character = player.Character
@@ -90,12 +120,25 @@ local function StepWheelSpin(dt: number): ()
 			local cartRoot = rig.PrimaryPart :: BasePart
 			local radius = math.max(0.1, (rig:GetAttribute("WheelRadius") :: number?) or 0.4)
 			local forwardSpeed = cartRoot.AssemblyLinearVelocity:Dot(cartRoot.CFrame.LookVector)
-			local angle = ((wheelAngles[rig] or 0) + (forwardSpeed * dt / radius)) % (math.pi * 2)
-			wheelAngles[rig] = angle
-			local spinCf = CFrame.Angles(angle, 0, 0)
-			for _, child in cartRoot:GetChildren() do
-				if child:IsA("Motor6D") and string.sub(child.Name, 1, 11) == "WheelMotor_" then
-					child.C1 = spinCf
+			ApplyWheelSpin(rig, cartRoot, forwardSpeed * dt / radius)
+		end
+	end
+
+	local automationFolder = FindAutomationFolder()
+	if automationFolder then
+		for _, child in automationFolder:GetChildren() do
+			if child:IsA("Model") and child:GetAttribute("CarryMode") == "Trail" and child.PrimaryPart then
+				local cartRoot = child.PrimaryPart :: BasePart
+				local curCf = cartRoot.CFrame
+				local curPos = curCf.Position
+				local prevPos = lastBruteCartPos[child]
+				lastBruteCartPos[child] = curPos
+				if prevPos then
+					local forwardDist = (curPos - prevPos):Dot(curCf.LookVector)
+					if math.abs(forwardDist) > 1e-4 and math.abs(forwardDist) < BRUTE_CART_TELEPORT_THRESHOLD then
+						local radius = math.max(0.1, (child:GetAttribute("WheelRadius") :: number?) or 0.4)
+						ApplyWheelSpin(child, cartRoot, forwardDist / radius)
+					end
 				end
 			end
 		end

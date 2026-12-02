@@ -551,4 +551,72 @@ pending.version=3
 waits:Bind(pending)
 check(waits.views.wait.bindGeneration>keptGeneration and waits.views.wait.visualModel~=nil and waits.views.wait.visualModel~=kept and waits.views.wait.diagnostic==nil,"root return rebinds")
 waits:Destroy();waiting:Destroy()
+
+-- 远近 LOD 多次切换 BruteCarried 动态/静态模式时，UpperTorso 下 CarryAnchor 数量始终不泄漏（ISSUE-20261202-02）
+do
+	local function countCarryAnchors(torso)
+		local n = 0
+		for _, child in torso:GetChildren() do
+			if child.Name == "CarryAnchor" then
+				n += 1
+			end
+		end
+		return n
+	end
+
+	local agentsFolder = R.Instance.new("Folder")
+	agentsFolder.Name = "AutomationAgents"
+	agentsFolder.Parent = B.world
+	local bruteModel = rig(false)
+	bruteModel.Name = "HellBrute_1"
+	bruteModel.UpperTorso.Position = V.zero
+	bruteModel.UpperTorso.CFrame = F.identity
+	if bruteModel.PrimaryPart then
+		bruteModel.PrimaryPart.Position = V.zero
+		bruteModel.PrimaryPart.CFrame = F.identity
+	end
+	bruteModel.Parent = agentsFolder
+
+	local localChar = R.Instance.new("Model")
+	local localRoot = R.Instance.new("Part")
+	localRoot.Name = "HumanoidRootPart"
+	localRoot.Position = V.zero
+	localRoot.CFrame = F.identity
+	localRoot.Parent = localChar
+	localChar.PrimaryPart = localRoot
+	B.Players.LocalPlayer = { Character = localChar }
+
+	local bruteMgr = Manager.new(tableView, { Remove = function() end }, function() end)
+	local carriedSrc = rig(false)
+	carriedSrc:SetAttribute("BruteCarrier", "Brute1")
+	carriedSrc:SetAttribute("BruteCarryLevel", 1)
+	carriedSrc:SetAttribute("BruteCarryLayer", 0)
+	local bruteItem = { id = "brute-lod", kind = "Body", location = "BruteCarried", version = 1, hits = 3, model = carriedSrc }
+	bruteMgr:UpdateState({ ["brute-lod"] = bruteItem })
+	local visual = bruteMgr:GetVisualModel("brute-lod")
+	check(visual ~= nil and bruteMgr.views["brute-lod"].mode == "BruteCarried", "BruteCarried binds visual model")
+	local visualTorso = visual:FindFirstChild("UpperTorso")
+	check(visualTorso ~= nil and countCarryAnchors(visualTorso) == 1, "near dynamic BruteCarried starts with exactly 1 CarryAnchor")
+
+	local farDist = require("./PhysicsConfig").Presentation.LOD.FarStuds + 20
+	for cycle = 1, 3 do
+		localRoot.Position = V.new(farDist, 0, 0)
+		localRoot.CFrame = F.new(farDist, 0, 0)
+		bruteMgr:Step(cycle * 0.2, 1/60)
+		check(countCarryAnchors(visualTorso) == 0, "far static LOD removes CarryAnchor on cycle " .. tostring(cycle))
+
+		localRoot.Position = V.zero
+		localRoot.CFrame = F.identity
+		bruteMgr:Step(cycle * 0.2 + 0.1, 1/60)
+		check(countCarryAnchors(visualTorso) == 1, "near dynamic LOD keeps exactly 1 CarryAnchor on cycle " .. tostring(cycle))
+	end
+
+	bruteMgr:Unbind("brute-lod")
+	check(visual.Parent == nil, "unbind destroys BruteCarried visual model cleanly")
+	bruteMgr:Destroy()
+	carriedSrc:Destroy()
+	agentsFolder:Destroy()
+	B.Players.LocalPlayer = nil
+end
+
 print("PASS",count,"presentation assertions; 50 rebinds, 0 remaining clones, tracks, hidden parts or connections")

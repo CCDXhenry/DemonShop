@@ -98,6 +98,12 @@ bullet_hitbox_src = (shared / "BulletHitbox.luau").read_text(encoding="utf-8")
     encoding="utf-8",
 )
 upgrade_test = ROOT / "Tools/Gameplay/test_personal_upgrades.luau"
+melee_hitbox = shared / "MeleeHitbox.luau"
+(OUT / melee_hitbox.name).write_text(
+    "local Vector3=require('@lune/roblox').Vector3\n"
+    + melee_hitbox.read_text(encoding="utf-8").replace("require(script.Parent.GameConfig)", "require('./GameConfig')"),
+    encoding="utf-8",
+)
 (OUT / upgrade_test.name).write_text(upgrade_test.read_text(encoding="utf-8"), encoding="utf-8")
 subprocess.run(["lune", "run", str(OUT / upgrade_test.name)], cwd=ROOT, check=True)
 subprocess.run(["lune","run",str(OUT/"test_throw_arc.luau")],cwd=ROOT,check=True)
@@ -129,6 +135,7 @@ def run_hit_feedback_tests():
         "local GameData=require('./GameData')\n"
         "local Types=require('./GameTypes')\n"
         "local PersonalRules=require('./PersonalUpgradeRules')\n"
+        "local MeleeHitbox=require('./MeleeHitbox')\n"
         "local Client={}\n"
     )
     (OUT/"AttackFeedbackClient.luau").write_text(prefix+source[start:end]+source[input_start:input_end]+"\nreturn Client\n",encoding="utf-8")
@@ -533,6 +540,7 @@ agents_prefix = (
     "local Physics=require('./PhysicsConfig')\n"
     "local PersonalRules=require('./PersonalUpgradeRules')\n"
     "local BruteRules=require('./BruteUpgradeRules')\n"
+    "local MeleeHitbox=require('./MeleeHitbox')\n"
     "local CarryLayoutRules=require('./CarryLayoutRules')\n"
     "local Lifecycle=require('./LifecycleTool')\n"
     "local ModelTemplates=require('./StationModelTemplates')\n"
@@ -659,6 +667,17 @@ client_prefix = (
 subprocess.run(["lune", "run", str(OUT / "test_station_and_potions.luau")], cwd=ROOT, check=True)
 (OUT / "test_m3_automation.luau").write_text((ROOT / "Tools/Gameplay/test_m3_automation.luau").read_text(encoding="utf-8"), encoding="utf-8")
 subprocess.run(["lune", "run", str(OUT / "test_m3_automation.luau")], cwd=ROOT, check=True)
+cart_src = (client / "ClientCarryCart.luau").read_text(encoding="utf-8")
+cart_prefix = (
+    "local R=require('@lune/roblox')\n"
+    "local Vector3,CFrame=R.Vector3,R.CFrame\n"
+    "local B=require('./StationPotionBoundary')\n"
+    "local Players,workspace=B.Players,B.workspace\n"
+)
+(OUT / "ClientCarryCart.luau").write_text(
+    cart_prefix + cart_src[cart_src.index("local ClientCarryCart = {}"):],
+    encoding="utf-8",
+)
 (OUT / "test_m4_automation.luau").write_text((ROOT / "Tools/Gameplay/test_m4_automation.luau").read_text(encoding="utf-8"), encoding="utf-8")
 subprocess.run(["lune", "run", str(OUT / "test_m4_automation.luau")], cwd=ROOT, check=True)
 

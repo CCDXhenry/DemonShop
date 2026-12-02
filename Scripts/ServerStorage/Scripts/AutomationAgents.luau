@@ -12,6 +12,7 @@ local ModelTemplates = require(Shared.ModelTemplates)
 local Physics = require(Shared.PhysicsConfig)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BruteRules = require(Shared.BruteUpgradeRules)
+local MeleeHitbox = require(Shared.MeleeHitbox)
 local CarryLayoutRules = require(Shared.CarryLayoutRules)
 local NPC = require(script.Parent.NPC)
 local Carry = require(script.Parent.Carry)
@@ -77,7 +78,6 @@ export type BruteAgent = {
 	carryRig: Model?,
 	carryRigMode: string?,
 	cartLook: Vector3,
-	cartWheelAngle: number,
 }
 
 export type ClerkAgent = {
@@ -105,6 +105,9 @@ export type State = {
 	brutes: { [string]: BruteAgent },
 	clerk: ClerkAgent?,
 	targetLocks: { [string]: string },
+	rayParams: RaycastParams,
+	rayExcluded: { Instance },
+	rayFilterDirty: boolean,
 }
 
 
@@ -249,17 +252,24 @@ local function SigilFloor(): Vector3
 	return Vector3.new(pos.X, BASEMENT_FLOOR_Y, pos.Z)
 end
 
-local function SampleFloorY(host: Host, state: State, x: number, z: number, fallbackY: number): number
-	local ignored: { Instance } = { host.runtime, state.folder }
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(ignored, player.Character)
+local function GetSharedRayParams(host: Host, state: State): RaycastParams
+	if state.rayFilterDirty then
+		table.clear(state.rayExcluded)
+		table.insert(state.rayExcluded, host.runtime)
+		table.insert(state.rayExcluded, state.folder)
+		for _, player in Players:GetPlayers() do
+			if player.Character then
+				table.insert(state.rayExcluded, player.Character)
+			end
 		end
+		state.rayParams.FilterDescendantsInstances = state.rayExcluded
+		state.rayFilterDirty = false
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = ignored
-	params.RespectCanCollide = true
+	return state.rayParams
+end
+
+local function SampleFloorY(host: Host, state: State, x: number, z: number, fallbackY: number): number
+	local params = GetSharedRayParams(host, state)
 	local hit = workspace:Raycast(Vector3.new(x, fallbackY + 4, z), Vector3.new(0, -10, 0), params)
 	if hit and hit.Normal.Y > 0.6 and math.abs(hit.Position.Y - fallbackY) <= 2.5 then
 		return hit.Position.Y
@@ -755,20 +765,6 @@ local function UpdateBruteCarryRig(agent: BruteAgent, dt: number): ()
 	local groundOffset = (rig:GetAttribute("GroundOffset") :: number?) or 0
 	local desiredPos = Vector3.new(agent.floorPos.X, agent.floorPos.Y + groundOffset, agent.floorPos.Z) - agent.cartLook * trailDist
 	rig:PivotTo(CFrame.lookAt(desiredPos, desiredPos + agent.cartLook, Vector3.yAxis))
-
-	local cartRoot = rig.PrimaryPart
-	if cartRoot and dt > 0 then
-		local moving = agent.motionState == "Walk" or agent.motionState == "Carry"
-		local forwardSpeed = if moving then Config.BruteWalkSpeed else 0
-		local radius = math.max(0.1, (rig:GetAttribute("WheelRadius") :: number?) or 0.4)
-		agent.cartWheelAngle = (agent.cartWheelAngle + (forwardSpeed * dt / radius)) % (math.pi * 2)
-		local spinCf = CFrame.Angles(agent.cartWheelAngle, 0, 0)
-		for _, child in cartRoot:GetChildren() do
-			if child:IsA("Motor6D") and string.sub(child.Name, 1, 11) == "WheelMotor_" then
-				child.C1 = spinCf
-			end
-		end
-	end
 end
 
 local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: number): ()
@@ -791,9 +787,10 @@ local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: nu
 		local rig = template:Clone()
 		rig.Name = agent.id .. "_CarryRig"
 		rig:SetAttribute("CarryMode", "Trail")
+		local rootPart = rig.PrimaryPart
 		for _, desc in rig:GetDescendants() do
 			if desc:IsA("BasePart") then
-				desc.Anchored = true
+				desc.Anchored = (desc == rootPart)
 				desc.CanCollide = false
 				desc.CanTouch = false
 				desc.CanQuery = false
@@ -1026,7 +1023,6 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 		carryRig = nil,
 		carryRigMode = nil,
 		cartLook = facing,
-		cartWheelAngle = 0,
 	}
 	SyncBruteWeapon(agent, weaponLevel)
 	SyncBruteCarryRig(state, agent, carryLevel)
@@ -1106,6 +1102,9 @@ function AutomationAgents.New(host: Host): State
 	local folder = Instance.new("Folder")
 	folder.Name = "AutomationAgents"
 	folder.Parent = host.runtime
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.RespectCanCollide = true
 	local state: State = {
 		host = host,
 		folder = folder,
@@ -1115,6 +1114,9 @@ function AutomationAgents.New(host: Host): State
 		brutes = {},
 		clerk = nil,
 		targetLocks = {},
+		rayParams = rayParams,
+		rayExcluded = {},
+		rayFilterDirty = true,
 	}
 	local hasDestroying, destroyingSignal = pcall(function(): RBXScriptSignal
 		return folder.Destroying
@@ -1167,16 +1169,7 @@ local function HasClearLineOfSight(host: Host, state: State, origin: Vector3, ta
 	if dist <= 1.5 then
 		return true
 	end
-	local excluded: { Instance } = { host.runtime, state.folder }
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(excluded, player.Character)
-		end
-	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = excluded
-	params.RespectCanCollide = true
+	local params = GetSharedRayParams(host, state)
 	local hit = workspace:Raycast(origin, delta, params)
 	if not hit then
 		return true
@@ -1281,7 +1274,6 @@ local function FireBruteWeapon(
 				end
 			end)
 		end
-		local swingDir = FlatUnit(targetPos - agent.floorPos, agent.facing)
 		Net.Broadcast({
 			kind = "Swing",
 			actor = -agent.variant,
@@ -1290,25 +1282,23 @@ local function FireBruteWeapon(
 			started = now,
 			position = agent.floorPos,
 		})
-		local origin = RootPosFromFloor(agent.floorPos) + Vector3.new(0, 1.5, 0)
-		local maxRange = tier.range + Config.AttackServerRangeBuffer
-		local hitTargets: { { item: Types.Item, dir: Vector3 } } = {
-			{ item = targetItem, dir = swingDir },
-		}
+		local pose = FacingFrame(RootPosFromFloor(agent.floorPos), agent.facing)
+		local sweepOrigin = pose.Position + Vector3.new(0, 1.5, 0)
+		local hitTargets: { { item: Types.Item, dir: Vector3 } } = {}
 		for _, candidate in host.items do
-			if candidate ~= targetItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.StunHits then
-				local candPos = TargetPosition(candidate)
-				if candPos then
-					local delta = candPos - agent.floorPos
-					local flatDist = Vector3.new(delta.X, 0, delta.Z).Magnitude
-					if flatDist <= maxRange and math.abs(delta.Y) <= Config.MeleeHitboxHeight then
-						local candDir = FlatUnit(delta, swingDir)
-						local inCone = flatDist <= Config.MeleeCloseHitRadius or candDir:Dot(swingDir) >= Config.MeleeSwingConeDot
-						if inCone and HasClearLineOfSight(host, state, origin, candPos) then
-							table.insert(hitTargets, { item = candidate, dir = candDir })
-						end
-					end
-				end
+			if candidate.kind ~= "Body" or candidate.location ~= "Street" or candidate.hits >= Config.StunHits then continue end
+			local candPos = if candidate == targetItem then targetPos else TargetPosition(candidate)
+			local rayOrigin = if candidate == targetItem then muzzlePos else sweepOrigin
+			if not candPos or MeleeHitbox.GetTargetDistance(pose, candPos, tier.range) == nil
+				or not HasClearLineOfSight(host, state, rayOrigin, candPos)
+			then
+				continue
+			end
+			local entry = { item = candidate, dir = FlatUnit(candPos - pose.Position, agent.facing) }
+			if candidate == targetItem then
+				table.insert(hitTargets, 1, entry)
+			else
+				table.insert(hitTargets, entry)
 			end
 		end
 		for _, entry in hitTargets do
@@ -1622,19 +1612,26 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 					else
 						local tier = BruteRules.GetWeaponTier(agent.weaponLevel)
 						local isMelee = BruteRules.IsMeleeWeapon(agent.weaponLevel)
-						local enterRange = if isMelee then math.max(5.5, tier.range * 0.85) else math.max(8, tier.range * BRUTE_ENGAGE_ENTER_RATIO)
-						local exitRange = if isMelee then math.max(enterRange + 1.5, tier.range) else math.max(enterRange + 1.5, tier.range * BRUTE_ENGAGE_EXIT_RATIO)
+						local enterRange = if isMelee then math.min(tier.range, math.max(5.5, tier.range * 0.85)) else math.max(8, tier.range * BRUTE_ENGAGE_ENTER_RATIO)
+						local exitRange = if isMelee then tier.range else math.max(enterRange + 1.5, tier.range * BRUTE_ENGAGE_EXIT_RATIO)
 						local targetPos = TargetPosition(targetItem)
 						local muzzlePos = BruteMuzzlePosition(agent)
 						local hasLos = targetPos ~= nil and HasClearLineOfSight(host, state, muzzlePos, targetPos)
-						local inShootZone = hasLos and dist <= (if agent.isShootingTarget then exitRange else enterRange)
-						if now < agent.shootLockUntil then
+						local attackDistance: number? = dist
+						if isMelee then
+							attackDistance = if targetPos
+								then MeleeHitbox.GetReachDistance(targetPos - RootPosFromFloor(agent.floorPos), tier.range)
+								else nil
+						end
+						local inShootZone = hasLos and attackDistance ~= nil and attackDistance <= (if agent.isShootingTarget then exitRange else enterRange)
+						if now < agent.shootLockUntil and attackDistance ~= nil then
 							wantMotion = "Idle"
 							agent.facing = SmoothFacing(agent.facing, targetFloor - agent.floorPos, dt, BRUTE_AIM_TURN_RATE)
 						elseif inShootZone then
 							agent.isShootingTarget = true
 							wantMotion = "Idle"
-							local desiredDir = FlatUnit(targetFloor - agent.floorPos, agent.facing)
+							local aimPos = if isMelee and targetPos then targetPos else targetFloor
+							local desiredDir = FlatUnit(aimPos - agent.floorPos, agent.facing)
 							agent.facing = SmoothFacing(agent.facing, desiredDir, dt, BRUTE_AIM_TURN_RATE)
 							if agent.facing:Dot(desiredDir) >= BRUTE_AIM_ALIGN_DOT and now >= agent.nextHitAt and targetPos then
 								FireBruteWeapon(host, state, agent, targetItem, targetPos, now)
@@ -1643,7 +1640,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 							end
 						else
 							agent.isShootingTarget = false
-							if now >= agent.retargetAt and dist > enterRange then
+							if now >= agent.retargetAt and (attackDistance == nil or attackDistance > enterRange) then
 								agent.retargetAt = now + BRUTE_RETARGET_INTERVAL
 								local bestBetter: Types.Item? = nil
 								local bestBetterDist = dist - BRUTE_RETARGET_ADVANTAGE
@@ -1807,6 +1804,7 @@ function AutomationAgents.Step(state: State, now: number): boolean
 	if state.destroyed then
 		return false
 	end
+	state.rayFilterDirty = true
 	AutomationAgents.SyncUnlocked(state, now)
 	local host = state.host
 	local lastTick = state.lastTick

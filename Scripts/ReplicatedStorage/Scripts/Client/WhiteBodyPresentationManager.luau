@@ -78,6 +78,7 @@ type LocalBruteCarry = {
 	dynamic: boolean,
 	proxy: BasePart?,
 	resources: Folder?,
+	anchor: Attachment?,
 	torso: BasePart?,
 }
 type BodyView = {
@@ -211,7 +212,21 @@ local function Release(self: Manager, v: BodyView)
 	self.contacts[v.id]=nil
 	v.handoff = nil
 	v.altarToss = nil
-	v.bruteCarry = nil
+	if v.bruteCarry then
+		if v.bruteCarry.anchor then
+			v.bruteCarry.anchor:Destroy()
+			v.bruteCarry.anchor = nil
+		end
+		if v.bruteCarry.resources then
+			v.bruteCarry.resources:Destroy()
+			v.bruteCarry.resources = nil
+		end
+		if v.bruteCarry.proxy then
+			v.bruteCarry.proxy:Destroy()
+			v.bruteCarry.proxy = nil
+		end
+		v.bruteCarry = nil
+	end
 	v.manualToss = nil
 	table.clear(v.impacts)
 	for part, value in v.hidden do SetPartVisibility(part, value) end
@@ -891,6 +906,10 @@ local function BruteOrientationResponsiveness(carryLevel: number, layer: number)
 end
 
 local function SetBruteCarryDynamic(state: LocalBruteCarry, visual: Model, dynamic: boolean): ()
+	if state.anchor then
+		state.anchor:Destroy()
+		state.anchor = nil
+	end
 	if state.resources then
 		state.resources:Destroy()
 		state.resources = nil
@@ -905,6 +924,10 @@ local function SetBruteCarryDynamic(state: LocalBruteCarry, visual: Model, dynam
 	state.dynamic = dynamic
 	if not torso then
 		return
+	end
+	local staleAnchor = torso:FindFirstChild("CarryAnchor")
+	if staleAnchor then
+		staleAnchor:Destroy()
 	end
 
 	for _, desc in visual:GetDescendants() do
@@ -966,6 +989,7 @@ local function SetBruteCarryDynamic(state: LocalBruteCarry, visual: Model, dynam
 	local anchor = Instance.new("Attachment")
 	anchor.Name = "CarryAnchor"
 	anchor.Parent = torso
+	state.anchor = anchor
 
 	local align = Instance.new("AlignPosition")
 	align.Attachment0 = anchor
@@ -1043,6 +1067,7 @@ local function BeginBruteCarry(self: Manager, v: BodyView, item: Types.ItemView,
 		dynamic = dynamic,
 		proxy = nil,
 		resources = nil,
+		anchor = nil,
 		torso = nil,
 	}
 	v.bruteCarry = state
