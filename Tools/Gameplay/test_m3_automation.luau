@@ -24,7 +24,7 @@ check(GameData.GetFacility(F.Brute1).cost == 1000 and GameData.GetFacility(F.Bru
 check(GameData.GetFacility(F.Brute2).cost == 2500 and GameData.GetFacility(F.Brute2).prerequisite == F.Brute1, 'A02 cost & prereq A01')
 check(GameData.GetFacility(F.AutoRune).cost == 2000 and GameData.GetFacility(F.AutoRune).prerequisite == F.FastChute, 'A03 cost & prereq A00')
 check(GameData.GetFacility(F.AutoSmelter).cost == 4500 and GameData.GetFacility(F.AutoSmelter).prerequisite == F.AutoRune, 'A04 cost & prereq A03')
-check(GameData.GetFacility(F.AutoClerk).cost == 9000 and GameData.GetFacility(F.AutoClerk).prerequisite == nil, 'A05 cost & no prereq')
+check(GameData.GetFacility(F.AutoClerk).cost == 9000 and GameData.GetFacility(F.AutoClerk).prerequisite == F.AutoSmelter, 'A05 cost & prereq A04')
 check(table.concat(GameData.GetFacilityOrder(), ',') == '1,2,3,4,5,6', 'facility order matches excel order')
 check(#GameData.GetAllFacilities() == 6, 'all 6 facilities loaded')
 check(Config.AutoRuneSeconds == 2.0 and Config.AutoSmelterSeconds == 2.5 and Config.AutoQueueVisibleLimit == 6, 'automation cadence & limit')
@@ -304,14 +304,23 @@ do
 	local smelterPos = Scene.UnlockPads[F.AutoSmelter].TriggerZone.Position
 	root1.CFrame = CFrame.new(smelterPos); root1.Position = smelterPos
 	check(not manager:TryUnlockFacility(p1, F.AutoSmelter) and isHidden(parts[F.AutoSmelter]), 'unaffordable A04 leaves its rack hidden')
+	local padA05 = Scene.UnlockPads[F.AutoClerk]
+	local padA05Pos = padA05.TriggerZone.Position
+	root1.CFrame = CFrame.new(padA05Pos); root1.Position = padA05Pos
+	p1:SetAttribute('Coins', 9000)
+	Rules.SyncPad(padA05, manager:Snapshot().unlockedFacilities, 9000)
+	check(not padA05.GuiAnchor.PadGui.Enabled, 'A05 pad is hidden before A04 unlocks')
+	check(not manager:TryUnlockFacility(p1, F.AutoClerk) and p1:GetAttribute('Coins') == 9000, 'A05 blocked before A04 without charging coins')
+	root1.CFrame = CFrame.new(smelterPos); root1.Position = smelterPos
 	p1:SetAttribute('Coins', 4500)
 	check(manager:TryUnlockFacility(p1, F.AutoSmelter) and isRestored(parts[F.AutoSmelter]), 'A04 restores the nested potion rack')
+	Rules.SyncPad(padA05, manager:Snapshot().unlockedFacilities, 0)
+	check(padA05.GuiAnchor.PadGui.Enabled, 'Unlocking A04 reveals the A05 pad')
 
-	-- 验证 A01 -> A02 与独立分支 A05 前置规则
+	-- 验证 A01 -> A02 以及 A04 -> A05 的前置规则
 	p1:SetAttribute('Coins', 15000)
 	local padA01Pos = Scene.UnlockPads[F.Brute1].TriggerZone.Position
 	local padA02Pos = Scene.UnlockPads[F.Brute2].TriggerZone.Position
-	local padA05Pos = Scene.UnlockPads[F.AutoClerk].TriggerZone.Position
 	root1.CFrame = CFrame.new(padA02Pos); root1.Position = padA02Pos
 	check(not manager:TryUnlockFacility(p1, F.Brute2), 'A02 blocked until A01 unlocked')
 	root1.CFrame = CFrame.new(padA01Pos); root1.Position = padA01Pos
@@ -321,7 +330,7 @@ do
 	check(manager:TryUnlockFacility(p1, F.Brute2) and p1:GetAttribute('Coins') == 11500, 'A02 unlocks after A01 for 2500 coins')
 	check(isRestored(parts[F.Brute1]), 'second brute keeps the shared post visible')
 	root1.CFrame = CFrame.new(padA05Pos); root1.Position = padA05Pos
-	check(manager:TryUnlockFacility(p1, F.AutoClerk) and p1:GetAttribute('Coins') == 2500, 'A05 unlocks independently for 9000 coins')
+	check(manager:TryUnlockFacility(p1, F.AutoClerk) and p1:GetAttribute('Coins') == 2500, 'A05 unlocks after A04 for 9000 coins')
 	check(isRestored(parts[F.AutoClerk]), 'A05 restores the clerk station')
 	manager:Destroy()
 end

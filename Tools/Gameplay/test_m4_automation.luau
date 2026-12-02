@@ -451,6 +451,17 @@ do
 		'dual Brutes parallel synergy matches ~6s/person (got ' .. string.format('%.2fs/body, count=%d', dualSecPerBody, dualCount) .. ')')
 end
 
+local function unlockClerkLine(manager, player, root)
+	for _, facilityId in { F.FastChute, F.AutoRune, F.AutoSmelter, F.AutoClerk } do
+		if not manager:IsFacilityUnlocked(facilityId) then
+			local position = Scene.UnlockPads[facilityId].TriggerZone.Position
+			root.CFrame = CFrame.new(position)
+			root.Position = position
+			check(manager:TryUnlockFacility(player, facilityId), 'unlock clerk production line facility ' .. facilityId)
+		end
+	end
+end
+
 -- 5. MaximumBodies 配额隔离 + Destroy / scope:Destroy() 彻底清理模型与连接
 do
 	B.now = 400
@@ -463,8 +474,7 @@ do
 	manager:TryUnlockFacility(p1, F.Brute1)
 	root1.CFrame = CFrame.new(Scene.UnlockPads[F.Brute2].TriggerZone.Position); root1.Position = Scene.UnlockPads[F.Brute2].TriggerZone.Position
 	manager:TryUnlockFacility(p1, F.Brute2)
-	root1.CFrame = CFrame.new(Scene.UnlockPads[F.AutoClerk].TriggerZone.Position); root1.Position = Scene.UnlockPads[F.AutoClerk].TriggerZone.Position
-	manager:TryUnlockFacility(p1, F.AutoClerk)
+	unlockClerkLine(manager, p1, root1)
 
 	local agentsState = manager.agents
 	local b1Model = agentsState.brutes.Brute1.model
@@ -503,7 +513,7 @@ do
 	local ps, _, _, roots = B.CreatePlayer(105, Scene.UnlockPads[F.AutoClerk].TriggerZone.Position)
 	ps:SetAttribute('Coins', 20000)
 	mScope:AddPlayer(ps)
-	mScope:TryUnlockFacility(ps, F.AutoClerk)
+	unlockClerkLine(mScope, ps, roots)
 	local clerkRef = mScope.agents.clerk.model
 	check(clerkRef.Parent ~= nil, 'AutoClerk spawned before scope destroy')
 	mScope.scope:Destroy()
@@ -527,7 +537,7 @@ do
 	manager.players[pActive2].levels.sellBonus = 5
 	manager:AddPlayer(pLeft)
 
-	check(manager:TryUnlockFacility(pActive1, F.AutoClerk), 'unlock A05 independently')
+	unlockClerkLine(manager, pActive1, rootA1)
 	local clerk = manager.agents.clerk
 	check(clerk ~= nil and (clerk.floorPos - Scene.ClerkSpawn.Position).Magnitude < 1.0, 'AutoClerk spawns at ClerkSpawnAnchor')
 	for _, desc in clerk.model:GetDescendants() do
@@ -589,14 +599,8 @@ do
 	check(awardedCount1 == 1 and awardedCount2 == 1, 'AutoClerk sends CoinsAwarded notification to every active player')
 
 	-- 6b. A00~A05 全套全自动流水线端到端闭环验证（打手抓人 -> 井口 -> 自动画符 -> 自动炼化 -> 自动售货员发钱，手动线全程零损耗）
-	rootA1.CFrame = CFrame.new(Scene.UnlockPads[F.FastChute].TriggerZone.Position); rootA1.Position = Scene.UnlockPads[F.FastChute].TriggerZone.Position
-	check(manager:TryUnlockFacility(pActive1, F.FastChute), 'unlock A00 for full pipeline')
 	rootA1.CFrame = CFrame.new(Scene.UnlockPads[F.Brute1].TriggerZone.Position); rootA1.Position = Scene.UnlockPads[F.Brute1].TriggerZone.Position
 	check(manager:TryUnlockFacility(pActive1, F.Brute1), 'unlock A01 for full pipeline')
-	rootA1.CFrame = CFrame.new(Scene.UnlockPads[F.AutoRune].TriggerZone.Position); rootA1.Position = Scene.UnlockPads[F.AutoRune].TriggerZone.Position
-	check(manager:TryUnlockFacility(pActive1, F.AutoRune), 'unlock A03 for full pipeline')
-	rootA1.CFrame = CFrame.new(Scene.UnlockPads[F.AutoSmelter].TriggerZone.Position); rootA1.Position = Scene.UnlockPads[F.AutoSmelter].TriggerZone.Position
-	check(manager:TryUnlockFacility(pActive1, F.AutoSmelter), 'unlock A04 for full pipeline')
 
 	makeStreetBody(manager, Vector3.new(-35, 23.0, -60), 0)
 	stepSeconds(manager, 26.0 * math.max(bruteWindowScale, clerkWindowScale), 0.1)

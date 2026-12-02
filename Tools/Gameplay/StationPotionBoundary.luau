@@ -364,7 +364,7 @@ function B.BuildDistrict(ranges)
 	makePad('A02_Brute2', 3, 2, 'REQUIRES: HELL BRUTE #1', 2500, Vector3.new(-50.2, 20.345, -44.2))
 	makePad('A03_AutoRune', 4, 1, 'REQUIRES: FAST DROP CHUTE', 2000, Vector3.new(-19.0, 0.0, -19.25))
 	makePad('A04_AutoSmelter', 5, 4, 'REQUIRES: AUTO RUNE TABLE', 4500, Vector3.new(-1.0, 0.0, -17.25))
-	makePad('A05_AutoClerk', 6, 0, 'PRE-REQ: NONE', 9000, Vector3.new(22.0, 0.0, -19.25))
+	makePad('A05_AutoClerk', 6, 5, 'REQUIRES: AUTO SMELTER', 9000, Vector3.new(22.0, 0.0, -19.25))
 
 	B.district = d
 	B.wallPart = makePart(d, 'OccludingWall', Vector3.new(0, 100, 0), Vector3.new(4, 4, 4))

@@ -50,7 +50,7 @@ return {
 		["name_t"] = "AUTO CLERK",
 		["desc_t"] = "AUTO-DELIVERS POTIONS FOR COINS",
 		["cost"] = 9000,
-		["prerequisite"] = 0,
+		["prerequisite"] = 5,
 		["padName"] = "A05_AutoClerk",
 	},
 }
