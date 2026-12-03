@@ -232,30 +232,71 @@ for _,localDirection in {V.xAxis,-V.xAxis,V.zAxis,-V.zAxis} do
 	local frame=F.Angles(0,math.rad(37),0)
 	local directional={}
 	Impact.Input(directional,"hit",map,frame,V.zero,frame:VectorToWorldSpace(localDirection),1,0,true,true,cfg)
-	local early=Impact.Step(directional,0.04,cfg)
+	local early=Impact.Step(directional,0.04,cfg,true)
 	check(early.Waist:Cross(V.yAxis):Dot(localDirection)>math.rad(17),"upper body clearly yields in the incoming direction")
 	check(early.LeftShoulder.Magnitude==0 and early.RightShoulder.Magnitude==0,"shoulders lag behind the waist")
-	local follow,shift=Impact.Step(directional,0.10,cfg)
+	local follow,shift=Impact.Step(directional,0.125,cfg,true)
 	check(math.abs(shift:Dot(localDirection))<0.016,"ordinary hits keep the root near its original position")
 	if localDirection.X~=0 then
 		local near=if localDirection.X>0 then follow.LeftShoulder else follow.RightShoulder
 		local far=if localDirection.X>0 then follow.RightShoulder else follow.LeftShoulder
 		check(near.Magnitude>far.Magnitude,"the shoulder on the impact side recoils more")
 	end
+	check(math.abs(shift.Y+0.14)<0.02 and follow.LeftKnee.X<math.rad(-35),"pelvis crouch and knee bend match reference")
+	local mixedKnee=Mixer.Offset(F.identity,V.zero,follow.LeftKnee,V.zero,map.LeftKnee)
+	local _,mixedKneeAngle=mixedKnee:ToAxisAngle()
+	check(mixedKneeAngle>math.rad(35),"PoseMixer preserves knee pitch instead of clipping twist limit")
+	local heldMid,shiftMid=Impact.Step(directional,0.45,cfg,true)
+	local heldLate,shiftLate=Impact.Step(directional,0.75,cfg,true)
+	check(heldMid.Waist:Cross(V.yAxis):Dot(localDirection)>math.rad(14) and shiftMid.Y<-0.10,"mid stagger holds hit pose without snapping upright")
+	check(heldLate.Waist:Cross(V.yAxis):Dot(localDirection)>math.rad(14) and shiftLate.Y<-0.10,"late stagger holds hit pose until Hit ends")
+	Impact.Step(directional,0.80,cfg,false)
+	local releasing=Impact.Step(directional,0.89,cfg,false)
+	check(releasing.Waist.Magnitude>0 and releasing.Waist.Magnitude<heldLate.Waist.Magnitude,"leaving Hit eases upright smoothly")
+	Impact.Step(directional,1.00,cfg,false)
+	check(not next(directional),"hit pulse finishes cleanly after leaving Hit")
 end
-local function input(key,degree,confirm,canCreate,dir)
-	Impact.Input(pulses,key,map,F.identity,V.yAxis,dir or V.zAxis,degree,0,confirm,canCreate,cfg)
+do
+	local hit1,hit2={},{}
+	Impact.Input(hit1,"h1",map,F.identity,V.zero,V.zAxis,1,0,true,true,cfg)
+	Impact.Input(hit2,"h2",map,F.identity,V.zero,V.zAxis,2,0,true,true,cfg)
+	local r1=Impact.Step(hit1,0.055,cfg)
+	local r2=Impact.Step(hit2,0.055,cfg)
+	check(math.abs(r1.Waist:Cross(V.yAxis):Dot(V.zAxis)-r2.Waist:Cross(V.yAxis):Dot(V.zAxis))<1e-5,"hit 1 and hit 2 use 1:1 reference bend amplitude")
+end
+local function input(key,degree,confirm,canCreate,dir,started)
+	Impact.Input(pulses,key,map,F.identity,V.yAxis,dir or V.zAxis,degree,started or 0,confirm,canCreate,cfg)
 end
 input("1/5",1,false,true)
 local r=Impact.Step(pulses,1/60,cfg)
 check(r.Waist.Magnitude>0 and r.RightWrist.Magnitude==0,"torso leads wrists in first simulation step")
-local p=pulses["1/5"];local residual=p.channels[1].Velocity
+local p=pulses["1/5"];local prevAge=p.age
 input("1/5",2,true,false,V.xAxis)
-check(p.confirmed and p.channels[1].Velocity==residual and size(pulses)==1,"authoritative correction preserves pulse")
+check(p.confirmed and p.age==prevAge and size(pulses)==1,"authoritative correction preserves pulse")
 input("2/5",1,true,true);input("1/6",3,false,true)
 Impact.Reject(pulses,"1/5");Impact.Reject(pulses,"1/6")
 Impact.Step(pulses,0.06,cfg)
 check(p.gain==1 and pulses["2/5"].gain==1 and pulses["1/6"].gain<1,"reject isolated attacker/sequence")
+do
+	local combo={}
+	Impact.Input(combo,"c1",map,F.identity,V.zero,V.zAxis,1,0,true,true,cfg)
+	Impact.Step(combo,0.10,cfg)
+	Impact.Input(combo,"c2",map,F.identity,V.zero,V.xAxis,2,0.10,true,true,cfg)
+	Impact.Step(combo,0.16,cfg)
+	check(combo.c1.superseded and combo.c1.gain==1 and combo.c1.fade<0.15,"rapid combo fades superseded pulse rapidly without altering reject gain")
+end
+do
+	local hybrid={}
+	Impact.Input(hybrid,"hy",map,F.identity,V.zero,V.zAxis,1,0,true,true,cfg)
+	local peakRot,peakShift=Impact.Step(hybrid,0.055,cfg,true,true)
+	check(peakRot.Waist:Cross(V.yAxis):Dot(V.zAxis)>math.rad(17) and peakShift.Y<0,"hybrid punch peaks on impact")
+	local followRot,followShift=Impact.Step(hybrid,0.125,cfg,true,true)
+	check(followRot.Waist.Magnitude>0 and followShift.Y<-0.10,"hybrid punch reaches follow through")
+	local fadeRot=Impact.Step(hybrid,0.24,cfg,true,true)
+	check(fadeRot.Waist.Magnitude>0 and fadeRot.Waist.Magnitude<followRot.Waist.Magnitude,"hybrid punch blends out smoothly into stagger loop")
+	Impact.Step(hybrid,0.38,cfg,true,true)
+	check(not next(hybrid),"hybrid punch finishes by 0.35s leaving stagger animation in control")
+end
 local offsets={}
 local mask={}
 local cloneMap=Adapter.Map(model:Clone())

@@ -33,11 +33,18 @@ local function Flat(vector: Vector3): Vector3
 	return Vector3.new(vector.X, 0, vector.Z)
 end
 
-local function StopTrack(track: AnimationTrack?): ()
-	if track and track.IsPlaying then track:Stop(Config.MotionFadeSeconds) end
+local function StopTrack(track: AnimationTrack?, fadeSeconds: number?): ()
+	if track and track.IsPlaying then track:Stop(fadeSeconds or Config.MotionFadeSeconds) end
 end
 
 local function SetMotion(item: Types.Item, state: string): ()
+	local stagger = item.staggerTrack
+	local staggerFade = Config.NpcHitStaggerFade or Config.MotionFadeSeconds
+	if state == "Hit" then
+		if stagger and not stagger.IsPlaying then stagger:Play(staggerFade) end
+	else
+		StopTrack(stagger, staggerFade)
+	end
 	if item.motionState == state then return end
 	item.motionState = state
 	item.model:SetAttribute("MotionState", state)
@@ -78,8 +85,8 @@ local function PlayLocomotion(item: Types.Item, speed: number, running: boolean,
 	end
 end
 
-local function LoadTrack(animator: Animator, asset: string, priority: Enum.AnimationPriority): AnimationTrack?
-	if asset == "" then return nil end
+local function LoadTrack(animator: Animator, asset: string?, priority: Enum.AnimationPriority): AnimationTrack?
+	if not asset or asset == "" then return nil end
 	local animation = Instance.new("Animation")
 	animation.AnimationId = asset
 	local ok, track = pcall(function(): AnimationTrack return animator:LoadAnimation(animation) end)
@@ -106,11 +113,12 @@ function NPC.ResetCrowd(): ()
 	end
 end
 
-function NPC.StopMotion(item: Types.Item): ()
+function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
 	if item.pushConnection then item.pushConnection:Disconnect(); item.pushConnection = nil end
 	StopTrack(item.walkTrack)
 	StopTrack(item.idleTrack)
 	StopTrack(item.runTrack)
+	if not keepStagger then StopTrack(item.staggerTrack, Config.NpcHitStaggerFade or Config.MotionFadeSeconds) end
 	item.staggerEnds = nil
 	item.fleeUntil = nil
 	item.fleeHeading = nil
@@ -198,6 +206,7 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }): Types.Item
 	item.walkTrack = LoadTrack(animator, Config.WalkAnimation, Enum.AnimationPriority.Movement)
 	item.runTrack = LoadTrack(animator, Config.NpcRunAnimation, Enum.AnimationPriority.Movement)
 	item.idleTrack = LoadTrack(animator, Config.IdleAnimation, Enum.AnimationPriority.Idle)
+	item.staggerTrack = LoadTrack(animator, Config.NpcHitStaggerAnimation, Enum.AnimationPriority.Action)
 	SetMotion(item, "Idle")
 	return item
 end
@@ -723,7 +732,7 @@ function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundT
 	local hitNow = workspace:GetServerTimeNow()
 	local incidentPos = if root then root.Position else nil
 	if humanoid and root then humanoid:MoveTo(root.Position) end
-	NPC.StopMotion(item)
+	NPC.StopMotion(item, item.hits < Config.StunHits and item.motionState == "Hit")
 	if crowd and incidentPos then
 		crowd:NotifyIncident(incidentPos, item.id, items, hitNow, random)
 	end

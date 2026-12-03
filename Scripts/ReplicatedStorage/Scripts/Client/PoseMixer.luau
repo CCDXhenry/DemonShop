@@ -24,14 +24,14 @@ function Mixer.Offset(space: CFrame, contact: Vector3, impact: Vector3, shift: V
 	local axis,angle=rotation:ToAxisAngle()
 	local vector=axis*angle
 	local limit=joint.limit
-	-- 球窝附件的 X 为扭转轴；限制旋转向量的扭转与摆动，最后再限制合成角。
+	-- R15 局部轴中 Y 为骨骼扭转轴，(X, Z) 为摆动平面；先限制扭转与摆动，再限制合成角。
 	if limit then
-		local swing=Spring.Limit(Vector3.new(0,vector.Y,vector.Z),math.rad(limit.cone))
-		vector=Spring.Limit(swing+Vector3.xAxis*math.clamp(vector.X,math.rad(limit.lower),math.rad(limit.upper)),math.rad(limit.cone))
+		local swing=Spring.Limit(Vector3.new(vector.X,0,vector.Z),math.rad(limit.cone))
+		vector=Spring.Limit(swing+Vector3.yAxis*math.clamp(vector.Y,math.rad(limit.lower),math.rad(limit.upper)),math.rad(limit.cone))
 	else
 		vector=Spring.Limit(vector,math.rad(18))
 	end
-	return CFrame.new(space:VectorToWorldSpace(Spring.Limit(shift,0.14)))*Rotation(vector)
+	return CFrame.new(space:VectorToWorldSpace(Spring.Limit(shift,0.16)))*Rotation(vector)
 end
 function Mixer.Commit(joints: Adapter.Map, sources: Adapter.Map, mask: {[string]: boolean}, root: CFrame,
 	contact: Contact.State?, impacts: {[string]: Vector3}?, shift: Vector3, legacy: ((string)->CFrame?)?, step: number,

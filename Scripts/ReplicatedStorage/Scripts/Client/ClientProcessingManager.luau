@@ -53,6 +53,7 @@ local BulletHitbox = require(Shared.BulletHitbox)
 local TouchJumpController = require(script.Parent.TouchJumpController)
 local ClientPreloadManager = require(script.Parent.ClientPreloadManager)
 local ClientGunController = require(script.Parent.ClientGunController)
+local ClientGunStrafe = require(script.Parent.ClientGunStrafe)
 local ClientCarryCart = require(script.Parent.ClientCarryCart)
 local Client = {}
 Client.__index = Client
@@ -149,6 +150,7 @@ export type Client = typeof(setmetatable(
 		throw: ManualThrow.Controller?,
 		touchJump: TouchJumpController.Controller?,
 		gun: ClientGunController.Controller?,
+		gunStrafe: ClientGunStrafe.Controller,
 		brush3D: PaintBrush3DView.Controller?,
 		remoteBrush3D: PaintBrush3DView.Controller?,
 		brushNetSentAt: number,
@@ -263,6 +265,7 @@ function Client.new(): Client
 			view = paint,
 			presentation = tableView,
 			characterView = CharacterPresentation.new(),
+			gunStrafe = ClientGunStrafe.new(),
 			paintCamera = PaintCamera.new(),
 			visualUpload = VisualUpload.new(),
 			visualClosing = false,
@@ -2634,6 +2637,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 	end))
 	local animationPhase = RunService.PreAnimation:Connect(function(): ()
 		self.bodies:Restore()
+		self.gunStrafe:Restore()
 		self.characterView:Restore()
 		self.hitView:Restore()
 	end)
@@ -2641,6 +2645,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 	local simulationPhase = RunService.PreSimulation:Connect(function(dt): ()
 		Tuning.Commit()
 		self.characterView:Apply(workspace:GetServerTimeNow())
+		self.gunStrafe:Apply(dt, self.gun ~= nil and self.gun:IsAimActive())
 		local now=workspace:GetServerTimeNow()
 		self.hitView:Apply(now)
 		self.bodies:Step(now,dt,self.paintId~=nil)
@@ -2756,6 +2761,7 @@ function Client.Destroy(self: Client): ()
 	self.bodies:Destroy()
 	self.view:Destroy()
 	self.presentation:Clear()
+	self.gunStrafe:Destroy()
 	self.characterView:Destroy()
 	self.initialized = false
 end

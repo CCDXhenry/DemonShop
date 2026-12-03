@@ -2480,14 +2480,16 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		local root = v.visualModel and v.visualModel.PrimaryPart
 		if not root or not v.rootTarget then v.dirty = true; continue end
 		root.CFrame = FollowStreetRoot(root.CFrame, v.rootTarget.CFrame, dt)
+		local source = v.authorityModel
+		local motionState = source:GetAttribute("MotionState")
+		local hasStaggerAnim = typeof((GameConfig :: any).NpcHitStaggerAnimation) == "string" and (GameConfig :: any).NpcHitStaggerAnimation ~= ""
 		local rotations: {[string]: Vector3}?=nil
 		local shift=Vector3.zero
-		if self.impactEnabled and next(v.impacts) then rotations,shift=Impact.Step(v.impacts,now+dt,cfg) end
+		if self.impactEnabled and next(v.impacts) then rotations,shift=Impact.Step(v.impacts,now+dt,cfg,motionState=="Hit",hasStaggerAnim) end
 		local legacy=if self.impactEnabled then nil else function(name: string) return self.hitView:Sample(v.id,name,now) end
-		local source = v.authorityModel
 		local lookStart = source:GetAttribute("StreetLookStarted")
 		local yaw = v.streetLookYaw or 0
-		if source:GetAttribute("MotionState") == "LookAround" and typeof(lookStart) == "number" then
+		if motionState == "LookAround" and typeof(lookStart) == "number" then
 			yaw = Mixer.StreetLookYaw(lookStart, now)
 		else
 			yaw *= math.exp(-16 * dt)
@@ -2577,7 +2579,7 @@ function Manager.GetDebugStats(self: Manager)
 			for name,spring in contact.springs do springs[name]={position=spring.Position,velocity=spring.Velocity} end
 		end
 		for key,pulse in v.impacts do pulses[key]={point=pulse.point,started=pulse.started,age=pulse.age,confirmed=pulse.confirmed,rejected=pulse.rejected,
-			gain=pulse.gain,position=pulse.channels[1].Position,velocity=pulse.channels[1].Velocity} end
+			gain=pulse.gain,fade=pulse.fade,releasing=pulse.releasing,releaseAge=pulse.releaseAge} end
 		views[id] = {contact=if contact then contact.phase else "Exit",touches=touches,springs=springs,pulses=pulses,predictions=predictions,controllers=controllers, mode=v.mode, physicsMode=v.authorityModel:GetAttribute("PhysicsMode"), generation=v.bindGeneration,
 			weights={contact=if contact then 1 else 0,impact=if next(v.impacts) then 1 else 0,base=1},
 			fallActive=v.fall and v.fall.active, asleep=v.fall and v.fall.sleepPose~=nil, sockets=v.fall and #v.fall.sockets,

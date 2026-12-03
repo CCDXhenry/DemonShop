@@ -68,7 +68,7 @@ server=ROOT/"Scripts/ServerStorage/Scripts"
 (OUT/"GameConfig").mkdir(parents=True,exist_ok=True)
 for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData"):
     (OUT/"GameConfig"/(data_name+".luau")).write_text((shared/"GameConfig"/(data_name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneTotemConfig","RuneTotemMaskData"):
+for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneTotemConfig","RuneTotemMaskData","GunStrafeRules"):
     src_path=(shared/"GameConfig"/"init.luau") if name == "GameConfig" else (shared/(name+".luau"))
     text=src_path.read_text(encoding="utf-8")
     text=text.replace('require(game:GetService("ReplicatedStorage").Core.Scripts.Shared.NumberExtension)', "require('./NumberExtension')")
@@ -83,7 +83,7 @@ for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules"
         end=text.index('--游戏版本')
         text=text[:start]+"local D=require('./FoundationDateBoundary')\nlocal DateTimeExtension,DateTime=D.DateTimeExtension,D.DateTime\n"+text[end:]
         text="local Color3=require('@lune/roblox').Color3\nlocal Vector3=require('@lune/roblox').Vector3\nlocal game={GameId=0}\n"+text
-    if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneTotemConfig"):
+    if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneTotemConfig","GunStrafeRules"):
         text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame,Color3,Enum=roblox.Vector2,roblox.Vector3,roblox.CFrame,roblox.Color3,roblox.Enum\n"+text
     (OUT/(name+".luau")).write_text(text,encoding="utf-8")
 (OUT/"test_throw_arc.luau").write_text((ROOT/"Tools/Gameplay/test_throw_arc.luau").read_text(encoding="utf-8"),encoding="utf-8")
@@ -273,8 +273,12 @@ warmup_src=warmup_src.replace("workspace.CurrentCamera", "B.GetCurrentCamera()")
 warmup_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloadBoundary')\nlocal Players,RunService,workspace=B.Players,B.RunService,B.workspace\nlocal Instance,Vector3,CFrame,Enum,UDim2=B.Instance,B.Vector3,B.CFrame,B.Enum,B.UDim2\n"
 (OUT/"AssetWarmup.luau").write_text(warmup_prefix+warmup_src[warmup_src.index("local AssetWarmup = {}"):],encoding="utf-8")
 
+manifest_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientPreloadManifest.luau").read_text(encoding="utf-8")
+manifest_prefix="local B=require('./ClientPreloadBoundary')\nlocal ReplicatedStorage,Lighting=B.ReplicatedStorage,B.Lighting\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal ModelTemplates=require('./ClientPreloadModelTemplates')\n"
+(OUT/"ClientPreloadManifest.luau").write_text(manifest_prefix+manifest_src[manifest_src.index("local Manifest = {}"):],encoding="utf-8")
+
 text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientPreloadManager.luau").read_text(encoding="utf-8")
-prefix="local B=require('./ClientPreloadBoundary')\nlocal Players,ReplicatedStorage,Lighting=B.Players,B.ReplicatedStorage,B.Lighting\nlocal AssetPreloader=require('./AssetPreloader')\nlocal AssetWarmup=require('./AssetWarmup')\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal ModelTemplates=require('./ClientPreloadModelTemplates')\n"
+prefix="local B=require('./ClientPreloadBoundary')\nlocal Players=B.Players\nlocal AssetPreloader=require('./AssetPreloader')\nlocal AssetWarmup=require('./AssetWarmup')\nlocal Manifest=require('./ClientPreloadManifest')\n"
 (OUT/"ClientPreloadManager.luau").write_text(prefix+text[text.index("local Manager = {}"):],encoding="utf-8")
 for name in ("ClientPreloadBoundary","test_client_preload"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
@@ -804,3 +808,5 @@ subprocess.run(["lune", "run", str(OUT / "test_cage_physics.luau")], cwd=ROOT, c
 subprocess.run(["lune", "run", str(OUT / "test_cage_stack.luau")], cwd=ROOT, check=True)
 (OUT / "test_body_placement_markers.luau").write_bytes((ROOT / "Tools/Gameplay/test_body_placement_markers.luau").read_bytes())
 subprocess.run(["lune", "run", str(OUT / "test_body_placement_markers.luau")], cwd=ROOT, check=True)
+(OUT / "test_gun_strafe.luau").write_bytes((ROOT / "Tools/Gameplay/test_gun_strafe.luau").read_bytes())
+subprocess.run(["lune", "run", str(OUT / "test_gun_strafe.luau")], cwd=ROOT, check=True)

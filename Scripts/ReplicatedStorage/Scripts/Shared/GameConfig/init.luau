@@ -276,6 +276,8 @@ GameConfig.LeaseSeconds = 120 -- 存档会话有效期，秒
 GameConfig.MaximumCoins = 9007199254740000 -- 保持整数精确的金币上限
 GameConfig.NpcRunAnimation = "rbxassetid://507767714" -- 标准 R15 跑步动画
 GameConfig.WalkAnimation = "rbxassetid://507777826" -- Roblox 标准 R15 行走动画
+GameConfig.NpcHitStaggerAnimation = "rbxassetid://129657872289214" -- 白膜受击僵直期间播放的 R15 循环晃动动画资产 URI（留空时退回程序末态保持）
+GameConfig.NpcHitStaggerFade = 0.08 -- 白膜受击僵直动画淡入淡出时长，秒
 GameConfig.PaintLiePitch = math.pi / 2 -- 仰卧绕 X 轴的转角，面朝上、头朝世界 +Z
 GameConfig.PaintCameraHeight = 10.5 -- 绘制镜头到台面锚点的距离，studs
 GameConfig.PaintMediumBatchCameraHeight = 13.5 -- 同时绘制 2～3 具白膜时相机到台面锚点的距离，studs
@@ -560,6 +562,15 @@ GameConfig.ShootAimAssistFanHalfAngleDegrees = 15 -- 射击辅助瞄准：前方
 GameConfig.TouchGunCameraOffset = Vector3.new(2, 2, 0) -- 触屏持枪时角色相机的本地偏移，studs
 GameConfig.ShootSoundFadeOutSpeed = 5 -- 松手后循环枪声每秒衰减的初始音量倍数
 GameConfig.ExplosionEffectScaleDivisor = 10 -- 榴弹爆炸特效基准缩放半径，studs
+GameConfig.GunStrafe = {
+	maxYawDegrees = 75, -- 下半身相对瞄准方向的最大水平偏转角，度
+	enterReverseDegrees = 105, -- 进入倒退步态的相对移动夹角阈值，度（大于此值切入倒退）
+	exitReverseDegrees = 80, -- 退出倒退步态的相对移动夹角阈值，度（小于此值切回正向，构成滞回防抖）
+	turnRate = 18, -- 移动转向时的指数平滑速率，1/s（约 0.08~0.12s 到位）
+	returnRate = 14, -- 停步或滞空回正时的指数平滑速率，1/s
+	localMoveThreshold = 0.05, -- 本地玩家判定为移动中的最小 MoveDirection 长度
+	remoteSpeedThreshold = 1.0, -- 远端玩家判定为移动中的最小水平速度，studs/s
+}
 
 -- 近战武器挥击判定参数
 GameConfig.MeleeSwingConeDot = 0.15 -- 近战挥击前方扇形判定点积下限，-1～1

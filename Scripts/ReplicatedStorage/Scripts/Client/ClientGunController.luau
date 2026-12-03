@@ -620,6 +620,10 @@ function ClientGunController.IsAutoShootOn(self: Controller): boolean
 	return self.autoShootOn
 end
 
+function ClientGunController.IsAimActive(self: Controller): boolean
+	return self.aimWasActive
+end
+
 function ClientGunController.ShowHitmarker(self: Controller): ()
 	if not self.hitmarkerImage or not self.hitmarkerUIScale then
 		return

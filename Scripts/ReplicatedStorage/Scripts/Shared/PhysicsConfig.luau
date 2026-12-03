@@ -249,13 +249,13 @@ local Config = {
 	ShoulderRotation = CFrame.Angles(0, 0, math.pi / 2),
 	Joints = {
 		Neck = { cone = 28, lower = -35, upper = 35, friction = 18 },
-		Waist = { cone = 25, lower = -20, upper = 20, friction = 45 },
+		Waist = { cone = 28, lower = -20, upper = 20, friction = 45 },
 		Shoulder = { cone = 75, lower = -55, upper = 55, friction = 20 },
 		Elbow = { cone = 55, lower = -8, upper = 8, friction = 12 },
 		Wrist = { cone = 20, lower = -15, upper = 15, friction = 8 },
 		Hip = { cone = 45, lower = -25, upper = 25, friction = 35 },
 		Knee = { cone = 50, lower = -6, upper = 6, friction = 18 },
-		Ankle = { cone = 18, lower = -12, upper = 12, friction = 10 },
+		Ankle = { cone = 28, lower = -12, upper = 12, friction = 10 },
 	} :: { [string]: Joint },
 }
 return table.freeze(Config)

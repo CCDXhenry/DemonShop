@@ -172,6 +172,7 @@ export type Item = {
 	stuckSince: number?,
 	streetSafePoint: Vector3?,
 	idleTrack: AnimationTrack?,
+	staggerTrack: AnimationTrack?,
 	motionState: string?,
 	staggerEnds: number?,
 	pushConnection: RBXScriptConnection?,
