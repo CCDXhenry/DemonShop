@@ -61,28 +61,28 @@ local function FlatDist(a: Vector3, b: Vector3): number
 end
 
 local function IsActiveStreetWalker(item: Types.Item): boolean
-	return item.kind == "Body" and item.location == "Street" and item.hits < Config.StunHits and item.model.Parent ~= nil
+	return item.kind == "Body" and item.location == "Street" and item.hits < Config.Npc.Street.StunHits and item.model.Parent ~= nil
 end
 
 local function IsStreetDownedBody(item: Types.Item): boolean
-	return item.kind == "Body" and item.location == "Street" and item.hits >= Config.StunHits and item.model.Parent ~= nil
+	return item.kind == "Body" and item.location == "Street" and item.hits >= Config.Npc.Street.StunHits and item.model.Parent ~= nil
 end
 
 function StreetCrowd.new(rvoOverride: any?): Crowd
 	local rvo = rvoOverride or RVO
 	local defaults: RVO.AgentDefaults = {
-		radius = Config.NpcRvoRadius,
+		radius = Config.Npc.Rvo.Radius,
 		height = AgentVerticalHeight,
-		agentTimeHorizon = Config.NpcRvoTimeHorizon,
-		obstacleTimeHorizon = Config.NpcRvoTimeHorizon,
-		maxNeighbours = Config.NpcRvoMaxNeighbours,
-		maxSpeed = math.max(Config.NpcFleeSpeed, Config.NpcPanicSpeed),
+		agentTimeHorizon = Config.Npc.Rvo.TimeHorizon,
+		obstacleTimeHorizon = Config.Npc.Rvo.TimeHorizon,
+		maxNeighbours = Config.Npc.Rvo.MaxNeighbours,
+		maxSpeed = math.max(Config.Npc.Movement.FleeSpeed, Config.Npc.Rvo.PanicSpeed),
 		priority = 0.5,
 		layer = rvo.RVOLayerDefaultAgent,
 		collidesWith = rvo.RVOLayerAll,
 	}
-	local sim = rvo.RVOSimulator.new(Config.NpcRvoSymmetryBias, rvo.MovementPlaneXZ, defaults)
-	sim:SetTimeStep(Config.NpcCrowdStepInterval)
+	local sim = rvo.RVOSimulator.new(Config.Npc.Rvo.SymmetryBias, rvo.MovementPlaneXZ, defaults)
+	sim:SetTimeStep(Config.Npc.Rvo.CrowdStepInterval)
 	return setmetatable({
 		sim = sim,
 		npcAgents = {},
@@ -115,7 +115,7 @@ function StreetCrowd.ReleasePoi(self: Crowd, itemId: string, now: number?, apply
 		self.poiOccupant[poiId] = nil
 	end
 	if applyCooldown and now then
-		self.poiCooldownUntil[poiId] = now + Config.NpcPoiCooldownSeconds
+		self.poiCooldownUntil[poiId] = now + Config.Npc.Rvo.PoiCooldownSeconds
 	end
 end
 
@@ -234,9 +234,9 @@ function StreetCrowd.ChooseStrollTarget(
 ): Vector3?
 	local bestTarget: Vector3? = nil
 	local bestScore = -math.huge
-	local candidateCount = Config.NpcTargetCandidateCount
-	local minSpacing = Config.NpcTargetMinSpacing
-	local minTravel = Config.NpcStrollMinDistance
+	local candidateCount = Config.Npc.Rvo.TargetCandidateCount
+	local minSpacing = Config.Npc.Rvo.TargetMinSpacing
+	local minTravel = Config.Npc.Rvo.StrollMinDistance
 	for _ = 1, candidateCount do
 		local raw = samplePoint(random)
 		local dest = routeCheck(position, raw)
@@ -285,7 +285,7 @@ function StreetCrowd.ChooseFleeTarget(
 			if target then
 				local spacing = NearestSpacing(target, itemId, items)
 				local score = dist * 0.9 - math.abs(degrees) * 0.14
-				if spacing < Config.NpcRvoRadius * 2.2 then
+				if spacing < Config.Npc.Rvo.Radius * 2.2 then
 					score -= 10
 				else
 					score += math.min(spacing, 12) * 0.45
@@ -296,7 +296,7 @@ function StreetCrowd.ChooseFleeTarget(
 					bestTarget = target
 					bestDir = dir
 				end
-				if degrees == 0 and dist >= 8 and spacing >= Config.NpcRvoRadius * 2.2 then
+				if degrees == 0 and dist >= 8 and spacing >= Config.Npc.Rvo.Radius * 2.2 then
 					foundPreferred = true
 					break
 				end
@@ -323,7 +323,7 @@ function StreetCrowd.NotifyIncident(
 	end
 	local itemsMap = pool :: { [string]: Types.Item }
 	local rng = random or self.random
-	local radius = Config.NpcPanicRadius
+	local radius = Config.Npc.Rvo.PanicRadius
 	local victimPos = Flat(incidentPos)
 	local index = 0
 	for id, other in itemsMap do
@@ -354,7 +354,7 @@ function StreetCrowd.NotifyIncident(
 			local spreadDeg = spreadSign * rng:NextNumber(8, 28)
 			local away = CFrame.Angles(0, math.rad(spreadDeg), 0):VectorToWorldSpace(offset.Unit)
 			other.panicHeading = away
-			other.panicUntil = now + rng:NextNumber(Config.NpcPanicDurationMin, Config.NpcPanicDurationMax)
+			other.panicUntil = now + rng:NextNumber(Config.Npc.Rvo.PanicDurationMin, Config.Npc.Rvo.PanicDurationMax)
 			other.nextWalk = now
 		end
 	end
@@ -389,11 +389,11 @@ function StreetCrowd.Step(
 			agent = existing
 		else
 			local created = sim:AddAgentFromWorld(Vector3.new(goal.position.X, goal.elevation, goal.position.Z))
-			created.Radius = Config.NpcRvoRadius
+			created.Radius = Config.Npc.Rvo.Radius
 			created.Height = AgentVerticalHeight
-			created.AgentTimeHorizon = Config.NpcRvoTimeHorizon
-			created.ObstacleTimeHorizon = Config.NpcRvoTimeHorizon
-			created.MaxNeighbours = Config.NpcRvoMaxNeighbours
+			created.AgentTimeHorizon = Config.Npc.Rvo.TimeHorizon
+			created.ObstacleTimeHorizon = Config.Npc.Rvo.TimeHorizon
+			created.MaxNeighbours = Config.Npc.Rvo.MaxNeighbours
 			self.npcAgents[id] = created
 			agent = created
 		end
@@ -444,7 +444,7 @@ function StreetCrowd.Step(
 		if IsStreetDownedBody(item) then
 			local torso = item.model:FindFirstChild("UpperTorso") or item.model.PrimaryPart
 			if torso and torso:IsA("BasePart") then
-				SyncProxy("down:" .. id, torso.Position, torso.Position.Y - 1.5, Vector3.zero, Config.NpcDownedBodyRadius, true)
+				SyncProxy("down:" .. id, torso.Position, torso.Position.Y - 1.5, Vector3.zero, Config.Npc.Rvo.DownedBodyRadius, true)
 			end
 		end
 	end

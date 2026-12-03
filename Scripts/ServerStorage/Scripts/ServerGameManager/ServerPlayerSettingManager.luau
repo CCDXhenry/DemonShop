@@ -25,7 +25,7 @@ function Manager.Init(self: Manager): ()
 			return
 		end
 		local now = os.clock()
-		if now - (self.lastRequest[player] or -math.huge) < Config.SettingRequestInterval then
+		if now - (self.lastRequest[player] or -math.huge) < Config.System.SettingRequestInterval then
 			return
 		end
 		self.lastRequest[player] = now

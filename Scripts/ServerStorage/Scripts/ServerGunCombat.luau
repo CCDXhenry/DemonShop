@@ -246,7 +246,7 @@ function ServerGunCombat.SetShootingState(self: Controller, player: Player, requ
 end
 
 local function PruneExpiredBullets(bucket: { [number]: PendingBullet }, now: number): ()
-	local cutoff = now - Config.BulletPendingLifetime
+	local cutoff = now - Config.Combat.Gun.PendingLifetime
 	for bulletId, info in bucket do
 		if info.firedAt < cutoff then
 			bucket[bulletId] = nil
@@ -286,7 +286,7 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 	end
 	local now = workspace:GetServerTimeNow()
 	local lastFire = self.lastFireTimeByUser[player.UserId] or 0
-	local minInterval = tier.fireInterval * Config.BulletFireIntervalTolerance
+	local minInterval = tier.fireInterval * Config.Combat.Gun.FireIntervalTolerance
 	if now - lastFire < minInterval then
 		return
 	end
@@ -304,7 +304,7 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 		if info.scatterIndex < 0 or info.scatterIndex >= maxPellets or info.scatterIndex % 1 ~= 0 then
 			return
 		end
-		if (info.origin - root.Position).Magnitude > Config.BulletMuzzleOriginTolerance then
+		if (info.origin - root.Position).Magnitude > Config.Combat.Gun.MuzzleOriginTolerance then
 			return
 		end
 		if info.direction.Magnitude < 0.0001 then
@@ -364,12 +364,12 @@ local function ApplyHitToItem(
 		position = hitPos,
 	})
 	if showToast then
-		if item.hits >= Config.StunHits then
+		if item.hits >= Config.Npc.Street.StunHits then
 			self.host.tell(player, "StunnedCarry", nil)
 		else
 			self.host.tell(player, "HitCount", {
 				NumberExtension.FormatBigNumberAA(item.hits),
-				NumberExtension.FormatBigNumberAA(Config.StunHits),
+				NumberExtension.FormatBigNumberAA(Config.Npc.Street.StunHits),
 			})
 		end
 	end
@@ -396,14 +396,14 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		return
 	end
 	local now = workspace:GetServerTimeNow()
-	if now - pending.firedAt > Config.BulletPendingLifetime then
+	if now - pending.firedAt > Config.Combat.Gun.PendingLifetime then
 		if bucket then
 			bucket[bulletId] = nil
 		end
 		return
 	end
 	local item = self.host.items[targetId]
-	if not item or item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.StunHits then
+	if not item or item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
 		return
 	end
 	local targetPos = TargetPosition(item)
@@ -411,7 +411,7 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		return
 	end
 	local tier = PersonalRules.GetWeaponTier(pending.weaponLevel)
-	if (targetPos - pending.origin).Magnitude > tier.range + Config.BulletServerRangeBuffer then
+	if (targetPos - pending.origin).Magnitude > tier.range + Config.Combat.Gun.ServerRangeBuffer then
 		return
 	end
 	local losStart = if HasClearLineOfSight(root.Position + Vector3.new(0, 1.5, 0), pending.origin, self.host.runtime)
@@ -440,12 +440,12 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		local radiusSq = tier.explosionRadius * tier.explosionRadius
 		local aoeTargets: { Types.Item } = {}
 		for _, candidate in self.host.items do
-			if candidate ~= item and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.StunHits then
+			if candidate ~= item and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
 				local candidatePos = TargetPosition(candidate)
 				if candidatePos then
 					local dx = candidatePos.X - explosionCenter.X
 					local dz = candidatePos.Z - explosionCenter.Z
-					if dx * dx + dz * dz <= radiusSq and math.abs(candidatePos.Y - explosionCenter.Y) <= Config.BulletHitboxHeight then
+					if dx * dx + dz * dz <= radiusSq and math.abs(candidatePos.Y - explosionCenter.Y) <= Config.Combat.Gun.HitboxHeight then
 						if HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), candidatePos, self.host.runtime) then
 							table.insert(aoeTargets, candidate)
 						end

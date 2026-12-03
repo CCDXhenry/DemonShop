@@ -171,7 +171,7 @@ local function PromptRange(anchor: BasePart): number
 	if prompt and prompt:IsA("ProximityPrompt") and prompt.MaxActivationDistance > 0 then
 		return prompt.MaxActivationDistance
 	end
-	return Config.InteractionRange
+	return Config.Player.Interaction.Range
 end
 local function OptionalPart(root: Instance?, ...: string): BasePart?
 	local current: Instance? = root
@@ -274,10 +274,10 @@ local stationRanges: { [string]: number } = {
 	Altar = PromptRange(Scene.Altar),
 	Shelf = PromptRange(Scene.Shelf),
 	Sigil = PromptRange(sigil),
-	Chute = if Scene.ChutePrompt then PromptRange(Scene.ChutePrompt) else Config.InteractionRange,
-	ChutePickup = if Scene.ChutePickup then PromptRange(Scene.ChutePickup) else Config.InteractionRange,
-	AutoOutput = if Scene.AutoRuneOutputPrompt then PromptRange(Scene.AutoRuneOutputPrompt) else Config.InteractionRange,
-	AutoShelf = if Scene.AutoShelfPickup then PromptRange(Scene.AutoShelfPickup) else Config.InteractionRange,
+	Chute = if Scene.ChutePrompt then PromptRange(Scene.ChutePrompt) else Config.Player.Interaction.Range,
+	ChutePickup = if Scene.ChutePickup then PromptRange(Scene.ChutePickup) else Config.Player.Interaction.Range,
+	AutoOutput = if Scene.AutoRuneOutputPrompt then PromptRange(Scene.AutoRuneOutputPrompt) else Config.Player.Interaction.Range,
+	AutoShelf = if Scene.AutoShelfPickup then PromptRange(Scene.AutoShelfPickup) else Config.Player.Interaction.Range,
 }
 Scene.StationRanges = stationRanges
 function Scene.StationRange(target: string): number
@@ -285,7 +285,7 @@ function Scene.StationRange(target: string): number
 	if typeof(range) == "number" and range > 0 then
 		return range
 	end
-	return Config.InteractionRange
+	return Config.Player.Interaction.Range
 end
 function Scene.TableSlot(slot: number?): BodyPlacementMarkers.SlotSpec
 	local index = slot or 1
@@ -733,10 +733,10 @@ local transferPassStrip = if Scene.AutoRuneMachine
 function Scene.SetAutoTransferLight(enabled: boolean): ()
 	if transferPassLight and transferPassLight:IsA("Light") then
 		if enabled then
-			transferPassLight.Brightness = Config.AutoTransferLightBrightness
-			transferPassLight.Color = Config.AutoTransferLightColor
+			transferPassLight.Brightness = Config.Automation.Line.TransferLightBrightness
+			transferPassLight.Color = Config.Automation.Line.TransferLightColor
 			if transferPassLight:IsA("PointLight") then
-				transferPassLight.Range = Config.AutoTransferLightRange
+				transferPassLight.Range = Config.Automation.Line.TransferLightRange
 			end
 		end
 		if transferPassLight.Enabled ~= enabled then

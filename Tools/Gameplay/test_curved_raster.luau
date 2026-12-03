@@ -26,7 +26,7 @@ local model = B.Model(parts)
 local records = {}
 local view = View.new()
 view.diagnostics = { submitted = 0, completed = 0, scanned = 0, commits = 0, commitSeconds = 0 }
-view:SetTotem('body', Config.RuneTotems.defaultId)
+view:SetTotem('body', Config.Paint.Rune.Totems.defaultId)
 view:SetAlwaysVisible('body', true)
 view:Bind('body', model, records)
 view:Update('body')
@@ -102,7 +102,7 @@ view:Remove('follower')
 -- 1. 画在图腾外（例如远离胸部的右下坐标）：必须返回 0 且不修改任何 activated / image 像素
 local beforeOutsideWrites = #texture.image.writes
 local beforePixels = buffer.tostring(texture.pixels)
-local outsideNew = view:ApplyDot('body', 2.8, -2.5, Config.BrushRadius, true)
+local outsideNew = view:ApplyDot('body', 2.8, -2.5, Config.Paint.Brush.Radius, true)
 view:Update('body')
 check(outsideNew == 0 and #texture.image.writes == beforeOutsideWrites and buffer.tostring(texture.pixels) == beforePixels,
 	'stroking outside totem pattern produces zero activation and zero pixel writes')
@@ -110,7 +110,7 @@ check(outsideNew == 0 and #texture.image.writes == beforeOutsideWrites and buffe
 -- 2. 画在图腾正中（(0, 0) 眼眸中心）：立即激活 Core + Glow 并触发 0.25s 亮白瞬闪
 B.step = 0.001
 local writesBeforeDot = #texture.image.writes
-local insideNew = view:ApplyDot('body', 0, 0, Config.BrushRadius, true)
+local insideNew = view:ApplyDot('body', 0, 0, Config.Paint.Brush.Radius, true)
 check(insideNew > 50, 'stroking totem core activates >50 core pixels immediately, got ' .. tostring(insideNew))
 view:Update('body')
 check(view:IsReady('body') and #texture.image.writes > writesBeforeDot, 'activated dot submits dirty chunks cleanly')
@@ -140,7 +140,7 @@ local flashR = buffer.readu8(texture.pixels, sampleIdx * 4)
 local flashG = buffer.readu8(texture.pixels, sampleIdx * 4 + 1)
 check(#texture.flashes > 0 and flashR > maskR and flashG > maskG, 'newly activated pixels get a gentle bright highlight initially')
 
-B.time += TotemConfig.Get(Config.RuneTotems.defaultId).effects.strokeFlash.seconds + 0.08
+B.time += TotemConfig.Get(Config.Paint.Rune.Totems.defaultId).effects.strokeFlash.seconds + 0.08
 view:Update('body')
 check(#texture.flashes == 0, 'activation flash clears cleanly after 落笔高亮时长')
 local settledR = buffer.readu8(texture.pixels, sampleIdx * 4)
@@ -156,7 +156,7 @@ if edgeSample then
 end
 
 -- 验证再次在同一坐标重复覆盖返回 0（防止重复粒子和特效）
-local repeatNew = view:ApplyDot('body', 0, 0, Config.BrushRadius, true)
+local repeatNew = view:ApplyDot('body', 0, 0, Config.Paint.Brush.Radius, true)
 check(repeatNew == 0, 'repainting already activated totem pixels returns 0 new core pixels')
 
 -- 3. 验证 64x64 脏矩形提交分块不合并整图
@@ -181,7 +181,7 @@ check(buffer.tostring(texture.image.pixels) == buffer.tostring(texture.pixels), 
 -- 5. 验证 Wave 渐进波纹与 ActivateAll
 local waveView = View.new()
 local waveModel = B.Model(parts)
-waveView:SetTotem('wave', Config.RuneTotems.defaultId)
+waveView:SetTotem('wave', Config.Paint.Rune.Totems.defaultId)
 waveView:SetAlwaysVisible('wave', true)
 waveView:Bind('wave', waveModel, {})
 waveView:Update('wave')
@@ -228,8 +228,8 @@ view:Apply('body', {
 	mode = 'Dot',
 	dotX = 0,
 	dotY = 0.5,
-	dotRadius = Config.BrushRadius,
-	totemId = Config.RuneTotems.defaultId,
+	dotRadius = Config.Paint.Brush.Radius,
+	totemId = Config.Paint.Rune.Totems.defaultId,
 })
 view:Update('body')
 local oldImage = texture.image
@@ -246,7 +246,7 @@ check(view.textures.body.size == 1024, 'upgrades back to 1024px when active body
 
 -- 7. 验证 Warmup、Prewarm 预加载预渲染及未完成本地光栅拦截 EndPaint
 local warm = View.new()
-warm:SetTotem('w', Config.RuneTotems.defaultId)
+warm:SetTotem('w', Config.Paint.Rune.Totems.defaultId)
 warm:Bind('w', B.Model(parts), {})
 B.step = 0
 warm:Warmup('w')
@@ -255,12 +255,12 @@ warm:Destroy()
 
 local prewarmView = View.new()
 prewarmView:Prewarm()
-local defaultTotem = TotemConfig.Get(Config.RuneTotems.defaultId)
+local defaultTotem = TotemConfig.Get(Config.Paint.Rune.Totems.defaultId)
 local prewarmedLookup = prewarmView.totemAssets[defaultTotem.maskTextureUri]
 check(prewarmedLookup ~= nil and prewarmedLookup[1024] ~= nil and prewarmedLookup[512] ~= nil,
 	'Prewarm decodes and builds 1024 and 512 TotemLookup caches')
-local guideKey1024 = defaultTotem.id .. '||' .. tostring(Config.PaintActiveTextureSize)
-local guideKey512 = defaultTotem.id .. '||' .. tostring(Config.PaintObserverTextureSize)
+local guideKey1024 = defaultTotem.id .. '||' .. tostring(Config.Paint.Texture.ActiveSize)
+local guideKey512 = defaultTotem.id .. '||' .. tostring(Config.Paint.Texture.ObserverSize)
 check(prewarmView.guideAtlases[guideKey1024] ~= nil and prewarmView.guideAtlases[guideKey512] ~= nil,
 	'Prewarm prerenders 1024 and 512 initial dark-tint guide buffers')
 check(prewarmView.gpuWarmed == true, 'Prewarm warms GPU EditableImage upload pipeline')
@@ -295,7 +295,7 @@ mutedView:Update('muted')
 local mutedTexture = mutedView.textures.muted
 local opaqueIndex = mutedTexture.totem.coreIndices[1]
 check(buffer.readu8(mutedTexture.pixels, opaqueIndex * 4) == 255, 'disabled guide keeps the untouched white base')
-check(mutedView:ApplyDot('muted', 0, 0, Config.BrushRadius, true) > 0 and #mutedTexture.flashes == 0,
+check(mutedView:ApplyDot('muted', 0, 0, Config.Paint.Brush.Radius, true) > 0 and #mutedTexture.flashes == 0,
 	'disabled stroke flash preserves pixel activation without scheduling a flash')
 mutedView:Destroy()
 muted.effects.guide.enabled = true
@@ -325,7 +325,7 @@ do
 	check(headView:SetAssistPart('head', 'Head', true), 'unfinished head rune has a visible highlight')
 	check(texture.assistHighlight ~= nil and texture.assistHighlight.gapColor == R.Color3.fromRGB(255, 196, 24),
 		'IndigoPuppet auto-selects high-contrast warm gold gap color')
-	check(headView:ApplyDot('head', rest.X, rest.Y, Config.PaintAssistTraceRadius, false) > 0,
+	check(headView:ApplyDot('head', rest.X, rest.Y, Config.Paint.Brush.AssistTraceRadius, false) > 0,
 		'painting the Head activates its totem pixels')
 	headView:SetAssistPart('head', nil, false)
 	local hitIndex

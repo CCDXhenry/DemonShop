@@ -30,7 +30,7 @@ function Rules.Validate(raw: unknown): boolean
 			return false
 		end
 	end
-	if (value.face :: number) > 6 or (value.glyph :: number) > Config.RuneGlyphCount then
+	if (value.face :: number) > 6 or (value.glyph :: number) > Config.Paint.Rune.GlyphCount then
 		return false
 	end
 	for _, name in { "u", "v" } do
@@ -45,7 +45,7 @@ function Rules.Validate(raw: unknown): boolean
 	if not Surface.IsFinite(value.angle) or math.abs(value.angle :: number) > AngleBound then
 		return false
 	end
-	if not Surface.IsFinite(value.scale) or (value.scale :: number) < Config.RuneMinScale - 1e-5 or (value.scale :: number) > 1 + 1e-5 then
+	if not Surface.IsFinite(value.scale) or (value.scale :: number) < Config.Paint.Rune.MinScale - 1e-5 or (value.scale :: number) > 1 + 1e-5 then
 		return false
 	end
 	if value.totemId ~= nil and (typeof(value.totemId) ~= "string" or #value.totemId == 0 or #value.totemId > 48) then
@@ -138,7 +138,7 @@ function Rules.Apply(state: Types.VisualState, segments: { Types.VisualSegment }
 			additions += 1
 		end
 	end
-	if state.count + additions > Config.PaintLocalSegmentBudget then
+	if state.count + additions > Config.Paint.Network.LocalSegmentBudget then
 		return nil, "PaintBudgetReached"
 	end
 	local accepted: { Types.VisualSegment } = {}
@@ -155,7 +155,7 @@ function Rules.Apply(state: Types.VisualState, segments: { Types.VisualSegment }
 				v = segment.v,
 				glyph = segment.glyph,
 				angle = segment.angle,
-				scale = math.clamp(segment.scale, Config.RuneMinScale, 1),
+				scale = math.clamp(segment.scale, Config.Paint.Rune.MinScale, 1),
 				triangle = segment.triangle,
 				surfaceVersion = segment.surfaceVersion,
 				side = segment.side,

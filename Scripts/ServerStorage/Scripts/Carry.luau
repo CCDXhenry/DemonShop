@@ -576,7 +576,7 @@ local function ReleaseChute(item: Types.Item, preserveOwner: boolean?): ()
 	item.cageStableSince = nil
 	item.chuteEnteredAt = now
 	item.chuteSettledSince = nil
-	item.chuteRecoverAt = now + GameConfig.AutoChuteDwellSeconds
+	item.chuteRecoverAt = now + GameConfig.Automation.Line.ChuteDwellSeconds
 	item.version += 1
 end
 function Carry.BeginToss(item: Types.Item, target: CFrame, thrower: Player?, restoreTool: boolean?, kind: ("Pool" | "Chute")?): boolean
@@ -980,7 +980,7 @@ function Carry.BeginKinematicCageToss(
 	if cage == "Chute" then
 		item.chuteEnteredAt = arriveAt
 		item.chuteSettledSince = nil
-		item.chuteRecoverAt = arriveAt + GameConfig.AutoChuteDwellSeconds
+		item.chuteRecoverAt = arriveAt + GameConfig.Automation.Line.ChuteDwellSeconds
 	end
 	if span > 0 then
 		item.poolToss = {
@@ -1045,7 +1045,7 @@ function Carry.FreezeManualCageBody(
 	if cage == "Chute" then
 		item.chuteEnteredAt = now
 		item.chuteSettledSince = nil
-		item.chuteRecoverAt = now + GameConfig.AutoChuteDwellSeconds
+		item.chuteRecoverAt = now + GameConfig.Automation.Line.ChuteDwellSeconds
 	end
 	item.version += 1
 end
@@ -1192,7 +1192,7 @@ function Carry.BeginAltarToss(item: Types.Item, fromTable: boolean, now: number,
 	local landSeconds = if fromTable then Altar.TableLandingSeconds else Altar.LandSeconds
 	local mouth = Scene.AltarMouth.WorldCFrame
 	local yaw = if item.paintFlipped then math.pi else 0
-	local rest = mouth * CFrame.new(0, -Altar.IntakeDepth, 0) * CFrame.Angles(GameConfig.PaintLiePitch, 0, 0)
+	local rest = mouth * CFrame.new(0, -Altar.IntakeDepth, 0) * CFrame.Angles(GameConfig.Paint.Camera.LiePitch, 0, 0)
 		* CFrame.Angles(0, yaw, 0)
 	if fromTable then rest = MatchPaintedHeading(item.model, from, rest) end
 	item.altarToss = {

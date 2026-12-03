@@ -30,7 +30,7 @@ for name in ("Hints", "GameTexts", "GameData"):
     (OUT / f"{name}.luau").write_text(source, encoding="utf-8")
 (OUT / "GameTypes.luau").write_text("return {}", encoding="utf-8")
 (OUT / "GameConfig.luau").write_text(
-    'return {PotionReward=237,StunHits=5,PoolCapacity=11,ShelfCapacity=13,AttackCooldown=0.6,WeaponSlashAnimation="",WeaponSlashSound=""}',
+    'return {Player={Economy={PotionReward=237}},Npc={Street={StunHits=5}},Processing={Storage={PoolCapacity=11}},Assets={Animations={R15={WeaponSlash=""}},Sounds={WeaponSlash=""}}}',
     encoding="utf-8",
 )
 source = (CLIENT / "ProcessingTextTool.luau").read_text(encoding="utf-8")

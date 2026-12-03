@@ -157,7 +157,7 @@ B.resolve={
 local drawn={}
 painter.view.DrawLocal=function(_,_,_,_,samples) table.insert(drawn,samples) end
 -- 默认 PaintRotationEnabled=false 时按下并拖动只落笔手绘，不产生旋转锚点与旋转角速度。
-check(Config.PaintRotationEnabled == false, 'PaintRotationEnabled defaults to false')
+check(Config.Paint.Flip.RotationEnabled == false, 'PaintRotationEnabled defaults to false')
 local noRotTouch={UserInputType=R.Enum.UserInputType.Touch,Position=R.Vector3.new(10,0,0)}
 painter:OnInput(noRotTouch,false)
 check(painter.rotationAnchor == nil, 'disabled PaintRotationEnabled creates no rotation anchor')
@@ -173,7 +173,7 @@ table.clear(painter.paintSamples)
 table.clear(Net.requests)
 painter.pendingCoverage = nil
 
-Config.PaintRotationEnabled = true
+Config.Paint.Flip.RotationEnabled = true
 local touch={UserInputType=R.Enum.UserInputType.Touch,Position=R.Vector3.new(100,0,0)}
 painter:OnInput(touch,false)
 painter:OnMove({UserInputType=R.Enum.UserInputType.MouseMovement,Position=R.Vector3.new(900,950,0)})
@@ -197,12 +197,12 @@ local beforeRelease=#drawn
 painter:OnRelease(touch)
 painter:StepPaintRotation(.03)
 check(painter.orientation==orientation and painter.touch==nil and painter.finishPaint,'touch release stops rotation immediately')
-local restTip=painter:Paint(B.time+Config.PaintBatchInterval+.01)
+local restTip=painter:Paint(B.time+Config.Paint.Network.BatchInterval+.01)
 local uploaded={}
 local index=1
 while painter.pendingCoverage or #painter.paintSamples>0 do
 	local sent=Net.requests[index]
-	check(sent and sent.action=='Paint' and #sent.samples<=Config.PaintCoverageBatchSize,'bounded coverage packet')
+	check(sent and sent.action=='Paint' and #sent.samples<=Config.Paint.Network.CoverageBatchSize,'bounded coverage packet')
 	for _,sample in sent.samples do table.insert(uploaded,sample) end
 	painter:OnNotice({kind='PaintPose',id='body',session='session',sequence=sent.sequence,progress=.1})
 	B.time+=.2
@@ -402,7 +402,7 @@ observer:OnNotice({kind='VisualDelta',id='body',session='current',segments={},or
 observer:OnNotice({kind='PaintPose',id='body',session='old',orientation=C.identity,progress=.1})
 check(applied and observer.presentation.targetOrientation==C.Angles(-2,1.2,.3) and observer.items.body.progress==.3,
 	'visual acknowledgement and previous-session pose cannot roll back the observer')
-Config.PaintRotationEnabled = false
+Config.Paint.Flip.RotationEnabled = false
 observer:OnNotice({kind='PaintPose',id='body',session='current',orientation=C.Angles(1,1,1),progress=.4})
 check(observer.presentation.targetOrientation==C.identity and observer.items.body.progress==.4,
 	'disabled PaintRotationEnabled locks observer targetOrientation to identity')
@@ -496,7 +496,7 @@ do
 			return { point = item.point, localPoint = item.localPoint, sample = table.clone(item.sample) }
 		end,
 	}
-	Config.PaintRotationEnabled = false
+	Config.Paint.Flip.RotationEnabled = false
 	flatCov.drawing = true
 	flatCov.pointer = R.Vector2.new(0, 0)
 	flatCov:SamplePaint(B.time)
@@ -516,7 +516,7 @@ do
 	rotCov.presentation.geometry = { radius = 3, halfExtents = R.Vector3.new(1, 1, 0.5) }
 	rotCov.items.body = { id = 'body', model = flatModel, progress = 0 }
 	idx = 0
-	Config.PaintRotationEnabled = true
+	Config.Paint.Flip.RotationEnabled = true
 	rotCov.drawing = true
 	rotCov.pointer = R.Vector2.new(0, 0)
 	rotCov:SamplePaint(B.time)
@@ -526,12 +526,12 @@ do
 		'rotation mode preserves breakBefore anchor clone before new sample')
 
 	-- ActivePaintTarget 在非旋转下按 PaintFlatTarget 同步 PaintPose 面积。
-	Config.PaintRotationEnabled = false
+	Config.Paint.Flip.RotationEnabled = false
 	flatCov.localTotalArea = 100
 	flatCov.localArea = 0
 	flatCov.localProgress = 0
 	flatCov:OnNotice({ kind = 'PaintPose', id = 'body', session = 'session', progress = 0.5 })
-	local expectedTarget = (Config :: any).PaintFlatTarget or Config.PaintTarget
+	local expectedTarget = (Config :: any).Paint.Brush.FlatTarget or Config.Paint.Brush.Target
 	check(math.abs(flatCov.localArea - 100 * expectedTarget * 0.5) < 1e-6,
 		'ActivePaintTarget updates flat fallback localArea from server progress')
 	B.workspace.CurrentCamera = nil
@@ -559,7 +559,7 @@ do
 	foot.CFrame = C.identity
 	foot.Parent = totemModel
 
-	local mask = MaskData.Get(Config.RuneTotems.defaultId)
+	local mask = MaskData.Get(Config.Paint.Rune.Totems.defaultId)
 	local ox, oy = Data.Parts.UpperTorso.restOffset.X, Data.Parts.UpperTorso.restOffset.Y
 	local validX, validY = 0, 0
 	local foundValid = false
@@ -588,8 +588,8 @@ do
 	tc.bodies.GetPaintModel = function() return totemModel end
 	tc.presentation.model = totemModel
 	tc.presentation.geometry = { radius = 2, halfExtents = R.Vector3.new(1, 1, 0.5) }
-	tc.items.body = { id = 'body', model = totemModel, progress = 0, totemId = Config.RuneTotems.defaultId }
-	tc.paintTotemId = Config.RuneTotems.defaultId
+	tc.items.body = { id = 'body', model = totemModel, progress = 0, totemId = Config.Paint.Rune.Totems.defaultId }
+	tc.paintTotemId = Config.Paint.Rune.Totems.defaultId
 	B.workspace.CurrentCamera = {
 		CFrame = C.identity,
 		WorldToScreenPoint = function(_, p) return R.Vector3.new(p.X * 100, p.Y * 100, 10) end,
@@ -678,7 +678,7 @@ do
 		'UpdateAltar preserves active completeFlash during altar toss')
 	check(table.find(flashLog, 'clear-sacrifice:other') ~= nil,
 		'UpdateAltar still clears sacrifice on tossing items without active completeFlash')
-	B.time += flashClient.completeFlash.duration + Config.RuneCompleteTremorSeconds + 0.05
+	B.time += flashClient.completeFlash.duration + Config.Paint.Rune.CompleteTremorSeconds + 0.05
 	flashClient:Update(1 / 60)
 	local sentEndAfterRitual = false
 	for _, r in Net.requests do
@@ -774,17 +774,17 @@ end
 -- 绘画提示随旋转开关切换 PaintingFlat / Painting；带跟随退出先清 HintText 且延后恢复玩家显隐。
 do
 	local hintClient = client()
-	Config.PaintRotationEnabled = false
+	Config.Paint.Flip.RotationEnabled = false
 	hintClient.lastHint = 0
 	hintClient:Update(1 / 60)
 	check(hintClient.textLog.HintText ~= nil and hintClient.textLog.HintText.textId == 'PaintingFlat',
 		'non-rotation paint hint uses PaintingFlat')
-	Config.PaintRotationEnabled = true
+	Config.Paint.Flip.RotationEnabled = true
 	hintClient.lastHint = 0
 	hintClient:Update(1 / 60)
 	check(hintClient.textLog.HintText ~= nil and hintClient.textLog.HintText.textId == 'Painting',
 		'rotation paint hint uses Painting')
-	Config.PaintRotationEnabled = false
+	Config.Paint.Flip.RotationEnabled = false
 
 	local charModel = R.Instance.new('Model')
 	local hrp = R.Instance.new('Part')
@@ -856,12 +856,12 @@ do
 		'HasAnyUncoveredCell returns false outside valid rune mask area')
 
 	local PaintBrush = require('./PaintBrushContact')
-	local savedMaxSpeed = Config.PaintDrawMaxSpeedPixels
-	local savedResponse = Config.PaintDrawFollowResponse
-	local savedFreeResponse = Config.PaintDrawFreeFollowResponse
-	Config.PaintDrawMaxSpeedPixels = 550
-	Config.PaintDrawFollowResponse = 18
-	Config.PaintDrawFreeFollowResponse = 28
+	local savedMaxSpeed = Config.Paint.Brush.DrawMaxSpeedPixels
+	local savedResponse = Config.Paint.Brush.DrawFollowResponse
+	local savedFreeResponse = Config.Paint.Brush.DrawFreeFollowResponse
+	Config.Paint.Brush.DrawMaxSpeedPixels = 550
+	Config.Paint.Brush.DrawFollowResponse = 18
+	Config.Paint.Brush.DrawFreeFollowResponse = 28
 
 	local origin = R.Vector2.new(0, 0)
 	local farTarget = R.Vector2.new(1000, 0)
@@ -895,15 +895,15 @@ do
 	check(math.abs(slowProbeStep.X - expectedHd) < 1e-3,
 		'StepPointer applies slow speed cap immediately when starting on uncovered rune cells')
 
-	Config.PaintDrawMaxSpeedPixels = 0
+	Config.Paint.Brush.DrawMaxSpeedPixels = 0
 	local uncapped = PaintBrush.StepPointer(origin, farTarget, dt, hdViewport)
 	check(uncapped == farTarget, 'StepPointer returns target directly when PaintDrawMaxSpeedPixels <= 0')
 
-	Config.PaintDrawMaxSpeedPixels = savedMaxSpeed
-	Config.PaintDrawFollowResponse = savedResponse
-	Config.PaintDrawFreeFollowResponse = savedFreeResponse
+	Config.Paint.Brush.DrawMaxSpeedPixels = savedMaxSpeed
+	Config.Paint.Brush.DrawFollowResponse = savedResponse
+	Config.Paint.Brush.DrawFreeFollowResponse = savedFreeResponse
 
-	Config.PaintRotationEnabled = false
+	Config.Paint.Flip.RotationEnabled = false
 	local slowClient = client()
 	slowClient.Paint = nil
 	slowClient.orientation = C.identity
@@ -934,7 +934,7 @@ do
 	slowClient:OnMove({ UserInputType = R.Enum.UserInputType.MouseMovement, Position = R.Vector3.new(-200, 0, 0) })
 	B.time += 0.05
 	local blankTip = slowClient:Paint(B.time, 0.05)
-	check(blankTip ~= nil and (blankTip.X - (-500)) > Config.PaintDrawMaxSpeedPixels * 0.05 * 2,
+	check(blankTip ~= nil and (blankTip.X - (-500)) > Config.Paint.Brush.DrawMaxSpeedPixels * 0.05 * 2,
 		'Paint does not cap brush speed while moving in blank area outside body')
 	slowClient:OnRelease({ UserInputType = R.Enum.UserInputType.MouseButton1, Position = R.Vector3.new(-200, 0, 0) })
 
@@ -947,7 +947,7 @@ do
 
 	B.time += 0.05
 	local laggedTip = slowClient:Paint(B.time, 0.05)
-	local maxAllowedStep = Config.PaintDrawMaxSpeedPixels * 0.05 + 1e-3
+	local maxAllowedStep = Config.Paint.Brush.DrawMaxSpeedPixels * 0.05 + 1e-3
 	check(laggedTip ~= nil and laggedTip.X > 0 and laggedTip.X <= maxAllowedStep and laggedTip.X < 400,
 		'Paint limits brush tip travel speed below raw cursor jump on uncovered area')
 	check(slowClient.drawPointer ~= nil and slowClient.drawPointer.X <= maxAllowedStep,

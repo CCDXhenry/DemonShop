@@ -43,7 +43,7 @@ local AssistProbeOffsets = {
 }
 
 local function IsNearAssist(model: Model, part: BasePart, point: Vector3, sample: Types.Sample): boolean
-	local radiusSq = Config.PaintAssistTraceRadius ^ 2
+	local radiusSq = Config.Paint.Brush.AssistTraceRadius ^ 2
 	if part.Name == sample.part then
 		local delta = point - Curve.Point(part, sample)
 		return delta.X * delta.X + delta.Y * delta.Y <= radiusSq
@@ -58,7 +58,7 @@ end
 
 function Painting.CanSweepFinish(mask: MaskData.TotemMask, covered: { [number]: boolean }, count: number, threshold: number, partMinimum: number): boolean
 	return count >= math.max(1, math.floor(mask.totalCells * threshold))
-		and MaskData.ArePartsCovered(mask, covered, Config.PaintSweepPartCoverage)
+		and MaskData.ArePartsCovered(mask, covered, Config.Paint.Brush.SweepPartCoverage)
 		and not MaskData.ArePartsCovered(mask, covered, partMinimum)
 end
 
@@ -69,7 +69,7 @@ local function CellRestCenter(mask: MaskData.TotemMask, cell: number): (number, 
 end
 
 local function IsAssistSpaced(selected: { Vector2 }, center: Vector2): boolean
-	local minSpacing = Config.BrushRadius * 1.5
+	local minSpacing = Config.Paint.Brush.Radius * 1.5
 	for _, used in selected do
 		if (used - center).Magnitude < minSpacing then
 			return false
@@ -95,13 +95,13 @@ end
 
 function Painting.UpdateAssist(session: Session, item: Types.Item, origin: Vector3): ()
 	local covered, count, totemId = item.totemCovered, item.totemCoveredCount, item.totemId
-	if Config.PaintRotationEnabled or not covered or not count or not totemId or item.progress >= 1 then
+	if Config.Paint.Flip.RotationEnabled or not covered or not count or not totemId or item.progress >= 1 then
 		session.assistSamples, session.assistCount, session.assistSweep = nil, nil, nil
 		return
 	end
 	local cfg, mask = TotemConfig.Get(totemId), MaskData.Get(totemId)
 	local target = math.max(1, math.floor(mask.totalCells * cfg.completeThreshold))
-	if count < target * Config.PaintAssistProgress then
+	if count < target * Config.Paint.Brush.AssistProgress then
 		session.assistSamples, session.assistCount, session.assistSweep = nil, nil, nil
 		return
 	end
@@ -161,7 +161,7 @@ function Painting.UpdateAssist(session: Session, item: Types.Item, origin: Vecto
 	if #samples > 0 then return end
 
 	-- Tier 2/3：仅剩被前景肢体遮挡或边缘超出包围盒的格时，在笔刷半径内多探针查找可落笔覆盖该格的可见正面落点。
-	local brushRadiusSq = Config.BrushRadius ^ 2
+	local brushRadiusSq = Config.Paint.Brush.Radius ^ 2
 	for _, entry in ranked do
 		local part = item.model:FindFirstChild(entry.id)
 		if not part or not part:IsA("BasePart") or not Curve.IsPart(part) then continue end
@@ -284,7 +284,7 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 	local sequence = request.sequence
 	if not sequence or sequence <= session.sequence then return nil end
 	local elapsed = now - session.last
-	if elapsed < Config.PaintBatchInterval * 0.2 then return nil end
+	if elapsed < Config.Paint.Network.BatchInterval * 0.2 then return nil end
 	if now - (session.coverageWindow or 0) >= 1 then
 		session.coverageWindow = now
 		session.coveragePackets = 0
@@ -297,13 +297,13 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 	session.last = now
 
 	local poseChanged = false
-	if Config.PaintPhysicsEnabled and request.bodyPose and BodyPose.Validate(item.model, request.bodyPose) then
+	if Config.Paint.Flip.PhysicsEnabled and request.bodyPose and BodyPose.Validate(item.model, request.bodyPose) then
 		item.poseBody = table.clone(request.bodyPose)
 		poseChanged = true
 	end
 
 	item.paintFlipped = false
-	local orientation = if Config.PaintRotationEnabled
+	local orientation = if Config.Paint.Flip.RotationEnabled
 		then (request.orientation or session.orientation).Rotation
 		else CFrame.identity
 	local current = Rotation.Pose(pose, session.geometry, session.orientation)
@@ -320,7 +320,7 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { item.model }
 
-	local useTotem = item.totemId ~= nil or (not Config.PaintRotationEnabled and IsCurvedTotemModel(item.model))
+	local useTotem = item.totemId ~= nil or (not Config.Paint.Flip.RotationEnabled and IsCurvedTotemModel(item.model))
 	local totemCfg = TotemConfig.Get(item.totemId)
 	local totemMask = MaskData.Get(totemCfg.id)
 	if useTotem then
@@ -353,10 +353,10 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 			continue
 		end
 		local curved = Curve.IsPart(part)
-		local sampledOrientation = if Config.PaintRotationEnabled
+		local sampledOrientation = if Config.Paint.Flip.RotationEnabled
 			then (sample.orientation or orientation).Rotation
 			else CFrame.identity
-		local sampleSide: number? = if Config.PaintRotationEnabled then nil else Curve.FlatSide(item.model, false)
+		local sampleSide: number? = if Config.Paint.Flip.RotationEnabled then nil else Curve.FlatSide(item.model, false)
 
 		if sampledOrientation ~= rayOrientation then
 			local sampled = Rotation.Pose(pose, session.geometry, sampledOrientation)
@@ -374,10 +374,10 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 		end
 
 		if curved then
-			if sample.slice and Config.PaintRotationEnabled then
+			if sample.slice and Config.Paint.Flip.RotationEnabled then
 				local toCameraVec = rayOrigin - pivotAtCurrent
 				local toCamera = if toCameraVec.Magnitude > 0.001 then toCameraVec.Unit else Vector3.yAxis
-				if (point - pivotAtCurrent):Dot(toCamera) < Config.PaintSliceHemisphereMinDot then
+				if (point - pivotAtCurrent):Dot(toCamera) < Config.Paint.Brush.SliceHemisphereMinDot then
 					previous = nil
 					previousRest = nil
 					continue
@@ -420,9 +420,9 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 			local restPoint = Curve.ToModelRest(sample.part, localPoint)
 			if sweepTarget and IsNearAssist(item.model, part, localPoint, sweepTarget) then sweepHit = true end
 			local covered = item.totemCovered :: { [number]: boolean }
-			local addedCells = MaskData.StampCircle(totemMask, restPoint.X, restPoint.Y, Config.BrushRadius, covered)
-			if previousRest and not sample.packedInk and (restPoint - previousRest).Magnitude < Config.BrushRadius * 3 then
-				addedCells += MaskData.StampSegment(totemMask, previousRest.X, previousRest.Y, restPoint.X, restPoint.Y, Config.BrushRadius, covered)
+			local addedCells = MaskData.StampCircle(totemMask, restPoint.X, restPoint.Y, Config.Paint.Brush.Radius, covered)
+			if previousRest and not sample.packedInk and (restPoint - previousRest).Magnitude < Config.Paint.Brush.Radius * 3 then
+				addedCells += MaskData.StampSegment(totemMask, previousRest.X, previousRest.Y, restPoint.X, restPoint.Y, Config.Paint.Brush.Radius, covered)
 			end
 			item.totemCoveredCount = (item.totemCoveredCount or 0) + addedCells
 			previousRest = restPoint
@@ -439,8 +439,8 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 					local start = Curve.Point(part, previous)
 					local finish = Curve.Point(part, sample)
 					local distance = (finish - start).Magnitude
-					if distance < Config.BrushRadius * 3 then
-						local steps = math.ceil(distance / (Config.BrushRadius * 0.5))
+					if distance < Config.Paint.Brush.Radius * 3 then
+						local steps = math.ceil(distance / (Config.Paint.Brush.Radius * 0.5))
 						for index = 1, steps - 1 do
 							local intermediate = Curve.ProjectLocal(part, start:Lerp(finish, index / steps))
 							local _, added = Surface.Stamp(part, intermediate, item.covered, sampleSide)
@@ -450,8 +450,8 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 				else
 					local dimensions = Surface.Dimensions(part.Size, sample.face)
 					local distance = Vector2.new((sample.u - previous.u) * dimensions.X, (sample.v - previous.v) * dimensions.Y).Magnitude
-					if distance < Config.BrushRadius * 3 then
-						local steps = math.ceil(distance / (Config.BrushRadius * 0.5))
+					if distance < Config.Paint.Brush.Radius * 3 then
+						local steps = math.ceil(distance / (Config.Paint.Brush.Radius * 0.5))
 						for index = 1, steps - 1 do
 							local alpha = index / steps
 							local _, addedArea = Surface.Stamp(part, {
@@ -488,7 +488,7 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 		)
 		if sweepHit then item.progress = 1 end
 	else
-		local targetRatio = if Config.PaintRotationEnabled then Config.PaintTarget else (Config.PaintFlatTarget or Config.PaintTarget)
+		local targetRatio = if Config.Paint.Flip.RotationEnabled then Config.Paint.Brush.Target else (Config.Paint.Brush.FlatTarget or Config.Paint.Brush.Target)
 		local targetArea = math.max(item.totalArea * targetRatio, 0.001)
 		item.progress = math.min(item.area / targetArea, 1)
 	end
@@ -496,7 +496,7 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 	Painting.SetPose(session, item, pose, orientation)
 	if useTotem then Painting.UpdateAssist(session, item, origin) end
 	local stroke: Types.Stroke? = nil
-	if #accepted > 0 and item.strokePoints + #accepted <= Config.PaintStrokePointBudget then
+	if #accepted > 0 and item.strokePoints + #accepted <= Config.Paint.Network.StrokePointBudget then
 		local recorded: Types.Stroke = { key = session.token .. ":" .. tostring(sequence), samples = accepted }
 		stroke = recorded
 		table.insert(item.strokes, recorded)

@@ -42,8 +42,8 @@ for _,request in {{action='SetBGMVolume',value=0/0},{action='SetSoundEffectVolum
 end
 check(Protocol.Validate({action='SetBGMVolume',value=.5}) and Protocol.Validate({action='RequestPlayerInfoInit'}),'network accepts valid requests')
 check(Market.ProcessReceipt({PlayerId=1001,ProductId=1,PurchaseId='x'})==R.Enum.ProductPurchaseDecision.NotProcessedYet,'unconfigured receipt never granted')
-check(Config.SessionOnlyEconomy == true,'SessionOnlyEconomy defaults to true for M1')
-Config.SessionOnlyEconomy = false
+check(Config.Player.Economy.SessionOnly == true,'SessionOnlyEconomy defaults to true for M1')
+Config.Player.Economy.SessionOnly = false
 B.db.values['1001']=Save.New();B.db.values['1001'].coins=321
 local server=Server.new();server:Init();server:Init()
 check(B.processingStarts==1 and B.Players.PlayerAdded:Count()==1 and B.RunService.Heartbeat:Count()==1 and B.binds==1,'server Init is idempotent')
@@ -143,7 +143,7 @@ check(firstDone and current.playerInfoChanged,'direct native writes during save 
 check(B.db.values['1001'].coins==savedCoins,'pending snapshot owns scalar fields')
 check(Info.Save(B.player) and B.db.values['1001'].coins==savedCoins+7 and not current.playerInfoChanged,'follow-up save persists direct writes and clears only current snapshot')
 Mock.DataStoreTool.SafeUpdate=previousUpdate
-Config.SessionOnlyEconomy = true
+Config.Player.Economy.SessionOnly = true
 local interrupted=B.Player(4004)
 local baseResolve=B.Context.ResolveConfig
 B.Context.ResolveConfig=function()task.wait(.02);return {final=true}end

@@ -41,7 +41,7 @@ end
 
 function BruteUpgradeRules.IsAffordable(levels: BruteLevels, category: string, coins: number): boolean
 	local cost = BruteUpgradeRules.GetPurchaseCost(levels, category, (levels[category] or 0) + 1)
-	return cost ~= nil and coins >= cost and coins <= Config.MaximumCoins and coins % 1 == 0
+	return cost ~= nil and coins >= cost and coins <= Config.Player.Economy.MaximumCoins and coins % 1 == 0
 end
 
 function BruteUpgradeRules.GetWeaponTier(level: number): GameData.WeaponConfig
@@ -72,8 +72,8 @@ end
 
 function BruteUpgradeRules.GetBulletLifetime(level: number): number
 	local tier = BruteUpgradeRules.GetWeaponTier(level)
-	local speed = math.max(Config.BulletSpeed, 1)
-	return math.clamp(tier.range / speed, 0.1, Config.BulletMaxLifetime)
+	local speed = math.max(Config.Combat.Gun.BulletSpeed, 1)
+	return math.clamp(tier.range / speed, 0.1, Config.Combat.Gun.MaxLifetime)
 end
 
 return BruteUpgradeRules

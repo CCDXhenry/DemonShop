@@ -66,10 +66,10 @@ view:RestoreCamera()
 Check((World.CurrentCamera.CFrame.Position-base.Position).Magnitude<0.00001,"camera translation restored")
 view:UpdateCamera(0.03,true); view:ResetCamera()
 Check(view.shakeStarted==nil,"camera interruption clears shake")
-for index=1,Config.HitEffectPoolSize+5 do
+for index=1,Config.Combat.HitFeedback.EffectPoolSize+5 do
 	view:Burst("A",R.Vector3.zero,R.Vector3.zAxis,false,index/100)
 end
-Check(#view.pool==Config.HitEffectPoolSize,"bounded effect pool reuses oldest")
+Check(#view.pool==Config.Combat.HitFeedback.EffectPoolSize,"bounded effect pool reuses oldest")
 view:UpgradeBurst("A")
 Check(view.pool[1].final,"third hit upgrades existing burst")
 view:UpdateEffects(0.2)

@@ -56,8 +56,8 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 			button.ImageColor3 = buttonColor
 		end
 		stamina.Visible = canSprint and energy ~= nil and not Rules.GetMoveTier(level or 1).unlimited
-			and (active or energy < Config.Sprint.stamina)
-		fill.Size = UDim2.fromScale(math.clamp((energy or Config.Sprint.stamina) / Config.Sprint.stamina, 0, 1), 1)
+			and (active or energy < Config.Player.Sprint.stamina)
+		fill.Size = UDim2.fromScale(math.clamp((energy or Config.Player.Sprint.stamina) / Config.Player.Sprint.stamina, 0, 1), 1)
 	end
 
 	local function OnCharacter(character: Model): ()

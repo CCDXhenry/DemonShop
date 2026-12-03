@@ -18,8 +18,23 @@ function scene.StreetRoute(from, target)
 end
 function scene.StreetPoint() return V.new(-10, 0, 0) end
 local configSource = FS.readFile("Scripts/ReplicatedStorage/Scripts/Shared/GameConfig/init.luau")
-local config = {}
-for name, value in string.gmatch(configSource, "GameConfig%.(%w+)%s*=%s*([%d%.]+)") do config[name] = tonumber(value) end
+local cfgStart = assert(configSource:find("--游戏版本", 1, true))
+local config = Luau.load("local GameConfig = {}\n" .. configSource:sub(cfgStart), {
+	environment = {
+		Color3 = R.Color3,
+		Vector3 = V,
+		math = math,
+		os = os,
+		game = { GameId = 0 },
+		DateTime = {
+			fromUnixTimestamp = function() return {} end,
+			fromUniversalTime = function() return { UnixTimestamp = 0 } end,
+		},
+		DateTimeExtension = {
+			GetDate = function() return { Year = 2026, Month = 1, Day = 1 } end,
+		},
+	},
+})()
 local root = {Position = V.new(0, 3.2, 0), CFrame = C.new(0, 3.2, 0), AssemblyLinearVelocity = V.zero}
 local humanoid = {WalkSpeed = 4.5}
 function humanoid:MoveTo(point) self.target = point end
@@ -81,7 +96,7 @@ now += 1/60
 pushStep(1/60)
 assert(root.Position == originalPosition and root.AssemblyLinearVelocity.X < 0, "physical recoil uses velocity without pivoting")
 now -= 1/60
-NPC.Update(item, now + config.AttackCooldown)
+NPC.Update(item, now + 0.6)
 assert(item.motionState == "Hit" and humanoid.WalkSpeed == 0, "white body stays put until the player can swing again")
 pushStep(0.12)
 pushStep(1/60)
@@ -101,7 +116,7 @@ now += 1.6
 root.Position = V.new(19.8, 3.2, 0)
 NPC.Hit(item, V.xAxis, 10, nil, V.new(15, 3.2, 0))
 assert(item.version == 3)
-NPC.Update(item, now + config.AttackCooldown)
+NPC.Update(item, now + 0.6)
 assert(item.motionState == "Hit" and humanoid.WalkSpeed == 0, "another hit grants a new follow-up window")
 NPC.Update(item, now + 0.81)
 assert(item.motionState == "Fleeing" and scene.IsInStreetWalkZones(humanoid.target), "turn at a narrow edge")
@@ -122,7 +137,7 @@ function scene.StreetPoint()
 	return assert(spawnPoints[spawnCalls], "spawn must use only the expected candidates")
 end
 function scene.StreetFloor(point) return point end
-config.WalkAnimation, config.NpcRunAnimation, config.IdleAnimation = "walk", "run", "idle"
+config.Assets.Animations.R15.Walk, config.Assets.Animations.R15.Run, config.Assets.Animations.R15.Idle = "walk", "run", "idle"
 local spawned = NPC.Spawn({}, {occupant = {model = {PrimaryPart = {Position = V.new(-10, 3.2, 0)}}}})
 assert(spawned and spawnCalls == 3 and spawnRoot.Position == V.new(10, 3.2, 0), "spawn skips nearby item and world obstruction")
 print("PASS: NPC look, stagger, source-aware flee, corner turn, hit refresh, recovery, stun and spawn overlap")

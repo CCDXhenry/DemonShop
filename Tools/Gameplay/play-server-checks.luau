@@ -18,7 +18,7 @@ local data={IsActive=function() return true end,CanAddCoins=function() return tr
 local function saleTotal()
  local total=0
  for _,player in game.Players:GetPlayers() do
-  if data.IsActive(player) and data.CanAddCoins(player,Config.PotionReward) then total+=Config.PotionReward end
+  if data.IsActive(player) and data.CanAddCoins(player,Config.Player.Economy.PotionReward) then total+=Config.Player.Economy.PotionReward end
  end
  return total
 end
@@ -55,7 +55,7 @@ local ok,result=pcall(function()
  manager:EndPaint(b);Carry.Take(body,a);manager.tableId=nil
  manager:Altar(a);check(manager.altarId==nil and body.holder==a,'unpainted altar input rejected')
  body.stage='Painted';manager:Altar(a);check(manager.altarId==body.id and body.stage=='Converting','completed body enters altar')
- local full=Config.ShelfCapacity
+ local full=Config.Processing.Storage.ShelfVisibleLimit
  for _=1,full do local potion=item('Potion');potion.holder=nil;potion.location='Shelf';table.insert(manager.shelf,potion.id) end
  manager.altarEnds=workspace:GetServerTimeNow()-1;manager.nextUpdate=0;manager:Update()
  check(manager.altarId==body.id and #manager.shelf==full,'full shelf keeps completed conversion waiting')
@@ -89,7 +89,7 @@ local ok,result=pcall(function()
  local shared=manager.items[partial.id]==nil and partial.model.Parent==nil
  for _,player in present do
   local gained=(credited[player] or 0)-before[player]
-  shared=shared and gained==(if player==b then 0 else Config.PotionReward)
+  shared=shared and gained==(if player==b then 0 else Config.Player.Economy.PotionReward)
  end
  check(shared,'capped player is skipped while others receive the full reward')
  data.CanAddCoins=function() return false end

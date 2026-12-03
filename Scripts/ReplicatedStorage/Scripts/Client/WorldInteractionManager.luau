@@ -113,12 +113,12 @@ function Manager.Create(self: Manager, target: string, anchor: PromptParent): Bi
 	else
 		prompt = self:GetTemplatePrompt():Clone()
 		prompt.RequiresLineOfSight = false
-		prompt.MaxActivationDistance = Config.InteractionRange
+		prompt.MaxActivationDistance = Config.Player.Interaction.Range
 		prompt.Parent = anchor
 	end
 	prompt.Enabled = false
 	if prompt.MaxActivationDistance <= 0 then
-		prompt.MaxActivationDistance = Config.InteractionRange
+		prompt.MaxActivationDistance = Config.Player.Interaction.Range
 	end
 	local binding: Binding = {prompt=prompt, scope=Lifecycle.new(), defaultHoldDuration=prompt.HoldDuration, signature="", textValid=false, isDynamic=not isStation}
 	self.bindings[target] = binding

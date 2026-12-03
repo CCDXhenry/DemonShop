@@ -62,11 +62,11 @@ remote:Apply('body', accepted)
 check(remote.counts.body == 3, 'duplicate delta creates no duplicate stamp')
 
 -- 5. 边缘等比缩至 [RuneMinScale, 1]，仍放不下时跳过
-local edgeOk = (Config.RuneStampSize * 0.32) / 2 -- 距边界 0.32 * RuneStampSize，fit = 0.64 (>= RuneMinScale)
+local edgeOk = (Config.Paint.Rune.StampSize * 0.32) / 2 -- 距边界 0.32 * RuneStampSize，fit = 0.64 (>= RuneMinScale)
 owner:DrawLocal('body', 'owner', 2, { sample(edgeOk, 0.5, true) })
 local edgeChange = owner:Drain('body')
 local _, edgeSeg = next(edgeChange)
-check(edgeSeg ~= nil and edgeSeg.scale >= Config.RuneMinScale and edgeSeg.scale < 1, 'edge stamp scales down proportionally to fit')
+check(edgeSeg ~= nil and edgeSeg.scale >= Config.Paint.Rune.MinScale and edgeSeg.scale < 1, 'edge stamp scales down proportionally to fit')
 
 local edgeSkip = 0.02 / 2 -- 距边界 0.02 stud，fit < RuneMinScale -> 跳过
 local countBeforeSkip = owner.counts.body
@@ -80,9 +80,9 @@ check(headSeg ~= nil and headSeg.part == 'Head' and headSeg.angle == 0, 'crossin
 
 -- 7. 献祭高亮与恢复
 owner:SetSacrifice('body', 1, 0.5)
-check(label1.ImageColor3 == Config.AltarStrokeHighlight and math.abs(label1.ImageTransparency - 0.5) < 1e-4, 'sacrifice highlights ImageColor3 and fades ImageTransparency')
+check(label1.ImageColor3 == Config.Processing.Altar.StrokeHighlight and math.abs(label1.ImageTransparency - 0.5) < 1e-4, 'sacrifice highlights ImageColor3 and fades ImageTransparency')
 owner:ClearSacrifice('body')
-check(label1.ImageColor3 == Config.RuneBaseColor and label1.ImageTransparency == 0, 'clearing sacrifice restores rune color and transparency')
+check(label1.ImageColor3 == Config.Paint.Rune.BaseColor and label1.ImageTransparency == 0, 'clearing sacrifice restores rune color and transparency')
 
 -- 8. 换模型重绑、释放与对象池复用
 local replacement = model:Clone()

@@ -20,7 +20,7 @@ function Rules.AddTime(profile: MutableProfile, seconds: number): boolean
 	if seconds ~= seconds or seconds <= 0 or seconds == math.huge then
 		return false
 	end
-	profile.gameTime = math.min(Config.MaximumCoins, profile.gameTime + seconds)
+	profile.gameTime = math.min(Config.Player.Economy.MaximumCoins, profile.gameTime + seconds)
 	return true
 end
 function Rules.Setting(profile: MutableProfile, key: string, value: unknown): boolean
@@ -50,7 +50,7 @@ function Rules.Setting(profile: MutableProfile, key: string, value: unknown): bo
 	return true
 end
 function Rules.GrantPass(profile: MutableProfile, id: number): boolean
-	if id ~= id or id <= 0 or id % 1 ~= 0 or id > Config.MaximumCoins or table.find(profile.ownedGamePassList, id) then
+	if id ~= id or id <= 0 or id % 1 ~= 0 or id > Config.Player.Economy.MaximumCoins or table.find(profile.ownedGamePassList, id) then
 		return false
 	end
 	table.insert(profile.ownedGamePassList, id)

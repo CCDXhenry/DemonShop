@@ -51,11 +51,11 @@ function Net.Validate(value: unknown): boolean
 	if r.targets ~= nil then
 		if typeof(r.targets) ~= "table" then return false end
 		local list = r.targets :: { unknown }
-		if #list > Config.AttackMaxTargets then return false end
+		if #list > Config.Combat.Melee.MaxTargets then return false end
 		local count = 0
 		for index, entry in list do
 			count += 1
-			if count > Config.AttackMaxTargets or typeof(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #list then return false end
+			if count > Config.Combat.Melee.MaxTargets or typeof(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #list then return false end
 			if typeof(entry) ~= "string" or #entry == 0 or #entry > 80 then return false end
 		end
 		if count ~= #list then return false end
@@ -99,11 +99,11 @@ function Net.Validate(value: unknown): boolean
 		if not Surface.IsFinite(r.sequence) or (r.sequence :: number) < 1 or (r.sequence :: number) % 1 ~= 0 or not Surface.IsFinite(r.started) then return false end
 		if typeof(r.segments) ~= "table" then return false end
 		local segments = r.segments :: {unknown}
-		if #segments > Config.PaintVisualBatchSize then return false end
+		if #segments > Config.Paint.Network.VisualBatchSize then return false end
 		local count=0
 		for index,segment in segments do
 			count+=1
-			if count>Config.PaintVisualBatchSize or typeof(index)~="number" or index%1~=0 or index<1 or index>#segments or not VisualRules.Validate(segment) then return false end
+			if count>Config.Paint.Network.VisualBatchSize or typeof(index)~="number" or index%1~=0 or index<1 or index>#segments or not VisualRules.Validate(segment) then return false end
 		end
 		if count~=#segments then return false end
 	end
@@ -201,13 +201,13 @@ function Net.Validate(value: unknown): boolean
 			return false
 		end
 		local list = samples :: { unknown }
-		if #list > Config.PaintCoverageBatchSize then
+		if #list > Config.Paint.Network.CoverageBatchSize then
 			return false
 		end
 		local count = 0
 		for index, raw in list do
 			count += 1
-			if count > Config.PaintCoverageBatchSize or typeof(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #list then return false end
+			if count > Config.Paint.Network.CoverageBatchSize or typeof(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #list then return false end
 			if typeof(raw) ~= "table" then
 				return false
 			end

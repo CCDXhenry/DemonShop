@@ -191,7 +191,7 @@ local function GetBasePixels(self: View, uri: string, size: number): buffer?
 		local pixels = source:ReadPixelsBuffer(Vector2.zero, source.Size)
 		source:Destroy()
 		local atlas: { [number]: buffer } = {}
-		for _, target in { Config.PaintActiveTextureSize, Config.PaintObserverTextureSize } do
+		for _, target in { Config.Paint.Texture.ActiveSize, Config.Paint.Texture.ObserverSize } do
 			atlas[target] = ScalePixels(pixels, width, height, target)
 		end
 		self.baseAtlases[uri] = atlas
@@ -408,7 +408,7 @@ local function GetTotemLookup(self: View, totemId: string, size: number): TotemL
 		source:Destroy()
 		local maskMeta = MaskData.Get(cfg.id)
 		local bySize: { [number]: TotemLookup } = {}
-		for _, target in { Config.PaintActiveTextureSize, Config.PaintObserverTextureSize } do
+		for _, target in { Config.Paint.Texture.ActiveSize, Config.Paint.Texture.ObserverSize } do
 			local scaled = ScalePixels(rawPixels, width, height, target)
 			bySize[target] = BuildTotemLookup(scaled, target, maskMeta)
 		end
@@ -618,7 +618,7 @@ function View.GetAssistColor(self: View, id: string): Color3
 	if texture and texture.assistHighlight then
 		return texture.assistHighlight.gapColor
 	end
-	return ResolveAssistGapColor(self.totemIds[id] or Config.RuneTotems.defaultId)
+	return ResolveAssistGapColor(self.totemIds[id] or Config.Paint.Rune.Totems.defaultId)
 end
 
 local function MakeGuideKey(totemId: string, baseUri: string?, size: number): string
@@ -670,8 +670,8 @@ local function ApplyGuideBase(self: View, texture: Texture): ()
 end
 
 PrerenderReadyGuides = function(self: View): ()
-	local sizes = { Config.PaintActiveTextureSize, Config.PaintObserverTextureSize }
-	for _, entry in Config.RuneTotems.entries do
+	local sizes = { Config.Paint.Texture.ActiveSize, Config.Paint.Texture.ObserverSize }
+	for _, entry in Config.Paint.Rune.Totems.entries do
 		local bySize = self.totemAssets[entry.maskTextureUri]
 		if bySize then
 			for _, size in sizes do
@@ -690,8 +690,8 @@ PrerenderReadyGuides = function(self: View): ()
 		end
 	end
 	if not self.gpuWarmed then
-		local activeSize = Config.PaintActiveTextureSize
-		local defaultCfg = TotemConfig.Get(Config.RuneTotems.defaultId)
+		local activeSize = Config.Paint.Texture.ActiveSize
+		local defaultCfg = TotemConfig.Get(Config.Paint.Rune.Totems.defaultId)
 		local defaultBySize = self.totemAssets[defaultCfg.maskTextureUri]
 		local defaultTotem = if defaultBySize then defaultBySize[activeSize] else nil
 		if defaultTotem then
@@ -1017,7 +1017,7 @@ function View.ReleaseMirrors(self: View, id: string): ()
 end
 
 function View.SetTotem(self: View, id: string, totemId: string?): ()
-	local resolved = if totemId and totemId ~= "" then totemId else Config.RuneTotems.defaultId
+	local resolved = if totemId and totemId ~= "" then totemId else Config.Paint.Rune.Totems.defaultId
 	if self.totemIds[id] == resolved then
 		return
 	end
@@ -1044,7 +1044,7 @@ local function SegmentToOp(segment: Types.VisualSegment): QueuedOp?
 			mode = "Dot",
 			dotX = segment.dotX,
 			dotY = segment.dotY,
-			dotRadius = segment.dotRadius or Config.BrushRadius,
+			dotRadius = segment.dotRadius or Config.Paint.Brush.Radius,
 			flash = false,
 		}
 	end
@@ -1059,8 +1059,8 @@ function View.Ensure(self: View, id: string): Texture?
 	if not model or not model.Parent then
 		return nil
 	end
-	local size = if self.active == id then Config.PaintActiveTextureSize else Config.PaintObserverTextureSize
-	local totemId = self.totemIds[id] or Config.RuneTotems.defaultId
+	local size = if self.active == id then Config.Paint.Texture.ActiveSize else Config.Paint.Texture.ObserverSize
+	local totemId = self.totemIds[id] or Config.Paint.Rune.Totems.defaultId
 	local texture: Texture? = self.textures[id]
 	-- 已有高分辨率图集继续驻留，避免降采样重画；仅在需要升级分辨率或切换图腾时重建。
 	if texture and (texture.size < size or texture.totemId ~= totemId) then
@@ -1088,7 +1088,7 @@ function View.Ensure(self: View, id: string): Texture?
 				oldest = key
 			end
 		end
-		if count >= Config.PaintTextureResidentLimit and oldest then
+		if count >= Config.Paint.Texture.ResidentLimit and oldest then
 			self:RemoveTexture(oldest)
 		end
 		local ok, image = pcall(function(): EditableImage?
@@ -1278,11 +1278,11 @@ function View.Prewarm(self: View, baseTextureUris: { string }?): ()
 			end
 		end
 	end
-	for _, entry in Config.RuneTotems.entries do
-		GetTotemLookup(self, entry.id, Config.PaintActiveTextureSize)
+	for _, entry in Config.Paint.Rune.Totems.entries do
+		GetTotemLookup(self, entry.id, Config.Paint.Texture.ActiveSize)
 	end
 	for baseUri in self.prewarmBaseUris do
-		GetBasePixels(self, baseUri, Config.PaintActiveTextureSize)
+		GetBasePixels(self, baseUri, Config.Paint.Texture.ActiveSize)
 	end
 	PrerenderReadyGuides(self)
 end
@@ -1299,7 +1299,7 @@ local function ProcessOps(self: View, id: string, texture: Texture, deadline: nu
 		elseif op.mode == "Wave" then
 			ApplyWaveOnTexture(texture, op.waveProgress or 1, op.flash == true)
 		elseif op.mode == "Dot" and op.dotX ~= nil and op.dotY ~= nil then
-			ActivateDotOnTexture(texture, op.dotX, op.dotY, op.dotRadius or Config.BrushRadius, op.flash == true)
+			ActivateDotOnTexture(texture, op.dotX, op.dotY, op.dotRadius or Config.Paint.Brush.Radius, op.flash == true)
 			if self.diagnostics then
 				self.diagnostics.completed += 1
 			end
@@ -1338,7 +1338,7 @@ function View.Update(self: View, active: string?): ()
 			continue
 		end
 		local distance = if camera then (model:GetPivot().Position - camera.CFrame.Position).Magnitude else 0
-		if distance > Config.PaintTextureViewDistance and id ~= active then
+		if distance > Config.Paint.Texture.ViewDistance and id ~= active then
 			self:RemoveTexture(id)
 			continue
 		end
@@ -1350,7 +1350,7 @@ function View.Update(self: View, active: string?): ()
 
 	local resident: { [string]: boolean } = {}
 	for index, entry in visible do
-		if index <= Config.PaintTextureResidentLimit then
+		if index <= Config.Paint.Texture.ResidentLimit then
 			resident[entry.id] = true
 		end
 	end
@@ -1362,7 +1362,7 @@ function View.Update(self: View, active: string?): ()
 
 	local now = os.clock()
 	for index, entry in visible do
-		if index > Config.PaintTextureResidentLimit then
+		if index > Config.Paint.Texture.ResidentLimit then
 			break
 		end
 		local id = entry.id
@@ -1371,7 +1371,7 @@ function View.Update(self: View, active: string?): ()
 			continue
 		end
 		local isActive = id == active
-		local budget = if isActive then Config.PaintActiveRasterBudgetSeconds else Config.PaintRasterBudgetSeconds
+		local budget = if isActive then Config.Paint.Texture.ActiveRasterBudgetSeconds else Config.Paint.Texture.RasterBudgetSeconds
 		local deadline = os.clock() + budget
 		ProcessOps(self, id, texture, deadline)
 		local complete = (self.heads[id] or 1) > #(self.queue[id] or {})

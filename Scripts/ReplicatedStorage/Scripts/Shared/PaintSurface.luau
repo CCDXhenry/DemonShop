@@ -69,7 +69,7 @@ function Surface.CellAllowed(part: BasePart, face: number, x: number, y: number)
 	if typeof(mask) ~= "string" then
 		return true
 	end
-	local index = x * Config.PaintGrid + y + 1
+	local index = x * Config.Paint.Brush.Grid + y + 1
 	return string.sub(mask, index, index) == "1"
 end
 function Surface.Total(model: Model): number
@@ -80,10 +80,10 @@ function Surface.Total(model: Model): number
 			for face = 1, 6 do
 				if Surface.Allowed(child, face) then
 					local d = Surface.Dimensions(child.Size, face)
-					for x = 0, Config.PaintGrid - 1 do
-						for y = 0, Config.PaintGrid - 1 do
+					for x = 0, Config.Paint.Brush.Grid - 1 do
+						for y = 0, Config.Paint.Brush.Grid - 1 do
 							if Surface.CellAllowed(child, face, x, y) then
-								total += d.X * d.Y / Config.PaintGrid ^ 2
+								total += d.X * d.Y / Config.Paint.Brush.Grid ^ 2
 							end
 						end
 					end
@@ -112,10 +112,10 @@ function Surface.FlatSideTotals(model: Model, excluded: { [string]: boolean }?):
 				if Surface.Allowed(child, face) then
 					local d = Surface.Dimensions(child.Size, face)
 					local faceArea = 0
-					for x = 0, Config.PaintGrid - 1 do
-						for y = 0, Config.PaintGrid - 1 do
+					for x = 0, Config.Paint.Brush.Grid - 1 do
+						for y = 0, Config.Paint.Brush.Grid - 1 do
 							if Surface.CellAllowed(child, face, x, y) then
-								faceArea += d.X * d.Y / Config.PaintGrid ^ 2
+								faceArea += d.X * d.Y / Config.Paint.Brush.Grid ^ 2
 							end
 						end
 					end
@@ -131,8 +131,8 @@ function Surface.FlatSideTotals(model: Model, excluded: { [string]: boolean }?):
 	return front, back
 end
 function Surface.FlatProgress(frontArea: number, backArea: number, frontTotal: number, backTotal: number, flipped: boolean): number
-	local flipAt = math.clamp(Config.PaintAutoFlipProgress, 0.05, 0.95)
-	local targetRatio = Config.PaintFlatTarget or Config.PaintTarget
+	local flipAt = math.clamp(Config.Paint.Flip.AutoFlipProgress, 0.05, 0.95)
+	local targetRatio = Config.Paint.Brush.FlatTarget or Config.Paint.Brush.Target
 	local frontTarget = math.max(frontTotal * targetRatio, 0.001)
 	local backTarget = math.max(backTotal * targetRatio, 0.001)
 	if not flipped then
@@ -141,7 +141,7 @@ function Surface.FlatProgress(frontArea: number, backArea: number, frontTotal: n
 	return math.min(1, flipAt + math.clamp(backArea / backTarget, 0, 1) * (1 - flipAt))
 end
 function Surface.Stamp(part: BasePart, sample: Types.Sample, covered: { [string]: boolean }, flatSide: number?): ({ string }, number)
-	if Curve.IsPart(part) then return Curve.Stamp(part,sample,covered,Config.BrushRadius,flatSide) end
+	if Curve.IsPart(part) then return Curve.Stamp(part,sample,covered,Config.Paint.Brush.Radius,flatSide) end
 	local cells: { string } = {}
 	if not Surface.IsBody(part) or not Surface.Allowed(part, sample.face) then
 		return cells, 0
@@ -152,16 +152,16 @@ function Surface.Stamp(part: BasePart, sample: Types.Sample, covered: { [string]
 			return cells, 0
 		end
 	end
-	local d, grid = Surface.Dimensions(part.Size, sample.face), Config.PaintGrid
+	local d, grid = Surface.Dimensions(part.Size, sample.face), Config.Paint.Brush.Grid
 	local area = 0
 	-- 旧平面模板仍使用 8×8 遮罩，每个粗格再细分，窄笔在粗格交界也能落墨。
-	local subdivisions = math.max(1,math.ceil(math.max(d.X,d.Y)/(grid*Config.BrushRadius)))
+	local subdivisions = math.max(1,math.ceil(math.max(d.X,d.Y)/(grid*Config.Paint.Brush.Radius)))
 	local resolution = grid*subdivisions
-	local radius = Vector2.new(Config.BrushRadius/d.X,Config.BrushRadius/d.Y)
+	local radius = Vector2.new(Config.Paint.Brush.Radius/d.X,Config.Paint.Brush.Radius/d.Y)
 	for x=math.max(0,math.floor((sample.u-radius.X)*resolution)),math.min(resolution-1,math.floor((sample.u+radius.X)*resolution)) do
 		for y=math.max(0,math.floor((sample.v-radius.Y)*resolution)),math.min(resolution-1,math.floor((sample.v+radius.Y)*resolution)) do
 			local dx,dy = ((x+.5)/resolution-sample.u)*d.X, ((y+.5)/resolution-sample.v)*d.Y
-			if dx*dx+dy*dy<=Config.BrushRadius^2 and Surface.CellAllowed(part,sample.face,math.floor(x/subdivisions),math.floor(y/subdivisions)) then
+			if dx*dx+dy*dy<=Config.Paint.Brush.Radius^2 and Surface.CellAllowed(part,sample.face,math.floor(x/subdivisions),math.floor(y/subdivisions)) then
 				local key = string.format("%s:%d:%d:%d",part.Name,sample.face,x,y)
 				if not covered[key] then
 					covered[key]=true

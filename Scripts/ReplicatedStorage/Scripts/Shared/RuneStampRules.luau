@@ -194,13 +194,13 @@ local function ProbesFitCurved(
 	return CheckProbeList(part, geometry, center, normal, glyphRight, glyphDown, half, maxDepth, maxReachSq, limX, limY, limZ, DiagonalProbes, model, flatSide)
 end
 
--- 曲面部位边缘适配：允许等比缩至 Config.RuneMinScale，仍放不下完整字形时返回 nil 跳过；跨直连关节时可落到邻接部件表面。
+-- 曲面部位边缘适配：允许等比缩至 Config.Paint.Rune.MinScale，仍放不下完整字形时返回 nil 跳过；跨直连关节时可落到邻接部件表面。
 function Rules.FitCurvedScale(part: BasePart, center: Vector3, normal: Vector3, angle: number, model: Model?, flatSide: number?): number?
 	local geometry = Curve.Geometry(part)
 	local glyphRight, glyphDown = Rules.Axes(normal, angle)
-	local baseHalf = Config.RuneStampSize * 0.5
+	local baseHalf = Config.Paint.Rune.StampSize * 0.5
 	for _, scale in ipairs(ScaleSteps) do
-		if scale < Config.RuneMinScale then
+		if scale < Config.Paint.Rune.MinScale then
 			break
 		end
 		if ProbesFitCurved(part, geometry, center, normal, glyphRight, glyphDown, baseHalf * scale, model, flatSide) then
@@ -214,20 +214,20 @@ end
 function Rules.FitFlatScale(part: BasePart, face: number, u: number, v: number, dimensions: Vector2): number?
 	local cx, cy = u * dimensions.X, v * dimensions.Y
 	local minEdge = math.min(cx, dimensions.X - cx, cy, dimensions.Y - cy)
-	local baseHalf = Config.RuneStampSize * 0.5
+	local baseHalf = Config.Paint.Rune.StampSize * 0.5
 	if baseHalf <= 1e-6 then
 		return 1
 	end
 	local fit = math.min(1, minEdge / baseHalf)
-	if fit < Config.RuneMinScale then
+	if fit < Config.Paint.Rune.MinScale then
 		return nil
 	end
-	local grid = Config.PaintGrid
+	local grid = Config.Paint.Brush.Grid
 	local mask = part:GetAttribute("PaintMask" .. tostring(face))
 	if typeof(mask) == "string" then
 		for _, scale in ipairs(ScaleSteps) do
 			local candidate = math.min(fit, scale)
-			if candidate < Config.RuneMinScale then
+			if candidate < Config.Paint.Rune.MinScale then
 				break
 			end
 			local half = baseHalf * candidate

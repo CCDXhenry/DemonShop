@@ -20,7 +20,7 @@ function Controller.new(): Controller
 	local holder: { owner: Controller? } = { owner = nil }
 	local core = FixedCamera.CreateController({
 		defaultFov = 45,
-		defaultDuration = Config.PaintCameraSeconds,
+		defaultDuration = Config.Paint.Camera.Seconds,
 		enableHotReload = true,
 		onReadyChanged = function(ready: boolean): ()
 			if holder.owner then
@@ -58,14 +58,14 @@ end
 
 function Controller.Enter(self: Controller, pose: CFrame, fov: number?): ()
 	self.follow = nil
-	self.core:EnterPose(pose, fov or 45, Config.PaintCameraSeconds)
+	self.core:EnterPose(pose, fov or 45, Config.Paint.Camera.Seconds)
 	self.saved = self.core.saved
 	self.ready = self.core.ready
 end
 
 function Controller.EnterMarker(self: Controller, target: Instance?, fallbackPose: CFrame?, fallbackFov: number?): ()
 	self.follow = nil
-	self.core:Enter(target, fallbackPose, fallbackFov or 45, Config.PaintCameraSeconds)
+	self.core:Enter(target, fallbackPose, fallbackFov or 45, Config.Paint.Camera.Seconds)
 	self.saved = self.core.saved
 	self.ready = self.core.ready
 end

@@ -28,7 +28,7 @@ end
 
 function Rules.IsAffordable(levels: Levels, category: string, coins: number): boolean
 	local cost = Rules.GetPurchaseCost(levels, category, (levels[category] or 0) + 1)
-	return cost ~= nil and coins >= cost and coins <= Config.MaximumCoins and coins % 1 == 0
+	return cost ~= nil and coins >= cost and coins <= Config.Player.Economy.MaximumCoins and coins % 1 == 0
 end
 
 function Rules.GetMoveTier(level: number): GameData.MoveTierConfig
@@ -80,8 +80,8 @@ end
 
 function Rules.GetBulletLifetime(level: number): number
 	local tier = Rules.GetWeaponTier(level)
-	local speed = math.max(Config.BulletSpeed, 1)
-	return math.clamp(tier.range / speed, 0.1, Config.BulletMaxLifetime)
+	local speed = math.max(Config.Combat.Gun.BulletSpeed, 1)
+	return math.clamp(tier.range / speed, 0.1, Config.Combat.Gun.MaxLifetime)
 end
 
 function Rules.RotateDirectionYaw(direction: Vector3, yawRadians: number): Vector3
@@ -99,8 +99,8 @@ function Rules.RotateDirectionYaw(direction: Vector3, yawRadians: number): Vecto
 end
 
 function Rules.RemainingNpcHp(hp: number?, hits: number, damage: number): number
-	local before = hp or (Config.StreetNpcMaxHp - hits * Config.BruteDamage)
-	return math.clamp(before - damage, 0, Config.StreetNpcMaxHp)
+	local before = hp or (Config.Npc.Street.MaxHp - hits * Config.Automation.Brute.Damage)
+	return math.clamp(before - damage, 0, Config.Npc.Street.MaxHp)
 end
 
 function Rules.GetCarryTier(level: number): GameData.CarryToolConfig
@@ -112,7 +112,7 @@ function Rules.ComputePlayerPayout(baseTotal: number, sellLevel: number): number
 end
 
 function Rules.StepStamina(stamina: number, recoverDelay: number, sprinting: boolean, unlimited: boolean, dt: number): (number, number)
-	local sprint = Config.Sprint
+	local sprint = Config.Player.Sprint
 	if unlimited then
 		return sprint.stamina, 0
 	elseif sprinting then

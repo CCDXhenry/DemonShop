@@ -64,7 +64,7 @@ do
 	local g = Curve.Geometry(limb)
 	local rim = Curve.ProjectLocal(limb, Vector3.new(limb.Size.X * 0.48, 0, -limb.Size.Z * 0.1))
 	local negZCov, posZCov = {}, {}
-	Curve.Stamp(limb, rim, negZCov, Config.BrushRadius, 2)
+	Curve.Stamp(limb, rim, negZCov, Config.Paint.Brush.Radius, 2)
 	local negZBleed = false
 	for k in negZCov do
 		local triIdx = tonumber(string.match(k, ':(%d+):%d+$'))
@@ -74,7 +74,7 @@ do
 	end
 	check(not negZBleed and next(negZCov) ~= nil, 'flatSide=2 (-Z) stamp never covers +Z cells')
 	local backRim = Curve.ProjectLocal(limb, Vector3.new(limb.Size.X * 0.48, 0, limb.Size.Z * 0.1))
-	Curve.Stamp(limb, backRim, posZCov, Config.BrushRadius, 1)
+	Curve.Stamp(limb, backRim, posZCov, Config.Paint.Brush.Radius, 1)
 	local posZBleed = false
 	for k in posZCov do
 		local triIdx = tonumber(string.match(k, ':(%d+):%d+$'))
@@ -120,7 +120,7 @@ invalid=table.clone(segment);invalid.triangle=0/0
 check(not Rules.Validate(invalid),'reject NaN triangle')
 invalid=table.clone(segment);invalid.u=.9;invalid.v=.9
 check(not Rules.Validate(invalid),'reject barycentric outside triangle')
-check(Config.BrushRadius == 0.18 and Config.RuneMinScale == 0.38,'brush radius and rune min scale match updated config')
+check(Config.Paint.Brush.Radius == 0.18 and Config.Paint.Rune.MinScale == 0.38,'brush radius and rune min scale match updated config')
 local minScaled = table.clone(segment); minScaled.scale = 0.38
 check(Rules.Validate(minScaled),'accept rune stamp at RuneMinScale = 0.38')
 local tooSmall = table.clone(segment); tooSmall.scale = 0.37
@@ -158,7 +158,7 @@ maskedPart:Destroy()
 
 local edgePart = Roblox.Instance.new('Part')
 edgePart.Name, edgePart.Size = 'LeftHand', Vector3.new(0.54, 0.32, 0.67)
-local fit40 = RuneRules.FitFlatScale(edgePart, 1, (Config.RuneStampSize * 0.2) / 0.54, 0.5, Vector2.new(0.54, 0.32))
+local fit40 = RuneRules.FitFlatScale(edgePart, 1, (Config.Paint.Rune.StampSize * 0.2) / 0.54, 0.5, Vector2.new(0.54, 0.32))
 check(fit40 ~= nil and math.abs(fit40 - 0.40) < 1e-4,'flat edge accepts 0.40 scale above 0.38 RuneMinScale')
 check(RuneRules.FitFlatScale(edgePart, 1, 0.05 / 0.54, 0.5, Vector2.new(0.54, 0.32)) == nil,'flat edge skips below 0.38 RuneMinScale')
 edgePart:Destroy()
@@ -173,7 +173,7 @@ for _, name in { 'Head', 'LeftHand', 'LeftFoot', 'LowerTorso' } do
 	local rimPoint = Curve.Point(p, rim)
 	local rimNormal = Curve.Geometry(p).triangles[rim.triangle].normal
 	local sc = RuneRules.FitCurvedScale(p, rimPoint, rimNormal, 0)
-	check(sc ~= nil and sc >= Config.RuneMinScale,'visible limb surface fits rune without returning nil: ' .. name)
+	check(sc ~= nil and sc >= Config.Paint.Rune.MinScale,'visible limb surface fits rune without returning nil: ' .. name)
 	p:Destroy()
 end
 print('PASS: '..count..' curved surface assertions (production geometry and protocol)')

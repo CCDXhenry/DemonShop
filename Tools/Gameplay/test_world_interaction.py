@@ -18,7 +18,7 @@ for name in ('GameTexts', 'GameData', 'WorldInteractionRules', 'LifecycleTool'):
             source = source.replace(f'require(script.Parent.GameConfig.{data_name})', f"require('./GameConfig/{data_name}')")
     (OUT / f'{name}.luau').write_text(source, encoding='utf-8')
 (OUT / 'GameTypes.luau').write_text('return {}', encoding='utf-8')
-(OUT / 'GameConfig.luau').write_text('return {InteractionRange=8,StunHits=3,PoolCapacity=6,AttackCooldown=0.6,WeaponSlashAnimation="",WeaponSlashSound=""}', encoding='utf-8')
+(OUT / 'GameConfig.luau').write_text('return {Player={Interaction={Range=8}},Npc={Street={StunHits=3}},Processing={Storage={PoolCapacity=6}},Assets={Animations={R15={WeaponSlash=""}},Sounds={WeaponSlash=""}}}', encoding='utf-8')
 source = (ROOT / 'Scripts/ReplicatedStorage/Scripts/Client/WorldInteractionManager.luau').read_text(encoding='utf-8')
 start, end = source.index('local ReplicatedStorage ='), source.index('local InputReleaseGraceSeconds =')
 prefix = """local B=require('./WorldInteractionBoundary')

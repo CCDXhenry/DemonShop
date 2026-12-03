@@ -9,7 +9,7 @@ local function Finite(value: unknown): boolean
 	return type(value) == "number" and value == value and math.abs(value) < math.huge
 end
 local function Integer(value: unknown): boolean
-	return Finite(value) and (value :: number) >= 0 and (value :: number) % 1 == 0 and (value :: number) <= Config.MaximumCoins
+	return Finite(value) and (value :: number) >= 0 and (value :: number) % 1 == 0 and (value :: number) <= Config.Player.Economy.MaximumCoins
 end
 function Rules.New(now: number?): Profile
 	return Config.CreateDefaultPlayerSaveInfo(now)
@@ -31,7 +31,7 @@ function Rules.Validate(value: unknown): (boolean, string?)
 		or #p.firstEnterVersion > 64
 		or not Finite(p.gameTime)
 		or (p.gameTime :: number) < 0
-		or (p.gameTime :: number) > Config.MaximumCoins
+		or (p.gameTime :: number) > Config.Player.Economy.MaximumCoins
 		or not Integer(p.loginDays)
 		or not Integer(p.lastOnlineDateUTC)
 	then

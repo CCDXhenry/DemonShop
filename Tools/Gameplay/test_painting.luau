@@ -38,10 +38,10 @@ World.visible = false
 request.sequence = 3
 local smallTurn = C.Angles(0,.1,0)
 request.orientation = smallTurn
-check(Config.PaintRotationEnabled == false, 'PaintRotationEnabled defaults to false')
+check(Config.Paint.Flip.RotationEnabled == false, 'PaintRotationEnabled defaults to false')
 local lockedTurn = Painting.Apply(session,item,request,pose,origin,.25)
 check(lockedTurn and not lockedTurn.stroke and session.orientation==C.identity,'disabled PaintRotationEnabled keeps server orientation locked at identity')
-Config.PaintRotationEnabled = true
+Config.Paint.Flip.RotationEnabled = true
 request.sequence = 4
 local occluded = Painting.Apply(session,item,request,pose,origin,.3)
 check(occluded and not occluded.stroke and session.orientation==smallTurn,'occluded sample leaves no stroke while display still rotates')
@@ -60,13 +60,13 @@ check(fast and fast.stroke and #fast.stroke.samples == 2 and fast.stroke.samples
 check(session.orientation==back and item.area>area,'back paint adds coverage and updates table orientation')
 request.sequence, request.orientation = 6, C.identity
 request.samples = {sample}
-item.totalArea = item.area / Config.PaintTarget
+item.totalArea = item.area / Config.Paint.Brush.Target
 local complete = Painting.Apply(session,item,request,pose,origin,.5)
 check(complete and complete.complete and item.progress == 1 and item.paintSeconds < 12,'coverage completes without hidden 12 second gate')
-item.strokePoints = Config.PaintStrokePointBudget
+item.strokePoints = Config.Paint.Network.StrokePointBudget
 request.sequence = 7
 local capped = Painting.Apply(session,item,request,pose,origin,.6)
-check(capped and not capped.stroke and item.strokePoints == Config.PaintStrokePointBudget,'visual budget remains bounded independently of coverage')
+check(capped and not capped.stroke and item.strokePoints == Config.Paint.Network.StrokePointBudget,'visual budget remains bounded independently of coverage')
 local combined = C.Angles(.7,-.3,.4)
 request.sequence, request.orientation, request.samples = 8, combined, {}
 local beforeEmpty = item.area
@@ -76,13 +76,13 @@ check(session.orientation == combined,'pose-only batch publishes complete orient
 request.sequence = 7
 request.orientation = C.identity
 check(Painting.Apply(session,item,request,pose,origin,.8) == nil and session.orientation == combined,'old batch cannot roll pose back')
-local originalTarget = Config.PaintTarget
+local originalTarget = Config.Paint.Brush.Target
 item.totalArea = item.area / 0.4
-Config.PaintTarget = 0.8
+Config.Paint.Brush.Target = 0.8
 request.sequence = 9
 local partial = Painting.Apply(session,item,request,pose,origin,.9)
 check(partial and not partial.complete and math.abs(item.progress-.5)<1e-6,'changing the target changes the completion threshold')
-Config.PaintTarget = originalTarget
+Config.Paint.Brush.Target = originalTarget
 Painting.SetPose(session,item,pose,C.identity)
 check(part.CFrame.Position.Magnitude<1e-5 and part.CFrame.LookVector:Dot(Roblox.Vector3.new(0,0,-1))>.99999,
 	'reset restores the original orientation')
@@ -150,8 +150,8 @@ rotB.orientation = C.Angles(0, 0.02, 0)
 item.area, item.covered, item.strokePoints = 0, {}, 0
 Painting.Apply(session, item, { sequence = 14, orientation = C.identity, samples = { rotA, rotB } }, pose, origin, 1.4)
 check(item.area > expectedArea, 'rotating consecutive samples keep server segment interpolation instead of resetting previous')
-Config.PaintRotationEnabled = false
-check(Config.BrushRadius > 0 and Config.PaintTarget > 0 and Config.PaintTarget <= 1 and Config.PaintFlatTarget > 0 and Config.PaintFlatTarget <= 1,
+Config.Paint.Flip.RotationEnabled = false
+check(Config.Paint.Brush.Radius > 0 and Config.Paint.Brush.Target > 0 and Config.Paint.Brush.Target <= 1 and Config.Paint.Brush.FlatTarget > 0 and Config.Paint.Brush.FlatTarget <= 1,
 	'paint coverage parameters stay within valid ranges')
 do
 	World.visible = true
@@ -165,10 +165,10 @@ do
 	}, pose, origin, .1)
 	check(flatRes and flatRes.stroke and #flatRes.stroke.samples == 1 and flatRes.stroke.samples[1].orientation == nil,
 		'flat mode accepts samples without orientation')
-	check(math.abs(flatItem.progress - math.min(flatItem.area / (flatItem.totalArea * Config.PaintFlatTarget), 1)) < 1e-6,
-		'flat mode computes progress against Config.PaintFlatTarget')
+	check(math.abs(flatItem.progress - math.min(flatItem.area / (flatItem.totalArea * Config.Paint.Brush.FlatTarget), 1)) < 1e-6,
+		'flat mode computes progress against Config.Paint.Brush.FlatTarget')
 
-	flatItem.totalArea = flatItem.area / Config.PaintFlatTarget
+	flatItem.totalArea = flatItem.area / Config.Paint.Brush.FlatTarget
 	local doneFlat = Painting.Apply(flatSession, flatItem, {
 		sequence = 3,
 		orientation = C.identity,
@@ -177,12 +177,12 @@ do
 	check(doneFlat and doneFlat.complete and flatItem.progress == 1 and not flatItem.paintFlipped,
 		'flat non-curved mode completes cleanly without auto-flip')
 
-	flatItem.totalArea = flatItem.area / (Config.PaintTarget * 0.5)
-	Config.PaintRotationEnabled = true
+	flatItem.totalArea = flatItem.area / (Config.Paint.Brush.Target * 0.5)
+	Config.Paint.Flip.RotationEnabled = true
 	local rotCheck = Painting.Apply(flatSession, flatItem, { sequence = 4, orientation = C.identity, samples = {} }, pose, origin, .4)
 	check(rotCheck and not rotCheck.complete and math.abs(flatItem.progress - 0.5) < 1e-6,
-		'rotation mode switches threshold back to Config.PaintTarget')
-	Config.PaintRotationEnabled = false
+		'rotation mode switches threshold back to Config.Paint.Brush.Target')
+	Config.Paint.Flip.RotationEnabled = false
 
 	-- 真实曲面模型按 RuneTotemMaskData 96×96 图腾位图计分：画在图腾外进度为 0；覆盖率达 90% 时自动满格完成，全程不翻面。
 	local MaskData = require('./RuneTotemMaskData')
@@ -206,7 +206,7 @@ do
 	local totemItem = {
 		model = totemMesh,
 		covered = {},
-		totemId = Config.RuneTotems.defaultId,
+		totemId = Config.Paint.Rune.Totems.defaultId,
 		totemCovered = {},
 		totemCoveredCount = 0,
 		area = 0,
@@ -218,7 +218,7 @@ do
 		poseBody = { UpperTorso = C.identity },
 	}
 	World.part = totemTorso
-	local mask = MaskData.Get(Config.RuneTotems.defaultId)
+	local mask = MaskData.Get(Config.Paint.Rune.Totems.defaultId)
 	local ox, oy = Data.Parts.UpperTorso.restOffset.X, Data.Parts.UpperTorso.restOffset.Y
 	local validX, validY = 0, 0
 	local foundValid = false
@@ -267,13 +267,13 @@ do
 		if tri.allowed and tri.normal.Z >= 0.4 then
 			local cLocal = (tri.a + tri.b + tri.c) / 3
 			local rest = Curve.ToModelRest('LeftFoot', cLocal)
-			if not MaskData.HasAnyValidCell(mask, rest.X, rest.Y, Config.BrushRadius) then
+			if not MaskData.HasAnyValidCell(mask, rest.X, rest.Y, Config.Paint.Brush.Radius) then
 				local worldPoint = totemFoot.CFrame:PointToWorldSpace(cLocal)
 				local hitOrigin = Roblox.Vector3.new(worldPoint.X, worldPoint.Y, 10)
 				local cand = Curve.Intersect(totemFoot, totemFoot.CFrame:PointToObjectSpace(hitOrigin), -Roblox.Vector3.zAxis, 20)
 				if cand then
 					local restCand = Curve.ToModelRest('LeftFoot', Curve.Point(totemFoot, cand))
-					if not MaskData.HasAnyValidCell(mask, restCand.X, restCand.Y, Config.BrushRadius) then
+					if not MaskData.HasAnyValidCell(mask, restCand.X, restCand.Y, Config.Paint.Brush.Radius) then
 						outOfTotem = { sample = cand, origin = hitOrigin }
 						break
 					end
@@ -309,7 +309,7 @@ do
 	local finalHit = hitInside
 	local rest = Curve.ToModelRest('UpperTorso', Curve.Point(totemTorso, finalHit))
 	local brushCells = {}
-	MaskData.StampCircle(mask, rest.X, rest.Y, Config.BrushRadius, brushCells)
+	MaskData.StampCircle(mask, rest.X, rest.Y, Config.Paint.Brush.Radius, brushCells)
 	local finalCell = assert(next(brushCells), 'final stroke must cover a valid cell')
 	local covered = {}
 	local count = 0
@@ -356,7 +356,7 @@ do
 		end
 		totemItem.totemCovered, totemItem.totemCoveredCount, totemItem.progress = seeded, hits, .99
 		totemSession.assistSamples, totemSession.assistCount, totemSession.assistSweep = nil, nil, nil
-		assert(hits >= math.floor(mask.totalCells * threshold) * Config.PaintAssistProgress, 'fixture needs to be close to completion')
+		assert(hits >= math.floor(mask.totalCells * threshold) * Config.Paint.Brush.AssistProgress, 'fixture needs to be close to completion')
 	end
 
 	SeedTorsoCoverage(.74)
@@ -385,11 +385,11 @@ end
 -- 带头纹的图腾必须通过头部覆盖率门槛，其他图腾继续按原有部位计分。
 do
 	local MaskData = require('./RuneTotemMaskData')
-	local previousDefaultId = Config.RuneTotems.defaultId
-	Config.RuneTotems.defaultId = 'IndigoPuppet'
+	local previousDefaultId = Config.Paint.Rune.Totems.defaultId
+	Config.Paint.Rune.Totems.defaultId = 'IndigoPuppet'
 	check(TotemConfig.Get(nil).id == 'IndigoPuppet' and MaskData.Get(nil).id == 'IndigoPuppet',
 		'totem and baked mask use the same configured default')
-	Config.RuneTotems.defaultId = previousDefaultId
+	Config.Paint.Rune.Totems.defaultId = previousDefaultId
 	local totem = TotemConfig.Get('IndigoPuppet')
 	local mask = MaskData.Get(totem.id)
 	local head, covered, count = nil, {}, 0
@@ -417,7 +417,7 @@ do
 	covered[head.cells[required]] = true
 	check(MaskData.ComputeProgress(count + 1, mask.totalCells, threshold, mask, covered, totem.partMinCoverage) == 1,
 		'meeting the head threshold completes when the other parts and total are covered')
-	for _, part in MaskData.Get(Config.RuneTotems.defaultId).partCells do
+	for _, part in MaskData.Get(Config.Paint.Rune.Totems.defaultId).partCells do
 		assert(part.id ~= 'Head', 'Demon Eye has no head rune and requires no head coverage')
 	end
 end
@@ -541,7 +541,7 @@ do
 		'painting the recommended sample increases LeftLowerLeg coverage or completes the totem')
 
 	-- 2) 遍历全部 8 套图腾：在实机缩放重叠几何下，任一部位只剩遮挡/边缘格时均能产出至少 1 个有效可见提示点
-	for _, totemEntry in Config.RuneTotems.entries do
+	for _, totemEntry in Config.Paint.Rune.Totems.entries do
 		local mask = MaskData.Get(totemEntry.id)
 		for _, blockedPart in mask.partCells do
 			local coveredMap, cnt = {}, 0

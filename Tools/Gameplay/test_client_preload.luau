@@ -223,7 +223,7 @@ end
 -- =========================================================================
 Boundary.Reset()
 local decal = Boundary.Instance.new("Decal")
-decal.Texture = Config.NpcFaceTextures.Normal
+decal.Texture = Config.Npc.Face.Textures.Normal
 decal.Parent = Boundary.template.Head
 local sharedImage = Boundary.Instance.new("ImageLabel")
 sharedImage.Image = decal.Texture
@@ -251,11 +251,11 @@ Manager.PrepareGame()
 Check(Boundary.template.Parent == parent, "warmup keeps the source template parent")
 Check(#Boundary.workspace:GetChildren() == 0, "warmup releases all world instances")
 Check(#Boundary.playerGui:GetChildren() == 0, "warmup releases all GUI instances")
-for key, uri in Config.NpcFaceTextures do
+for key, uri in Config.Npc.Face.Textures do
 	Check(Boundary.preloadedUris[uri] == 1, "face preloaded once: " .. key)
 	Check(Boundary.renderedDecals[uri] == true, "face decal rendered: " .. key)
 end
-Check(Boundary.renderedImages[Config.NpcFaceTextures.Normal], "same URI keeps separate image and decal warmups")
+Check(Boundary.renderedImages[Config.Npc.Face.Textures.Normal], "same URI keeps separate image and decal warmups")
 for _, weapon in GameData.GetAllWeapons() do
 	if weapon.idleAnim ~= "" then
 		Check(Boundary.preloadedUris[weapon.idleAnim] == 1, "weapon idle animation loaded: " .. weapon.id)
@@ -277,13 +277,13 @@ Check(Boundary.preloadedUris[Boundary.explosionSound] == 1, "explosion sound pre
 for _, carryTool in GameData.GetAllCarryTools() do
 	Check(Boundary.preloadedUris[carryTool.icon] == 1 and Boundary.renderedImages[carryTool.icon], "carry tool icon warmed: " .. carryTool.id)
 end
-for _, uri in { Config.WeaponSlashAnimation, Config.BodyCarryAnimation, Config.IdleAnimation, Config.WalkAnimation, Config.WeaponSlashSound } do
+for _, uri in { Config.Assets.Animations.R15.WeaponSlash, Config.Assets.Animations.R15.BodyCarry, Config.Assets.Animations.R15.Idle, Config.Assets.Animations.R15.Walk, Config.Assets.Sounds.WeaponSlash } do
 	Check(Boundary.preloadedUris[uri] == 1, "configured resource submitted once: " .. uri)
 end
-for _, uri in { Config.PotionIcon, Boundary.sampleImage, Boundary.sampleAttributeImage, Boundary.sampleButtonImage, Boundary.addedImage } do
+for _, uri in { Config.Assets.Icons.Potion, Boundary.sampleImage, Boundary.sampleAttributeImage, Boundary.sampleButtonImage, Boundary.addedImage } do
 	Check(Boundary.preloadedUris[uri] == 1 and Boundary.renderedImages[uri], "image loaded and drawn: " .. uri)
 end
-for _, totem in Config.RuneTotems.entries do
+for _, totem in Config.Paint.Rune.Totems.entries do
 	Check(Boundary.preloadedUris[totem.maskTextureUri] == 1 and Boundary.renderedImages[totem.maskTextureUri], "totem mask preloaded and warmed: " .. totem.id)
 end
 Check(Boundary.preloadedUris[Boundary.guideImage] == nil, "layout guide image excluded")
@@ -295,8 +295,8 @@ Check(not Boundary.renderedDecals[failedModelTexture], "standalone texture does 
 Check(not Boundary.renderedModels[Boundary.hidden.Name], "non-archivable template excluded")
 Check(Boundary.preloadedUris[Boundary.newModelMesh] == 1 and Boundary.renderedModels[Boundary.newTemplate.Name], "new model contents automatically collected")
 Check(FindBatch(Boundary.sampleButtonImage) < FindBatch(Boundary.shopImage), "first screen outranks an early shop promotion")
-Check(FindBatch(Boundary.shopImage) < FindBatch(Config.NpcFaceTextures.Painting), "promoted shop precedes ordinary gameplay")
-Check(FindBatch(Boundary.upgradedGunAnim) < FindBatch(Config.NpcFaceTextures.Painting), "promoted equipment precedes ordinary gameplay")
+Check(FindBatch(Boundary.shopImage) < FindBatch(Config.Npc.Face.Textures.Painting), "promoted shop precedes ordinary gameplay")
+Check(FindBatch(Boundary.upgradedGunAnim) < FindBatch(Config.Npc.Face.Textures.Painting), "promoted equipment precedes ordinary gameplay")
 Check(Boundary.preloadedUris[Boundary.lateImage] == 2 and Boundary.renderedImages[Boundary.lateImage], "a transient failure retries and warms")
 Check(Boundary.preloadedUris[Boundary.alwaysFails] == 2, "permanent failure retries once")
 Check(Boundary.renderedImages[Boundary.alwaysFails] == nil, "permanent failure does not trigger warmup")

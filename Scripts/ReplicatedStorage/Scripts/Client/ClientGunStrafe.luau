@@ -252,7 +252,7 @@ function ClientGunStrafe.Apply(self: Controller, dt: number, localAimActive: boo
 		end
 	end
 
-	local cfg = Config.GunStrafe
+	local cfg = Config.Combat.Strafe
 	for _, p in Players:GetPlayers() do
 		local character = p.Character
 		if not character then

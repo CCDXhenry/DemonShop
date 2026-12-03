@@ -221,7 +221,7 @@ local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: num
 	end
 	if item.location == "Table" or item.location == "AutoRune" then
 		local progress = math.clamp(item.progress or 0, 0, 1)
-		local thresholds = (GameConfig :: any).NpcFacePaintingThresholds :: { Panic: number?, Numb: number? }?
+		local thresholds = (GameConfig :: any).Npc.Face.PaintingThresholds :: { Panic: number?, Numb: number? }?
 		local numbAt = if thresholds and type(thresholds.Numb) == "number" then thresholds.Numb else (2 / 3)
 		local panicAt = if thresholds and type(thresholds.Panic) == "number" then thresholds.Panic else (1 / 3)
 		if progress >= numbAt then
@@ -234,7 +234,7 @@ local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: num
 	if item.stage == "Painted" then
 		return "PaintingNumb"
 	end
-	if item.hits >= GameConfig.StunHits or source:GetAttribute("MotionState") == "Down" or item.location ~= "Street" then
+	if item.hits >= GameConfig.Npc.Street.StunHits or source:GetAttribute("MotionState") == "Down" or item.location ~= "Street" then
 		return "Stunned"
 	end
 	if source:GetAttribute("MotionState") == "Run" then
@@ -304,8 +304,8 @@ local function ComputeFaceShellTremor(state: FaceTransition, now: number): CFram
 	local decay = 1 - elapsed / state.tremorDuration
 	local env = decay * decay
 	local phase = elapsed * 42 * math.pi * 2
-	local amp = ((GameConfig :: any).NpcFaceTremorOffset :: number?) or 0.022
-	local rollAmp = ((GameConfig :: any).NpcFaceTremorRoll :: number?) or 0.08
+	local amp = ((GameConfig :: any).Npc.Face.TremorOffset :: number?) or 0.022
+	local rollAmp = ((GameConfig :: any).Npc.Face.TremorRoll :: number?) or 0.08
 	return CFrame.new(
 		math.sin(phase) * amp * env,
 		math.cos(phase * 1.31) * amp * 0.6 * env,
@@ -314,7 +314,7 @@ local function ComputeFaceShellTremor(state: FaceTransition, now: number): CFram
 end
 
 local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number): ()
-	local textures = (GameConfig :: any).NpcFaceTextures :: { [string]: string }?
+	local textures = (GameConfig :: any).Npc.Face.Textures :: { [string]: string }?
 	if not textures then return end
 	local source = item.model
 	if not source or not source:IsDescendantOf(workspace) then return end
@@ -338,11 +338,11 @@ local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number):
 		if state.currentTexture ~= texture then
 			state.previousTexture = state.currentTexture
 			state.startedAt = now
-			state.duration = math.max(0, ((GameConfig :: any).NpcFaceTransitionSeconds :: number?) or 0.3)
+			state.duration = math.max(0, ((GameConfig :: any).Npc.Face.TransitionSeconds :: number?) or 0.3)
 		end
 		if IsPaintingFaceKey(key) or IsPaintingFaceKey(state.currentKey) then
 			state.tremorStartedAt = now
-			state.tremorDuration = math.max(0, ((GameConfig :: any).NpcFaceTremorSeconds :: number?) or 0.24)
+			state.tremorDuration = math.max(0, ((GameConfig :: any).Npc.Face.TremorSeconds :: number?) or 0.24)
 		end
 		state.currentKey = key
 		state.currentTexture = texture
@@ -468,7 +468,7 @@ local function Mode(item: Types.ItemView, source: Model, enabled: boolean): stri
 	if item.toss and not item.toss.kinematic then
 		return "Authority"
 	end
-	if enabled and GameConfig.KinematicCageEnabled and ((item.toss and item.toss.kinematic) or item.cageState ~= nil or ((item.location == "Pool" or item.location == "Chute") and source:GetAttribute("PhysicsMode") == "CageStatic")) then
+	if enabled and GameConfig.Processing.Storage.KinematicCageEnabled and ((item.toss and item.toss.kinematic) or item.cageState ~= nil or ((item.location == "Pool" or item.location == "Chute") and source:GetAttribute("PhysicsMode") == "CageStatic")) then
 		return "Cage"
 	end
 	if item.toss then return "Authority" end
@@ -484,9 +484,9 @@ local function Mode(item: Types.ItemView, source: Model, enabled: boolean): stri
 		return "BruteCarried"
 	end
 	if item.location == "Carried" or source:GetAttribute("PhysicsMode") == "Carried" or source:GetAttribute("MotionState") == "Carried" then return "Authority" end
-	if enabled and item.fall and (item.location=="Ground" or (item.location=="Street" and item.hits>=GameConfig.StunHits)) then return "Ground" end
-	if enabled and item.location=="Street" and item.hits<GameConfig.StunHits and source:GetAttribute("GroundPresentation")==true then return "Street" end
-	if enabled and item.location == "Street" and item.hits < GameConfig.StunHits
+	if enabled and item.fall and (item.location=="Ground" or (item.location=="Street" and item.hits>=GameConfig.Npc.Street.StunHits)) then return "Ground" end
+	if enabled and item.location=="Street" and item.hits<GameConfig.Npc.Street.StunHits and source:GetAttribute("GroundPresentation")==true then return "Street" end
+	if enabled and item.location == "Street" and item.hits < GameConfig.Npc.Street.StunHits
 		and (source:GetAttribute("PhysicsMode")==nil or source:GetAttribute("PhysicsMode")=="Walking") and source:GetAttribute("MotionState") ~= "Down" then return "Street" end
 	return "Authority"
 end
@@ -1744,7 +1744,7 @@ function Manager.Bind(self: Manager, item: Types.ItemView, receivedPose: Types.B
 	local previous = self.items[id]
 	if previous and previous.version > item.version then return end
 	if previous and item.hits > previous.hits then
-		local hitSeconds = ((GameConfig :: any).NpcFaceHitSeconds :: number?) or 0.6
+		local hitSeconds = ((GameConfig :: any).Npc.Face.HitSeconds :: number?) or 0.6
 		self.hitFaceUntil[id] = workspace:GetServerTimeNow() + hitSeconds
 	end
 	self.items[id] = item
@@ -1879,14 +1879,14 @@ function Manager.Fly(self: Manager, id: string, now: number): ()
 	end
 	local origin = self.flyOrigin[id]
 	if not origin then
-		origin = CFrame.new(landing.Position + Vector3.new(0, GameConfig.PaintFlyHeight, 0)) * landing.Rotation
+		origin = CFrame.new(landing.Position + Vector3.new(0, GameConfig.Paint.Flip.FlyHeight, 0)) * landing.Rotation
 		self.flyOrigin[id] = origin
 	end
-	local span = math.max(GameConfig.PaintFlySeconds, 0.001)
+	local span = math.max(GameConfig.Paint.Flip.FlySeconds, 0.001)
 	local alpha = math.clamp(1 - (item.flyEnds - now) / span, 0, 1)
 	local smooth = alpha * alpha * (3 - 2 * alpha)
 	local posed = origin:Lerp(landing, smooth)
-	visual:PivotTo(CFrame.new(posed.Position + Vector3.yAxis * math.sin(smooth * math.pi) * GameConfig.PaintFlyHeight) * posed.Rotation)
+	visual:PivotTo(CFrame.new(posed.Position + Vector3.yAxis * math.sin(smooth * math.pi) * GameConfig.Paint.Flip.FlyHeight) * posed.Rotation)
 end
 function Manager.UpdateState(self: Manager, items: {[string]: Types.ItemView}, tablePose: Types.BodyPose?)
 	-- Release the departing table controller before attaching the next occupant, independent of map order.
@@ -1929,7 +1929,7 @@ function Manager.SetEnabled(self: Manager, enabled: boolean)
 end
 function Manager.Restore(self: Manager)
 	for _,v in self.views do
-		if v.mode == "Street" and self.items[v.id].hits<GameConfig.StunHits-1 then
+		if v.mode == "Street" and self.items[v.id].hits<GameConfig.Npc.Street.StunHits-1 then
 			for name,joint in v.jointMap do
 				if joint.applied then
 					if Adapter.IsKinematic(v.sourceJoints[name]) then Adapter.Restore(joint) else joint.applied=nil end
@@ -1944,7 +1944,7 @@ end
 function Manager.AcceptNotice(self: Manager, id: string, version: number, hits: number, started: number): boolean
 	local v,item=self.views[id],self.items[id]
 	if not v or not item or v.dirty or started<v.modelSince or version<v.appliedVersion or v.authorityModel~=item.model then return false end
-	if hits>=GameConfig.StunHits then return item.location=="Street" or item.location=="Ground" end
+	if hits>=GameConfig.Npc.Street.StunHits then return item.location=="Street" or item.location=="Ground" end
 	return not v.finalVersion and Mode(item,v.authorityModel,true)=="Street"
 end
 function Manager.Hit(self: Manager, id: string, actor: number, sequence: number?, version: number, hits: number,
@@ -1953,9 +1953,9 @@ function Manager.Hit(self: Manager, id: string, actor: number, sequence: number?
 	if not v or v.mode~="Street" or not self.impactEnabled then return false end
 	if not v.rootTarget or v.dirty or v.finalVersion or version<v.appliedVersion or started<v.boundAt then return true end
 	if v.authorityModel:GetAttribute("PhysicsMode")=="Loose" then return true end
-	local hitSeconds = ((GameConfig :: any).NpcFaceHitSeconds :: number?) or 0.6
+	local hitSeconds = ((GameConfig :: any).Npc.Face.HitSeconds :: number?) or 0.6
 	self.hitFaceUntil[id] = workspace:GetServerTimeNow() + hitSeconds
-	if confirmed and hits>=GameConfig.StunHits then v.finalVersion=version end
+	if confirmed and hits>=GameConfig.Npc.Street.StunHits then v.finalVersion=version end
 	local key=if sequence then Key(actor,sequence) else "version/"..version
 	Impact.Input(v.impacts,key,v.sourceJoints,v.rootTarget.CFrame,position,direction,hits,started,confirmed,replay,(Tuning.GetEffectiveConfig()))
 	return true
@@ -2378,7 +2378,7 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 	if self.destroyed then return end
 	self.step += 1
 	local dt=seconds
-	for id,at in self.retiredAt do if now-at>GameConfig.HitPredictionLifetime then self.retiredAt[id]=nil end end
+	for id,at in self.retiredAt do if now-at>GameConfig.Combat.HitFeedback.PredictionLifetime then self.retiredAt[id]=nil end end
 	for _,item in self.items do self:Bind(item) end
 	if self.enabled and self.contactEnabled then UpdateContact(self,dt) end
 	local cfg=Tuning.GetEffectiveConfig()
@@ -2472,7 +2472,7 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		end
 		if v.mode ~= "Street" then continue end
 		if v.authorityModel:GetAttribute("GroundPresentation")==true and (v.authorityModel:GetAttribute("PhysicsMode")~="Walking" or (v.rootTarget and v.rootTarget.CFrame.UpVector.Y<.5)) then continue end
-		if item.hits>=GameConfig.StunHits-1 then
+		if item.hits>=GameConfig.Npc.Street.StunHits-1 then
 			local history=v.history or {}
 			Fall.Sample(v.jointMap,history)
 			v.history,v.sampleDt=history,dt
@@ -2482,7 +2482,7 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		root.CFrame = FollowStreetRoot(root.CFrame, v.rootTarget.CFrame, dt)
 		local source = v.authorityModel
 		local motionState = source:GetAttribute("MotionState")
-		local hasStaggerAnim = typeof((GameConfig :: any).NpcHitStaggerAnimation) == "string" and (GameConfig :: any).NpcHitStaggerAnimation ~= ""
+		local hasStaggerAnim = typeof((GameConfig :: any).Assets.Animations.R15.HitStagger) == "string" and (GameConfig :: any).Assets.Animations.R15.HitStagger ~= ""
 		local rotations: {[string]: Vector3}?=nil
 		local shift=Vector3.zero
 		if self.impactEnabled and next(v.impacts) then rotations,shift=Impact.Step(v.impacts,now+dt,cfg,motionState=="Hit",hasStaggerAnim) end

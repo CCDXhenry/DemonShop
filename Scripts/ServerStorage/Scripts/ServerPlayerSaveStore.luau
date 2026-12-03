@@ -13,7 +13,7 @@ local Store = {}
 Store.__index = Store
 export type ServerPlayerSaveStore = typeof(setmetatable({} :: { dataStore: GlobalDataStore, records: { [number]: Record } }, Store))
 local Config = require(Shared:WaitForChild("GameConfig"))
-local LeaseSeconds = Config.LeaseSeconds -- 由集中配置控制会话有效期
+local LeaseSeconds = Config.System.Save.LeaseSeconds -- 由集中配置控制会话有效期
 
 local function GetMetadata(keyInfo: DataStoreKeyInfo?): Rules.Metadata
 	return if keyInfo then keyInfo:GetMetadata() else {}

@@ -12,7 +12,7 @@ function Reference.Draw(texture,segment)
   local geometry=Curve.Geometry(part)
   local center=Curve.Point(part,sample)
   local normal=geometry.triangles[sample.triangle].normal
-  local radius=Config.PaintVisualWidth*.5
+  local radius=Config.Paint.Brush.VisualWidth*.5
   for _,index in Curve.Candidates(part,center,radius+.04) do
    texture.slices+=1
    local triangle=geometry.triangles[index]
@@ -46,8 +46,8 @@ function Reference.Draw(texture,segment)
  if not Curve.Valid(part,first) or not Curve.Valid(part,last) then return end
  local a,b=Curve.Point(part,first),Curve.Point(part,last)
  local distance=(b-a).Magnitude
- if distance>Config.BrushRadius*3 then stamp(last);return end
- local steps=math.max(1,math.ceil(distance/(Config.PaintVisualWidth*.3)))
+ if distance>Config.Paint.Brush.Radius*3 then stamp(last);return end
+ local steps=math.max(1,math.ceil(distance/(Config.Paint.Brush.VisualWidth*.3)))
  for index=0,steps do stamp(Curve.ProjectLocal(part,a:Lerp(b,index/steps))) end
 end
 Reference.DrawLegacy=Reference.Draw
@@ -80,12 +80,12 @@ function Reference.Draw(texture,segment)
   else add(p,edge or p,n0);add(edge or q,q,n1) end
  end
  local distance=(b-a).Magnitude
- if distance>Config.BrushRadius*3 then add(b,b,geometry.triangles[last.triangle].normal)
+ if distance>Config.Paint.Brush.Radius*3 then add(b,b,geometry.triangles[last.triangle].normal)
  elseif first.triangle==last.triangle then add(a,b,geometry.triangles[first.triangle].normal)
  else
   local direct=seam(first,last)
   if direct then join(first,last,direct) else
-   local steps=math.max(1,math.ceil(distance/(Config.PaintVisualWidth*.3)))
+   local steps=math.max(1,math.ceil(distance/(Config.Paint.Brush.VisualWidth*.3)))
    local previous=first
    for index=1,steps do
     local sample=if index==steps then last else Curve.ProjectLocal(part,a:Lerp(b,index/steps))
@@ -102,7 +102,7 @@ function Reference.Draw(texture,segment)
  end
  -- 不使用正式实现的网格候选、UV 包围盒或缓存。穷举所有允许三角面与像素。
  local source=Data.Parts[part.Name]
- local radiusSquared=(Config.PaintVisualWidth*.5)^2
+ local radiusSquared=(Config.Paint.Brush.VisualWidth*.5)^2
  for index,triangle in geometry.triangles do
   if not triangle.allowed then continue end
   local eligible={}

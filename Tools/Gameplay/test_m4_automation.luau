@@ -7,8 +7,8 @@ local NumberExtension = require('./NumberExtension')
 local GameData = require('./GameData')
 local F = GameData.FacilityId
 local baselineAgentSpeed = 20
-local bruteWindowScale = math.max(1, baselineAgentSpeed / Config.BruteWalkSpeed)
-local clerkWindowScale = math.max(1, baselineAgentSpeed / Config.AutoClerkWalkSpeed)
+local bruteWindowScale = math.max(1, baselineAgentSpeed / Config.Automation.Brute.WalkSpeed)
+local clerkWindowScale = math.max(1, baselineAgentSpeed / Config.Automation.Clerk.WalkSpeed)
 local Scene = require('./StationScene')
 local Manager = require('./StationProcessingManager')
 local Replication = require('./StationReplication')
@@ -79,7 +79,7 @@ local function makeManualBody(manager, stage, location)
 		version = 1,
 		model = model,
 		holder = nil,
-		hits = Config.StunHits,
+		hits = Config.Npc.Street.StunHits,
 		covered = {},
 		strokes = {},
 		strokePoints = 0,
@@ -126,8 +126,8 @@ local function stepSeconds(manager, seconds, stepDt)
 end
 
 -- 1. 配置参数与 M2 场景锚点契约
-check(Config.BruteWalkSpeed > 0 and Config.BruteHitInterval > 0 and Config.BruteHitRange > 0, 'Brute AI config parameters present')
-check(Config.AutoClerkWalkSpeed > 0 and Config.AutoClerkPickupRange > 0 and Config.AutoClerkSubmitRange > 0, 'AutoClerk AI config parameters present')
+check(Config.Automation.Brute.WalkSpeed > 0 and Config.Automation.Brute.HitInterval > 0 and Config.Automation.Brute.HitRange > 0, 'Brute AI config parameters present')
+check(Config.Automation.Clerk.WalkSpeed > 0 and Config.Automation.Clerk.PickupRange > 0 and Config.Automation.Clerk.SubmitRange > 0, 'AutoClerk AI config parameters present')
 check(Scene.Brute1Spawn ~= nil and Scene.Brute2Spawn ~= nil, 'Scene exposes BrutePost spawn anchors')
 check(Scene.ClerkSpawn ~= nil and Scene.AutoShelfPickup ~= nil and Scene.ChuteTopDrop ~= nil, 'Scene exposes AutoClerkStation, AutoShelfPickup and ChuteTopDrop anchors')
 
@@ -184,7 +184,7 @@ do
 			check((npc1.model.WorldPivot.Position - Vector3.new(-35, 23, -60)).Magnitude < 0.01, 'lift begins at the current world pose without a snap')
 			liftStart = npc1.model.WorldPivot.Position
 			liftFeet = brute1.floorPos
-			check(npc1.hits >= Config.StunHits and npc1.model:GetAttribute('BruteCarrier') == 'Brute1', 'Brute1 marks carried body with BruteCarrier')
+			check(npc1.hits >= Config.Npc.Street.StunHits and npc1.model:GetAttribute('BruteCarrier') == 'Brute1', 'Brute1 marks carried body with BruteCarrier')
 			-- 确认客户端提示规则和服务端交互请求均拒绝玩家抢夺打手搬运中的白膜
 			local snap = manager:Snapshot()
 			local snapItems = {}
@@ -200,7 +200,7 @@ do
 		end
 		if brute1.state == 'LiftBody' and liftStart and liftFeet then
 			check(brute1.floorPos == liftFeet, 'Brute stays planted until the body reaches its shoulder')
-			if brute1.model.WorldPivot.Position.Y < liftFeet.Y + Config.AgentRootHeight - 0.05 then observedBend = true end
+			if brute1.model.WorldPivot.Position.Y < liftFeet.Y + Config.Automation.AgentRootHeight - 0.05 then observedBend = true end
 			local liftHeight = npc1.model.WorldPivot.Position.Y - liftStart.Y
 			if liftHeight > 0.05 then observedIntermediateLift = true end
 		end
@@ -235,7 +235,7 @@ do
 			hitBroadcasts += 1
 		end
 	end
-	check(hitBroadcasts == Config.StunHits, 'Brute1 emits 3 authoritative Hit broadcasts during stun')
+	check(hitBroadcasts == Config.Npc.Street.StunHits, 'Brute1 emits 3 authoritative Hit broadcasts during stun')
 	manager:Destroy()
 end
 
@@ -251,7 +251,7 @@ do
 	check(manager:TryUnlockFacility(player, F.Brute1), 'unlock Brute for melee')
 	local brute = manager.agents.brutes.Brute1
 	local floor = Vector3.new(-20, 20, -60)
-	local origin = floor + Vector3.new(0, Config.AgentRootHeight, 0)
+	local origin = floor + Vector3.new(0, Config.Automation.AgentRootHeight, 0)
 	local function body(offset)
 		return makeStreetBody(manager, origin + offset, 0)
 	end
@@ -343,7 +343,7 @@ do
 
 	-- 3b. 玩家抢先击晕并扛起正在被追击的目标 -> 打手立刻释放互锁、绝不从玩家肩上抢人
 	local activeBrute = if b1.targetId == solo.id then b1 else b2
-	solo.hits = Config.StunHits
+	solo.hits = Config.Npc.Street.StunHits
 	B.Carry.Take(solo, p1)
 	stepSeconds(manager, 0.2, 0.1)
 	check(solo.holder == p1 and solo.location == 'Carried', 'player retains carried body')
@@ -432,7 +432,7 @@ do
 			return makeStreetBody(manager, spawnOffsets[spawnCursor], 0)
 		end
 
-		for i = 1, Config.StreetPopulation do
+		for i = 1, Config.Npc.Street.Population do
 			makeStreetBody(manager, spawnOffsets[(i - 1) % #spawnOffsets + 1], 0)
 		end
 
@@ -445,11 +445,11 @@ do
 	end
 
 	-- 固定旧节拍基准，仅在本段比较单双打手吞吐量。
-	local walkSpeed = Config.BruteWalkSpeed
-	Config.BruteWalkSpeed = baselineAgentSpeed
+	local walkSpeed = Config.Automation.Brute.WalkSpeed
+	Config.Automation.Brute.WalkSpeed = baselineAgentSpeed
 	local singleCount, singleSecPerBody = simulateThroughput(false)
 	local dualCount, dualSecPerBody = simulateThroughput(true)
-	Config.BruteWalkSpeed = walkSpeed
+	Config.Automation.Brute.WalkSpeed = walkSpeed
 	check(singleCount >= 3 and singleSecPerBody >= 9.0 and singleSecPerBody <= 15.0,
 		'single Brute cadence matches ~12s/person (got ' .. string.format('%.2fs/body, count=%d', singleSecPerBody, singleCount) .. ')')
 	check(dualCount >= 6 and dualSecPerBody >= 4.0 and dualSecPerBody <= 8.0 and dualCount >= singleCount * 1.7,
@@ -490,7 +490,7 @@ do
 	for _ = 1, 2 do
 		makeManualBody(manager, 'Unpainted', 'BruteCarried')
 	end
-	for _ = 1, Config.MaximumBodies - 1 do
+	for _ = 1, Config.Npc.Street.MaximumBodies - 1 do
 		makeManualBody(manager, 'Unpainted', 'Ground')
 	end
 	local spawned = 0
@@ -504,7 +504,7 @@ do
 	manager.nextSpawn = 0
 	manager:Update()
 	B.NPC.Spawn = prevSpawn
-	check(spawned == 1, 'AI models and BruteCarried bodies do not consume Config.MaximumBodies street spawn quota')
+	check(spawned == 1, 'AI models and BruteCarried bodies do not consume Config.Npc.Street.MaximumBodies street spawn quota')
 
 	manager:Destroy()
 	check(agentsState.destroyed == true and b1Model.Parent == nil and b2Model.Parent == nil and clerkModel.Parent == nil,
@@ -546,7 +546,7 @@ do
 	unlockClerkLine(manager, pActive1, rootA1)
 	local clerk = manager.agents.clerk
 	check(clerk ~= nil and (clerk.floorPos - Scene.ClerkSpawn.Position).Magnitude < 1.0, 'AutoClerk spawns at ClerkSpawnAnchor')
-	check(clerk.tracks.carry ~= nil and clerk.tracks.carry.id == Config.ClerkCarryAnimation and clerk.tracks.carry.Priority == R.Enum.AnimationPriority.Action,
+	check(clerk.tracks.carry ~= nil and clerk.tracks.carry.id == Config.Assets.Animations.R15.ClerkCarry and clerk.tracks.carry.Priority == R.Enum.AnimationPriority.Action,
 		'AutoClerk keeps dedicated ClerkCarryAnimation at Action priority')
 	for _, desc in clerk.model:GetDescendants() do
 		if desc:IsA('BasePart') then
@@ -558,8 +558,8 @@ do
 	makeManualBody(manager, 'Unpainted', 'Pool')
 	table.insert(manager.pool, 'manual-p1')
 	manager.poolOverflowCount = 1
-	manager.shelfCounts[Config.DefaultPotionQuality] = 5
-	manager.shelfVisible[Config.DefaultPotionQuality] = { 'm1', 'm2', 'm3', 'm4', 'm5' }
+	manager.shelfCounts[Config.Player.Economy.DefaultPotionQuality] = 5
+	manager.shelfVisible[Config.Player.Economy.DefaultPotionQuality] = { 'm1', 'm2', 'm3', 'm4', 'm5' }
 
 	stepSeconds(manager, 10.0, 0.1)
 	check(clerk.state == 'IdleAtStation' and clerk.carryingPotions == 0, 'AutoClerk stays idle when autoShelfCount == 0 despite manual shelf having 5 potions')
@@ -589,7 +589,7 @@ do
 	check(sawZeroRack, 'AutoClerk clears autoShelfCount and autoShelfVisible at AutoShelfPickupAnchor')
 	check(manager.stationVersions.AutoShelf > autoShelfVerBefore, 'AutoClerk pickup increments AutoShelf station version and broadcasts Changed')
 	check(sawReturnedIdle, 'AutoClerk returns to AutoClerkStation IdleAtStation after delivery')
-	check(coinsEarned[pActive1] == 4 * Config.PotionReward and coinsEarned[pActive2] == 8 * Config.PotionReward,
+	check(coinsEarned[pActive1] == 4 * Config.Player.Economy.PotionReward and coinsEarned[pActive2] == 8 * Config.Player.Economy.PotionReward,
 		'AutoClerk applies each recipient multiplier via AddCoins')
 	check((coinsEarned[pLeft] or 0) == 0, 'AutoClerk skips inactive player')
 	check(manager:ShelfCount() == 5 and manager:PoolCount() == 2, 'strict isolation: manual ShelfCount(5) and PoolCount(2) remain untouched')
@@ -597,9 +597,9 @@ do
 	local awardedCount1, awardedCount2 = 0, 0
 	for _, entry in B.notices do
 		if entry.notice.kind == 'Message' and entry.notice.textId == 'CoinsAwarded' and entry.notice.textArgs then
-			if entry.player == pActive1 and entry.notice.textArgs[1] == NumberExtension.FormatBigNumberAA(4 * Config.PotionReward) then
+			if entry.player == pActive1 and entry.notice.textArgs[1] == NumberExtension.FormatBigNumberAA(4 * Config.Player.Economy.PotionReward) then
 				awardedCount1 += 1
-			elseif entry.player == pActive2 and entry.notice.textArgs[1] == NumberExtension.FormatBigNumberAA(8 * Config.PotionReward) then
+			elseif entry.player == pActive2 and entry.notice.textArgs[1] == NumberExtension.FormatBigNumberAA(8 * Config.Player.Economy.PotionReward) then
 				awardedCount2 += 1
 			end
 		end
@@ -612,7 +612,7 @@ do
 
 	makeStreetBody(manager, Vector3.new(-35, 23.0, -60), 0)
 	stepSeconds(manager, 26.0 * math.max(bruteWindowScale, clerkWindowScale), 0.1)
-	check(coinsEarned[pActive1] == 5 * Config.PotionReward and coinsEarned[pActive2] == 10 * Config.PotionReward,
+	check(coinsEarned[pActive1] == 5 * Config.Player.Economy.PotionReward and coinsEarned[pActive2] == 10 * Config.Player.Economy.PotionReward,
 		'full A00->A01->A03->A04->A05 pipeline applies personal payout for one street NPC')
 	check(manager:ShelfCount() == 5 and manager:PoolCount() == 2,
 		'manual shelf and pool remain completely untouched across full automation pipeline')

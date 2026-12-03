@@ -182,7 +182,7 @@ local segHits = BulletHitbox.QuerySegmentTargets(
 		{ id = "far", position = R.Vector3.new(0, 3, -20), radius = 1.5 },
 		{ id = "near", position = R.Vector3.new(0.5, 3, -8), radius = 1.5 },
 		{ id = "miss", position = R.Vector3.new(6, 3, -10), radius = 1.5 },
-		{ id = "upstairs", position = R.Vector3.new(0, 3 + Config.BulletHitboxHeight, -12), radius = 1.5 },
+		{ id = "upstairs", position = R.Vector3.new(0, 3 + Config.Combat.Gun.HitboxHeight, -12), radius = 1.5 },
 	}
 )
 Check(#segHits == 2 and segHits[1].id == "near" and segHits[2].id == "far", "segment scan orders nearest hits and skips miss/other floor")
@@ -281,7 +281,7 @@ Check(target2.hp == 30, "wall obstruction rejects server BulletHit")
 B.raycastResult = nil
 
 -- Out of range BulletHit rejected
-local farTarget = Citizen("Far", R.Vector3.new(0, 0, -(GameData.GetWeaponByLevel(2).range + Config.BulletServerRangeBuffer + 5)))
+local farTarget = Citizen("Far", R.Vector3.new(0, 0, -(GameData.GetWeaponByLevel(2).range + Config.Combat.Gun.ServerRangeBuffer + 5)))
 SetItems({ T2 = target2, Far = farTarget })
 server:BulletHit(B.player, { bulletId = 6, target = "Far" })
 Check(farTarget.hp == 30, "beyond range + server buffer rejected")
@@ -368,7 +368,7 @@ B.now = 28.5
 server:Attack(B.player, { attackSequence = 15, target = "M4" })
 Check(B.notices[#B.notices].hit == false and mFar.hp == 30, "out-of-range only swing rejects all targets")
 
-local fullTargetList = table.create(Config.AttackMaxTargets, "M1")
+local fullTargetList = table.create(Config.Combat.Melee.MaxTargets, "M1")
 Check(Protocol.Validate({ action = "Attack", targets = fullTargetList }), "protocol accepts the target limit")
 table.insert(fullTargetList, "M2")
 Check(not Protocol.Validate({ action = "Attack", targets = fullTargetList }), "protocol rejects more than the target limit")
@@ -392,9 +392,9 @@ B.request = nil
 local click = { UserInputType = R.Enum.UserInputType.MouseButton1, Position = R.Vector3.zero }
 client:OnInput(click, false)
 Check(client.meleeHeld and swings == 1 and B.request == nil, "mouse press starts the local swing without sending damage")
-client:UpdateMelee(B.now + Config.AttackWindup - 0.001)
+client:UpdateMelee(B.now + Config.Combat.Melee.Windup - 0.001)
 Check(B.request == nil and #hitStops == 0, "windup delays hit prediction and request")
-B.now += Config.AttackWindup
+B.now += Config.Combat.Melee.Windup
 client:UpdateMelee(B.now)
 Check(B.request and B.request.action == "Attack" and B.request.attackSequence == 1, "windup sends the Attack sequence once")
 Check(table.concat(tracked, ",") == "M6,M2" and #hitStops == 1, "prediction includes close and front targets, skips rear, height, distance and stunned targets")
@@ -434,7 +434,7 @@ Check(not client.meleeHeld and B.request == nil, "opening a window cancels held 
 B.now = 43
 client:SetAttackHeld(true)
 character.PrimaryPart.CFrame = R.CFrame.Angles(0, math.pi, 0)
-B.now += Config.AttackWindup
+B.now += Config.Combat.Melee.Windup
 client:UpdateMelee(B.now)
 local turnedTargets = table.concat(B.request.targets, ",")
 Check(turnedTargets == "M6,M3", "hit scan should use the facing at the end of windup, got " .. turnedTargets)
@@ -478,7 +478,7 @@ local gunView = setmetatable({
 }, { __index = GunView })
 tool.Name = "Gun4_0"
 gunView:Update(0.016)
-Check(not facing.AutoRotate and facing.CameraOffset == Config.TouchGunCameraOffset and gunView.reticleFrame.Visible and fired == 1, "equipped firearm still aims and fires")
+Check(not facing.AutoRotate and facing.CameraOffset == Config.Combat.Gun.TouchCameraOffset and gunView.reticleFrame.Visible and fired == 1, "equipped firearm still aims and fires")
 tool.Name = "Melee_WoodStick"
 gunView:Update(0.016)
 Check(facing.AutoRotate and facing.CameraOffset == R.Vector3.zero and not gunView.reticleFrame.Visible and not aimIndicators[#aimIndicators] and not gunView.fireHeld and fired == 1, "switching to a stick restores free third person and hides the reticle")

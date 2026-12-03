@@ -34,12 +34,12 @@ local function Flat(vector: Vector3): Vector3
 end
 
 local function StopTrack(track: AnimationTrack?, fadeSeconds: number?): ()
-	if track and track.IsPlaying then track:Stop(fadeSeconds or Config.MotionFadeSeconds) end
+	if track and track.IsPlaying then track:Stop(fadeSeconds or Config.Npc.Movement.MotionFadeSeconds) end
 end
 
 local function SetMotion(item: Types.Item, state: string): ()
 	local stagger = item.staggerTrack
-	local staggerFade = Config.NpcHitStaggerFade or Config.MotionFadeSeconds
+	local staggerFade = Config.Npc.Movement.HitStaggerFade or Config.Npc.Movement.MotionFadeSeconds
 	if state == "Hit" then
 		if stagger and not stagger.IsPlaying then stagger:Play(staggerFade) end
 	else
@@ -56,7 +56,7 @@ local function SetMotion(item: Types.Item, state: string): ()
 	if state ~= "Walking" and state ~= "Fleeing" then StopTrack(item.walkTrack) end
 	local idle = item.idleTrack
 	if state == "Idle" or state == "LookAround" then
-		if idle and not idle.IsPlaying then idle:Play(Config.MotionFadeSeconds) end
+		if idle and not idle.IsPlaying then idle:Play(Config.Npc.Movement.MotionFadeSeconds) end
 	else
 		StopTrack(idle)
 	end
@@ -70,7 +70,7 @@ local function PlayLocomotion(item: Types.Item, speed: number, running: boolean,
 		local requestedAt = item.runRequestedAt or now
 		item.runRequestedAt = requestedAt
 		if not run.IsPlaying and (run.Length > 0 or now - requestedAt < RunLoadGrace) then
-			run:Play(Config.MotionFadeSeconds)
+			run:Play(Config.Npc.Movement.MotionFadeSeconds)
 		end
 		if run.Length > 0 then
 			track, cadence = run, RunCadenceSpeed
@@ -81,7 +81,7 @@ local function PlayLocomotion(item: Types.Item, speed: number, running: boolean,
 	end
 	if track then
 		local rate = math.clamp(speed / cadence, 0.15, if track == item.walkTrack and running then 2.5 else 1.2)
-		if track.IsPlaying then track:AdjustSpeed(rate) else track:Play(Config.MotionFadeSeconds, 1, rate) end
+		if track.IsPlaying then track:AdjustSpeed(rate) else track:Play(Config.Npc.Movement.MotionFadeSeconds, 1, rate) end
 	end
 end
 
@@ -118,7 +118,7 @@ function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
 	StopTrack(item.walkTrack)
 	StopTrack(item.idleTrack)
 	StopTrack(item.runTrack)
-	if not keepStagger then StopTrack(item.staggerTrack, Config.NpcHitStaggerFade or Config.MotionFadeSeconds) end
+	if not keepStagger then StopTrack(item.staggerTrack, Config.Npc.Movement.HitStaggerFade or Config.Npc.Movement.MotionFadeSeconds) end
 	item.staggerEnds = nil
 	item.fleeUntil = nil
 	item.fleeHeading = nil
@@ -143,7 +143,7 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }): Types.Item
 	overlap.FilterDescendantsInstances = { Scene.Deck, runtime }
 	overlap.MaxParts = 1
 	overlap.RespectCanCollide = true
-	local preferredSpacing = Config.NpcTargetMinSpacing or 7
+	local preferredSpacing = Config.Npc.Rvo.TargetMinSpacing or 7
 	for attempt = 1, 24 do
 		local candidate = Scene.StreetFloor(Scene.StreetPoint(random))
 		if not candidate then continue end
@@ -184,8 +184,8 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }): Types.Item
 		model = model,
 		holder = nil,
 		hits = 0,
-		hp = Config.StreetNpcMaxHp,
-		maxHp = Config.StreetNpcMaxHp,
+		hp = Config.Npc.Street.MaxHp,
+		maxHp = Config.Npc.Street.MaxHp,
 		covered = {},
 		strokes = {},
 		strokePoints = 0,
@@ -203,10 +203,10 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }): Types.Item
 	assert(humanoid)
 	local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator")
 	if not animator.Parent then animator.Parent = humanoid end
-	item.walkTrack = LoadTrack(animator, Config.WalkAnimation, Enum.AnimationPriority.Movement)
-	item.runTrack = LoadTrack(animator, Config.NpcRunAnimation, Enum.AnimationPriority.Movement)
-	item.idleTrack = LoadTrack(animator, Config.IdleAnimation, Enum.AnimationPriority.Idle)
-	item.staggerTrack = LoadTrack(animator, Config.NpcHitStaggerAnimation, Enum.AnimationPriority.Action)
+	item.walkTrack = LoadTrack(animator, Config.Assets.Animations.R15.Walk, Enum.AnimationPriority.Movement)
+	item.runTrack = LoadTrack(animator, Config.Assets.Animations.R15.Run, Enum.AnimationPriority.Movement)
+	item.idleTrack = LoadTrack(animator, Config.Assets.Animations.R15.Idle, Enum.AnimationPriority.Idle)
+	item.staggerTrack = LoadTrack(animator, Config.Assets.Animations.R15.HitStagger, Enum.AnimationPriority.Action)
 	SetMotion(item, "Idle")
 	return item
 end
@@ -269,7 +269,7 @@ local function NearestWalkerDist(item: Types.Item, position: Vector3, items: { [
 	if not items then return math.huge end
 	local minDist = math.huge
 	for otherId, other in items do
-		if otherId ~= item.id and other.kind == "Body" and other.location == "Street" and other.hits < Config.StunHits then
+		if otherId ~= item.id and other.kind == "Body" and other.location == "Street" and other.hits < Config.Npc.Street.StunHits then
 			local otherRoot = other.model.PrimaryPart
 			if otherRoot then
 				local d = Flat(otherRoot.Position - position).Magnitude
@@ -297,7 +297,7 @@ local function CheckStuck(item: Types.Item, position: Vector3, now: number): boo
 		item.stuckSince = now
 		return false
 	end
-	local stuckLimit = Config.NpcStuckSeconds or 1.2
+	local stuckLimit = Config.Npc.Rvo.StuckSeconds or 1.2
 	if now - item.stuckSince >= stuckLimit then
 		item.stuckAnchor = position
 		item.stuckSince = now
@@ -307,7 +307,7 @@ local function CheckStuck(item: Types.Item, position: Vector3, now: number): boo
 end
 
 local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now: number): (StreetCrowd.AgentGoal?, boolean)
-	if item.location ~= "Street" or item.hits >= Config.StunHits then
+	if item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
 		return nil, false
 	end
 	local root = item.model.PrimaryPart
@@ -349,7 +349,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 	end
 
 	local escaping = fleeing or panicking
-	local desiredMoveSpeed = if fleeing then Config.NpcFleeSpeed elseif panicking then (Config.NpcPanicSpeed or 11.0) else Config.NpcStrollSpeed
+	local desiredMoveSpeed = if fleeing then Config.Npc.Movement.FleeSpeed elseif panicking then (Config.Npc.Rvo.PanicSpeed or 11.0) else Config.Npc.Movement.StrollSpeed
 
 	if not Scene.IsInStreetWalkZones(position) then
 		ClearPoi(item, now, false)
@@ -383,7 +383,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			else
 				item.panicHeading = nextHeading
 			end
-			item.nextWalk = now + Config.NpcFleeReplanSeconds
+			item.nextWalk = now + Config.Npc.Movement.FleeReplanSeconds
 			if destination then
 				item.walkTarget = destination
 				item.streetSafePoint = destination
@@ -408,7 +408,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			}, true
 		end
 		humanoid.WalkSpeed = desiredMoveSpeed
-		if speed > Config.WalkExitSpeed then
+		if speed > Config.Npc.Movement.WalkExitSpeed then
 			PlayLocomotion(item, speed, true, now)
 		else
 			StopTrack(item.walkTrack)
@@ -426,8 +426,8 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			if lookDir then
 				FaceDirection(item.model, root, lookDir)
 			end
-			local poiMin = Config.NpcPoiDurationMin or 2.5
-			local poiMax = Config.NpcPoiDurationMax or 4.5
+			local poiMin = Config.Npc.Rvo.PoiDurationMin or 2.5
+			local poiMax = Config.Npc.Rvo.PoiDurationMax or 4.5
 			item.nextWalk = now + random:NextNumber(poiMin, poiMax)
 			item.model:SetAttribute("StreetLookStarted", if random:NextNumber() < 0.5 then -now else now)
 			SetMotion(item, "LookAround")
@@ -452,15 +452,15 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 
 		local nearNeighbor = NearestWalkerDist(item, position, items)
 		local canPauseHere = item.motionState ~= "LookAround"
-			and nearNeighbor > (Config.NpcRvoRadius or 1.8) * 2.2
-			and random:NextNumber() < Config.NpcLookAroundChance
+			and nearNeighbor > (Config.Npc.Rvo.Radius or 1.8) * 2.2
+			and random:NextNumber() < Config.Npc.Movement.LookAroundChance
 			and now > 0
 		if canPauseHere and not items then
 			-- 兼容单白膜历史状态机测试行为
 		end
 		if canPauseHere then
 			humanoid:MoveTo(position)
-			item.nextWalk = now + random:NextNumber(Config.NpcLookAroundDurationMin, Config.NpcLookAroundDurationMax)
+			item.nextWalk = now + random:NextNumber(Config.Npc.Movement.LookAroundDurationMin, Config.Npc.Movement.LookAroundDurationMax)
 			item.model:SetAttribute("StreetLookStarted", if random:NextNumber() < 0.5 then -now else now)
 			SetMotion(item, "LookAround")
 			return {
@@ -476,7 +476,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		end
 
 		local destination: Vector3? = nil
-		if crowd and items and Scene.GetStreetInterestPoints and random:NextNumber() < (Config.NpcPoiChance or 0.3) then
+		if crowd and items and Scene.GetStreetInterestPoints and random:NextNumber() < (Config.Npc.Rvo.PoiChance or 0.3) then
 			local poi = crowd:ReservePoi(item.id, position, item.lastPoiId, Scene.GetStreetInterestPoints(), items, now, random, Scene.StreetRoute)
 			if poi then
 				local routed = Scene.StreetRoute(position, poi.position)
@@ -515,7 +515,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			item.stuckAnchor = position
 			item.stuckSince = now
 			local travelDist = Flat(destination - position).Magnitude
-			local travelBudget = travelDist / math.max(Config.NpcStrollSpeed, 1) + 4.0
+			local travelBudget = travelDist / math.max(Config.Npc.Movement.StrollSpeed, 1) + 4.0
 			item.nextWalk = now + if items then math.clamp(travelBudget, 4.0, 32.0) else random:NextNumber(2, 4)
 			if not items then
 				MoveTo(item, humanoid, destination)
@@ -544,16 +544,16 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			position = position,
 			velocity = velocity,
 			target = item.walkTarget,
-			desiredSpeed = Config.NpcStrollSpeed,
-			maxSpeed = Config.NpcStrollSpeed,
+			desiredSpeed = Config.Npc.Movement.StrollSpeed,
+			maxSpeed = Config.Npc.Movement.StrollSpeed,
 			priority = 0.50,
 			elevation = position.Y - RootHeight,
 			moving = true,
 		}, false
 	end
 
-	humanoid.WalkSpeed = Config.NpcStrollSpeed
-	local walking = if item.motionState == "Walking" then speed > Config.WalkExitSpeed else speed > Config.WalkEnterSpeed
+	humanoid.WalkSpeed = Config.Npc.Movement.StrollSpeed
+	local walking = if item.motionState == "Walking" then speed > Config.Npc.Movement.WalkExitSpeed else speed > Config.Npc.Movement.WalkEnterSpeed
 	SetMotion(item, if walking then "Walking" else "Idle")
 	if walking then PlayLocomotion(item, speed, false, now) end
 	return nil, false
@@ -569,7 +569,7 @@ function NPC.Update(item: Types.Item, now: number): ()
 	if goal.moving then
 		humanoid.WalkSpeed = goal.maxSpeed
 		MoveTo(item, humanoid, goal.target)
-		local walking = if item.motionState == "Walking" then speed > Config.WalkExitSpeed else speed > Config.WalkEnterSpeed
+		local walking = if item.motionState == "Walking" then speed > Config.Npc.Movement.WalkExitSpeed else speed > Config.Npc.Movement.WalkEnterSpeed
 		if not escaping then
 			SetMotion(item, if walking then "Walking" else "Idle")
 			if walking then PlayLocomotion(item, speed, false, now) end
@@ -577,7 +577,7 @@ function NPC.Update(item: Types.Item, now: number): ()
 			PlayLocomotion(item, speed, true, now)
 		end
 	else
-		humanoid.WalkSpeed = Config.NpcStrollSpeed
+		humanoid.WalkSpeed = Config.Npc.Movement.StrollSpeed
 	end
 end
 
@@ -637,14 +637,14 @@ function NPC.StepCrowd(
 				humanoid:MoveTo(goal.position)
 			end
 			if escaping then
-				if steeredSpeed > 0.2 or actualSpeed > Config.WalkExitSpeed then
+				if steeredSpeed > 0.2 or actualSpeed > Config.Npc.Movement.WalkExitSpeed then
 					PlayLocomotion(item, math.max(actualSpeed, steeredSpeed), true, now)
 				else
 					StopTrack(item.walkTrack)
 					StopTrack(item.runTrack)
 				end
 			else
-				local walking = if item.motionState == "Walking" then actualSpeed > Config.WalkExitSpeed else actualSpeed > Config.WalkEnterSpeed or steeredSpeed > Config.WalkEnterSpeed
+				local walking = if item.motionState == "Walking" then actualSpeed > Config.Npc.Movement.WalkExitSpeed else actualSpeed > Config.Npc.Movement.WalkEnterSpeed or steeredSpeed > Config.Npc.Movement.WalkEnterSpeed
 				SetMotion(item, if walking then "Walking" else "Idle")
 				if walking then
 					PlayLocomotion(item, math.max(actualSpeed, steeredSpeed * 0.8), false, now)
@@ -687,7 +687,7 @@ local function Push(item: Types.Item, root: BasePart, direction: Vector3)
 		if part and part:IsA("BasePart") then table.insert(parts, part) end
 	end
 	local elapsed = 0
-	local duration = Config.NpcHitPushSeconds
+	local duration = Config.Npc.Movement.HitPushSeconds
 	local function SetHorizontalVelocity(velocity: Vector3): ()
 		root.AssemblyLinearVelocity = velocity + Vector3.yAxis * root.AssemblyLinearVelocity.Y
 	end
@@ -696,7 +696,7 @@ local function Push(item: Types.Item, root: BasePart, direction: Vector3)
 		if stop then SetHorizontalVelocity(Vector3.zero) end
 	end
 	item.pushConnection = RunService.PreSimulation:Connect(function(dt: number)
-		if item.location ~= "Street" or not model.Parent or root.Parent ~= model or item.hits >= Config.StunHits then
+		if item.location ~= "Street" or not model.Parent or root.Parent ~= model or item.hits >= Config.Npc.Street.StunHits then
 			Finish(false)
 			return
 		end
@@ -704,7 +704,7 @@ local function Push(item: Types.Item, root: BasePart, direction: Vector3)
 		local previous = 1 - elapsed / duration
 		elapsed = math.min(elapsed + dt, duration)
 		local remaining = 1 - elapsed / duration
-		local distance = Config.HitPushDistance * (previous ^ 2 - remaining ^ 2)
+		local distance = Config.Combat.HitFeedback.PushDistance * (previous ^ 2 - remaining ^ 2)
 		if distance <= 0 then Finish(true); return end
 		for _, part in parts do
 			local size = part.Size * 0.94
@@ -721,33 +721,33 @@ local function Push(item: Types.Item, root: BasePart, direction: Vector3)
 end
 
 function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundTravel: number?, attackerPosition: Vector3?, items: { [string]: Types.Item }?): ()
-	item.maxHp = item.maxHp or Config.StreetNpcMaxHp
-	local hp = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage or Config.BruteDamage)
+	item.maxHp = item.maxHp or Config.Npc.Street.MaxHp
+	local hp = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage or Config.Automation.Brute.Damage)
 	item.hp = hp
 	-- 保留已有击晕和表现协议的三档状态，血条读取实际 HP。
-	item.hits = Config.StunHits - math.ceil(hp / Config.BruteDamage)
+	item.hits = Config.Npc.Street.StunHits - math.ceil(hp / Config.Automation.Brute.Damage)
 	item.version += 1
 	local humanoid = item.model:FindFirstChildOfClass("Humanoid")
 	local root = item.model.PrimaryPart
 	local hitNow = workspace:GetServerTimeNow()
 	local incidentPos = if root then root.Position else nil
 	if humanoid and root then humanoid:MoveTo(root.Position) end
-	NPC.StopMotion(item, item.hits < Config.StunHits and item.motionState == "Hit")
+	NPC.StopMotion(item, item.hits < Config.Npc.Street.StunHits and item.motionState == "Hit")
 	if crowd and incidentPos then
 		crowd:NotifyIncident(incidentPos, item.id, items, hitNow, random)
 	end
-	if item.hits >= Config.StunHits then
+	if item.hits >= Config.Npc.Street.StunHits then
 		SetMotion(item, "Down")
 		if Physics.GroundRootEnabled and root then
 			local axis = direction or root.CFrame.LookVector
-			Ground.Place(item, axis, root.AssemblyLinearVelocity + axis * Config.StunImpulseSpeed, groundTravel)
+			Ground.Place(item, axis, root.AssemblyLinearVelocity + axis * Config.Npc.Street.StunImpulseSpeed, groundTravel)
 			return
 		end
 		Ragdoll.SetMode(item.model, "Loose")
 		local torso = item.model:FindFirstChild("UpperTorso")
 		if direction and torso and torso:IsA("BasePart") then
 			local horizontal = Flat(direction)
-			if horizontal.Magnitude > 0.01 then torso:ApplyImpulse(horizontal.Unit * Config.StunImpulseSpeed * torso.AssemblyMass) end
+			if horizontal.Magnitude > 0.01 then torso:ApplyImpulse(horizontal.Unit * Config.Npc.Street.StunImpulseSpeed * torso.AssemblyMass) end
 		end
 	elseif humanoid and root then
 		local now = hitNow
@@ -755,9 +755,9 @@ function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundT
 		local away = if attackerPosition then Flat(root.Position - attackerPosition) else push
 		if away.Magnitude <= 0.01 then away = if push.Magnitude > 0.01 then push else Flat(root.CFrame.LookVector) end
 		item.fleeHeading = if away.Magnitude > 0.01 then away.Unit else Vector3.xAxis
-		local staggerEnds = now + Config.NpcHitStaggerSeconds
+		local staggerEnds = now + Config.Npc.Movement.HitStaggerSeconds
 		item.staggerEnds, item.nextWalk = staggerEnds, staggerEnds
-		item.fleeUntil = staggerEnds + Config.NpcFleeDuration
+		item.fleeUntil = staggerEnds + Config.Npc.Movement.FleeDuration
 		SetMotion(item, "Hit")
 		humanoid.WalkSpeed = 0
 		if push.Magnitude > 0.01 then Push(item, root, push.Unit) end

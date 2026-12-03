@@ -8,13 +8,13 @@ function Tool.Get(player: Player): (string, Config.PlayerConfigInfo)
 	local ok, region = pcall(function(): string
 		return LocalizationService:GetCountryRegionForPlayerAsync(player)
 	end)
-	local result = table.clone(Config.DefaultPlayerConfig)
+	local result = table.clone(Config.System.RemoteConfig.DefaultPlayerConfig)
 	-- AB 版本仅对新于配置版本的玩家生效；在加载资料后单独解析。
 	return (if ok then region else "unknown"), result
 end
 function Tool.ResolveConfig(player: Player, firstVersion: string): Config.PlayerConfigInfo
-	local result = table.clone(Config.DefaultPlayerConfig)
-	if not Config.RemoteConfigEnabled then
+	local result = table.clone(Config.System.RemoteConfig.DefaultPlayerConfig)
+	if not Config.System.RemoteConfig.Enabled then
 		return result
 	end
 	local function AtLeast(a: string, b: string): boolean

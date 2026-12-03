@@ -9,7 +9,7 @@ local VisualRules = require(script.Parent.VisualRules)
 local Pattern = {}
 
 function Pattern.WaveProgress(now: number, autoRuneEnds: number, durationSeconds: number?, intakeSeconds: number?): number
-	local duration = math.max(durationSeconds or Config.AutoRuneSeconds, 1e-3)
+	local duration = math.max(durationSeconds or Config.Automation.Line.RuneSeconds, 1e-3)
 	if autoRuneEnds <= 0 then
 		return 0
 	end
@@ -17,7 +17,7 @@ function Pattern.WaveProgress(now: number, autoRuneEnds: number, durationSeconds
 		return 1
 	end
 	local startedAt = autoRuneEnds - duration
-	local intakeDelay = math.min(intakeSeconds or Config.AutoRuneIntakeSeconds or 0, duration * 0.5)
+	local intakeDelay = math.min(intakeSeconds or Config.Automation.Line.RuneIntakeSeconds or 0, duration * 0.5)
 	local paintStart = startedAt + intakeDelay
 	if now < paintStart then
 		return 0
@@ -27,7 +27,7 @@ function Pattern.WaveProgress(now: number, autoRuneEnds: number, durationSeconds
 end
 
 function Pattern.Build(model: Model, totemId: string?): { Types.VisualSegment }
-	local resolvedTotem = if totemId and totemId ~= "" then totemId else Config.RuneTotems.defaultId
+	local resolvedTotem = if totemId and totemId ~= "" then totemId else Config.Paint.Rune.Totems.defaultId
 	local hasCurved = false
 	for _, child in model:GetChildren() do
 		if child:IsA("BasePart") and Surface.IsBody(child) and Curve.IsPart(child) then

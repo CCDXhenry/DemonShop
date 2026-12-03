@@ -78,7 +78,7 @@ function Brush.HasUncoveredSample(
 		local geometryPart = Curve.Geometry(part)
 		local center = Curve.Point(part, sample)
 		local normal = geometryPart.triangles[sample.triangle :: number].normal
-		for _, index in Curve.Candidates(part, center, Config.BrushRadius) do
+		for _, index in Curve.Candidates(part, center, Config.Paint.Brush.Radius) do
 			local tri = geometryPart.triangles[index]
 			if not tri.allowed or tri.normal:Dot(normal) < 0.2 then
 				continue
@@ -88,7 +88,7 @@ function Brush.HasUncoveredSample(
 			end
 			for cell, weights in CURVED_CELL_WEIGHTS do
 				local point = tri.a + (tri.b - tri.a) * weights.X + (tri.c - tri.a) * weights.Y
-				if (point - center).Magnitude <= Config.BrushRadius then
+				if (point - center).Magnitude <= Config.Paint.Brush.Radius then
 					local key = part.Name .. ":" .. tostring(index) .. ":" .. tostring(cell)
 					if not covered[key] then
 						return true
@@ -107,14 +107,14 @@ function Brush.HasUncoveredSample(
 			return false
 		end
 	end
-	local d, grid = Surface.Dimensions(part.Size, sample.face), Config.PaintGrid
-	local subdivisions = math.max(1, math.ceil(math.max(d.X, d.Y) / (grid * Config.BrushRadius)))
+	local d, grid = Surface.Dimensions(part.Size, sample.face), Config.Paint.Brush.Grid
+	local subdivisions = math.max(1, math.ceil(math.max(d.X, d.Y) / (grid * Config.Paint.Brush.Radius)))
 	local resolution = grid * subdivisions
-	local radius = Vector2.new(Config.BrushRadius / d.X, Config.BrushRadius / d.Y)
+	local radius = Vector2.new(Config.Paint.Brush.Radius / d.X, Config.Paint.Brush.Radius / d.Y)
 	for x = math.max(0, math.floor((sample.u - radius.X) * resolution)), math.min(resolution - 1, math.floor((sample.u + radius.X) * resolution)) do
 		for y = math.max(0, math.floor((sample.v - radius.Y) * resolution)), math.min(resolution - 1, math.floor((sample.v + radius.Y) * resolution)) do
 			local dx, dy = ((x + 0.5) / resolution - sample.u) * d.X, ((y + 0.5) / resolution - sample.v) * d.Y
-			if dx * dx + dy * dy <= Config.BrushRadius ^ 2 and Surface.CellAllowed(part, sample.face, math.floor(x / subdivisions), math.floor(y / subdivisions)) then
+			if dx * dx + dy * dy <= Config.Paint.Brush.Radius ^ 2 and Surface.CellAllowed(part, sample.face, math.floor(x / subdivisions), math.floor(y / subdivisions)) then
 				local key = string.format("%s:%d:%d:%d", part.Name, sample.face, x, y)
 				if not covered[key] then
 					return true
@@ -133,7 +133,7 @@ function Brush.StepPointer(
 	viewport: Vector2,
 	hasUncoveredAt: ((Vector2) -> boolean)?
 ): Vector2
-	if not current or Config.PaintDrawMaxSpeedPixels <= 0 then
+	if not current or Config.Paint.Brush.DrawMaxSpeedPixels <= 0 then
 		return target
 	end
 	local delta = target - current
@@ -146,7 +146,7 @@ function Brush.StepPointer(
 		return current
 	end
 	local shortSide = math.max(1, math.min(viewport.X, viewport.Y))
-	local maxSpeed = Config.PaintDrawMaxSpeedPixels * shortSide / 1080
+	local maxSpeed = Config.Paint.Brush.DrawMaxSpeedPixels * shortSide / 1080
 	local function StepSlow(from: Vector2, stepDt: number): Vector2
 		local remDelta = target - from
 		local remDist = remDelta.Magnitude
@@ -156,7 +156,7 @@ function Brush.StepPointer(
 		if stepDt <= 0 then
 			return from
 		end
-		local response = Config.PaintDrawFollowResponse
+		local response = Config.Paint.Brush.DrawFollowResponse
 		local alpha = if response > 0 then 1 - math.exp(-response * stepDt) else 1
 		local stepDist = math.min(remDist * alpha, maxSpeed * stepDt)
 		if stepDist >= remDist then
@@ -167,7 +167,7 @@ function Brush.StepPointer(
 	if not hasUncoveredAt or hasUncoveredAt(current) then
 		return StepSlow(current, safeDt)
 	end
-	local freeResp = Config.PaintDrawFreeFollowResponse
+	local freeResp = Config.Paint.Brush.DrawFreeFollowResponse
 	local freeAlpha = if freeResp > 0 then 1 - math.exp(-freeResp * safeDt) else 1
 	local freeDist = dist * freeAlpha
 	local freeEnd = if freeDist >= dist then target else current + delta * (freeDist / dist)
@@ -361,7 +361,7 @@ function Brush.Resolver(
 				brushAzimuthStart,
 				brushAzimuthEnd,
 				deltaAngle,
-				Config.BrushRadius * 0.5
+				Config.Paint.Brush.Radius * 0.5
 			)
 			if not cameraPos or #sliced == 0 then
 				return sliced
@@ -370,7 +370,7 @@ function Brush.Resolver(
 			local adjCamPos = correction:PointToWorldSpace(cameraPos)
 			local toCameraVec = adjCamPos - adjPivot
 			local toCamera = if toCameraVec.Magnitude > 0.001 then toCameraVec.Unit else Vector3.yAxis
-			local minDot = Config.PaintSliceHemisphereMinDot
+			local minDot = Config.Paint.Brush.SliceHemisphereMinDot
 			local filtered: { Types.Sample } = {}
 			local broke = false
 			local cachedPartName: string? = nil
@@ -466,14 +466,14 @@ function Brush.SamplePath(
 	rotationAxis: Vector3?
 ): ({ Types.Sample }, Frame)
 	local samples: { Types.Sample } = {}
-	local stepLength = Config.BrushRadius * 0.5
+	local stepLength = Config.Paint.Brush.Radius * 0.5
 	local shortSide = math.max(1, math.min(viewport.X, viewport.Y))
-	local samplePixels = math.max(1, Config.PaintVisualSamplePixels * shortSide / 1080)
+	local samplePixels = math.max(1, Config.Paint.Network.VisualSamplePixels * shortSide / 1080)
 
 	local tip = pointer
 	local brushWorld: Vector3? = nil
 	local clamped = false
-	if Config.PaintRotationEnabled and resolver.ellipsoidPoint then
+	if Config.Paint.Flip.RotationEnabled and resolver.ellipsoidPoint then
 		tip, brushWorld, clamped = resolver.ellipsoidPoint(orientation, pointer)
 	end
 
@@ -493,7 +493,7 @@ function Brush.SamplePath(
 	local cameraLook = resolver.cameraLook
 
 	local function Emit(contact: Contact, pose: CFrame, breakBefore: boolean): ()
-		contact.sample.orientation = if Config.PaintRotationEnabled then pose else nil
+		contact.sample.orientation = if Config.Paint.Flip.RotationEnabled then pose else nil
 		contact.sample.breakBefore = breakBefore
 		table.insert(samples, contact.sample)
 	end
@@ -618,7 +618,7 @@ function Brush.SamplePath(
 
 	local rotSteps = if angle >= 1e-7 then math.ceil(radius * angle / stepLength) else 0
 	local moveSteps = if tipMove >= 1e-4 then math.ceil(tipMove / samplePixels) else 0
-	local steps = math.clamp(math.max(rotSteps, moveSteps, 1), 1, Config.PaintVisualSamplesPerFrame)
+	local steps = math.clamp(math.max(rotSteps, moveSteps, 1), 1, Config.Paint.Network.VisualSamplesPerFrame)
 
 	local prevPose = startPose
 	local prevTip = startTip

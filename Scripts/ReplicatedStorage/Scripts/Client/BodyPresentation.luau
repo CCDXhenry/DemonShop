@@ -160,7 +160,7 @@ function Presentation.SetFlipped(self: Presentation,flipped: boolean,animate: bo
 	local wasFlipped=self.flipped
 	self.flipped=flipped
 	if flipped and animate and not wasFlipped then
-		self.flipAnim={started=os.clock(),duration=GameConfig.PaintFlipSeconds}
+		self.flipAnim={started=os.clock(),duration=GameConfig.Paint.Flip.Seconds}
 	else
 		self.flipAnim=nil
 		local flat=Rotation.FlatOrientation(flipped)
@@ -203,7 +203,7 @@ function Presentation.Update(self: Presentation,pose: CFrame,dt: number,immediat
 	local effectivePose=pose
 	local animatingFlip=false
 	local currentFlipLift=0
-	if not GameConfig.PaintRotationEnabled then
+	if not GameConfig.Paint.Flip.RotationEnabled then
 		local anim=self.flipAnim
 		if anim then
 			local alpha=math.clamp((os.clock()-anim.started)/math.max(anim.duration,0.01),0,1)
@@ -241,13 +241,13 @@ function Presentation.Update(self: Presentation,pose: CFrame,dt: number,immediat
 	self.center=pivotWorld
 	local support=rotated*geometry.rest
 
-	local wantDynamic=immediate and GameConfig.PaintPhysicsEnabled==true
+	local wantDynamic=immediate and GameConfig.Paint.Flip.PhysicsEnabled==true
 	local delta=self.orientation*prevOrientation:Inverse()
 	local localAxis,deltaAngle=delta:ToAxisAngle()
 	local absAngle=math.abs(deltaAngle)
 	local isJump=absAngle>Config.TableSpinResetAngle
 	local angularSpeed=if dt>1e-4 and not isJump then math.min(absAngle/dt,Config.MaximumAngularSpeed*2) else 0
-	local isSpinning=wantDynamic and GameConfig.PaintRotationEnabled==true and angularSpeed>Config.TableSpinThreshold and localAxis.Magnitude>1e-4
+	local isSpinning=wantDynamic and GameConfig.Paint.Flip.RotationEnabled==true and angularSpeed>Config.TableSpinThreshold and localAxis.Magnitude>1e-4
 
 	if self.dynamic~=wantDynamic then
 		if wantDynamic then

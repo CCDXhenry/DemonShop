@@ -38,7 +38,7 @@ for name,marker,dependencies in (
     aliases={"JointAdapter":"Adapter","PhysicsConfig":"Physics"}
     imports="\n".join(f"local {aliases.get(dep, dep)}=require('./{dep}')" for dep in dependencies)
     if name == "ImpactReaction":
-        imports += "\nlocal GameConfig={StunHits=3}"
+        imports += "\nlocal GameConfig={Npc={Street={StunHits=3}}}"
     module(name,CLIENT,marker,roblox+"\n"+imports)
 module("WhiteBodyPresentationManager", CLIENT, "local StreetPositionResponse", """
 local B=require('./Boundary')
@@ -61,22 +61,29 @@ local Players=B.Players
 local R=require('@lune/roblox')
 local Vector3,Vector2,CFrame,Instance=R.Vector3,R.Vector2,R.CFrame,R.Instance
 local GameConfig={
-	StunHits=3,
-	HitPredictionLifetime=2,
-	NpcFaceTransitionSeconds=0.3,
-	NpcFaceTremorSeconds=0.24,
-	NpcFaceTremorOffset=0.022,
-	NpcFaceTremorRoll=0.08,
-	NpcFacePaintingThresholds={Panic=1/3, Numb=2/3},
-	NpcFaceTextures={
-		Normal="rbxassetid://78350979935544",
-		Panic="rbxassetid://139784704663645",
-		Hit="rbxassetid://109580485818132",
-		Stunned="rbxassetid://77684885960227",
-		Painting="rbxassetid://131720148652101",
-		PaintingPanic="rbxassetid://83467318617114",
-		PaintingNumb="rbxassetid://106926481235759",
+	Npc={
+		Street={StunHits=3},
+		Face={
+			TransitionSeconds=0.3,
+			TremorSeconds=0.24,
+			TremorOffset=0.022,
+			TremorRoll=0.08,
+			PaintingThresholds={Panic=1/3, Numb=2/3},
+			Textures={
+				Normal="rbxassetid://78350979935544",
+				Panic="rbxassetid://139784704663645",
+				Hit="rbxassetid://109580485818132",
+				Stunned="rbxassetid://77684885960227",
+				Painting="rbxassetid://131720148652101",
+				PaintingPanic="rbxassetid://83467318617114",
+				PaintingNumb="rbxassetid://106926481235759",
+			},
+		},
 	},
+	Combat={HitFeedback={PredictionLifetime=2}},
+	Processing={Storage={KinematicCageEnabled=true}},
+	Paint={Flip={FlySeconds=1.2,FlyHeight=6}},
+	Assets={Animations={R15={HitStagger=""}}},
 }
 """, [
     ("workspace:GetServerTimeNow()", '(B.now or 0)'),
@@ -125,7 +132,7 @@ local CFrame=require('@lune/roblox').CFrame
 local Client={}
 local player={UserId=1}
 local HitRules=require('./HitFeedbackRules')
-local Config={StunHits=3,HitSecondPoseSeconds=0.45,HitHealthSeconds=1.5,HitEffectSeconds=0.12,HitFinalEffectSeconds=0.18}
+local Config={Npc={Street={StunHits=3}},Combat={HitFeedback={SecondPoseSeconds=0.45,HealthSeconds=1.5,EffectSeconds=0.12,FinalEffectSeconds=0.18}},Paint={Flip={PhysicsEnabled=false,RotationEnabled=false}},System={DebugAttackLog=false}}
 local UIManager={GetTargetGuiManager=function() return {ShowHit=function() end} end}
 local workspace={GetServerTimeNow=function() return 0.04 end}
 local CFrame=require('@lune/roblox').CFrame
@@ -152,7 +159,7 @@ local Random={new=function()
     }
 end}
 local Config=require('./PhysicsConfig')
-local GameConfig={PaintLiePitch=math.pi/2}
+local GameConfig={Paint={Camera={LiePitch=math.pi/2}},Automation={Line={ChuteDwellSeconds=0.65}}}
 local PersonalRules={FindWeapon=function(container) return container:FindFirstChild("Gun4_0") end}
 local ThrowArc=require('./ThrowArc')
 local BodyPlacementMarkers={RestoreModel=function() end}
@@ -200,7 +207,7 @@ update = processing[processing.index("function Manager.Update("):processing.inde
 local B=require('./Boundary')
 local workspace=B.world
 local Carry=require('./Carry')
-local Config={ConversionSeconds=5}
+local Config={Processing={Altar={ConversionSeconds=5},Storage={KinematicCageEnabled=true}},Npc={Street={MaximumBodies=60,Population=18,SpawnInterval=2,StunHits=3},Rvo={CrowdStepInterval=0.05,DynamicObstacleRadius=2.0}},Automation={Brute={WalkSpeed=8}}}
 local function FlushAutoRuneVisuals(_self) end
 local Manager={}
 """ + update.replace("workspace:GetServerTimeNow()", "B.now") + "\nreturn Manager", encoding="utf-8")

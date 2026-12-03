@@ -16,13 +16,13 @@ local function stamp(index, version)
 		face = 1,
 		u = 0.5,
 		v = 0.5,
-		glyph = ((index - 1) % Config.RuneGlyphCount) + 1,
+		glyph = ((index - 1) % Config.Paint.Rune.GlyphCount) + 1,
 		angle = 0.25,
 		scale = 1,
 	}
 end
 
-check(Config.PaintTarget > 0 and Config.PaintTarget <= 1 and Config.PaintFlatTarget > 0 and Config.PaintFlatTarget <= 1, 'server completion targets stay within valid (0, 1] range')
+check(Config.Paint.Brush.Target > 0 and Config.Paint.Brush.Target <= 1 and Config.Paint.Brush.FlatTarget > 0 and Config.Paint.Brush.FlatTarget <= 1, 'server completion targets stay within valid (0, 1] range')
 local state = Rules.New()
 local first = stamp(1)
 check(Rules.Validate(first), 'valid rune stamp accepted')
@@ -41,7 +41,7 @@ invalid = stamp(2); invalid.glyph = 1.5
 check(not Rules.Validate(invalid), 'fractional glyph rejected')
 invalid = stamp(2); invalid.scale = 0.4
 check(Rules.Validate(invalid), 'scale at or above RuneMinScale accepted')
-invalid = stamp(2); invalid.scale = Config.RuneMinScale - 0.05
+invalid = stamp(2); invalid.scale = Config.Paint.Rune.MinScale - 0.05
 check(not Rules.Validate(invalid), 'scale below RuneMinScale rejected')
 invalid = stamp(2); invalid.scale = 1.2
 check(not Rules.Validate(invalid), 'scale above 1 rejected')
@@ -51,7 +51,7 @@ check(not Rules.Validate(invalid), 'angle outside [-pi, pi] rejected')
 check(Rules.Apply(state, { stamp(2) }, 'wrong-session') == nil, 'wrong session key rejected')
 local mutated = stamp(1, 2); mutated.glyph = 2
 check(Rules.Apply(state, { mutated }, 'session') == nil, 'stable rune glyph/origin enforced')
-state.count = Config.PaintLocalSegmentBudget
+state.count = Config.Paint.Network.LocalSegmentBudget
 check(Rules.Apply(state, { stamp(2) }, 'session') == nil, 'whole-body budget enforced')
 
 local upload = Upload.new(); upload:Begin('session')
@@ -93,14 +93,14 @@ do
 			local batch = {}
 			local perTick = if tick < 2 then 4 else 2
 			for packet = 0, perTick - 1 do
-				local base = indexBase + (tick * 4 + packet) * Config.PaintVisualBatchSize
-				local count = if packet == perTick - 1 and tick == 2 then 1 else Config.PaintVisualBatchSize
+				local base = indexBase + (tick * 4 + packet) * Config.Paint.Network.VisualBatchSize
+				local count = if packet == perTick - 1 and tick == 2 then 1 else Config.Paint.Network.VisualBatchSize
 				for offset = 1, count do
 					local s = stamp(base + offset)
 					batch[s.key] = s
 				end
 			end
-			upload:Update(batch, timeBase + tick * Config.PaintBatchInterval, 12, forceFirst and tick == 0)
+			upload:Update(batch, timeBase + tick * Config.Paint.Network.BatchInterval, 12, forceFirst and tick == 0)
 		end
 	end
 	-- 发送 10 批（1..10），确认前 8 批后再发 10 批（11..20），触发 Luau flight 哈希表乱序风险
@@ -110,7 +110,7 @@ do
 	sendTenPackets(1000, 2.3, false)
 	check(upload.sequence == 20 and #Net.requests == 20, 'twenty total packets queued across flight rehash')
 	table.clear(Net.requests)
-	local timeoutAt = 2.3 + 2 * Config.PaintBatchInterval + Config.PaintVisualRetrySeconds
+	local timeoutAt = 2.3 + 2 * Config.Paint.Network.BatchInterval + Config.Paint.Network.VisualRetrySeconds
 	upload:Update({}, timeoutAt, 12, false)
 	check(#Net.requests == 12, 'all twelve timed-out unacknowledged packets retransmit together')
 	local serverSequence = 8
@@ -156,8 +156,8 @@ local dotSeg = {
 	mode = 'Dot',
 	dotX = 0.25,
 	dotY = -0.35,
-	dotRadius = Config.BrushRadius,
-	totemId = Config.RuneTotems.defaultId,
+	dotRadius = Config.Paint.Brush.Radius,
+	totemId = Config.Paint.Rune.Totems.defaultId,
 }
 check(Rules.Validate(dotSeg), 'valid Dot segment passes validation')
 local badDot = table.clone(dotSeg); badDot.dotX = 5
@@ -179,7 +179,7 @@ local waveSeg = {
 	surfaceVersion = Curve.Version,
 	mode = 'Wave',
 	waveProgress = 1,
-	totemId = Config.RuneTotems.defaultId,
+	totemId = Config.Paint.Rune.Totems.defaultId,
 }
 check(Rules.Validate(waveSeg), 'valid Wave completion segment passes validation')
 local badWave = table.clone(waveSeg); badWave.waveProgress = 1.5

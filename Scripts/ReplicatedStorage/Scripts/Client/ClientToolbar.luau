@@ -26,7 +26,7 @@ local KeyCodes: { Enum.KeyCode } = {
 	Enum.KeyCode.Eight,
 	Enum.KeyCode.Nine,
 }
-local SlotLimit = math.min(Config.ToolbarSlotLimit, #KeyCodes)
+local SlotLimit = math.min(Config.Player.Interaction.ToolbarSlotLimit, #KeyCodes)
 type Slot = {
 	tool: Tool,
 	button: ImageButton,
@@ -140,7 +140,7 @@ end
 local function SetToolIcon(button: ImageButton, tool: Tool): ()
 	local icon = UIManager.GetButtonVisual(button):WaitForChild("IconImage") :: ImageLabel
 	local level = PersonalRules.WeaponLevel(tool.Name)
-	icon.Image = if tool.Name == "Potion" then Config.PotionIcon elseif level then GameData.GetWeaponByLevel(level).icon else ""
+	icon.Image = if tool.Name == "Potion" then Config.Assets.Icons.Potion elseif level then GameData.GetWeaponByLevel(level).icon else ""
 end
 
 local function SetEquipped(button: ImageButton, tool: Tool): ()

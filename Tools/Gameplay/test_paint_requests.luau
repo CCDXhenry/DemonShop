@@ -22,21 +22,21 @@ end
 for sequence = 1, 1000 do send(sequence) end
 check(#B.broadcasts == 0, '1000 too-fast requests must produce no broadcasts')
 check(session.last == 100 and item.progress == 0, 'rejected requests must not update coverage')
-B.now += Config.PaintBatchInterval
+B.now += Config.Paint.Network.BatchInterval
 send(1000)
 check(#B.broadcasts == 1 and B.broadcasts[1].orientation == C.identity, 'disabled PaintRotationEnabled broadcasts locked identity orientation')
 table.clear(B.broadcasts)
-Config.PaintRotationEnabled = true
-B.now += Config.PaintBatchInterval
+Config.Paint.Flip.RotationEnabled = true
+B.now += Config.Paint.Network.BatchInterval
 send(1001)
 check(#B.broadcasts == 1 and B.broadcasts[1].kind == 'PaintPose', 'accepted empty samples still broadcast pose')
 check(B.broadcasts[1].orientation == turn, 'accepted pose publishes the new painting angle')
-B.now += Config.PaintBatchInterval
+B.now += Config.Paint.Network.BatchInterval
 send(1001)
 check(#B.broadcasts == 1, 'duplicate sequence must not broadcast even after interval')
 send(1002, 'wrong-session')
 check(#B.broadcasts == 1 and session.sequence == 1001, 'wrong session is ignored')
-item.area = item.totalArea * Config.PaintTarget
+item.area = item.totalArea * Config.Paint.Brush.Target
 send(1002)
 check(#B.broadcasts == 2, 'accepted completion broadcasts final pose')
 check(session.finishing and #B.notices == 1 and B.notices[1].notice.kind == 'FinishPaint', 'completion still notifies painter once')
@@ -56,7 +56,7 @@ manager:OnRequest(player, {action = 'EndPaint', session = session.token, sequenc
 check(continued == false, 'ordinary exit does not request another batch')
 
 session.finishing, session.readyAt = false, B.now + 1
-B.now += Config.PaintBatchInterval
+B.now += Config.Paint.Network.BatchInterval
 send(1004)
 check(#B.broadcasts == 2 and session.sequence == 1002, 'a body inbound from the pool cannot be painted before arrival')
 item.totemId = 'VenomHex'
@@ -65,5 +65,5 @@ manager:OnRequest(player, {action = 'PaintBrush', session = session.token, brush
 local brushNotice = B.broadcasts[#B.broadcasts]
 check(brushNotice.kind == 'PaintBrush' and brushNotice.totemId == 'VenomHex',
 	'brush broadcasts carry the server-assigned totem instead of a client-supplied ID')
-Config.PaintRotationEnabled = false
+Config.Paint.Flip.RotationEnabled = false
 print('PASS: '..checks..' production paint request assertions (clock/scene/network boundaries mocked)')

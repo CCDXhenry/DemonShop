@@ -232,8 +232,8 @@ local function TablePose(slot: number?): CFrame
 	return tableSlotSpecs[1].pose + (Rotation.BatchOffset(index) or Vector3.zero)
 end
 local function ActivePaintTarget(): number
-	local flatTarget: number? = (Config :: any).PaintFlatTarget
-	return if Config.PaintRotationEnabled then Config.PaintTarget else (flatTarget or Config.PaintTarget)
+	local flatTarget: number? = (Config :: any).Paint.Brush.FlatTarget
+	return if Config.Paint.Flip.RotationEnabled then Config.Paint.Brush.Target else (flatTarget or Config.Paint.Brush.Target)
 end
 local function SyncLocalProgressFromServer(self: Client, progress: number, _flipped: boolean?): ()
 	local clamped = math.clamp(progress, 0, 1)
@@ -418,7 +418,7 @@ function Client.Potions(self: Client): Hints.Potions
 	Scan(backpack, false)
 	Scan(character, true)
 	local sellLevel = if character then character:GetAttribute("Upgrade_sellBonus") :: number? else nil
-	local reward = PersonalRules.ComputePlayerPayout(Config.PotionReward * stored, sellLevel or 1)
+	local reward = PersonalRules.ComputePlayerPayout(Config.Player.Economy.PotionReward * stored, sellLevel or 1)
 	return { stored = stored, equipped = equipped, reward = reward }
 end
 local function SetHiddenTransparency(instance: Instance, modifier: number): ()
@@ -535,14 +535,14 @@ local function StartTableSigilFlash(self: Client): ()
 			if desc:IsA("BasePart") and desc.Material == Enum.Material.Neon then
 				local base = desc.Color
 				table.insert(entries, { inst = desc :: Instance, prop = "Color", base = base })
-				desc.Color = base:Lerp(Config.RuneCoreColor, 0.75)
+				desc.Color = base:Lerp(Config.Paint.Rune.CoreColor, 0.75)
 			end
 		end
 	end
 	if #entries > 0 then
 		self.sigilFlash = {
 			started = os.clock(),
-			duration = math.max(Config.RuneCompleteSigilSeconds, 0.1),
+			duration = math.max(Config.Paint.Rune.CompleteSigilSeconds, 0.1),
 			entries = entries,
 		}
 	end
@@ -570,9 +570,9 @@ local function TriggerCompletionRitual(self: Client, id: string, batch: { string
 	if isOperator then
 		local presAny = self.presentation :: any
 		if presAny.StartTremor then
-			presAny:StartTremor(Config.RuneCompleteTremorSeconds, Config.RuneCompleteTremorAmplitude)
+			presAny:StartTremor(Config.Paint.Rune.CompleteTremorSeconds, Config.Paint.Rune.CompleteTremorAmplitude)
 		end
-		self.completeRitualEnds = os.clock() + Config.RuneCompleteTremorSeconds
+		self.completeRitualEnds = os.clock() + Config.Paint.Rune.CompleteTremorSeconds
 	end
 end
 
@@ -736,7 +736,7 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 	local item = self.items[id]
 	self.paintId, self.session, self.paintBatch = id, session, batch
 	self.paintReadyAt = readyAt
-	self.paintTotemId = totemId or (if item then item.totemId else nil) or Config.RuneTotems.defaultId
+	self.paintTotemId = totemId or (if item then item.totemId else nil) or Config.Paint.Rune.Totems.defaultId
 	if self.brush3D then self.brush3D:SetStyle(TotemConfig.Get(self.paintTotemId).brush) end
 	self.completeRitualEnds = nil
 	self.visualUpload:Begin(session)
@@ -798,7 +798,7 @@ local function PulseSwingTrail(tool: Tool?): ()
 	local trail = tool and tool:FindFirstChild("SwingTrail", true)
 	if trail and trail:IsA("Trail") then
 		trail.Enabled = true
-		task.delay(Config.MeleeSwingTrailSeconds, function(): ()
+		task.delay(Config.Combat.Melee.SwingTrailSeconds, function(): ()
 			if trail.Parent then trail.Enabled = false end
 		end)
 	end
@@ -842,7 +842,7 @@ function Client.HitFeedback(self: Client, now: number, final: boolean, upgrade: 
 	if not humanoid or humanoid.Health <= 0 or not weapon then return end
 	local level = PersonalRules.WeaponLevel(weapon.Name)
 	if level and PersonalRules.IsMeleeWeapon(level) then
-		if not self:IsCombatInputAllowed() or now - self.lastAttack > Config.HitFeedbackWindow then return end
+		if not self:IsCombatInputAllowed() or now - self.lastAttack > Config.Combat.HitFeedback.Window then return end
 		self.characterView:HitStop(now, final)
 	end
 	if not self.bodies.pureModel then self.hitView:Shake(now, final, upgrade) end
@@ -853,11 +853,11 @@ function Client.Attack(self: Client, now: number, tool: Tool, level: number): ()
 	local tier = PersonalRules.GetWeaponTier(level)
 	if now < self.lastAttack + tier.fireInterval then return end
 	self.lastAttack = now
-	self.characterView:Swing(player.UserId, now, Config.WeaponSlashAnimation)
+	self.characterView:Swing(player.UserId, now, Config.Assets.Animations.R15.WeaponSlash)
 	PulseSwingTrail(tool)
 	Sound.Play("AttackSwing")
 	self.attackSequence += 1
-	HitRules.Begin(self.hitState, self.attackSequence, nil, now + Config.AttackWindup, now + Config.HitPredictionLifetime, true, level)
+	HitRules.Begin(self.hitState, self.attackSequence, nil, now + Config.Combat.Melee.Windup, now + Config.Combat.HitFeedback.PredictionLifetime, true, level)
 end
 
 function Client.SetAttackHeld(self: Client, held: boolean): ()
@@ -886,7 +886,7 @@ end
 local function SelectMeleeTargets(self: Client, pose: CFrame, range: number): { {id: string, position: Vector3, distance: number} }
 	local matches: { {id: string, position: Vector3, distance: number} } = {}
 	for id, item in self.items do
-		if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.StunHits then continue end
+		if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then continue end
 		local model = item.model
 		if not model or not model.Parent then continue end
 		local part = self.bodies:GetVisualPart(id, "UpperTorso")
@@ -930,7 +930,7 @@ function Client.UpdateMelee(self: Client, now: number): ()
 		local pose = root.CFrame
 		local matches = SelectMeleeTargets(self, pose, PersonalRules.GetWeaponTier(level).range)
 		local targetIds: { string } = {}
-		for index = 1, math.min(#matches, Config.AttackMaxTargets) do
+		for index = 1, math.min(#matches, Config.Combat.Melee.MaxTargets) do
 			table.insert(targetIds, matches[index].id)
 		end
 		HitRules.SetTargets(self.hitState, sequence, targetIds)
@@ -942,7 +942,7 @@ function Client.UpdateMelee(self: Client, now: number): ()
 			local delta = position - pose.Position
 			local flatDelta = Vector3.new(delta.X, 0, delta.Z)
 			local direction = if flatDelta.Magnitude > 0.001 then flatDelta.Unit else pose.LookVector
-			local predictedHits = math.min(item.hits + 1, Config.StunHits - 1)
+			local predictedHits = math.min(item.hits + 1, Config.Npc.Street.StunHits - 1)
 			self.bodies:TrackPrediction(id, sequence, prediction)
 			if not self.bodies:Hit(id, player.UserId, sequence, item.version + 1, predictedHits, direction, position, now, false, true) then
 				self.hitView:Play(id, model, predictedHits, direction, now)
@@ -965,11 +965,11 @@ function Client.OnHit(self: Client, notice: Types.Notice): ()
 	local now=workspace:GetServerTimeNow()
 	local age=now-started
 	if not item or not item.model or not item.model.Parent then
-		if age < Config.HitHealthSeconds and #self.waitingHits<32 then table.insert(self.waitingHits,notice) end
+		if age < Config.Combat.HitFeedback.HealthSeconds and #self.waitingHits<32 then table.insert(self.waitingHits,notice) end
 		return
 	end
-	if age >= 0 and age < Config.HitHealthSeconds and item.location == "Street"
-		and item.hits < Config.StunHits and (item.version <= version or (item.hits == hits and item.hp == notice.hp))
+	if age >= 0 and age < Config.Combat.HitFeedback.HealthSeconds and item.location == "Street"
+		and item.hits < Config.Npc.Street.StunHits and (item.version <= version or (item.hits == hits and item.hp == notice.hp))
 	then
 		UIManager.GetTargetGuiManager():ShowHit(id, version, hits, started, self.bodies:GetVisualPart(id, "Head"), notice.hp, notice.maxHp)
 	end
@@ -977,25 +977,25 @@ function Client.OnHit(self: Client, notice: Types.Notice): ()
 	local localActor=notice.actor==player.UserId
 	local prediction=if localActor and notice.attackSequence then self.hitState.pending[notice.attackSequence] else nil
 	local predictedTarget = prediction ~= nil and HitRules.MatchesTarget(prediction, id)
-	if prediction and prediction.retired and predictedTarget and hits<Config.StunHits then return end
+	if prediction and prediction.retired and predictedTarget and hits<Config.Npc.Street.StunHits then return end
 	if prediction and not predictedTarget and not prediction.targets and notice.attackSequence then self.bodies:Reject(prediction.target,player.UserId,notice.attackSequence) end
 	local previous= self.hitState.versions[id] or 0
 	local replay=HitRules.Confirm(self.hitState,id,version,if localActor then notice.attackSequence else nil)
 	if version<=previous then return end
-	if Config.DebugAttackLog and localActor then
+	if Config.System.DebugAttackLog and localActor then
 		print(string.format("[Attack][Client] HitConfirm seq=%s id=%s hp=%s/%s hits=%d replay=%s",
 			tostring(notice.attackSequence), id, tostring(notice.hp), tostring(notice.maxHp), hits, tostring(replay)))
 	end
 	-- 正确目标修正现有脉冲；地面交接由含落点的权威 ItemView 启动。
-	local final=hits>=Config.StunHits
+	local final=hits>=Config.Npc.Street.StunHits
 	if final then self.hitView:Remove(id) end
-	if age<0 or age>Config.HitSecondPoseSeconds then return end
-	if item.location=="Street" and item.hits<Config.StunHits and item.version<=version then
+	if age<0 or age>Config.Combat.HitFeedback.SecondPoseSeconds then return end
+	if item.location=="Street" and item.hits<Config.Npc.Street.StunHits and item.version<=version then
 		local managed=self.bodies:Hit(id,notice.actor or 0,notice.attackSequence,version,hits,direction,position,started,true,replay)
 		if not managed and replay and not final then self.hitView:Play(id,item.model,hits,direction,started) end
 	end
 	if replay then
-		if not self.bodies.pureModel and age<(if final then Config.HitFinalEffectSeconds else Config.HitEffectSeconds) then self.hitView:Burst(id,position,direction,final,started) end
+		if not self.bodies.pureModel and age<(if final then Config.Combat.HitFeedback.FinalEffectSeconds else Config.Combat.HitFeedback.EffectSeconds) then self.hitView:Burst(id,position,direction,final,started) end
 	end
 	if localActor then
 		if final and prediction and prediction.deferred then
@@ -1128,12 +1128,12 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			end
 		end
 		if snapshot.painter ~= player.UserId then
-			if Config.PaintRotationEnabled then
+			if Config.Paint.Flip.RotationEnabled then
 				self.presentation.targetOrientation = snapshot.paintOrientation or CFrame.identity
 			else
 				self.presentation:SetFlipped(false, false)
 			end
-		elseif not Config.PaintRotationEnabled and self.paintId ~= nil and self.paintId == snapshot.tableId then
+		elseif not Config.Paint.Flip.RotationEnabled and self.paintId ~= nil and self.paintId == snapshot.tableId then
 			self.presentation:SetFlipped(false, false)
 		end
 		for _,item in nextItems do
@@ -1147,7 +1147,7 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			end
 		end
 		for id,item in nextItems do
-			if item.location~="Street" or item.hits>=Config.StunHits then self.hitView:Remove(id) end
+			if item.location~="Street" or item.hits>=Config.Npc.Street.StunHits then self.hitView:Remove(id) end
 		end
 		local previousItems = self.items
 		self.items = nextItems
@@ -1280,12 +1280,12 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			self.paintAssist = notice.paintAssist
 		end
 		if not isOperator then
-			if Config.PaintRotationEnabled then
+			if Config.Paint.Flip.RotationEnabled then
 				self.presentation.targetOrientation = notice.orientation or CFrame.identity
 			else
 				self.presentation:SetFlipped(false, false)
 			end
-			if Config.PaintPhysicsEnabled and notice.bodyPose then
+			if Config.Paint.Flip.PhysicsEnabled and notice.bodyPose then
 				self.presentation.targetBodyPose = notice.bodyPose
 			end
 		end
@@ -1300,7 +1300,7 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		local snapshot = self.snapshot
 		local isOperator = notice.id == self.paintId and notice.session == self.session
 		local isCurrentTable = snapshot and notice.id == snapshot.tableId and notice.session == snapshot.session
-		if not isOperator and isCurrentTable and Config.PaintPhysicsEnabled and notice.bodyPose then
+		if not isOperator and isCurrentTable and Config.Paint.Flip.PhysicsEnabled and notice.bodyPose then
 			self.presentation.targetBodyPose = notice.bodyPose
 		end
 	elseif notice.kind == "VisualSnapshot" and notice.id and notice.segments then
@@ -1477,7 +1477,7 @@ local function FilterNewCoverageSamples(
 		local totemCovered: { [number]: boolean } = self.localTotemCovered or {}
 		self.localTotemCovered = totemCovered
 		local mask = MaskData.Get(self.paintTotemId)
-		local brushRadius = Config.BrushRadius
+		local brushRadius = Config.Paint.Brush.Radius
 		local maxGap = brushRadius * 3
 		local prevX: number? = nil
 		local prevY: number? = nil
@@ -1518,7 +1518,7 @@ local function FilterNewCoverageSamples(
 			local nearAssist = false
 			local assists = self.paintAssist and self.paintAssist.samples
 			if added == 0 and assists then
-				local radiusSq = Config.PaintAssistTraceRadius ^ 2
+				local radiusSq = Config.Paint.Brush.AssistTraceRadius ^ 2
 				for _, assist in assists do
 					if assist.part == sample.part then
 						local offset = Curve.Point(part, assist) - localPoint
@@ -1582,7 +1582,7 @@ local function FilterNewCoverageSamples(
 				cachedSliceOrientation = sampledOrientation
 			end
 			local worldPoint = part.CFrame:PointToWorldSpace(Curve.Point(part, sample))
-			if (worldPoint - pivotAtDisplayed):Dot(cachedToCamera :: Vector3) < Config.PaintSliceHemisphereMinDot then
+			if (worldPoint - pivotAtDisplayed):Dot(cachedToCamera :: Vector3) < Config.Paint.Brush.SliceHemisphereMinDot then
 				previous = nil
 				continue
 			end
@@ -1600,8 +1600,8 @@ local function FilterNewCoverageSamples(
 				local finish = Curve.Point(part, sample)
 				local distance = (finish - start).Magnitude
 				sampleDistance = distance
-				if distance < Config.BrushRadius * 3 then
-					local steps = math.ceil(distance / (Config.BrushRadius * 0.5))
+				if distance < Config.Paint.Brush.Radius * 3 then
+					local steps = math.ceil(distance / (Config.Paint.Brush.Radius * 0.5))
 					for index = 1, steps - 1 do
 						local intermediate = Curve.ProjectLocal(part, start:Lerp(finish, index / steps))
 						local _, segArea = Surface.Stamp(part, intermediate, covered, flatSide)
@@ -1612,8 +1612,8 @@ local function FilterNewCoverageSamples(
 				local dimensions = Surface.Dimensions(part.Size, sample.face)
 				local distance = Vector2.new((sample.u - previous.u) * dimensions.X, (sample.v - previous.v) * dimensions.Y).Magnitude
 				sampleDistance = distance
-				if distance < Config.BrushRadius * 3 then
-					local steps = math.ceil(distance / (Config.BrushRadius * 0.5))
+				if distance < Config.Paint.Brush.Radius * 3 then
+					local steps = math.ceil(distance / (Config.Paint.Brush.Radius * 0.5))
 					for index = 1, steps - 1 do
 						local alpha = index / steps
 						local _, segArea = Surface.Stamp(part, {
@@ -1630,7 +1630,7 @@ local function FilterNewCoverageSamples(
 		if added > 0 then
 			totalAdded += added
 			if previous and not sample.breakBefore and previous.part == sample.part and previous.face == sample.face and previous ~= lastQueued then
-				local skipAnchor = not Config.PaintRotationEnabled and sampleDistance ~= nil and sampleDistance < Config.BrushRadius * 1.25
+				local skipAnchor = not Config.Paint.Flip.RotationEnabled and sampleDistance ~= nil and sampleDistance < Config.Paint.Brush.Radius * 1.25
 				if not skipAnchor then
 					local anchor = table.clone(previous)
 					anchor.breakBefore = true
@@ -1667,7 +1667,7 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 	local previous = self.brushFrame
 	local basePose = TablePose()
 	local rotationAxis: Vector3? = nil
-	if Config.PaintRotationEnabled and self.rotationAnchor then
+	if Config.Paint.Flip.RotationEnabled and self.rotationAnchor then
 		local target = PaintControl(self.rotationAnchor, pointer, camera.ViewportSize)
 		if target.Magnitude > 1e-6 then
 			local localAxis = Vector3.new(target.Y, target.X, 0) / target.Magnitude
@@ -1677,7 +1677,7 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 			end
 		end
 	end
-	local activePointer = if not Config.PaintRotationEnabled and self.drawing then (self.drawPointer or pointer) else pointer
+	local activePointer = if not Config.Paint.Flip.RotationEnabled and self.drawing then (self.drawPointer or pointer) else pointer
 	if previous and previous.orientation == display.orientation and (previous.pointer - activePointer).Magnitude < 1e-4 then
 		return previous.tip
 	end
@@ -1685,7 +1685,7 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 	local samples, frame = PaintBrush.SamplePath(previous, activePointer, display.orientation, geometry.radius, resolver, camera.ViewportSize, rotationAxis)
 	self.brushFrame = frame
 	if #samples > 0 then
-		local flatSide: number? = if Config.PaintRotationEnabled then nil else Curve.FlatSide(model, false)
+		local flatSide: number? = if Config.Paint.Flip.RotationEnabled then nil else Curve.FlatSide(model, false)
 		local newlyCore: number = (self.view :: any):DrawLocal(id, session, self.visualGesture, samples, flatSide) or 0
 		local cameraFrame = camera.CFrame
 		local cameraOrigin: Vector3? = if typeof(cameraFrame) == "CFrame" then cameraFrame.Position else nil
@@ -1711,7 +1711,7 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 				self.localProgress = math.max(self.localProgress or 0, predicted)
 			end
 			for _, sample in queued do
-				if not Config.PaintRotationEnabled and not sample.orientation then
+				if not Config.Paint.Flip.RotationEnabled and not sample.orientation then
 					sample.orientation = display.orientation
 				end
 				table.insert(self.paintSamples, sample)
@@ -1744,7 +1744,7 @@ function Client.SamplePaint(self: Client, now: number): Vector2?
 				end
 			end
 			for _, sample in queued do
-				if not Config.PaintRotationEnabled and not sample.orientation then
+				if not Config.Paint.Flip.RotationEnabled and not sample.orientation then
 					sample.orientation = display.orientation
 				end
 				table.insert(self.paintSamples, sample)
@@ -1768,7 +1768,7 @@ local function MakeUncoveredRuneProbe(self: Client, camera: Camera): ((Vector2) 
 	if typeof(model) == "Instance" and model:GetAttribute("SurfaceVersion") == Curve.Version then
 		local mask = MaskData.Get(self.paintTotemId)
 		local covered = self.localTotemCovered
-		local brushRadius = Config.BrushRadius
+		local brushRadius = Config.Paint.Brush.Radius
 		return function(screenPoint: Vector2): boolean
 			local hit = resolver.cast(orientation, screenPoint)
 			if not hit then
@@ -1803,7 +1803,7 @@ local function MakeUncoveredRuneProbe(self: Client, camera: Camera): ((Vector2) 
 		end
 	end
 	local covered = self.localCovered
-	local flatSide: number? = if Config.PaintRotationEnabled then nil else Curve.FlatSide(model, false)
+	local flatSide: number? = if Config.Paint.Flip.RotationEnabled then nil else Curve.FlatSide(model, false)
 	return function(screenPoint: Vector2): boolean
 		local hit = resolver.cast(orientation, screenPoint)
 		if not hit then
@@ -1821,7 +1821,7 @@ function Client.Paint(self: Client, now: number, dt: number?): Vector2?
 	if flipping then
 		self.brushFrame = nil
 		self.drawPointer, self.lastDrawStepAt = nil, nil
-	elseif self.drawing and not Config.PaintRotationEnabled and self.pointer then
+	elseif self.drawing and not Config.Paint.Flip.RotationEnabled and self.pointer then
 		local stepDt = if dt ~= nil then math.max(0, dt) elseif self.lastDrawStepAt then math.max(0, now - self.lastDrawStepAt) else 0
 		self.lastDrawStepAt = now
 		local camera = workspace.CurrentCamera
@@ -1835,15 +1835,15 @@ function Client.Paint(self: Client, now: number, dt: number?): Vector2?
 	local pending = self.pendingCoverage
 	if pending then
 		-- 有间隔限制的服务端可能因包挤在一起而拒收；保留原序号并按较短重试间隔快速恢复。
-		if now-self.lastPaint >= Config.PaintCoverageRetrySeconds then
+		if now-self.lastPaint >= Config.Paint.Network.CoverageRetrySeconds then
 			pending.orientation = self.orientation
 			local pose = self.presentation:CapturePose()
 			if pose then pending.bodyPose = pose end
 			Net.FireRequest(pending)
 			self.lastPaint = now
 		end
-	elseif now-self.lastPaint >= Config.PaintBatchInterval and (#self.paintSamples>0 or moved) then
-		local count = math.min(#self.paintSamples,Config.PaintCoverageBatchSize)
+	elseif now-self.lastPaint >= Config.Paint.Network.BatchInterval and (#self.paintSamples>0 or moved) then
+		local count = math.min(#self.paintSamples,Config.Paint.Network.CoverageBatchSize)
 		local samples = table.move(self.paintSamples,1,count,1,{})
 		self.paintSamples = table.move(self.paintSamples,count+1,#self.paintSamples,1,{})
 		self.lastPaint = now
@@ -1859,7 +1859,7 @@ function Client.Paint(self: Client, now: number, dt: number?): Vector2?
 end
 
 function Client.StepPaintRotation(self: Client, dt: number): ()
-	if not Config.PaintRotationEnabled then
+	if not Config.Paint.Flip.RotationEnabled then
 		self.orientation = CFrame.identity
 		self.angularSpeed = 0
 		return
@@ -2002,7 +2002,7 @@ function Client.Update(self: Client, dt: number): ()
 					(entry.inst :: PointLight).Brightness = base + (math.max(base * 2.8, base + 1.8) - base) * fade
 				elseif entry.prop == "Color" then
 					local base = entry.base :: Color3
-					(entry.inst :: BasePart).Color = base:Lerp(Config.RuneCoreColor, 0.75 * fade)
+					(entry.inst :: BasePart).Color = base:Lerp(Config.Paint.Rune.CoreColor, 0.75 * fade)
 				end
 			end
 		end
@@ -2055,7 +2055,7 @@ function Client.Update(self: Client, dt: number): ()
 	local targetGui = UIManager.GetTargetGuiManager()
 	targetGui:RefreshHits(workspace:GetServerTimeNow(), function(id: string): BasePart?
 		local item = self.items[id]
-		if item and item.location == "Street" and item.hits < Config.StunHits then
+		if item and item.location == "Street" and item.hits < Config.Npc.Street.StunHits then
 			return self.bodies:GetVisualPart(id, "Head")
 		end
 		return nil
@@ -2063,7 +2063,7 @@ function Client.Update(self: Client, dt: number): ()
 	targetGui:Refresh({
 		id = focused and focused.id,
 		adornee = if head and head:IsA("BasePart") then head else nil,
-		visible = not self.paintId and canAttack and focused ~= nil and focused.location == "Street" and focused.hits < Config.StunHits,
+		visible = not self.paintId and canAttack and focused ~= nil and focused.location == "Street" and focused.hits < Config.Npc.Street.StunHits,
 		hits = if focused then focused.hits else 0,
 		hp = focused and focused.hp,
 		maxHp = focused and focused.maxHp,
@@ -2079,7 +2079,7 @@ function Client.Update(self: Client, dt: number): ()
 		self.paintAssistIndex, self.paintAssistCoverage = nil, nil
 		if assist and assist.samples and #assist.samples > 0 and camera and self.paintCamera.ready and not self.visualClosing
 			and (not self.paintReadyAt or workspace:GetServerTimeNow() >= self.paintReadyAt)
-			and (assist.sweep or now - (self.paintAssistChangedAt or now) >= Config.PaintAssistIdleSeconds) then
+			and (assist.sweep or now - (self.paintAssistChangedAt or now) >= Config.Paint.Brush.AssistIdleSeconds) then
 			local model = self.bodies:GetPaintModel(self.paintId)
 			local selectedIndex: number? = nil
 			local selectedPartName: string? = nil
@@ -2137,7 +2137,7 @@ function Client.Update(self: Client, dt: number): ()
 			self.view:SetAssistEffect(nil, nil, nil)
 		end
 		self.paintAssistVisible = visibleAssist
-		local textId: GameTexts.TextId = if Config.PaintRotationEnabled then "Painting" else "PaintingFlat"
+		local textId: GameTexts.TextId = if Config.Paint.Flip.RotationEnabled then "Painting" else "PaintingFlat"
 		if visibleAssist then
 			textId = if assist and assist.sweep then "PaintAssistSweep" else "PaintAssistFill"
 		elseif self.localProgress >= 0.99 and self.pendingCoverage then
@@ -2156,10 +2156,10 @@ function Client.Update(self: Client, dt: number): ()
 		return
 	end
 	-- 最近目标仅用于 HUD 原因提示；实际请求由对应原生提示绑定目标。
-	local best = Config.InteractionRange
+	local best = Config.Player.Interaction.Range
 	for name, position in positions do
 		local distance = (hrp.Position - position).Magnitude
-		if name == "Table" and distance < Config.InteractionRange then
+		if name == "Table" and distance < Config.Player.Interaction.Range then
 			self.nearTable = true
 		end
 		if distance < best then
@@ -2206,7 +2206,7 @@ function Client.OnInput(self: Client, input: InputObject, processed: boolean): (
 		else
 			self.pointer = PointerFromHardware(self, hardware)
 		end
-		self.rotationAnchor = if Config.PaintRotationEnabled then self.pointer else nil
+		self.rotationAnchor = if Config.Paint.Flip.RotationEnabled then self.pointer else nil
 		self.drawPointer = self.pointer
 		self.lastDrawStepAt = os.clock()
 		self.brushFrame = nil
@@ -2253,7 +2253,7 @@ function Client.OnRelease(self: Client, input: InputObject): ()
 			self:SamplePaint(os.clock())
 			self.finishPaint = true
 			if mouseRelease then
-				if Config.PaintRotationEnabled then
+				if Config.Paint.Flip.RotationEnabled then
 					SnapPointerToBrush(self, hardware)
 					local tip = self.pointer
 					if tip and WarpMouseToTip(self, tip) then
@@ -2280,7 +2280,7 @@ function Client.OnRelease(self: Client, input: InputObject): ()
 	end
 end
 function Client.ResetPaintView(self: Client): ()
-	if not Config.PaintRotationEnabled or self.visualClosing or not self.paintId then return end
+	if not Config.Paint.Flip.RotationEnabled or self.visualClosing or not self.paintId then return end
 	if self.paintReadyAt and workspace:GetServerTimeNow() < self.paintReadyAt then return end
 	self.drawing = false
 	self.finishPaint = #self.paintSamples > 0
@@ -2303,7 +2303,7 @@ function Client.UpdateAltar(self: Client, now: number): ()
 		if item.kind ~= "Body" or item.location ~= "Altar" then continue end
 		local toss = item.altarToss
 		local ends = item.convertEnds
-		if toss and now >= toss.landEnds then ends = toss.landEnds + Config.ConversionSeconds end
+		if toss and now >= toss.landEnds then ends = toss.landEnds + Config.Processing.Altar.ConversionSeconds end
 		if ends and (not earliest or ends < earliest) then earliest = ends end
 
 		if item.flyEnds then self.bodies:Fly(id, now) end
@@ -2526,7 +2526,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		getStreetTargets = function(): { BulletHitbox.TargetCandidate }
 			local list: { BulletHitbox.TargetCandidate } = {}
 			for id, item in self.items do
-				if item.kind == "Body" and item.location == "Street" and item.hits < Config.StunHits then
+				if item.kind == "Body" and item.location == "Street" and item.hits < Config.Npc.Street.StunHits then
 					local part = if self.bodies then (self.bodies:GetVisualPart(id, "UpperTorso") or self.bodies:GetVisualPart(id, "HumanoidRootPart")) else nil
 					if not part and item.model then
 						local found = item.model:FindFirstChild("UpperTorso") or item.model.PrimaryPart
@@ -2598,7 +2598,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		if not self.drawing then return end
 		if self.touch then
 			self.pointer = nil
-		elseif Config.PaintRotationEnabled then
+		elseif Config.Paint.Flip.RotationEnabled then
 			local hardware = HardwareFromPointer(self)
 			if hardware then
 				SnapPointerToBrush(self, hardware)

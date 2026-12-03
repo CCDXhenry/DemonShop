@@ -78,7 +78,7 @@ local function Restore(record: CellRecord): ()
 end
 
 function Manager.SetSacrifice(self: Manager, bodyId: string, brightness: number, transparency: number): ()
-	local highlight = Config.AltarStrokeHighlight
+	local highlight = Config.Processing.Altar.StrokeHighlight
 	for _, record in self.cells do
 		if record.bodyId ~= bodyId then
 			continue
@@ -136,7 +136,7 @@ function Manager.Update(self: Manager, id: string, bodyId: string, state: CellSt
 			label.ImageContent = Content.fromObject(glyphImage)
 		end)
 	end
-	label.ImageColor3 = Config.RuneBaseColor
+	label.ImageColor3 = Config.Paint.Rune.BaseColor
 	label.ImageTransparency = 0
 	label.Position = UDim2.fromOffset(state.position.X, state.position.Y)
 	label.Size = UDim2.fromOffset(state.size.X, state.size.Y)
@@ -154,7 +154,7 @@ function Manager.Remove(self: Manager, bodyId: string): ()
 			node:SetAttribute("VisualKey", nil)
 			node:SetAttribute("VisualVersion", nil)
 			node:SetAttribute("RuneGlyph", nil)
-			if node:IsA("ImageLabel") and #self.pool < Config.PaintPreviewPoolBudget then
+			if node:IsA("ImageLabel") and #self.pool < Config.Paint.Network.PreviewPoolBudget then
 				table.insert(self.pool, node)
 			else
 				node:Destroy()

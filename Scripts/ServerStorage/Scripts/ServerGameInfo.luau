@@ -93,7 +93,7 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 	local oldDays, oldDate = playerSaveInfo.loginDays, playerSaveInfo.lastOnlineDateUTC
 	local info: PlayerInfo = {
 		dataVersion = playerSaveInfo.dataVersion,
-		coins = if Config.SessionOnlyEconomy then 0 else playerSaveInfo.coins,
+		coins = if Config.Player.Economy.SessionOnly then 0 else playerSaveInfo.coins,
 		firstEnterTime = playerSaveInfo.firstEnterTime,
 		firstEnterVersion = playerSaveInfo.firstEnterVersion,
 		gameTime = playerSaveInfo.gameTime,
@@ -124,7 +124,7 @@ end
 function Info.CreatePlayerSaveInfoByPlayerInfo(info: Config.PlayerInfo): Config.PlayerSaveInfo
 	return {
 		dataVersion = info.dataVersion,
-		coins = if Config.SessionOnlyEconomy then 0 else info.coins,
+		coins = if Config.Player.Economy.SessionOnly then 0 else info.coins,
 		firstEnterTime = info.firstEnterTime,
 		firstEnterVersion = info.firstEnterVersion,
 		gameTime = info.gameTime,
@@ -152,7 +152,7 @@ function Info.ChangePlayerLoginDays(player: Player, loginDays: number, date: Con
 end
 function Info.CanAddCoins(player: Player, coins: number): boolean
 	local info = records[player]
-	return Info.IsActive(player) and info ~= nil and coins == coins and coins >= 0 and coins % 1 == 0 and info.coins <= Config.MaximumCoins - coins
+	return Info.IsActive(player) and info ~= nil and coins == coins and coins >= 0 and coins % 1 == 0 and info.coins <= Config.Player.Economy.MaximumCoins - coins
 end
 function Info.AddCoins(player: Player, coins: number): boolean
 	if not Info.CanAddCoins(player, coins) then

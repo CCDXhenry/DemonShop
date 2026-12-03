@@ -20,7 +20,7 @@ function Manager.new(): Manager
 end
 local function Remaining(hits: number, hp: number?, maxHp: number?): number
 	if hp ~= nil and maxHp and maxHp > 0 then return math.clamp(hp / maxHp, 0, 1) end
-	return math.clamp((Config.StunHits - hits) / Config.StunHits, 0, 1)
+	return math.clamp((Config.Npc.Street.StunHits - hits) / Config.Npc.Street.StunHits, 0, 1)
 end
 function Manager.Refresh(self: Manager, state: DisplayState): ()
 	self:Init()
@@ -33,7 +33,7 @@ function Manager.Refresh(self: Manager, state: DisplayState): ()
 	else
 		gui:ResetPropertyToDefault("Adornee")
 	end
-	local stunned = state.hits >= Config.StunHits
+	local stunned = state.hits >= Config.Npc.Street.StunHits
 	local id = state.id or ""
 	gui.Enabled = state.visible and state.adornee ~= nil and not stunned and self.hitBars[id] == nil and self.stunnedUntil[id] == nil
 	local fill = self.fill
@@ -60,8 +60,8 @@ function Manager.ShowHit(self: Manager, id: string, version: number, hits: numbe
 	if self.stunnedUntil[id] then return end
 	local existing = self.hitBars[id]
 	if existing and version <= existing.version then return end
-	local expiresAt = started + Config.HitHealthSeconds
-	if hits >= Config.StunHits then
+	local expiresAt = started + Config.Combat.HitFeedback.HealthSeconds
+	if hits >= Config.Npc.Street.StunHits then
 		self.stunnedUntil[id] = expiresAt
 		self:RemoveHit(id)
 		local focus = self.gui

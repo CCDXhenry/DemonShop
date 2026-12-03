@@ -86,21 +86,21 @@ Manifest.Tiers = {
 			{ name = "ExplosionSound" },
 		} :: { ScopedRule },
 		animations = {
-			Config.WeaponSlashAnimation,
-			Config.BodyCarryAnimation,
-			Config.ClerkCarryAnimation,
-			Config.IdleAnimation,
-			Config.WalkAnimation,
-			Config.NpcRunAnimation,
-			Config.NpcHitStaggerAnimation,
-			Config.R6IdleAnimation,
-			Config.R6WalkAnimation,
-			Config.R6ToolHoldAnimation,
-			Config.R6ToolSlashAnimation,
-			Config.R6BodyCarryAnimation,
+			Config.Assets.Animations.R15.WeaponSlash,
+			Config.Assets.Animations.R15.BodyCarry,
+			Config.Assets.Animations.R15.ClerkCarry,
+			Config.Assets.Animations.R15.Idle,
+			Config.Assets.Animations.R15.Walk,
+			Config.Assets.Animations.R15.Run,
+			Config.Assets.Animations.R15.HitStagger,
+			Config.Assets.Animations.R6.Idle,
+			Config.Assets.Animations.R6.Walk,
+			Config.Assets.Animations.R6.ToolHold,
+			Config.Assets.Animations.R6.ToolSlash,
+			Config.Assets.Animations.R6.BodyCarry,
 		},
 		configSounds = {
-			Config.WeaponSlashSound,
+			Config.Assets.Sounds.WeaponSlash,
 		},
 	},
 	High = {
@@ -126,7 +126,7 @@ Manifest.Tiers = {
 		} :: { ScopedRule },
 		paintingFaces = { "Painting", "PaintingPanic", "PaintingNumb" },
 		configImages = {
-			{ uri = Config.PotionIcon, groups = { Manifest.Groups.EquipmentPrefix .. "Potion" } },
+			{ uri = Config.Assets.Icons.Potion, groups = { Manifest.Groups.EquipmentPrefix .. "Potion" } },
 		} :: { UriRule },
 	},
 }
@@ -297,7 +297,7 @@ local function AddSkies(bundle: Bundle): ()
 end
 
 local function AddConfigAssets(bundle: Bundle): ()
-	local faces = Config.NpcFaceTextures :: { [string]: string }?
+	local faces = Config.Npc.Face.Textures :: { [string]: string }?
 	if faces then
 		for key, uri in faces do
 			local isPainting = paintingFaceSet[key] == true
@@ -341,7 +341,7 @@ local function AddConfigAssets(bundle: Bundle): ()
 		end
 	end
 
-	for _, totem in Config.RuneTotems.entries do
+	for _, totem in Config.Paint.Rune.Totems.entries do
 		table.insert(bundle.uris, {
 			uri = totem.maskTextureUri,
 			kind = "Image",

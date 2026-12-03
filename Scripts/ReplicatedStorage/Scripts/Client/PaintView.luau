@@ -86,7 +86,7 @@ local function TryCreateSparkEmitters(attachment: Attachment): (ParticleEmitter?
 		p.Drag = 3.5
 		p.RotSpeed = NumberRange.new(-180, 180)
 		p.LightEmission = 1
-		p.Color = ColorSequence.new(Color3.fromRGB(255, 246, 232), Config.RuneGlowColor)
+		p.Color = ColorSequence.new(Color3.fromRGB(255, 246, 232), Config.Paint.Rune.GlowColor)
 		p.Size = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 0.18),
 			NumberSequenceKeypoint.new(0.45, 0.11),
@@ -113,7 +113,7 @@ local function TryCreateSparkEmitters(attachment: Attachment): (ParticleEmitter?
 		p.Acceleration = Vector3.new(0, 1.8, 0)
 		p.Drag = 2.5
 		p.LightEmission = 0.9
-		p.Color = ColorSequence.new(Config.RuneGlowColor, Color3.fromRGB(255, 224, 255))
+		p.Color = ColorSequence.new(Config.Paint.Rune.GlowColor, Color3.fromRGB(255, 224, 255))
 		p.Size = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 0.09),
 			NumberSequenceKeypoint.new(0.5, 0.14),
@@ -207,7 +207,7 @@ local function EnsureWorldTrail(self: View): WorldTrail?
 		trail.MinLength = 0.04
 		trail.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 245, 255)),
-			ColorSequenceKeypoint.new(0.4, Config.RuneGlowColor),
+			ColorSequenceKeypoint.new(0.4, Config.Paint.Rune.GlowColor),
 			ColorSequenceKeypoint.new(1, Color3.fromRGB(148, 36, 245)),
 		})
 		trail.Transparency = NumberSequence.new({
@@ -550,7 +550,7 @@ local function EnsureBurstPool(self: View): { BurstSlot }?
 			ring.AnchorPoint = Vector2.new(0.5, 0.5)
 			ring.Position = UDim2.fromScale(0.5, 0.5)
 			ring.Size = UDim2.fromScale(1, 1)
-			ring.BackgroundColor3 = Config.RuneGlowColor
+			ring.BackgroundColor3 = Config.Paint.Rune.GlowColor
 			ring.BackgroundTransparency = 0.45
 			ring.BorderSizePixel = 0
 			ring.Parent = gui
@@ -584,7 +584,7 @@ local function EnsureBurstPool(self: View): { BurstSlot }?
 				pe.Acceleration = Vector3.new(0, 1.5, 0)
 				pe.Drag = 3.2
 				pe.LightEmission = 1
-				pe.Color = ColorSequence.new(Color3.fromRGB(255, 248, 255), Config.RuneGlowColor)
+				pe.Color = ColorSequence.new(Color3.fromRGB(255, 248, 255), Config.Paint.Rune.GlowColor)
 				pe.Size = NumberSequence.new({
 					NumberSequenceKeypoint.new(0, 0.30),
 					NumberSequenceKeypoint.new(0.45, 0.18),
@@ -681,7 +681,7 @@ local function StepBursts(self: View): ()
 		return
 	end
 	local now = os.clock()
-	local duration = math.max(Config.RuneCompleteBurstSeconds, 0.1)
+	local duration = math.max(Config.Paint.Rune.CompleteBurstSeconds, 0.1)
 	for _, slot in pool do
 		if not slot.active then
 			continue
@@ -718,12 +718,12 @@ end
 
 local function NextGlyph(self: View, id: string): number
 	local current = self.glyphs[id] or 1
-	self.glyphs[id] = (current % Config.RuneGlyphCount) + 1
+	self.glyphs[id] = (current % Config.Paint.Rune.GlyphCount) + 1
 	return current
 end
 
 function View.SetTotem(self: View, id: string, totemId: string?): ()
-	local resolved = totemId or Config.RuneTotems.defaultId
+	local resolved = totemId or Config.Paint.Rune.Totems.defaultId
 	self.totemIds[id] = resolved
 	EnsureCurved(self):SetTotem(id, resolved)
 end
@@ -800,10 +800,10 @@ function View.Render(self: View, id: string, segment: Types.VisualSegment): ()
 	end
 	local dimensions = Surface.Dimensions(part.Size, segment.face)
 	local faceKey = id .. ":" .. segment.part .. ":" .. tostring(segment.face)
-	local gui = self.faces:Acquire(faceKey, id, part, Surface.Faces[segment.face], dimensions * Config.PaintSurfacePixels)
+	local gui = self.faces:Acquire(faceKey, id, part, Surface.Faces[segment.face], dimensions * Config.Paint.Texture.SurfacePixels)
 	local key = id .. ":" .. segment.key
-	local center = FlatGuiPoint(segment.face, segment.u, segment.v, dimensions) * Config.PaintSurfacePixels
-	local pixels = Config.RuneStampSize * segment.scale * Config.PaintSurfacePixels
+	local center = FlatGuiPoint(segment.face, segment.u, segment.v, dimensions) * Config.Paint.Texture.SurfacePixels
+	local pixels = Config.Paint.Rune.StampSize * segment.scale * Config.Paint.Texture.SurfacePixels
 	self.cells:Update(key, id, {
 		key = segment.key,
 		version = segment.version,
@@ -847,10 +847,10 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 	if model:GetAttribute("SurfaceVersion") == Curve.Version then
 		local curved = EnsureCurved(self)
 		curved:Bind(id, model, self.segments[id] or {})
-		local totemId = self.totemIds[id] or Config.RuneTotems.defaultId
+		local totemId = self.totemIds[id] or Config.Paint.Rune.Totems.defaultId
 		curved:SetTotem(id, totemId)
 		local mask = MaskData.Get(totemId)
-		local brushRadius = Config.BrushRadius
+		local brushRadius = Config.Paint.Brush.Radius
 		local stepLen = math.max(0.04, brushRadius * 0.45)
 		local minSendDist = math.max(0.03, brushRadius * 0.40)
 		local maxGap = brushRadius * 4.5
@@ -882,7 +882,7 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 					return
 				end
 			end
-			if count >= Config.PaintLocalSegmentBudget then
+			if count >= Config.Paint.Network.LocalSegmentBudget then
 				self.budgetReached = true
 				return
 			end
@@ -961,13 +961,13 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 
 	local tip: FlatTip? = self.tips[pathKey]
 	local batch: { Types.VisualSegment } = {}
-	local spacing = Config.RuneStampSpacing
+	local spacing = Config.Paint.Rune.StampSpacing
 
 	local function EmitFlat(part: BasePart, face: number, u: number, v: number, dimensions: Vector2, angle: number): boolean
 		if flatSide ~= nil and face ~= (if flatSide == 1 then 2 else 1) then
 			return false
 		end
-		if count >= Config.PaintLocalSegmentBudget then
+		if count >= Config.Paint.Network.LocalSegmentBudget then
 			self.budgetReached = true
 			return false
 		end

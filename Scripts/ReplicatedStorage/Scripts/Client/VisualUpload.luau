@@ -34,7 +34,7 @@ function Upload.Update(self: Upload,changed: {[string]: Types.VisualSegment},now
  if not self.session or self.blocked then return end
  local timedOut: {number} = {}
  for seq, batch in self.flight do
-  if now - batch.sent >= Config.PaintVisualRetrySeconds then
+  if now - batch.sent >= Config.Paint.Network.VisualRetrySeconds then
    table.insert(timedOut, seq)
   end
  end
@@ -50,15 +50,15 @@ function Upload.Update(self: Upload,changed: {[string]: Types.VisualSegment},now
  end
  local immediate=force and not self.wasForced
  self.wasForced=force
- if not immediate and now-self.lastSend<Config.PaintBatchInterval then return end
+ if not immediate and now-self.lastSend<Config.Paint.Network.BatchInterval then return end
  local moved=not self.closing and BodyPose.Changed(self.bodyPose,bodyPose)
- for packet=1,Config.PaintVisualPacketsPerTick do
+ for packet=1,Config.Paint.Network.VisualPacketsPerTick do
   if not next(self.pending) and (not moved or packet>1) then break end
   local segments: {Types.VisualSegment}={}
   local keys: {string}={}
   for key in self.pending do table.insert(keys,key) end
   table.sort(keys)
-  for index=1,math.min(#keys,Config.PaintVisualBatchSize) do
+  for index=1,math.min(#keys,Config.Paint.Network.VisualBatchSize) do
    local key=keys[index];table.insert(segments,self.pending[key]);self.pending[key]=nil
   end
   self.sequence+=1

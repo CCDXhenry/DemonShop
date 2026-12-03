@@ -15,8 +15,8 @@ local function approx(a: number, b: number, eps: number?): boolean
 	return math.abs(a - b) <= (eps or 0.001)
 end
 
-local cfg = Config.GunStrafe
-check(type(cfg) == 'table', 'GameConfig.GunStrafe exists')
+local cfg = Config.Combat.Strafe
+check(type(cfg) == 'table', 'GameConfig.Combat.Strafe exists')
 check(cfg.maxYawDegrees == 75 and cfg.enterReverseDegrees == 105 and cfg.exitReverseDegrees == 80, 'default strafe angle thresholds match')
 
 local aimForward = Vector3.new(0, 0, -1)

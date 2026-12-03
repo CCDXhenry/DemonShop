@@ -127,7 +127,7 @@ function Ragdoll.SetMode(model: Model, mode: string, owner: Player?): ()
 	-- Humanoid 的状态机每帧重写躯干碰撞；布娃娃状态由本模块完整接管。
 	humanoid.EvaluateStateMachine = mode == "Walking"
 	humanoid.PlatformStand, humanoid.AutoRotate = loose or static, not (loose or static)
-	humanoid.WalkSpeed = if mode == "Walking" then GameConfig.NpcStrollSpeed else 0
+	humanoid.WalkSpeed = if mode == "Walking" then GameConfig.Npc.Movement.StrollSpeed else 0
 	if loose then
 		humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 	end

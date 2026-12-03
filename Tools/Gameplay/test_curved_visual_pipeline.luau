@@ -37,7 +37,7 @@ leftFoot.Parent = model
 local bodyId = '1314d4e7-f70a-4f54-a2d9-d0e1612bf7ec'
 local session = '7d1516b7-104c-4ab3-91ba-a17d51bb7bd4'
 local view = View.new()
-view:SetTotem(bodyId, Config.RuneTotems.defaultId)
+view:SetTotem(bodyId, Config.Paint.Rune.Totems.defaultId)
 view:Bind(bodyId, model)
 
 -- 沿躯干正面横拖约 0.80 stud：生成量化 Dot 增量片段并经 VisualProtocol 校验证明可同步
@@ -101,7 +101,7 @@ do
 	local seamView = View.new()
 	local seamBody = 'cross-seam-body'
 	local seamSess = '11111111-2222-3333-4444-555555555555'
-	seamView:SetTotem(seamBody, Config.RuneTotems.defaultId)
+	seamView:SetTotem(seamBody, Config.Paint.Rune.Totems.defaultId)
 	seamView:Bind(seamBody, model)
 	local waistPath = {}
 	local function addRestPoint(candPart, worldInTorso)

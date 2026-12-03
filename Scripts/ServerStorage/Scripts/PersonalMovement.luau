@@ -5,7 +5,7 @@ local Config = require(Shared.GameConfig)
 local Rules = require(Shared.PersonalUpgradeRules)
 
 local Movement = {}
-local Sprint = Config.Sprint
+local Sprint = Config.Player.Sprint
 export type State = {
 	wanted: boolean,
 	stamina: number,

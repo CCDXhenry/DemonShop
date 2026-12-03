@@ -149,7 +149,7 @@ end
 
 local function IsInAimAssistRange(playerPos: Vector3, aimDir: Vector3, targetPos: Vector3, fanCosHalfAngle: number): boolean
 	local distSq = Vector3Extension.GetHorizontalSqrMagnitude(playerPos, targetPos)
-	local around = Config.ShootAimAssistAroundRadius
+	local around = Config.Combat.Gun.AimAssistAroundRadius
 	if distSq <= around * around then
 		return true
 	end
@@ -162,7 +162,7 @@ local function IsInAimAssistRange(playerPos: Vector3, aimDir: Vector3, targetPos
 end
 
 local function FindNearestAimAssistTarget(playerPos: Vector3, aimDir: Vector3, candidates: { BulletHitbox.TargetCandidate }): Vector3?
-	local cosHalf = math.cos(math.rad(Config.ShootAimAssistFanHalfAngleDegrees))
+	local cosHalf = math.cos(math.rad(Config.Combat.Gun.AimAssistFanHalfAngleDegrees))
 	local nearestPos: Vector3? = nil
 	local nearestSq = math.huge
 	for _, candidate in candidates do
@@ -342,7 +342,7 @@ local function UpdateLoopedSounds(state: WeaponToolState, isShooting: boolean, d
 				end
 			end
 		elseif activeSound and activeSound.IsPlaying then
-			activeSound.Volume = math.max(activeSound.Volume - state.shootInitVolume * Config.ShootSoundFadeOutSpeed * dt, 0)
+			activeSound.Volume = math.max(activeSound.Volume - state.shootInitVolume * Config.Combat.Gun.SoundFadeOutSpeed * dt, 0)
 			if activeSound.Volume == 0 then
 				if isLocal then
 					Sound.Stop(activeSound)
@@ -677,7 +677,7 @@ function ClientGunController.SpawnBulletVisual(
 	local radius = SetupBulletModel(bulletModel)
 	bulletModel.Name = string.format("Bullet_%d", bulletId)
 	local unitDir = if direction.Magnitude > AimDirectionEpsilon then direction.Unit else Vector3.new(0, 0, -1)
-	local velocity = unitDir * Config.BulletSpeed
+	local velocity = unitDir * Config.Combat.Gun.BulletSpeed
 	SetBulletPosition(bulletModel, origin, velocity)
 	bulletModel.Parent = self.bulletsFolder
 	local state: BulletState = {
@@ -796,7 +796,7 @@ function ClientGunController.UpdateBullets(self: Controller, dt: number): ()
 			local stepEnd = if wallHit then wallHit.Position else nextPos
 
 			if not bullet.isRemote then
-				local hits = BulletHitbox.QuerySegmentTargets(prevPos, stepEnd, bullet.radius, Config.BulletHitboxHeight, candidates)
+				local hits = BulletHitbox.QuerySegmentTargets(prevPos, stepEnd, bullet.radius, Config.Combat.Gun.HitboxHeight, candidates)
 				if #hits > 0 then
 					local hit = hits[1]
 					self:PlaySurfaceImpact("LivingOrganismImpact", hit.hitPosition, hit.hitNormal)
@@ -850,7 +850,7 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 		end
 		self.aimWasActive = true
 		if IsTouchPreferred() then
-			humanoid.CameraOffset = Config.TouchGunCameraOffset
+			humanoid.CameraOffset = Config.Combat.Gun.TouchCameraOffset
 			self.cameraOffsetApplied = true
 		elseif self.cameraOffsetApplied then
 			humanoid.CameraOffset = Vector3.zero
@@ -931,7 +931,7 @@ function ClientGunController.OnRemoteBulletsFired(self: Controller, notice: Type
 	end
 	for _, info in notice.bullets do
 		local dir = if info.direction.Magnitude > AimDirectionEpsilon then info.direction.Unit else Vector3.new(0, 0, -1)
-		local spawnPos = info.origin + dir * Config.BulletSpeed * elapsed
+		local spawnPos = info.origin + dir * Config.Combat.Gun.BulletSpeed * elapsed
 		self:SpawnBulletVisual(spawnPos, dir, info.bulletId, remaining, true, tier.bulletModel, notice.weaponLevel)
 	end
 end
@@ -948,7 +948,7 @@ function ClientGunController.OnBulletExplosion(self: Controller, notice: Types.N
 	end
 	local clone = template:Clone()
 	local radius = notice.explosionRadius or 10
-	local scale = math.max(0.1, radius / Config.ExplosionEffectScaleDivisor)
+	local scale = math.max(0.1, radius / Config.Combat.Gun.ExplosionEffectScaleDivisor)
 	pcall(function(): ()
 		clone:ScaleTo(scale)
 	end)

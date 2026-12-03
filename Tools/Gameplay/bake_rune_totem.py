@@ -785,7 +785,7 @@ function MaskData.Get(id: string?): TotemMask
 	if id and MASKS[id] then
 		return MASKS[id]
 	end
-	return assert(MASKS[GameConfig.RuneTotems.defaultId], "Default rune totem mask is not baked")
+	return assert(MASKS[GameConfig.Paint.Rune.Totems.defaultId], "Default rune totem mask is not baked")
 end
 
 function MaskData.WorldToGrid(mask: TotemMask, x: number, y: number): (number?, number?)

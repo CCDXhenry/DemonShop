@@ -19,7 +19,7 @@ local function CreatePart(parent: Folder, name: string, color: Color3): Part
 	part.Name, part.Color, part.Material = name, color, Enum.Material.Neon
 	part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
 	part.CastShadow, part.Transparency = false, 1
-	part.Size = Vector3.one * Config.HitEffectThickness
+	part.Size = Vector3.one * Config.Combat.HitFeedback.EffectThickness
 	part.Parent = parent
 	return part
 end
@@ -78,20 +78,20 @@ function Presentation.Sample(self: Presentation, id: string, name: string, now: 
 	local root = pose.model.PrimaryPart
 	if not root then return nil end
 	local age = now-pose.started
-	local duration = if pose.hits==1 then Config.HitPoseSeconds else Config.HitSecondPoseSeconds
+	local duration = if pose.hits==1 then Config.Combat.HitFeedback.PoseSeconds else Config.Combat.HitFeedback.SecondPoseSeconds
 	if age < 0 or age >= duration then return nil end
 	local direction=root.CFrame:VectorToObjectSpace(pose.direction)
-	local angle=if pose.hits==1 then Config.HitPoseAngle else Config.HitSecondPoseAngle
+	local angle=if pose.hits==1 then Config.Combat.HitFeedback.PoseAngle else Config.Combat.HitFeedback.SecondPoseAngle
 	local side=if pose.hits%2==1 then 1 else -1
 	local limb=name~="Waist"
-	local amount=Rules.Envelope(age-(if limb then Config.HitLimbDelay else 0),duration,Config.HitPosePeakSeconds)
-	local scale=if name=="Neck" then -Config.HitHeadScale elseif limb then -Config.HitArmScale else 1
-	return CFrame.Angles(direction.Z*angle*amount*scale,Config.HitTwistAngle*side*amount*scale,-direction.X*angle*amount*scale)
+	local amount=Rules.Envelope(age-(if limb then Config.Combat.HitFeedback.LimbDelay else 0),duration,Config.Combat.HitFeedback.PosePeakSeconds)
+	local scale=if name=="Neck" then -Config.Combat.HitFeedback.HeadScale elseif limb then -Config.Combat.HitFeedback.ArmScale else 1
+	return CFrame.Angles(direction.Z*angle*amount*scale,Config.Combat.HitFeedback.TwistAngle*side*amount*scale,-direction.X*angle*amount*scale)
 end
 function Presentation.Apply(self: Presentation, now: number): ()
 	for id, pose in self.poses do
 		local root=pose.model.PrimaryPart
-		local duration=if pose.hits==1 then Config.HitPoseSeconds else Config.HitSecondPoseSeconds
+		local duration=if pose.hits==1 then Config.Combat.HitFeedback.PoseSeconds else Config.Combat.HitFeedback.SecondPoseSeconds
 		local age=now-pose.started
 		if not root or not pose.model.Parent or age>=duration or pose.model:GetAttribute("MotionState")=="Down" then
 			self:Remove(id,pose.model.Parent~=nil and age>=duration); continue
@@ -110,20 +110,20 @@ function Presentation.Apply(self: Presentation, now: number): ()
 end
 function Presentation.Burst(self: Presentation, id: string, position: Vector3, direction: Vector3, final: boolean, started: number): ()
 	local camera=workspace.CurrentCamera
-	if not camera or (camera.CFrame.Position-position).Magnitude>Config.HitEffectDistance then return end
+	if not camera or (camera.CFrame.Position-position).Magnitude>Config.Combat.HitFeedback.EffectDistance then return end
 	local effect: Effect? = nil
 	for _, candidate in self.pool do if not candidate.active then effect=candidate; break end end
-	if not effect and #self.pool<Config.HitEffectPoolSize then
+	if not effect and #self.pool<Config.Combat.HitFeedback.EffectPoolSize then
 		local model=Instance.new("Folder")
 		model.Name="LocalHitBurst"
-		local flash=CreatePart(model,"Flash",Config.HitFlashColor)
+		local flash=CreatePart(model,"Flash",Config.Combat.HitFeedback.FlashColor)
 		flash.Shape=Enum.PartType.Ball
 		local parts: {BasePart}={flash}
-		for index=1,Config.HitEffectRayCount+Config.HitEffectRingSegments do
-			table.insert(parts,CreatePart(model,"Ray"..index,Config.HitRayColor))
+		for index=1,Config.Combat.HitFeedback.EffectRayCount+Config.Combat.HitFeedback.EffectRingSegments do
+			table.insert(parts,CreatePart(model,"Ray"..index,Config.Combat.HitFeedback.RayColor))
 		end
 		model.Parent=workspace
-		local created: Effect={id=id,model=model,parts=parts,started=started,frame=CFrame.identity,final=final,flashSeconds=Config.HitEffectSeconds,active=false}
+		local created: Effect={id=id,model=model,parts=parts,started=started,frame=CFrame.identity,final=final,flashSeconds=Config.Combat.HitFeedback.EffectSeconds,active=false}
 		table.insert(self.pool,created)
 		effect=created
 	end
@@ -135,7 +135,7 @@ function Presentation.Burst(self: Presentation, id: string, position: Vector3, d
 	if not effect then return end
 	local normal=if direction.Magnitude>0.01 then direction.Unit else Vector3.zAxis
 	local up=if math.abs(normal:Dot(Vector3.yAxis))>0.95 then Vector3.xAxis else Vector3.yAxis
-	effect.flashSeconds=if final then Config.HitFinalEffectSeconds else Config.HitEffectSeconds
+	effect.flashSeconds=if final then Config.Combat.HitFeedback.FinalEffectSeconds else Config.Combat.HitFeedback.EffectSeconds
 	effect.id=id
 	effect.started,effect.frame,effect.final,effect.active=started,CFrame.lookAt(position,position+normal,up),final,true
 end
@@ -147,10 +147,10 @@ end
 function Presentation.UpdateEffects(self: Presentation, now: number): ()
 	for _, effect in self.pool do
 		if not effect.active then continue end
-		local duration=if effect.final then Config.HitFinalEffectSeconds else Config.HitEffectSeconds
+		local duration=if effect.final then Config.Combat.HitFeedback.FinalEffectSeconds else Config.Combat.HitFeedback.EffectSeconds
 		local t=math.clamp((now-effect.started)/duration,0,1)
-		local radius=Config.HitEffectRadius*(if effect.final then Config.HitFinalEffectScale else 1)
-		local thickness=Config.HitEffectThickness
+		local radius=Config.Combat.HitFeedback.EffectRadius*(if effect.final then Config.Combat.HitFeedback.FinalEffectScale else 1)
+		local thickness=Config.Combat.HitFeedback.EffectThickness
 		for index, part in effect.parts do
 			part.Transparency=t
 			if index==1 then
@@ -158,14 +158,14 @@ function Presentation.UpdateEffects(self: Presentation, now: number): ()
 				part.Transparency=flashT
 				part.Size=Vector3.one*math.max(thickness,radius*(1-flashT)^2)
 				part.CFrame=effect.frame
-			elseif index<=Config.HitEffectRayCount+1 then
-				local angle=(index-2)/Config.HitEffectRayCount*math.pi*2
-				part.Size=Vector3.new(thickness,math.max(thickness,radius*(1-t)*Config.HitRayLengthScale),thickness)
-				part.CFrame=effect.frame*CFrame.Angles(0,0,angle)*CFrame.new(0,radius*(Config.HitRayStartRadius+t),0)
+			elseif index<=Config.Combat.HitFeedback.EffectRayCount+1 then
+				local angle=(index-2)/Config.Combat.HitFeedback.EffectRayCount*math.pi*2
+				part.Size=Vector3.new(thickness,math.max(thickness,radius*(1-t)*Config.Combat.HitFeedback.RayLengthScale),thickness)
+				part.CFrame=effect.frame*CFrame.Angles(0,0,angle)*CFrame.new(0,radius*(Config.Combat.HitFeedback.RayStartRadius+t),0)
 			else
-				local angle=(index-Config.HitEffectRayCount-2)/Config.HitEffectRingSegments*math.pi*2
-				local ringRadius=radius*(Config.HitRingStartRadius+t)
-				part.Size=Vector3.new(math.max(thickness,ringRadius*2*math.sin(math.pi/Config.HitEffectRingSegments)),thickness,thickness)
+				local angle=(index-Config.Combat.HitFeedback.EffectRayCount-2)/Config.Combat.HitFeedback.EffectRingSegments*math.pi*2
+				local ringRadius=radius*(Config.Combat.HitFeedback.RingStartRadius+t)
+				part.Size=Vector3.new(math.max(thickness,ringRadius*2*math.sin(math.pi/Config.Combat.HitFeedback.EffectRingSegments)),thickness,thickness)
 				part.CFrame=effect.frame*CFrame.Angles(0,0,angle)*CFrame.new(0,ringRadius,0)
 			end
 		end
@@ -190,13 +190,13 @@ function Presentation.UpdateCamera(self: Presentation, now: number, enabled: boo
 	local started=self.shakeStarted
 	local camera=workspace.CurrentCamera
 	if not started or not camera then return end
-	local duration=if self.shakeFinal then Config.HitFinalCameraSeconds else Config.HitCameraSeconds
+	local duration=if self.shakeFinal then Config.Combat.HitFeedback.FinalCameraSeconds else Config.Combat.HitFeedback.CameraSeconds
 	local age=now-started
 	if age<0 or age>=duration then self.shakeStarted=nil; return end
-	local pulse=math.cos(age*Config.HitCameraFrequency)*(1-age/duration)^2
-	local angle=(if self.shakeFinal then Config.HitFinalCameraAngle else Config.HitCameraAngle)*pulse
-	local offset=(if self.shakeFinal then Config.HitFinalCameraOffset else Config.HitCameraOffset)*pulse
-	self.cameraOffset=CFrame.new(offset,offset*Config.HitCameraVerticalScale,0)*CFrame.Angles(-angle,0,angle*Config.HitCameraRollScale)
+	local pulse=math.cos(age*Config.Combat.HitFeedback.CameraFrequency)*(1-age/duration)^2
+	local angle=(if self.shakeFinal then Config.Combat.HitFeedback.FinalCameraAngle else Config.Combat.HitFeedback.CameraAngle)*pulse
+	local offset=(if self.shakeFinal then Config.Combat.HitFeedback.FinalCameraOffset else Config.Combat.HitFeedback.CameraOffset)*pulse
+	self.cameraOffset=CFrame.new(offset,offset*Config.Combat.HitFeedback.CameraVerticalScale,0)*CFrame.Angles(-angle,0,angle*Config.Combat.HitFeedback.CameraRollScale)
 	self.camera=camera
 	camera.CFrame=camera.CFrame*self.cameraOffset
 	self.cameraApplied=camera.CFrame

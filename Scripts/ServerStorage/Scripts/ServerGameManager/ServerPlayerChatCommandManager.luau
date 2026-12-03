@@ -35,7 +35,7 @@ local function ParseAddCoinsAmount(unfilteredText: string?): number?
 		return DefaultAddCoinsAmount
 	end
 	local parsed = tonumber(rawArg)
-	if not parsed or parsed ~= parsed or parsed <= 0 or parsed % 1 ~= 0 or parsed > Config.MaximumCoins then
+	if not parsed or parsed ~= parsed or parsed <= 0 or parsed % 1 ~= 0 or parsed > Config.Player.Economy.MaximumCoins then
 		return nil
 	end
 	return parsed

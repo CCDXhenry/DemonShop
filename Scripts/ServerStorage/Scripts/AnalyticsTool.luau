@@ -19,7 +19,7 @@ local closing = false
 local gaReady = false
 local nextFlush = 0
 local function Enabled(): boolean
-	return Config.AnalyticsEnabled and not RunService:IsStudio() and Config.AnalyticsEndpoint ~= "" and Config.AnalyticsProjectId ~= ""
+	return Config.System.Analytics.Enabled and not RunService:IsStudio() and Config.System.Analytics.Endpoint ~= "" and Config.System.Analytics.ProjectId ~= ""
 end
 function Analytics.GetPendingEventCount(): number
 	local count = 0
@@ -60,7 +60,7 @@ function Analytics.Flush(): boolean
 		active:Spawn(function(): ()
 			local ok, result = pcall(function(): boolean
 				local response =
-					HttpService:RequestAsync({ Url = Config.AnalyticsEndpoint, Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = body })
+					HttpService:RequestAsync({ Url = Config.System.Analytics.Endpoint, Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = body })
 				return response.Success
 			end)
 			if ok and result then
@@ -71,7 +71,7 @@ function Analytics.Flush(): boolean
 				batch.events = remaining
 				batch.retryAt = 0
 			else
-				batch.retryAt = os.clock() + Config.AnalyticsFlushInterval
+				batch.retryAt = os.clock() + Config.System.Analytics.FlushInterval
 				warn("[Analytics] Batch retained for retry", batch.user_id, result)
 			end
 			batch.inFlight = false
@@ -90,7 +90,7 @@ function Analytics.Init(): ()
 	scope = active
 	closing = false
 	if
-		Config.GameAnalyticsEnabled
+		Config.System.Analytics.GameAnalyticsEnabled
 		and not RunService:IsStudio()
 		and ServerConfig.GoogleAnalyticsGameKey ~= ""
 		and ServerConfig.GoogleAnalyticsSecretKey ~= ""
@@ -101,12 +101,12 @@ function Analytics.Init(): ()
 		gaReady = true
 	end
 	if Enabled() then
-		nextFlush = os.clock() + Config.AnalyticsFlushInterval
+		nextFlush = os.clock() + Config.System.Analytics.FlushInterval
 		active:Connect(RunService.Heartbeat:Connect(function(): ()
 			if closing or os.clock() < nextFlush then
 				return
 			end
-			nextFlush = os.clock() + Config.AnalyticsFlushInterval
+			nextFlush = os.clock() + Config.System.Analytics.FlushInterval
 			Analytics.Flush()
 		end))
 	end
@@ -122,7 +122,7 @@ function Analytics.AddEvent(player: Player, eventName: string, parameters: { [st
 	local batch = batches[player]
 	if not batch then
 		batch = {
-			proj_id = Config.AnalyticsProjectId,
+			proj_id = Config.System.Analytics.ProjectId,
 			user_id = tostring(player.UserId),
 			first_time = info.firstEnterTime,
 			version = info.firstEnterVersion,
@@ -211,6 +211,6 @@ function Analytics.Close(deadline: number): boolean
 	return pending == 0
 end
 function Analytics.Destroy(): ()
-	Analytics.Close(os.clock() + Config.FoundationShutdownSeconds)
+	Analytics.Close(os.clock() + Config.System.Save.ShutdownSeconds)
 end
 return Analytics

@@ -27,7 +27,7 @@ check(GameData.GetFacility(F.AutoSmelter).cost == 4500 and GameData.GetFacility(
 check(GameData.GetFacility(F.AutoClerk).cost == 9000 and GameData.GetFacility(F.AutoClerk).prerequisite == F.AutoSmelter, 'A05 cost & prereq A04')
 check(table.concat(GameData.GetFacilityOrder(), ',') == '1,2,3,4,5,6', 'facility order matches excel order')
 check(#GameData.GetAllFacilities() == 6, 'all 6 facilities loaded')
-check(Config.AutoRuneSeconds == 2.0 and Config.AutoSmelterSeconds == 2.5 and Config.AutoQueueVisibleLimit == 6, 'automation cadence & limit')
+check(Config.Automation.Line.RuneSeconds == 2.0 and Config.Automation.Line.SmelterSeconds == 2.5 and Config.Automation.Line.QueueVisibleLimit == 6, 'automation cadence & limit')
 
 -- 2. 解锁按钮状态、视觉同步与模型归档校验
 check(Rules.ComputePadState(F.FastChute, {}, 249) == 'Insufficient', 'A00 insufficient coins -> red')
@@ -123,7 +123,7 @@ local function makeTestBody(manager, stage)
 		version = 1,
 		model = model,
 		holder = nil,
-		hits = Config.StunHits,
+		hits = Config.Npc.Street.StunHits,
 		covered = {},
 		strokes = {},
 		strokePoints = 0,
@@ -354,7 +354,7 @@ do
 		local b2 = makeTestBody(manager, 'Painted')
 		manager:PushAutoPaintedItem(b2)
 	end
-	for _ = 1, Config.MaximumBodies - 1 do
+	for _ = 1, Config.Npc.Street.MaximumBodies - 1 do
 		makeTestBody(manager, 'Unpainted')
 	end
 	B.now += 5
@@ -561,7 +561,7 @@ do
 	check(manager:AutoPaintedCount() == 0, 'A03 does not finish before 2.0s')
 	local working = manager.items[manager.autoRuneItemId]
 	local AutoRunePattern = require('./AutoRunePattern')
-	check(working ~= nil and working.location == 'AutoRune' and working.totemId == Config.RuneTotems.defaultId, 'A03 binds totemId while engraving on WorkBed')
+	check(working ~= nil and working.location == 'AutoRune' and working.totemId == Config.Paint.Rune.Totems.defaultId, 'A03 binds totemId while engraving on WorkBed')
 	local waveProg = AutoRunePattern.WaveProgress(B.now, manager.autoRuneEnds)
 	check(waveProg > 0.8 and waveProg < 1, 'WaveProgress advances smoothly during 2.0s engraving window')
 
@@ -578,7 +578,8 @@ do
 		end
 	end
 	check(sawCompleteVisual, 'A03 broadcasts single completion VisualDelta at 2.0s')
-	check(firstOut.model.UpperTorso.Color ~= Config.AutoPaintedColor, 'auto rune keeps the membrane color')
+	local legacyAutoPaintedColor = Color3.fromRGB(196, 152, 255)
+	check(firstOut.model.UpperTorso.Color ~= legacyAutoPaintedColor, 'auto rune keeps the membrane color')
 
 	-- 并行出料过渡验证：刚画完第 0 帧留在 WorkBed，0.45s 时位于途中，0.90s 到达摆放台槽位
 	check((firstOut.model.WorldPivot.Position - Scene.AutoRunePose().Position).Magnitude < 0.05, 'output body starts transition from WorkBed instead of teleporting')
@@ -638,7 +639,7 @@ do
 	manager:Update()
 	check((secondOutBeforePick.model.WorldPivot.Position - Scene.AutoOutputPose(1).Position).Magnitude < 0.05, 'queued body finishes smooth shift to slot 1')
 	local replenished = manager.items[manager.autoPaintedVisible[#manager.autoPaintedVisible]]
-	check(replenished ~= nil and replenished.visualState ~= nil and replenished.visualState.count == firstOut.visualState.count and replenished.model:GetAttribute('AutoPainted') == true and replenished.model.UpperTorso.Color ~= Config.AutoPaintedColor, 'overflow respawn carries the full rune pattern')
+	check(replenished ~= nil and replenished.visualState ~= nil and replenished.visualState.count == firstOut.visualState.count and replenished.model:GetAttribute('AutoPainted') == true and replenished.model.UpperTorso.Color ~= Color3.fromRGB(196, 152, 255), 'overflow respawn carries the full rune pattern')
 
 	-- 6. A04 自动炼化台 (2.5s/瓶) -> autoShelfCount (无限+6瓶渲染) + 站内不打断长按版本测试 + 整批领取变现
 	B.now = 300
@@ -661,7 +662,7 @@ do
 	check(manager:PeekAutoPaintedItem().id ~= firstId, 'player pickup queue excludes the body reserved for transfer')
 	B.now = 300.4
 	manager:Update()
-	check(passLight.Enabled and math.abs(passLight.Brightness - Config.AutoTransferLightBrightness) < 0.01 and firstBody.stage == 'Painted' and manager.autoSmelterEnds == 0, 'lamp indicates passage with softened brightness before furnace timer')
+	check(passLight.Enabled and math.abs(passLight.Brightness - Config.Automation.Line.TransferLightBrightness) < 0.01 and firstBody.stage == 'Painted' and manager.autoSmelterEnds == 0, 'lamp indicates passage with softened brightness before furnace timer')
 	check((firstBody.model.WorldPivot.Position - Scene.AutoTransferPass.Position).Magnitude < 0.01, 'body waits at lit pass point')
 	B.now = 301.0
 	manager:Update()
@@ -702,24 +703,24 @@ do
 	p4.Character.HumanoidRootPart.CFrame = CFrame.new(Scene.SigilPosition)
 	p4.Character.HumanoidRootPart.Position = Scene.SigilPosition
 	manager:OnRequest(p4, { action = 'Interact', target = 'Sigil', version = manager.stationVersions.Sigil })
-	check(coinsEarned[p4] == 8 * Config.PotionReward, 'Sigil sells auto-shelf potions using standard economy reward')
+	check(coinsEarned[p4] == 8 * Config.Player.Economy.PotionReward, 'Sigil sells auto-shelf potions using standard economy reward')
 	local fresh = makeTestBody(manager)
 	manager:PushChuteItem(fresh, false)
 	-- 模拟刚投入时速度未降稳，即使经过 Dwell 时长也不得被抽走
 	fresh.model.UpperTorso.AssemblyLinearVelocity = Vector3.new(0, -10, 0)
 	manager:Update()
 	check(fresh.location == 'Chute' and manager.autoRuneItemId == nil, 'fresh chute body is not pulled immediately before settling')
-	B.now += Config.AutoChuteDwellSeconds + 0.1
+	B.now += Config.Automation.Line.ChuteDwellSeconds + 0.1
 	manager:Update()
 	check(fresh.location == 'Chute' and manager.autoRuneItemId == nil, 'fast-moving chute body stays in chute until speed settles')
 	-- 速度降稳后再经过 Dwell 时长，正式拉入 AutoRune
 	fresh.model.UpperTorso.AssemblyLinearVelocity = Vector3.zero
 	manager:Update()
 	check(fresh.location == 'Chute', 'just-settled body still waits for dwell duration')
-	B.now += Config.AutoChuteDwellSeconds + 0.05
+	B.now += Config.Automation.Line.ChuteDwellSeconds + 0.05
 	manager:Update()
 	check(fresh.location == 'AutoIntake', 'settled body enters Track 1 intake queue after dwell')
-	B.now += Config.AutoIntakeEntrySeconds + 0.05
+	B.now += Config.Automation.Line.IntakeEntrySeconds + 0.05
 	manager:Update()
 	check(fresh.location == 'AutoRune', 'queued body enters AutoRune after Track 1 Entry completes')
 	local paintStart = B.now

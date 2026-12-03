@@ -166,8 +166,8 @@ function Tool.PlayHandle(name: string, position: Vector3?, multiplier: number?, 
 end
 function Tool.PlayBGM(): Sound?
  if bgm then return bgm end
- if Config.BGMTemplate == "" then return nil end
- local template = Tool.GetSoundTemplate(Config.BGMTemplate)
+ if Config.System.BGMTemplate == "" then return nil end
+ local template = Tool.GetSoundTemplate(Config.System.BGMTemplate)
  if not template then return nil end
  bgm = Tool.PlayGlobal(template, true, Group("BGM"))
  return bgm

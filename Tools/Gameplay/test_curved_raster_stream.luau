@@ -14,7 +14,7 @@ part:SetAttribute('SurfaceVersion', Curve.Version)
 
 -- 在胸部图腾覆盖区生成循环圆点路径样本
 local dotPoints = {}
-local spacing = math.max(0.05, Config.BrushRadius * 0.45)
+local spacing = math.max(0.05, Config.Paint.Brush.Radius * 0.45)
 local previous = R.Vector2.new(0, 0.5)
 local remaining = 0
 for index = 1, 1024 do
@@ -46,8 +46,8 @@ local function dotSegment(serial, pt, gesture)
 		mode = 'Dot',
 		dotX = pt.X,
 		dotY = pt.Y,
-		dotRadius = Config.BrushRadius,
-		totemId = Config.RuneTotems.defaultId,
+		dotRadius = Config.Paint.Brush.Radius,
+		totemId = Config.Paint.Rune.Totems.defaultId,
 	}
 end
 
@@ -60,7 +60,7 @@ for _, fps in { 30, 60 } do
 		local records = {}
 		local view = View.new()
 		view.diagnostics = { submitted = 0, completed = 0, scanned = 0, commits = 0, commitSeconds = 0 }
-		view:SetTotem('body', Config.RuneTotems.defaultId)
+		view:SetTotem('body', Config.Paint.Rune.Totems.defaultId)
 		view:Bind('body', B.Model({ part }), records)
 		B.os.clock = os.clock
 		view:Update('body')

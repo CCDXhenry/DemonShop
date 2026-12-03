@@ -189,13 +189,13 @@ local function StopBruteShootTrack(agent: BruteAgent): ()
 	local shoot = agent.weaponShootTrack
 	if shoot and shoot.IsPlaying then
 		pcall(function(): ()
-			shoot:Stop(Config.MotionFadeSeconds)
+			shoot:Stop(Config.Npc.Movement.MotionFadeSeconds)
 		end)
 	end
 end
 
 local function RootPosFromFloor(floorPos: Vector3): Vector3
-	return Vector3.new(floorPos.X, floorPos.Y + Config.AgentRootHeight, floorPos.Z)
+	return Vector3.new(floorPos.X, floorPos.Y + Config.Automation.AgentRootHeight, floorPos.Z)
 end
 
 local function ChuteTopPos(): Vector3
@@ -307,21 +307,21 @@ local function LoadAgentTracks(model: Model, isClerk: boolean?): Tracks
 	local actualAnimator = animator :: Animator
 	if humanoid.RigType == Enum.HumanoidRigType.R6 then
 		return {
-			idle = LoadTrack(actualAnimator, Config.R6IdleAnimation, true, Enum.AnimationPriority.Idle),
-			walk = LoadTrack(actualAnimator, Config.R6WalkAnimation, true, Enum.AnimationPriority.Movement),
-			carry = if not isClerk and Config.R6BodyCarryAnimation ~= ""
-				then LoadTrack(actualAnimator, Config.R6BodyCarryAnimation, true, Enum.AnimationPriority.Action4)
+			idle = LoadTrack(actualAnimator, Config.Assets.Animations.R6.Idle, true, Enum.AnimationPriority.Idle),
+			walk = LoadTrack(actualAnimator, Config.Assets.Animations.R6.Walk, true, Enum.AnimationPriority.Movement),
+			carry = if not isClerk and Config.Assets.Animations.R6.BodyCarry ~= ""
+				then LoadTrack(actualAnimator, Config.Assets.Animations.R6.BodyCarry, true, Enum.AnimationPriority.Action4)
 				else nil,
-			slash = LoadTrack(actualAnimator, Config.R6ToolSlashAnimation, false, Enum.AnimationPriority.Action2),
+			slash = LoadTrack(actualAnimator, Config.Assets.Animations.R6.ToolSlash, false, Enum.AnimationPriority.Action2),
 		}
 	end
 	return {
-		idle = LoadTrack(actualAnimator, Config.IdleAnimation, true, Enum.AnimationPriority.Idle),
-		walk = LoadTrack(actualAnimator, Config.WalkAnimation, true, Enum.AnimationPriority.Movement),
+		idle = LoadTrack(actualAnimator, Config.Assets.Animations.R15.Idle, true, Enum.AnimationPriority.Idle),
+		walk = LoadTrack(actualAnimator, Config.Assets.Animations.R15.Walk, true, Enum.AnimationPriority.Movement),
 		carry = if isClerk
-			then LoadTrack(actualAnimator, Config.ClerkCarryAnimation, true, Enum.AnimationPriority.Action)
-			else LoadTrack(actualAnimator, Config.BodyCarryAnimation, true, Enum.AnimationPriority.Action4),
-		slash = LoadTrack(actualAnimator, Config.WeaponSlashAnimation, false, Enum.AnimationPriority.Action2),
+			then LoadTrack(actualAnimator, Config.Assets.Animations.R15.ClerkCarry, true, Enum.AnimationPriority.Action)
+			else LoadTrack(actualAnimator, Config.Assets.Animations.R15.BodyCarry, true, Enum.AnimationPriority.Action4),
+		slash = LoadTrack(actualAnimator, Config.Assets.Animations.R15.WeaponSlash, false, Enum.AnimationPriority.Action2),
 	}
 end
 
@@ -346,37 +346,37 @@ local function SetAgentMotion(tracks: Tracks, current: string, nextState: string
 	end
 	if nextState == "Carry" or nextState == "Lift" then
 		if tracks.idle and tracks.idle.IsPlaying then
-			tracks.idle:Stop(Config.MotionFadeSeconds)
+			tracks.idle:Stop(Config.Npc.Movement.MotionFadeSeconds)
 		end
 		if tracks.walk then
 			if nextState == "Carry" and not tracks.walk.IsPlaying then
-				tracks.walk:Play(Config.MotionFadeSeconds)
+				tracks.walk:Play(Config.Npc.Movement.MotionFadeSeconds)
 			elseif nextState == "Lift" and tracks.walk.IsPlaying then
-				tracks.walk:Stop(Config.MotionFadeSeconds)
+				tracks.walk:Stop(Config.Npc.Movement.MotionFadeSeconds)
 			end
 		end
 		if tracks.carry and not tracks.carry.IsPlaying then
-			tracks.carry:Play(Config.CarryAnimationFade)
+			tracks.carry:Play(Config.Player.Interaction.CarryAnimationFade)
 		end
 	elseif nextState == "Walk" then
 		if tracks.carry and tracks.carry.IsPlaying then
-			tracks.carry:Stop(Config.CarryAnimationFade)
+			tracks.carry:Stop(Config.Player.Interaction.CarryAnimationFade)
 		end
 		if tracks.idle and tracks.idle.IsPlaying then
-			tracks.idle:Stop(Config.MotionFadeSeconds)
+			tracks.idle:Stop(Config.Npc.Movement.MotionFadeSeconds)
 		end
 		if tracks.walk and not tracks.walk.IsPlaying then
-			tracks.walk:Play(Config.MotionFadeSeconds)
+			tracks.walk:Play(Config.Npc.Movement.MotionFadeSeconds)
 		end
 	else
 		if tracks.carry and tracks.carry.IsPlaying then
-			tracks.carry:Stop(Config.CarryAnimationFade)
+			tracks.carry:Stop(Config.Player.Interaction.CarryAnimationFade)
 		end
 		if tracks.walk and tracks.walk.IsPlaying then
-			tracks.walk:Stop(Config.MotionFadeSeconds)
+			tracks.walk:Stop(Config.Npc.Movement.MotionFadeSeconds)
 		end
 		if tracks.idle and not tracks.idle.IsPlaying then
-			tracks.idle:Play(Config.MotionFadeSeconds)
+			tracks.idle:Play(Config.Npc.Movement.MotionFadeSeconds)
 		end
 	end
 	return nextState
@@ -740,7 +740,7 @@ local function SyncBruteWeapon(agent: BruteAgent, weaponLevel: number): ()
 	local animator = if humanoid then humanoid:FindFirstChildOfClass("Animator") else nil
 	if humanoid and animator and animator:IsA("Animator") then
 		if humanoid.RigType == Enum.HumanoidRigType.R6 then
-			agent.weaponIdleTrack = LoadTrack(animator, Config.R6ToolHoldAnimation, true, Enum.AnimationPriority.Action)
+			agent.weaponIdleTrack = LoadTrack(animator, Config.Assets.Animations.R6.ToolHold, true, Enum.AnimationPriority.Action)
 		else
 			if tier.idleAnim ~= "" then
 				agent.weaponIdleTrack = LoadTrack(animator, tier.idleAnim, true, Enum.AnimationPriority.Action)
@@ -873,7 +873,7 @@ local function BrutePickupBody(state: State, agent: BruteAgent, item: Types.Item
 	agent.state = "LiftBody"
 	agent.lift = { from = from, started = now }
 	local slash = agent.tracks.slash
-	if slash and slash.IsPlaying then slash:Stop(Config.MotionFadeSeconds) end
+	if slash and slash.IsPlaying then slash:Stop(Config.Npc.Movement.MotionFadeSeconds) end
 	StopBruteShootTrack(agent)
 end
 
@@ -1033,7 +1033,7 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 	agent.motionState = SetAgentMotion(tracks, agent.motionState, "Idle")
 	if agent.weaponIdleTrack then
 		pcall(function(): ()
-			(agent.weaponIdleTrack :: AnimationTrack):Play(Config.MotionFadeSeconds)
+			(agent.weaponIdleTrack :: AnimationTrack):Play(Config.Npc.Movement.MotionFadeSeconds)
 		end)
 	end
 	state.brutes[agentId] = agent
@@ -1217,7 +1217,7 @@ local function FindNearestScatterTarget(
 	local bestItem: Types.Item? = nil
 	local bestProj = math.huge
 	for _, candidate in host.items do
-		if candidate ~= primaryItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.StunHits then
+		if candidate ~= primaryItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
 			local pos = TargetPosition(candidate)
 			if pos then
 				local toCandidate = pos - origin
@@ -1265,14 +1265,14 @@ local function FireBruteWeapon(
 	if BruteRules.IsMeleeWeapon(agent.weaponLevel) then
 		if agent.tracks.slash then
 			pcall(function(): ()
-				(agent.tracks.slash :: AnimationTrack):Play(Config.WeaponAnimationFade)
+				(agent.tracks.slash :: AnimationTrack):Play(Config.Combat.Melee.AnimationFade)
 			end)
 		end
 		local weaponModel = agent.weaponModel
 		local swingTrail = if weaponModel then weaponModel:FindFirstChild("SwingTrail", true) else nil
 		if swingTrail and swingTrail:IsA("Trail") then
 			swingTrail.Enabled = true
-			task.delay(Config.MeleeSwingTrailSeconds, function(): ()
+			task.delay(Config.Combat.Melee.SwingTrailSeconds, function(): ()
 				if swingTrail.Parent then
 					swingTrail.Enabled = false
 				end
@@ -1290,7 +1290,7 @@ local function FireBruteWeapon(
 		local sweepOrigin = pose.Position + Vector3.new(0, 1.5, 0)
 		local hitTargets: { { item: Types.Item, dir: Vector3 } } = {}
 		for _, candidate in host.items do
-			if candidate.kind ~= "Body" or candidate.location ~= "Street" or candidate.hits >= Config.StunHits then continue end
+			if candidate.kind ~= "Body" or candidate.location ~= "Street" or candidate.hits >= Config.Npc.Street.StunHits then continue end
 			local candPos = if candidate == targetItem then targetPos else TargetPosition(candidate)
 			local rayOrigin = if candidate == targetItem then muzzlePos else sweepOrigin
 			if not candPos or MeleeHitbox.GetTargetDistance(pose, candPos, tier.range) == nil
@@ -1310,7 +1310,7 @@ local function FireBruteWeapon(
 			local knockDir: Vector3? = if tier.knockback > 0 or willStun then entry.dir else nil
 			ApplyBruteBulletHit(host, entry.item, knockDir, tier.damage, agent.floorPos, now)
 		end
-		if targetItem.hits >= Config.StunHits then
+		if targetItem.hits >= Config.Npc.Street.StunHits then
 			agent.pickupReadyAt = now + 0.12
 		end
 		return
@@ -1318,7 +1318,7 @@ local function FireBruteWeapon(
 
 	if agent.weaponShootTrack then
 		pcall(function(): ()
-			(agent.weaponShootTrack :: AnimationTrack):Play(Config.WeaponAnimationFade)
+			(agent.weaponShootTrack :: AnimationTrack):Play(Config.Combat.Melee.AnimationFade)
 		end)
 	end
 
@@ -1366,12 +1366,12 @@ local function FireBruteWeapon(
 		local radiusSq = tier.explosionRadius * tier.explosionRadius
 		local aoeTargets: { Types.Item } = {}
 		for _, candidate in host.items do
-			if candidate ~= targetItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.StunHits then
+			if candidate ~= targetItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
 				local candidatePos = TargetPosition(candidate)
 				if candidatePos then
 					local dx = candidatePos.X - targetPos.X
 					local dz = candidatePos.Z - targetPos.Z
-					if dx * dx + dz * dz <= radiusSq and math.abs(candidatePos.Y - targetPos.Y) <= Config.BulletHitboxHeight then
+					if dx * dx + dz * dz <= radiusSq and math.abs(candidatePos.Y - targetPos.Y) <= Config.Combat.Gun.HitboxHeight then
 						if HasClearLineOfSight(host, state, targetPos + Vector3.new(0, 0.5, 0), candidatePos) then
 							table.insert(aoeTargets, candidate)
 						end
@@ -1385,7 +1385,7 @@ local function FireBruteWeapon(
 		end
 	end
 
-	if targetItem.hits >= Config.StunHits then
+	if targetItem.hits >= Config.Npc.Street.StunHits then
 		agent.pickupReadyAt = now + 0.12
 	end
 end
@@ -1416,21 +1416,21 @@ local function SyncBruteWeaponIdle(agent: BruteAgent, _wantMotion: string): ()
 	end
 	if not track.IsPlaying then
 		pcall(function(): ()
-			track:Play(Config.MotionFadeSeconds)
+			track:Play(Config.Npc.Movement.MotionFadeSeconds)
 		end)
 	end
 end
 
 local function StepBrute(host: Host, state: State, agent: BruteAgent, now: number, dt: number): boolean
 	local changed = false
-	local speed = Config.BruteWalkSpeed
+	local speed = Config.Automation.Brute.WalkSpeed
 	local wantMotion = "Idle"
 	local liftBend = 0
 
 	if agent.state == "DropInChute" then
 		agent.isShootingTarget = false
 		local topPos = ChuteDropPos()
-		local duration = math.max(Config.BruteDropDuration, 0.01)
+		local duration = math.max(Config.Automation.Brute.DropDuration, 0.01)
 		local remaining = math.max(0, agent.stateEndsAt - now)
 		local alpha = math.clamp(1 - remaining / duration, 0, 1)
 		for index, itemId in agent.carryingIds do
@@ -1495,7 +1495,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 			if arrived then
 				agent.facing = SmoothFacing(agent.facing, ChuteDropPos() - agent.floorPos, dt, BRUTE_WALK_TURN_RATE)
 				local dropTop = ChuteDropPos()
-				local dropEnds = now + Config.BruteDropDuration
+				local dropEnds = now + Config.Automation.Brute.DropDuration
 				table.clear(agent.dropStartPoses)
 				for index, itemId in agent.carryingIds do
 					local carried = host.items[itemId]
@@ -1581,16 +1581,16 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 				else
 					local approxTargetY = if math.abs(targetRoot.Position.Y - 23.0) < 5
 						then STREET_DECK_Y
-						else math.max(0, targetRoot.Position.Y - Config.AgentRootHeight)
+						else math.max(0, targetRoot.Position.Y - Config.Automation.AgentRootHeight)
 					local targetFloor = Vector3.new(targetRoot.Position.X, approxTargetY, targetRoot.Position.Z)
 					local dist = FlatDistance(agent.floorPos, targetFloor)
-					if targetItem.hits >= Config.StunHits then
+					if targetItem.hits >= Config.Npc.Street.StunHits then
 						if now < agent.shootLockUntil then
 							wantMotion = "Idle"
 							agent.facing = SmoothFacing(agent.facing, targetFloor - agent.floorPos, dt, BRUTE_AIM_TURN_RATE)
 						else
 							agent.isShootingTarget = false
-							if dist > Config.BrutePickupRange then
+							if dist > Config.Automation.Brute.PickupRange then
 								wantMotion = "Walk"
 								local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, targetFloor, speed, dt)
 								agent.floorPos = nextPos
@@ -1601,7 +1601,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 							end
 							local fall = targetItem.fall
 							local readyAt = if fall then math.max(agent.pickupReadyAt, fall.started + Physics.Presentation.Fall.PhysicsSeconds) else agent.pickupReadyAt
-							if dist <= Config.BrutePickupRange and now >= readyAt then
+							if dist <= Config.Automation.Brute.PickupRange and now >= readyAt then
 								BrutePickupBody(state, agent, targetItem, now)
 								StopBruteShootTrack(agent)
 								wantMotion = "Idle"
@@ -1663,7 +1663,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 									targetRoot = bestBetter.model.PrimaryPart :: BasePart
 									local nextApproxY = if math.abs(targetRoot.Position.Y - 23.0) < 5
 										then STREET_DECK_Y
-										else math.max(0, targetRoot.Position.Y - Config.AgentRootHeight)
+										else math.max(0, targetRoot.Position.Y - Config.Automation.AgentRootHeight)
 									targetFloor = Vector3.new(targetRoot.Position.X, nextApproxY, targetRoot.Position.Z)
 								end
 							end
@@ -1713,7 +1713,7 @@ end
 
 local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: number, dt: number): boolean
 	local changed = false
-	local speed = Config.AutoClerkWalkSpeed
+	local speed = Config.Automation.Clerk.WalkSpeed
 	local wantMotion = "Idle"
 
 	if agent.state == "IdleAtStation" then
@@ -1727,14 +1727,14 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 		else
 			local pickupPos = AutoShelfPickupFloor()
 			local dist = FlatDistance(agent.floorPos, pickupPos)
-			if dist > Config.AutoClerkPickupRange then
+			if dist > Config.Automation.Clerk.PickupRange then
 				wantMotion = "Walk"
 				local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, pickupPos, speed, dt)
 				agent.floorPos = nextPos
 				agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
 				dist = FlatDistance(agent.floorPos, pickupPos)
 			end
-			if dist <= Config.AutoClerkPickupRange then
+			if dist <= Config.Automation.Clerk.PickupRange then
 				local count = host.takeAutoShelf()
 				if count > 0 then
 					agent.carryingPotions = count
@@ -1752,7 +1752,7 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 	elseif agent.state == "GoToSigil" then
 		local sigilPos = SigilFloor()
 		local dist = FlatDistance(agent.floorPos, sigilPos)
-		if dist > Config.AutoClerkSubmitRange then
+		if dist > Config.Automation.Clerk.SubmitRange then
 			wantMotion = "Carry"
 			local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, sigilPos, speed, dt)
 			agent.floorPos = nextPos
@@ -1761,7 +1761,7 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 		else
 			agent.facing = SmoothFacing(agent.facing, sigilPos - agent.floorPos, dt, BRUTE_WALK_TURN_RATE)
 		end
-		if dist <= Config.AutoClerkSubmitRange and now >= agent.retryAt then
+		if dist <= Config.Automation.Clerk.SubmitRange and now >= agent.retryAt then
 			local paid, done = TrySubmitClerkPotions(host, agent)
 			if paid then
 				changed = true

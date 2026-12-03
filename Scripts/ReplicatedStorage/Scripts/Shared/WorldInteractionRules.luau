@@ -37,7 +37,7 @@ local function ReadCarry(held: Types.ItemView?, stack: { Types.ItemView }?): Car
 end
 function Rules.IsPickupLocation(item: Types.ItemView): boolean
 	return item.location == "Ground"
-		or (item.location == "Street" and item.hits >= Config.StunHits)
+		or (item.location == "Street" and item.hits >= Config.Npc.Street.StunHits)
 		or (item.kind == "Body" and item.toss == nil and (item.location == "Pool" or item.location == "Chute"))
 end
 function Rules.Resolve(target: string, snapshot: Types.Snapshot?, items: {[string]: Types.ItemView}, held: Types.ItemView?, potions: Potions?, stack: { Types.ItemView }?): Action?

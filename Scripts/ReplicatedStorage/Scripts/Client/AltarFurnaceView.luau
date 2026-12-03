@@ -361,12 +361,12 @@ local function ComputeFurnaceState(self: View, earliest: number?, now: number): 
 	local pulseAge = now - self.pulseStarted
 	local pulse = math.clamp(1 - pulseAge / PulseSeconds, 0, 1)
 	local flare = math.clamp(1 - (now - self.outputStarted) / PulseSeconds, 0, 1)
-	local remaining = if earliest then math.max(earliest - now, 0) else Config.ConversionSeconds
-	local elapsed = math.clamp(Config.ConversionSeconds - remaining, 0, Config.ConversionSeconds)
-	local charge = math.max(Config.ConversionSeconds - Config.AltarClimaxSeconds, 0.001)
-	local climax = math.clamp((elapsed - charge) / Config.AltarClimaxSeconds, 0, 1)
+	local remaining = if earliest then math.max(earliest - now, 0) else Config.Processing.Altar.ConversionSeconds
+	local elapsed = math.clamp(Config.Processing.Altar.ConversionSeconds - remaining, 0, Config.Processing.Altar.ConversionSeconds)
+	local charge = math.max(Config.Processing.Altar.ConversionSeconds - Config.Processing.Altar.ClimaxSeconds, 0.001)
+	local climax = math.clamp((elapsed - charge) / Config.Processing.Altar.ClimaxSeconds, 0, 1)
 	local gathering = climax ^ 1.5
-	local activeRatio = if earliest then 0.45 + 0.35 * (elapsed / math.max(Config.ConversionSeconds, 0.001)) + 0.55 * gathering else 0
+	local activeRatio = if earliest then 0.45 + 0.35 * (elapsed / math.max(Config.Processing.Altar.ConversionSeconds, 0.001)) + 0.55 * gathering else 0
 	local intensity = math.clamp(activeRatio + pulse * 0.45 + flare * 0.55, 0, 1.8)
 	return pulse, flare, gathering, intensity
 end

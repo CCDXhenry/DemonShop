@@ -11,9 +11,9 @@ part.Name, part.Size, part.Parent = 'UpperTorso', Roblox.Vector3.new(2, 2, 1), m
 local view = View.new(); view:Bind('scale-body', model)
 local batches = 0
 local started = os.clock()
-for first = 1, Config.PaintLocalSegmentBudget, Config.PaintVisualBatchSize do
+for first = 1, Config.Paint.Network.LocalSegmentBudget, Config.Paint.Network.VisualBatchSize do
 	local batch = {}
-	for index = first, math.min(first + Config.PaintVisualBatchSize - 1, Config.PaintLocalSegmentBudget) do
+	for index = first, math.min(first + Config.Paint.Network.VisualBatchSize - 1, Config.Paint.Network.LocalSegmentBudget) do
 		table.insert(batch, {
 			key = 'scale:1:' .. index,
 			version = 1,
@@ -22,7 +22,7 @@ for first = 1, Config.PaintLocalSegmentBudget, Config.PaintVisualBatchSize do
 			face = 2,
 			u = 0.5,
 			v = 0.5,
-			glyph = ((index - 1) % Config.RuneGlyphCount) + 1,
+			glyph = ((index - 1) % Config.Paint.Rune.GlyphCount) + 1,
 			angle = 0,
 			scale = 1,
 		})
@@ -39,7 +39,7 @@ assert(count == 8192, 'every canonical rune stamp has exactly one ImageLabel')
 view:DrawLocal('scale-body', 'next', 1, { { part = 'UpperTorso', face = 2, u = 0.5, v = 0.5 } })
 assert(view.budgetReached and view.counts['scale-body'] == 8192, 'client blocks unsavable new rune at full shared budget')
 view:Remove('scale-body')
-assert(next(view.cells.cells) == nil and next(view.dirty) == nil and #view.cells.pool <= Config.PaintPreviewPoolBudget, 'full body removal bounds cached labels')
+assert(next(view.cells.cells) == nil and next(view.dirty) == nil and #view.cells.pool <= Config.Paint.Network.PreviewPoolBudget, 'full body removal bounds cached labels')
 view:Bind('unpainted', model)
 view:Destroy()
 assert(next(view.models) == nil and #view.cells.pool == 0 and #Boundary.gui:GetChildren() == 0, 'destroy clears painted and unpainted bindings')

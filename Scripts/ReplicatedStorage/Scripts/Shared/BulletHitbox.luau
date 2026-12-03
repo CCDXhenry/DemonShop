@@ -51,7 +51,7 @@ function BulletHitbox.ResolveItemModel(part: BasePart): (string?, Model?)
 end
 
 function BulletHitbox.BuildSweepCFrame(previousPosition: Vector3, currentPosition: Vector3, bulletRadius: number, hitboxHeight: number?): (CFrame, Vector3)
-	local height = hitboxHeight or GameConfig.BulletHitboxHeight
+	local height = hitboxHeight or GameConfig.Combat.Gun.HitboxHeight
 	local displacement = currentPosition - previousPosition
 	local distance = displacement.Magnitude
 	if distance < 0.0001 then
@@ -131,7 +131,7 @@ function BulletHitbox.QuerySegmentTargets(
 	hitboxHeight: number?,
 	candidates: { TargetCandidate }
 ): { SegmentHitResult }
-	local height = hitboxHeight or GameConfig.BulletHitboxHeight
+	local height = hitboxHeight or GameConfig.Combat.Gun.HitboxHeight
 	local halfHeight = height * 0.5
 	local seg = currentPosition - previousPosition
 	local segXZSq = seg.X * seg.X + seg.Z * seg.Z

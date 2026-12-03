@@ -156,7 +156,7 @@ local function PlayLocalAutoSound(self: View, name: string, pos: Vector3, multip
 	if not root or not root:IsA("BasePart") then
 		return
 	end
-	if (root.Position - pos).Magnitude > Config.AutoSoundMaxDistance then
+	if (root.Position - pos).Magnitude > Config.Automation.Line.SoundMaxDistance then
 		return
 	end
 	self.lastSoundAt[name] = now
@@ -578,7 +578,7 @@ function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Typ
 	local pulse = math.clamp(1 - (now - self.furnacePulseStarted) / FlashSeconds, 0, 1)
 	if smelting or pulse > 0 then
 		local remaining = if smelting then math.max(0, smelterEnds - serverNow) else 0
-		local progress = if smelting then math.clamp(1 - remaining / math.max(Config.AutoSmelterSeconds, 0.1), 0, 1) else 0
+		local progress = if smelting then math.clamp(1 - remaining / math.max(Config.Automation.Line.SmelterSeconds, 0.1), 0, 1) else 0
 		local breathe = 0.5 + 0.5 * math.sin(now * (5 + progress * 10))
 		local centerPos = if self.smelterCenter then self.smelterCenter.Position else Vector3.new(-3.78, 4.45, -26.53)
 		self.furnaceLightRoot.Position = centerPos + Vector3.new(0, 1.0, 2.5)

@@ -20,8 +20,8 @@ function Rotation.BatchOffset(slot: number): Vector3
 end
 
 function Rotation.BatchCameraHeight(count: number): number
-	if count <= 1 then return Config.PaintCameraHeight end
-	return if count <= 3 then Config.PaintMediumBatchCameraHeight else Config.PaintLargeBatchCameraHeight
+	if count <= 1 then return Config.Paint.Camera.Height end
+	return if count <= 3 then Config.Paint.Camera.MediumBatchHeight else Config.Paint.Camera.LargeBatchHeight
 end
 
 function Rotation.BatchCameraFov(count: number, aspect: number): number
@@ -49,7 +49,7 @@ function Rotation.FlipFrame(alpha: number): (CFrame, number)
 	local t = math.clamp(alpha, 0, 1)
 	local eased = if t < 0.5 then 2 * t * t else 1 - ((-2 * t + 2) ^ 2) / 2
 	local rot = CFrame.Angles(0, math.pi * eased, 0)
-	local lift = Config.PaintFlipLiftHeight * math.sin(math.pi * t)
+	local lift = Config.Paint.Flip.LiftHeight * math.sin(math.pi * t)
 	return rot, lift
 end
 
@@ -59,9 +59,9 @@ function Rotation.TablePose(position: Vector3): CFrame
 end
 
 function Rotation.CameraPose(position: Vector3, count: number?): CFrame
-	-- 斜视机位读 GameConfig.PaintCameraTilt 导出的 Offset / Right / Up，视线落在台面锚点。
-	local eye = position + Config.PaintCameraOffset * Rotation.BatchCameraHeight(count or 1)
-	return CFrame.fromMatrix(eye, Config.PaintCameraRight, Config.PaintCameraUp)
+	-- 斜视机位读 GameConfig.Paint.Camera.Tilt 导出的 Offset / Right / Up，视线落在台面锚点。
+	local eye = position + Config.Paint.Camera.Offset * Rotation.BatchCameraHeight(count or 1)
+	return CFrame.fromMatrix(eye, Config.Paint.Camera.Right, Config.Paint.Camera.Up)
 end
 
 function Rotation.Distance(from: CFrame, to: CFrame): number
@@ -72,19 +72,19 @@ end
 function Rotation.Velocity(offset: Vector2, viewport: Vector2): Vector2
 	local radius = offset.Magnitude
 	local shortSide = math.max(1, math.min(viewport.X, viewport.Y))
-	local deadzone = Config.PaintDeadzonePixels * shortSide / 1080
+	local deadzone = Config.Paint.Brush.DeadzonePixels * shortSide / 1080
 	if radius <= deadzone then return Vector2.zero end
 	local weight = math.min(1, (radius - deadzone) / math.max(1, shortSide * FullSpeedRadius - deadzone))
-	return Vector2.new(offset.Y, offset.X) * (weight * Config.PaintAngularSpeed / radius)
+	return Vector2.new(offset.Y, offset.X) * (weight * Config.Paint.Brush.AngularSpeed / radius)
 end
 
 function Rotation.Step(orientation: CFrame, speed: number, target: Vector2, dt: number): (CFrame, number)
 	local targetSpeed = target.Magnitude
 	if targetSpeed == 0 then return orientation, 0 end
 	dt = math.clamp(dt, 0, 0.1)
-	local decay = math.exp(-Config.PaintRotationResponse * dt)
+	local decay = math.exp(-Config.Paint.Brush.RotationResponse * dt)
 	local nextSpeed = targetSpeed + (speed - targetSpeed) * decay
-	local angle = targetSpeed * dt + (speed - targetSpeed) * ((1 - decay) / Config.PaintRotationResponse)
+	local angle = targetSpeed * dt + (speed - targetSpeed) * ((1 - decay) / Config.Paint.Brush.RotationResponse)
 	-- 工位局部 X/Y 与俯视镜头的两条翻转轴对齐，左乘使轴独立于白膜当前朝向。
 	local axis = Vector3.new(target.Y, target.X, 0) / targetSpeed
 	return (CFrame.fromAxisAngle(axis, math.max(0, angle)) * orientation):Orthonormalize(), nextSpeed
@@ -122,7 +122,7 @@ function Rotation.Create(model: Model, frames: Types.BodyPose): Geometry
 end
 
 function Rotation.EllipsoidRadii(geometry: Geometry): Vector3
-	local scale = Config.PaintEllipsoidScale
+	local scale = Config.Paint.Brush.EllipsoidScale
 	local half = geometry.halfExtents
 	if half then
 		return Vector3.new(math.max(0.1, half.X * scale), math.max(0.1, half.Y * scale), math.max(0.1, half.Z * scale))

@@ -13,7 +13,7 @@ function Path.Next(previous: Tip?, sample: Types.Sample, dimensions: Vector2): S
 	if connected and previous then from = previous.point end
 	local delta = point - from
 	local reuse = false
-	local skip = connected ~= nil and connected ~= false and delta.Magnitude < Config.PaintVisualWidth * 0.02
+	local skip = connected ~= nil and connected ~= false and delta.Magnitude < Config.Paint.Brush.VisualWidth * 0.02
 	if connected and previous and not skip then
 		local old = previous.point - previous.from
 		local extended = point - previous.from
@@ -21,7 +21,7 @@ function Path.Next(previous: Tip?, sample: Types.Sample, dimensions: Vector2): S
 			reuse = true
 		elseif delta.Magnitude > 0.001 and extended.Magnitude > 0.001 then
 			local deviation = math.abs(extended.X * old.Y - extended.Y * old.X) / extended.Magnitude
-			reuse = old.Unit:Dot(delta.Unit) > 0.995 and deviation < Config.PaintVisualWidth * 0.15
+			reuse = old.Unit:Dot(delta.Unit) > 0.995 and deviation < Config.Paint.Brush.VisualWidth * 0.15
 		end
 		if reuse then from = previous.from end
 	end

@@ -148,7 +148,7 @@ function Manager.Update(self: Manager, seconds: number): ()
 	if now < self.nextSave then
 		return
 	end
-	self.nextSave = now + Config.SaveInterval
+	self.nextSave = now + Config.System.Save.Interval
 	for player in self.players do
 		if not self.removing[player] and not self.store:IsBusy(player.UserId) then
 			self.scope:Spawn(function(): ()
@@ -162,7 +162,7 @@ function Manager.Close(self: Manager): ()
 		return
 	end
 	self.closing = true
-	local deadline = os.clock() + Config.FoundationShutdownSeconds
+	local deadline = os.clock() + Config.System.Save.ShutdownSeconds
 	for player in self.loading do
 		task.spawn(function(): ()
 			Info.Freeze(player)
@@ -196,7 +196,7 @@ function Manager.Init(self: Manager): ()
 	self.marketplace:Init()
 	self.chat:Init()
 	self.processing:Init()
-	self.nextSave = os.clock() + Config.SaveInterval
+	self.nextSave = os.clock() + Config.System.Save.Interval
 	self.scope:Connect(Players.PlayerAdded:Connect(function(player: Player): ()
 		self.scope:Spawn(function(): ()
 			self:AddPlayer(player)

@@ -42,10 +42,10 @@ do
 	check(state.exhausted and hum.WalkSpeed == 16, 'exhaustion forces walking')
 	state.wanted = false
 	for tick = 42, 60 do Movement.Step(state, character, 1, false, tick * 0.1, 0.1) end
-	check(not state.exhausted and state.stamina >= Config.Sprint.restartStamina, 'stamina recharges and permits another sprint')
+	check(not state.exhausted and state.stamina >= Config.Player.Sprint.restartStamina, 'stamina recharges and permits another sprint')
 	state.wanted = true
 	Movement.Step(state, character, 5, false, 6.1, 0.1)
-	check(hum.WalkSpeed == 38 and state.stamina == Config.Sprint.stamina, 'maximum tier sprints without stamina cost')
+	check(hum.WalkSpeed == 38 and state.stamina == Config.Player.Sprint.stamina, 'maximum tier sprints without stamina cost')
 	Movement.Step(state, character, 5, true, 6.2, 0.1)
 	check(hum.WalkSpeed == 0 and not state.wanted, 'painting stops sprint and locks movement')
 	Movement.Step(state, character, 5, false, 6.5, 0.1)
@@ -62,14 +62,14 @@ check(Scene.StationRange('Table') == 6, 'Table station reads MaxActivationDistan
 check(Scene.StationRange('Altar') == 10, 'Altar station reads MaxActivationDistance = 10 from prompt')
 check(Scene.StationRange('Shelf') == 5, 'Shelf station reads MaxActivationDistance = 5 from prompt')
 check(Scene.StationRange('Sigil') == 14, 'Sigil station reads MaxActivationDistance = 14 from prompt')
-check(Scene.StationRange('UnknownStation') == Config.InteractionRange, 'unknown station falls back to Config.InteractionRange')
+check(Scene.StationRange('UnknownStation') == Config.Player.Interaction.Range, 'unknown station falls back to Config.Player.Interaction.Range')
 
 B.BuildDistrict({ Pool = 12, Table = 6, Altar = nil, Shelf = 0, Sigil = -5 })
 local FallbackScene = require('./StationSceneFallback')
 check(FallbackScene.StationRange('Pool') == 12 and FallbackScene.StationRange('Table') == 6, 'valid station prompt distances preserved')
-check(FallbackScene.StationRange('Altar') == Config.InteractionRange, 'missing WorldInteractionPrompt falls back to Config.InteractionRange')
-check(FallbackScene.StationRange('Shelf') == Config.InteractionRange, 'zero MaxActivationDistance falls back to Config.InteractionRange')
-check(FallbackScene.StationRange('Sigil') == Config.InteractionRange, 'negative MaxActivationDistance falls back to Config.InteractionRange')
+check(FallbackScene.StationRange('Altar') == Config.Player.Interaction.Range, 'missing WorldInteractionPrompt falls back to Config.Player.Interaction.Range')
+check(FallbackScene.StationRange('Shelf') == Config.Player.Interaction.Range, 'zero MaxActivationDistance falls back to Config.Player.Interaction.Range')
+check(FallbackScene.StationRange('Sigil') == Config.Player.Interaction.Range, 'negative MaxActivationDistance falls back to Config.Player.Interaction.Range')
 
 local poseLow = Scene.ShelfPose(1, 0)
 local poseFirst = Scene.ShelfPose(1, 1)
@@ -130,7 +130,7 @@ local function makeBodyItem(id, stage, location)
 		version = 1,
 		model = m,
 		holder = nil,
-		hits = Config.StunHits,
+		hits = Config.Npc.Street.StunHits,
 		covered = {},
 		strokes = {},
 		strokePoints = 0,
@@ -150,7 +150,7 @@ local function sendRequest(player, req)
 	manager:OnRequest(player, req)
 end
 
--- 2a. 超距拒绝（含 <= Config.InteractionRange(8) 但 > 工位专属距离如 Table=6、Shelf=5 的边界！）
+-- 2a. 超距拒绝（含 <= Config.Player.Interaction.Range(8) 但 > 工位专属距离如 Table=6、Shelf=5 的边界！）
 local stationPositions = {
 	Pool = Scene.PoolPickup.Position,
 	Table = Scene.TableInteract.Position,
@@ -254,13 +254,13 @@ check(#manager.pool == 1 and rawBody.location == 'Pool' and #B.broadcasts == 1, 
 -- Table 在 5.5 studs (<= 6) 从共享池拉取白膜上台
 local Totems = require('./RuneTotemConfig')
 B.Random.NextInteger = function(_, first) return first end
-for _, totem in Config.RuneTotems.entries do totem.enabled = false end
+for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = false end
 movePlayer(rootA, stationPositions.Table + Vector3.new(0, 0, 5.5))
 check(not manager:Table(playerA) and manager.pool[1] == rawBody.id and manager.tableId == nil,
 	'an empty totem pool refuses a fresh body without removing it from the pool')
 Totems.Get('VenomHex').enabled = true
 check(Totems.PickRandom().id == 'VenomHex', 'single enabled totem is selected and disabled entries stay addressable')
-for _, totem in Config.RuneTotems.entries do totem.enabled = true end
+for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = true end
 B.Random.NextInteger = function(_, first, last)
 	check(first == 1 and last == 8, 'manual table draws from all eight totems')
 	return last
@@ -280,11 +280,11 @@ do
 	local pooled = makeBodyItem('batch-pooled', 'Unpainted', 'Pool')
 	table.insert(manager.pool, pooled.id)
 	manager.players[playerA].levels.runeBatch = 5
-	for _, totem in Config.RuneTotems.entries do totem.enabled = false end
+	for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = false end
 	check(manager:Table(playerA), 'batch resumes the center while carrying a body when the random pool is empty')
 	check(rawBody.totemId == 'VenomHex', 'resuming a body preserves its disabled totem')
-	for _, totem in Config.RuneTotems.entries do totem.enabled = true end
-	Config.RuneTotems.randomEnabled = false
+	for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = true end
+	Config.Paint.Rune.Totems.randomEnabled = false
 	check(manager.tableId == rawBody.id and carried.paintSlot == 2 and pooled.paintSlot == 3, 'batch fills from carry before pool')
 	check(manager:PoolCount() == 0, 'batch works with fewer bodies than the upgrade allows')
 	rawBody.model.UpperTorso:SetAttribute('Paintable', true)
@@ -358,15 +358,15 @@ do
 	B.now = continued.readyAt
 	local pausedBody = makeBodyItem('paused-next-batch', 'Unpainted', 'Pool')
 	table.insert(manager.pool, pausedBody.id)
-	for _, totem in Config.RuneTotems.entries do totem.enabled = false end
-	Config.RuneTotems.randomEnabled = true
+	for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = false end
+	Config.Paint.Rune.Totems.randomEnabled = true
 	nextCenter.progress, continued.finishing = 1, true
 	sendRequest(playerA, {action = 'EndPaint', session = continued.token, sequence = 0, continuePaint = true})
 	check(manager.paint == continued and continued.releaseAt == nextFollower.altarToss.landEnds and rootA.Anchored
 		and B.notices[#B.notices - 1].notice.kind == 'PaintDepart', 'paused next batch still holds the player until the final offering reaches the altar')
 	check(manager.pool[2] == pausedBody.id and pausedBody.totemId == nil,
 		'continuation leaves the fresh pool body untouched when no totem is enabled')
-	for _, totem in Config.RuneTotems.entries do totem.enabled = true end
+	for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = true end
 	B.now = continued.releaseAt - 0.01
 	manager:Update()
 	check(manager.paint == continued and rootA.Anchored, 'the player stays locked until the last landing time')
@@ -375,7 +375,7 @@ do
 	check(not manager.paint and not rootA.Anchored and not playerA:GetAttribute('Painting') and human.JumpPower == originalJumpPower
 		and human.JumpHeight == originalJumpHeight and nextFollower.location == 'Altar', 'release restores controls without launching the batch twice')
 	B.now = originalNow
-	Config.RuneTotems.randomEnabled = true
+	Config.Paint.Rune.Totems.randomEnabled = true
 	B.Random.NextInteger = function(_, first) return first end
 	manager.players[playerA].levels.runeBatch = 1
 	table.clear(manager.pool)
@@ -463,7 +463,7 @@ end
 -- 4. P1-03 & P2-08: 死亡重生 Backpack 药水保护、僵尸 OwnedPotion 清理与 characterScope 连接不泄漏
 do
 	-- 先给 playerA 发放 2 瓶药水并切回木棒（使药水处于 Backpack 未装备状态）
-	local grantedTool = manager:GrantStack(playerA, Config.DefaultPotionQuality, 2)
+	local grantedTool = manager:GrantStack(playerA, Config.Player.Economy.DefaultPotionQuality, 2)
 	check(grantedTool ~= nil and grantedTool.Parent == backpackA and grantedTool:GetAttribute('StackCount') == 2, 'potion granted into Backpack')
 
 	-- 首次 OnCharacter 建立角色作用域
@@ -512,7 +512,7 @@ do
 	local zombieId = grantedTool:GetAttribute('ItemId')
 	grantedTool:Destroy()
 	check(manager.items[zombieId] ~= nil, 'item entry exists before OwnedPotion cleanup')
-	check(manager:OwnedPotion(playerA, Config.DefaultPotionQuality) == nil, 'OwnedPotion returns nil for destroyed tool')
+	check(manager:OwnedPotion(playerA, Config.Player.Economy.DefaultPotionQuality) == nil, 'OwnedPotion returns nil for destroyed tool')
 	check(manager.items[zombieId] == nil, 'OwnedPotion cleans destroyed zombie entry from manager.items')
 
 	local bodyForShelf = makeBodyItem('body-for-shelf-2', 'Converting', 'Altar')
@@ -522,7 +522,7 @@ do
 		sendRequest(playerA, { action = 'Interact', target = 'Shelf', version = manager.stationVersions.Shelf })
 	end)
 	check(ok, 'collecting same-quality potion from Shelf after zombie destruction does not throw: ' .. tostring(err))
-	local freshPotion = manager:OwnedPotion(playerA, Config.DefaultPotionQuality)
+	local freshPotion = manager:OwnedPotion(playerA, Config.Player.Economy.DefaultPotionQuality)
 	check(freshPotion ~= nil and freshPotion.model.Parent == charA and freshPotion.stack == 1, 'fresh potion granted and equipped cleanly after zombie cleanup')
 end
 
@@ -700,7 +700,7 @@ do
 			version = 1,
 			model = m,
 			holder = nil,
-			hits = Config.StunHits,
+			hits = Config.Npc.Street.StunHits,
 			covered = {},
 			strokes = {},
 			strokePoints = 0,
@@ -841,11 +841,11 @@ do
 	sendM1(p1, { action = 'Interact', target = 'Pool', version = m1.stationVersions.Pool })
 	check(m1:PoolCount() == 12 and #m1:Carried(p1) == 0, 'stocked Pool anchor cannot take a body')
 	local pickup = { action = 'Interact', target = thrownBody.id, version = thrownBody.version }
-	local pickupRange = Config.InteractionRange + (Config.PickupServerRangeBuffer or 0)
+	local pickupRange = Config.Player.Interaction.Range + (Config.Player.Interaction.PickupServerRangeBuffer or 0)
 	movePlayer(p1Root, thrownBody.model.PrimaryPart.Position + Vector3.new(0, 0, pickupRange + 1))
 	sendM1(p1, pickup)
 	check(m1:PoolCount() == 12 and #m1:Carried(p1) == 0, 'out-of-range pickup leaves the pool intact')
-	movePlayer(p1Root, thrownBody.model.PrimaryPart.Position + Vector3.new(0, 0, Config.InteractionRange + 1))
+	movePlayer(p1Root, thrownBody.model.PrimaryPart.Position + Vector3.new(0, 0, Config.Player.Interaction.Range + 1))
 	thrownBody.poolToss = { kind = 'Pool', from = CFrame.identity, target = CFrame.identity, started = B.now, owner = p1.UserId }
 	sendM1(p1, pickup)
 	check(m1:PoolCount() == 12 and #m1:Carried(p1) == 0, 'in-flight pool deposit is unavailable until settled')
@@ -867,7 +867,7 @@ do
 	local torsoReachBody = makeWorldBody('m1-torso-reach', 'Unpainted', 'Ground')
 	torsoReachBody.model.PrimaryPart.Position = stationPositions.Pool + Vector3.new(0, 0, pickupRange + 3)
 	torsoReachBody.model.PrimaryPart.CFrame = CFrame.new(torsoReachBody.model.PrimaryPart.Position)
-	torsoReachBody.model.UpperTorso.Position = stationPositions.Pool + Vector3.new(0, 0, Config.InteractionRange + 1)
+	torsoReachBody.model.UpperTorso.Position = stationPositions.Pool + Vector3.new(0, 0, Config.Player.Interaction.Range + 1)
 	torsoReachBody.model.UpperTorso.CFrame = CFrame.new(torsoReachBody.model.UpperTorso.Position)
 	movePlayer(p2Root, stationPositions.Pool)
 	B.occluded = true
@@ -967,7 +967,7 @@ do
 		end
 	end
 	check(output ~= nil, 'altar completion includes a batch output notification')
-	check(#output.bodyIds == 8 and #output.shelfIds == Config.ShelfVisibleLimit, 'one output batch includes all consumed bodies and only newly visible bottles')
+	check(#output.bodyIds == 8 and #output.shelfIds == Config.Processing.Storage.ShelfVisibleLimit, 'one output batch includes all consumed bodies and only newly visible bottles')
 	local seenBodies = {}
 	for _, id in output.bodyIds do
 		check(not seenBodies[id] and m1.items[id] == nil, 'output lists each consumed body once')
@@ -982,8 +982,8 @@ do
 	for _ in snapShelf.shelfItems do
 		visibleShelfCount += 1
 	end
-	check(m1:ShelfCount() == 8 and m1:QualityCount(Config.DefaultPotionQuality) == 8 and snapShelf.shelf == 8, 'shelf counts all 8 potions past ShelfVisibleLimit without blocking altar')
-	check(visibleShelfCount == Config.ShelfVisibleLimit, 'Snapshot.shelfItems caps rendered bottles at ShelfVisibleLimit (6)')
+	check(m1:ShelfCount() == 8 and m1:QualityCount(Config.Player.Economy.DefaultPotionQuality) == 8 and snapShelf.shelf == 8, 'shelf counts all 8 potions past ShelfVisibleLimit without blocking altar')
+	check(visibleShelfCount == Config.Processing.Storage.ShelfVisibleLimit, 'Snapshot.shelfItems caps rendered bottles at ShelfVisibleLimit (6)')
 	check(m1.altarId == nil, 'no altar body left waiting or held when shelf exceeds 6')
 
 	-- p1 先丢掉肩上白膜再去药水架领取全部 8 瓶
@@ -1003,16 +1003,16 @@ do
 	sendM1(p1, { action = 'Interact', target = 'Sigil', version = m1.stationVersions.Sigil })
 	local remList, remCount = m1:OwnedPotions(p1)
 	check(#remList == 0 and remCount == 0, 'Sigil sell-all consumes both equipped Character potion and unequipped Backpack potion')
-	check(coinTotals[p1] == 11 * Config.PotionReward and coinTotals[p2] == 1210, 'Sigil sell-all applies each recipient multiplier')
+	check(coinTotals[p1] == 11 * Config.Player.Economy.PotionReward and coinTotals[p2] == 1210, 'Sigil sell-all applies each recipient multiplier')
 
 	-- 仅背包未装备药水（不需先切出）直接靠近法阵一键全卖
-	local bpOnly = m1:GrantStack(p1, Config.DefaultPotionQuality, 4)
+	local bpOnly = m1:GrantStack(p1, Config.Player.Economy.DefaultPotionQuality, 4)
 	check(bpOnly ~= nil and bpOnly.Parent == p1Bp and m1:EquippedPotion(p1) == nil, 'Backpack-only potion is unequipped')
 	table.clear(coinTotals)
 	sendM1(p1, { action = 'Interact', target = 'Sigil', version = m1.stationVersions.Sigil })
 	local remList2, remCount2 = m1:OwnedPotions(p1)
 	check(#remList2 == 0 and remCount2 == 0, 'Sigil sell-all consumes unequipped Backpack potions directly')
-	check(coinTotals[p1] == 4 * Config.PotionReward and coinTotals[p2] == 440, 'Backpack-only sale applies each recipient multiplier')
+	check(coinTotals[p1] == 4 * Config.Player.Economy.PotionReward and coinTotals[p2] == 440, 'Backpack-only sale applies each recipient multiplier')
 end
 
 -- 8. 多白膜肩扛堆叠 carryOrder 同步、Delta 增量检测与抛掷一致性
@@ -1059,7 +1059,7 @@ do
 			model = m,
 			holder = tp,
 			carryOrder = order,
-			hits = Config.StunHits,
+			hits = Config.Npc.Street.StunHits,
 			covered = {},
 			strokes = {},
 			strokePoints = 0,

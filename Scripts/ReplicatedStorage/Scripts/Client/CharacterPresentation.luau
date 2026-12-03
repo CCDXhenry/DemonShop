@@ -39,7 +39,7 @@ local function GetAnimation(self: Presentation, animationId: string): Animation
 end
 function Presentation.new(): Presentation
 	local carryAnimation = Instance.new("Animation")
-	carryAnimation.AnimationId = Config.BodyCarryAnimation
+	carryAnimation.AnimationId = Config.Assets.Animations.R15.BodyCarry
 	local self = setmetatable({
 		carriers = {},
 		offsets = {},
@@ -78,7 +78,7 @@ function Presentation.StopSwing(self: Presentation): ()
 	if not attack then return end
 	for _, connection in attack.connections do connection:Disconnect() end
 	for _, track in attack.tracks do
-		track:Stop(Config.WeaponAnimationFade)
+		track:Stop(Config.Combat.Melee.AnimationFade)
 		track:Destroy()
 	end
 	table.clear(attack.tracks)
@@ -91,7 +91,7 @@ function Presentation.StopCarry(self: Presentation): ()
 	if not carry then return end
 	for _, connection in carry.connections do connection:Disconnect() end
 	if carry.track then
-		carry.track:Stop(Config.CarryAnimationFade)
+		carry.track:Stop(Config.Player.Interaction.CarryAnimationFade)
 		carry.track:Destroy()
 	end
 end
@@ -116,7 +116,7 @@ function Presentation.StartCarry(self: Presentation, character: Model, humanoid:
 	result.Priority = Enum.AnimationPriority.Action4
 	result.Looped = true
 	created.track = result
-	result:Play(Config.CarryAnimationFade)
+	result:Play(Config.Player.Interaction.CarryAnimationFade)
 end
 function Presentation.Swing(self: Presentation, userId: number, _started: number, animationId: string?): ()
 	local player = Players.LocalPlayer
@@ -126,7 +126,7 @@ function Presentation.Swing(self: Presentation, userId: number, _started: number
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not character or not tool or not tool:IsA("Tool") or not humanoid or humanoid.Health <= 0
 		or player:GetAttribute("Painting") == true then return end
-	local resolvedAnimId: string = if animationId and animationId ~= "" then animationId else Config.WeaponSlashAnimation
+	local resolvedAnimId: string = if animationId and animationId ~= "" then animationId else Config.Assets.Animations.R15.WeaponSlash
 	local attack = self.attack
 	if attack and attack.character ~= character then
 		self:StopSwing()
@@ -184,7 +184,7 @@ function Presentation.Swing(self: Presentation, userId: number, _started: number
 		end
 	end
 	if attack.activeAnimationId ~= resolvedAnimId and attack.track and attack.track ~= track and attack.track.IsPlaying then
-		attack.track:Stop(Config.WeaponAnimationFade)
+		attack.track:Stop(Config.Combat.Melee.AnimationFade)
 	end
 	attack.activeAnimationId = resolvedAnimId
 	attack.track = track
@@ -192,7 +192,7 @@ function Presentation.Swing(self: Presentation, userId: number, _started: number
 		track.Priority = if self.carriers[userId] then Enum.AnimationPriority.Action2 else Enum.AnimationPriority.Action
 		attack.stopStarted, attack.stopEnds = nil, nil
 		track:AdjustSpeed(1)
-		track:Play(Config.WeaponAnimationFade)
+		track:Play(Config.Combat.Melee.AnimationFade)
 		track.TimePosition = 0
 	end
 end
@@ -204,7 +204,7 @@ function Presentation.HitStop(self: Presentation, now: number, final: boolean): 
 		attack.stopStarted = now
 		attack.resumeSpeed = track.Speed
 	end
-	local ends = (attack.stopStarted :: number) + (if final then Config.HitFinalStopSeconds else Config.HitStopSeconds)
+	local ends = (attack.stopStarted :: number) + (if final then Config.Combat.HitFeedback.FinalStopSeconds else Config.Combat.HitFeedback.StopSeconds)
 	if ends <= now then return end
 	attack.stopEnds = ends
 	track:AdjustSpeed(0)

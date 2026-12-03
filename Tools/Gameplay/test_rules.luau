@@ -9,7 +9,7 @@ local Mock=require('./Mock')
 local checks=0
 local function check(condition,message) assert(condition,message);checks+=1 end
 check(Save.Validate(Save.New()),"new save valid")
-for _,coins in {-1,0/0,math.huge,.5,Config.MaximumCoins+1} do local invalid=Save.New();invalid.coins=coins;check(not Save.Validate(invalid),"invalid coins rejected") end
+for _,coins in {-1,0/0,math.huge,.5,Config.Player.Economy.MaximumCoins+1} do local invalid=Save.New();invalid.coins=coins;check(not Save.Validate(invalid),"invalid coins rejected") end
 local future=Save.New();future.dataVersion=Config.PlayerSaveInfoDataVersion+1;check(not Save.Validate(future),"future version rejected")
 local function withCoins(coins) local result=Save.New();result.coins=coins;return result end
 local a=Rules.Acquire({},"A",100,120);check(a~=nil,"lease acquired")

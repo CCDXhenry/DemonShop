@@ -7,7 +7,7 @@ local function check(v,label)assert(v,label);checks+=1 end
 Analytics.Init();Analytics.Init();Analytics.AddPlayer(A.player)
 check(A.Heartbeat:Count()==0 and A.started==0 and Analytics.GetPendingEventCount()==0,'disabled analytics owns no loop, network or queue')
 check(Analytics.Close(A.clock+1),'disabled analytics closes without waiting')
-A.Config.AnalyticsEnabled=true
+A.Config.System.Analytics.Enabled=true
 Analytics.Init();Analytics.Init()
 check(A.Heartbeat:Count()==1,'one batch scheduler after idempotent Init')
 Analytics.AddPlayer(A.player);Analytics.AddPassPurchaseEvent(A.player,42,10)

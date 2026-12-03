@@ -23,7 +23,7 @@ local far = Rotation.Velocity(V.new(200, 0), viewport)
 check(near.X == 0 and near.Y > 0 and far.Magnitude > near.Magnitude, 'horizontal input controls pitch at radial speed')
 check(Rotation.Velocity(V.new(0, -200), viewport).X < 0, 'vertical input controls the other axis')
 check((far - Rotation.Velocity(V.new(100, 0), viewport * 0.5)).Magnitude < 1e-6, 'speed scales with the viewport')
-check(math.abs(Rotation.Velocity(V.new(900, 900), viewport).Magnitude - Config.PaintAngularSpeed) < 1e-5, 'diagonal input respects the total speed cap')
+check(math.abs(Rotation.Velocity(V.new(900, 900), viewport).Magnitude - Config.Paint.Brush.AngularSpeed) < 1e-5, 'diagonal input respects the total speed cap')
 local target = V.new(3, -3)
 local initial = C.Angles(1.7, 0.4, -1.5)
 local turned, speed = Rotation.Step(initial, 0, target, 0.08)
@@ -56,22 +56,22 @@ local geometry = Rotation.Create(mockModel, mockFrames)
 check(geometry.halfExtents ~= nil and math.abs(geometry.halfExtents.X - 1) < 1e-5 and math.abs(geometry.halfExtents.Y - 2) < 1e-5 and math.abs(geometry.halfExtents.Z - 0.5) < 1e-5,
 	'Rotation.Create captures exact body local halfExtents for ellipsoid bounds')
 local radii = Rotation.EllipsoidRadii(geometry)
-check(math.abs(radii.X - Config.PaintEllipsoidScale) < 1e-5 and math.abs(radii.Y - 2 * Config.PaintEllipsoidScale) < 1e-5,
+check(math.abs(radii.X - Config.Paint.Brush.EllipsoidScale) < 1e-5 and math.abs(radii.Y - 2 * Config.Paint.Brush.EllipsoidScale) < 1e-5,
 	'EllipsoidRadii scales halfExtents by PaintEllipsoidScale')
 local neutralCenter = base:PointToWorldSpace(geometry.center)
-check(base.Position == placement and (Rotation.CameraPose(placement).Position - placement - Config.PaintCameraOffset * Config.PaintCameraHeight).Magnitude < 1e-5,
+check(base.Position == placement and (Rotation.CameraPose(placement).Position - placement - Config.Paint.Camera.Offset * Config.Paint.Camera.Height).Magnitude < 1e-5,
 	'table and camera use the workspace placement anchor')
 local flatAtOrigin = Rotation.TablePose(V3.zero)
 check((flatAtOrigin.UpVector - V3.xAxis).Magnitude < 1e-5 and (flatAtOrigin.LookVector - V3.yAxis).Magnitude < 1e-5,
 	'table pose points the head east and the chest upward')
 local overhead = Rotation.CameraPose(V3.zero)
-check((overhead.UpVector - Config.PaintCameraUp).Magnitude < 1e-5 and (overhead.RightVector - Config.PaintCameraRight).Magnitude < 1e-5 and (overhead.Position - Config.PaintCameraOffset * Config.PaintCameraHeight).Magnitude < 1e-5,
+check((overhead.UpVector - Config.Paint.Camera.Up).Magnitude < 1e-5 and (overhead.RightVector - Config.Paint.Camera.Right).Magnitude < 1e-5 and (overhead.Position - Config.Paint.Camera.Offset * Config.Paint.Camera.Height).Magnitude < 1e-5,
 	'paint camera pose comes from GameConfig')
-local tilt = Config.PaintCameraTilt
+local tilt = Config.Paint.Camera.Tilt
 local obliqueOffset = V3.new(0, math.cos(tilt), -math.sin(tilt))
 local obliqueUp = V3.new(0, math.sin(tilt), math.cos(tilt))
 local toAnchor = (V3.zero - overhead.Position).Unit
-check(math.abs(tilt - math.rad(35)) < 1e-6 and (Config.PaintCameraOffset - obliqueOffset).Magnitude < 1e-5 and (Config.PaintCameraUp - obliqueUp).Magnitude < 1e-5 and (Config.PaintCameraRight + V3.xAxis).Magnitude < 1e-5 and overhead.LookVector:Dot(toAnchor) > 0.999 and Config.PaintCameraHeight == 10.5 and Config.BrushRadius == 0.18,
+check(math.abs(tilt - math.rad(35)) < 1e-6 and (Config.Paint.Camera.Offset - obliqueOffset).Magnitude < 1e-5 and (Config.Paint.Camera.Up - obliqueUp).Magnitude < 1e-5 and (Config.Paint.Camera.Right + V3.xAxis).Magnitude < 1e-5 and overhead.LookVector:Dot(toAnchor) > 0.999 and Config.Paint.Camera.Height == 10.5 and Config.Paint.Brush.Radius == 0.18,
 	'paint camera looks obliquely from the sign side, keeps the far side at the top, and brush radius matches rune stamp size')
 for _, angles in { V.new(0, math.pi / 2), V.new(math.pi / 2, 0), V.new(-2.4, 1.8), V.new(math.pi, math.pi) } do
 	local turnedPose = Rotation.Pose(base, geometry, C.Angles(angles.Y, angles.X, 0.4))
@@ -80,14 +80,14 @@ for _, angles in { V.new(0, math.pi / 2), V.new(math.pi / 2, 0), V.new(-2.4, 1.8
 end
 local viewer = Presentation.new()
 viewer.model, viewer.parts.UpperTorso, viewer.targetBodyPose = mockModel, torso, mockFrames
-check(Config.PaintRotationEnabled == false and Config.PaintPhysicsEnabled == false,
+check(Config.Paint.Flip.RotationEnabled == false and Config.Paint.Flip.PhysicsEnabled == false,
 	'rotation and physics switches default to false so body lies flat and fixed')
 viewer.orientation = C.Angles(0, math.pi - 0.02, 0)
 viewer.targetOrientation = C.Angles(0, -math.pi + 0.02, 0)
 viewer:Update(base, 0.01, true)
 check(viewer.orientation == C.identity and viewer.targetOrientation == C.identity,
 	'disabled rotation switch locks table orientation to neutral flat pose')
-Config.PaintRotationEnabled = true
+Config.Paint.Flip.RotationEnabled = true
 viewer.orientation = C.Angles(0, math.pi - 0.02, 0)
 viewer.targetOrientation = C.Angles(0, -math.pi + 0.02, 0)
 viewer:Update(base, 0.01, false)
@@ -95,12 +95,12 @@ check(Rotation.Distance(viewer.orientation, viewer.targetOrientation) < 0.04, 'o
 viewer:Update(base, 0.01, true)
 local expected = Rotation.Pose(base, geometry, viewer.targetOrientation) * geometry.rest
 check((torso.CFrame.Position - expected.Position).Magnitude < 1e-5, 'observers and operators use the same rigid transform')
-Config.PaintRotationEnabled = false
+Config.Paint.Flip.RotationEnabled = false
 torso:Destroy()
 
 -- 3. 3D 椭圆体解析投影验证（内部 1:1 跟随，外部严格贴合透视地平线，旋转窄侧面平滑收窄无跳动）。
 -- 笔刷几何夹具固定正上方投影，不跟随可调的斜视机位。
-local camPos = V3.yAxis * Config.PaintCameraHeight
+local camPos = V3.yAxis * Config.Paint.Camera.Height
 local perspCam = {
 	CFrame = C.fromMatrix(camPos, -V3.xAxis, V3.zAxis),
 	ViewportSize = viewport,
@@ -220,7 +220,7 @@ local excludedArea = Curve.ExcludeInterior(bodyModel, interiorCovered)
 local effectiveArea = totalBodyArea - excludedArea
 
 -- 5a. 绕长轴（头-脚）旋转 360°：胸部/腋下横截面必须完整覆盖手臂外侧、手臂内侧以及被手臂遮挡的躯干左右侧面！
-Config.PaintRotationEnabled = true
+Config.Paint.Flip.RotationEnabled = true
 local function runRoll(fps, pointer)
 	local curFrame = nil
 	local collected = {}
@@ -265,9 +265,9 @@ local function stampOnServer(sampleList)
 	local session = { token = 's', sequence = 0, last = 0, orientation = C.identity, geometry = bodyGeometry }
 	local item = { model = serverBody, covered = table.clone(interiorCovered), area = 0, totalArea = effectiveArea, paintSeconds = 0, progress = 0, strokes = {}, strokePoints = 0 }
 	local seq = 0
-	for i = 1, #sampleList, Config.PaintCoverageBatchSize do
+	for i = 1, #sampleList, Config.Paint.Network.CoverageBatchSize do
 		local batch = {}
-		for j = i, math.min(#sampleList, i + Config.PaintCoverageBatchSize - 1) do
+		for j = i, math.min(#sampleList, i + Config.Paint.Network.CoverageBatchSize - 1) do
 			table.insert(batch, sampleList[j])
 		end
 		seq += 1
@@ -336,7 +336,7 @@ end
 check(spiralParts.Head and spiralParts.UpperTorso and (spiralParts.LeftUpperLeg or spiralParts.RightUpperLeg),
 	'sliding brush along the rotation axis inside the ellipsoid paints continuously from head through torso to legs')
 
-Config.PaintRotationEnabled = false
+Config.Paint.Flip.RotationEnabled = false
 -- 5e. 非旋转模式关闭椭圆体钳制（解除头部/脚部/上臂 0.96 盲区）且不附带 sample.orientation；动态切换开关即刻生效。
 do
 	setBodyPose(C.identity)
@@ -367,7 +367,7 @@ do
 		'far outer pointer stays un-clamped when PaintRotationEnabled == false')
 
 	-- 动态开启旋转：不重加载模块，同一点立刻被椭圆体钳制并携带 sample.orientation。
-	Config.PaintRotationEnabled = true
+	Config.Paint.Flip.RotationEnabled = true
 	local rotSamples, rotFrame = Brush.SamplePath(nil, headEdgePtr, C.identity, bodyGeometry.radius, flatRes, viewport, nil)
 	check(rotFrame.clamped and (rotFrame.tip - headEdgePtr).Magnitude > 1 and rotFrame.brushWorld ~= nil,
 		'PaintRotationEnabled == true dynamically restores ellipsoid clamping')
@@ -384,7 +384,7 @@ do
 	for _, sample in rotDragSamples do
 		check(sample.orientation ~= nil, 'PaintRotationEnabled == true attaches sample.orientation on drag/slice samples')
 	end
-	Config.PaintRotationEnabled = false
+	Config.Paint.Flip.RotationEnabled = false
 end
 bodyModel:Destroy()
 
@@ -463,8 +463,8 @@ do
 	end
 
 	-- 开启旋转与物理开关后验证完整零重力物理生命周期。
-	Config.PaintRotationEnabled = true
-	Config.PaintPhysicsEnabled = true
+	Config.Paint.Flip.RotationEnabled = true
+	Config.Paint.Flip.PhysicsEnabled = true
 
 	-- 静止切入动态模式：仅 UpperTorso 锚定，纯零重力，处于恢复态。
 	tableView.targetOrientation = C.identity
@@ -594,8 +594,8 @@ do
 	check((physItem.poseBody.Head.Position - bentFrames.Head.Position).Magnitude < 1e-5,
 		'Painting.Apply rejects detached invalid bodyPose and keeps previous valid pose')
 
-	Config.PaintRotationEnabled = false
-	Config.PaintPhysicsEnabled = false
+	Config.Paint.Flip.RotationEnabled = false
+	Config.Paint.Flip.PhysicsEnabled = false
 	local furtherTilted = neck.Part0.CFrame * neck.C0 * C.Angles(0.45, 0, 0) * neck.C1:Inverse()
 	local ignoredFrames = table.clone(initialFrames)
 	ignoredFrames.Head = source.UpperTorso.CFrame:ToObjectSpace(furtherTilted)

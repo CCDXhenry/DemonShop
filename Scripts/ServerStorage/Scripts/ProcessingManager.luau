@@ -288,7 +288,7 @@ local function QueueAutoRuneSegments(self: Manager, item: Types.Item, segments: 
 			state.segments[stored.key] = stored
 			state.count += 1
 			table.insert(batch, stored)
-			if #batch >= Config.PaintVisualBatchSize then
+			if #batch >= Config.Paint.Network.VisualBatchSize then
 				FlushBatch()
 			end
 		end
@@ -302,9 +302,9 @@ local function AdvanceAutoRuneVisual(self: Manager, now: number): ()
 	if not item or not pattern then
 		return
 	end
-	local duration = math.max(Config.AutoRuneSeconds, 1e-3)
+	local duration = math.max(Config.Automation.Line.RuneSeconds, 1e-3)
 	local startedAt = self.autoRuneEnds - duration
-	local intakeDelay = math.min(Config.AutoRuneIntakeSeconds or 0, duration * 0.5)
+	local intakeDelay = math.min(Config.Automation.Line.RuneIntakeSeconds or 0, duration * 0.5)
 	local paintWindow = math.max(duration - intakeDelay, 1e-3)
 	local alpha = 1
 	if now < self.autoRuneEnds then
@@ -504,7 +504,7 @@ local function PlaceIntoCageKinematic(
 	end
 	PruneCageStack(self, cage)
 	local queue = if cage == "Pool" then self.pool else self.chuteVisible
-	local limit = if cage == "Pool" then Config.PoolVisibleLimit else Config.ChuteVisibleLimit
+	local limit = if cage == "Pool" then Config.Processing.Storage.PoolVisibleLimit else Config.Processing.Storage.ChuteVisibleLimit
 	local alreadyQueued = table.find(queue, item.id) ~= nil
 	local overflowRecycle = (not alreadyQueued) and (#queue >= limit)
 	local stack = CageStack(self, cage)
@@ -611,7 +611,7 @@ local function RemoveFromCageAndCollapse(self: Manager, cage: "Pool" | "Chute", 
 			if cage == "Chute" then
 				affected.chuteEnteredAt = arriveAt
 				affected.chuteSettledSince = nil
-				affected.chuteRecoverAt = arriveAt + Config.AutoChuteDwellSeconds
+				affected.chuteRecoverAt = arriveAt + Config.Automation.Line.ChuteDwellSeconds
 			end
 			affected.version += 1
 		end
@@ -695,7 +695,7 @@ local function CreateStationBody(self: Manager, location: string, stage: string,
 		version = 1,
 		model = model,
 		holder = nil,
-		hits = Config.StunHits,
+		hits = Config.Npc.Street.StunHits,
 		covered = {},
 		strokes = {},
 		strokePoints = 0,
@@ -714,7 +714,7 @@ local function CreateStationBody(self: Manager, location: string, stage: string,
 	return item
 end
 function Manager.SpawnPoolBody(self: Manager): Types.Item?
-	if Config.KinematicCageEnabled then
+	if Config.Processing.Storage.KinematicCageEnabled then
 		local space = CageSpace("Pool")
 		local item = CreateStationBody(self, "Pool", "Unpainted", Scene.PoolPose(#self.pool + 1))
 		if item and space then
@@ -736,7 +736,7 @@ function Manager.SpawnPoolBody(self: Manager): Types.Item?
 	return item
 end
 function Manager.ReplenishPoolVisible(self: Manager): ()
-	local maxVisible = if Config.KinematicCageEnabled then Config.PoolVisibleLimit else math.huge
+	local maxVisible = if Config.Processing.Storage.KinematicCageEnabled then Config.Processing.Storage.PoolVisibleLimit else math.huge
 	while self.poolOverflowCount > 0 and #self.pool < maxVisible do
 		local item = self:SpawnPoolBody()
 		if not item then
@@ -749,10 +749,10 @@ end
 local function MarkChuteEntered(item: Types.Item, enterNow: number): ()
 	item.chuteEnteredAt = enterNow
 	item.chuteSettledSince = nil
-	item.chuteRecoverAt = enterNow + Config.AutoChuteDwellSeconds
+	item.chuteRecoverAt = enterNow + Config.Automation.Line.ChuteDwellSeconds
 end
 function Manager.ReleaseChuteBody(self: Manager, item: Types.Item, pose: CFrame, restoreTool: boolean?): ()
-	if Config.KinematicCageEnabled then
+	if Config.Processing.Storage.KinematicCageEnabled then
 		local from = ModelPivot(item.model)
 		PlaceIntoCageKinematic(self, item, "Chute", from, Physics.PoolTossSeconds, 0, nil, nil, "Chute", restoreTool)
 		return
@@ -773,7 +773,7 @@ function Manager.SpawnChuteBody(self: Manager): Types.Item?
 	local pose = Scene.ChuteDropPose(random)
 	local item = CreateStationBody(self, "Chute", "Unpainted", pose)
 	if item then
-		if Config.KinematicCageEnabled then
+		if Config.Processing.Storage.KinematicCageEnabled then
 			local space = CageSpace("Chute")
 			if space then
 				local seed = NextPoseSeed(self)
@@ -793,7 +793,7 @@ function Manager.SpawnAutoPaintedBody(self: Manager): Types.Item?
 	local pose = Scene.AutoOutputPose(#self.autoPaintedVisible + 1)
 	local item = CreateStationBody(self, "AutoOutput", "Painted", pose)
 	if item then
-		item.totemId = item.totemId or Config.RuneTotems.defaultId
+		item.totemId = item.totemId or Config.Paint.Rune.Totems.defaultId
 		MarkAutoPaintedAppearance(item)
 		Carry.Static(item, pose, false)
 		QueueAutoRuneSegments(self, item, AutoRunePattern.Build(item.model, item.totemId))
@@ -806,7 +806,7 @@ function Manager.ReplenishChuteVisible(self: Manager): ()
 			table.remove(self.chuteVisible, index)
 		end
 	end
-	local maxVisible = if Config.KinematicCageEnabled then Config.ChuteVisibleLimit else math.huge
+	local maxVisible = if Config.Processing.Storage.KinematicCageEnabled then Config.Processing.Storage.ChuteVisibleLimit else math.huge
 	while self.chuteOverflowCount > 0 and #self.chuteVisible < maxVisible do
 		local item = self:SpawnChuteBody()
 		if not item then
@@ -822,7 +822,7 @@ function Manager.ReplenishAutoPaintedVisible(self: Manager, now: number?): ()
 			table.remove(self.autoPaintedVisible, index)
 		end
 	end
-	while #self.autoPaintedVisible < Config.AutoQueueVisibleLimit and self.autoPaintedOverflowCount > 0 do
+	while #self.autoPaintedVisible < Config.Automation.Line.QueueVisibleLimit and self.autoPaintedOverflowCount > 0 do
 		local item = self:SpawnAutoPaintedBody()
 		if not item then
 			break
@@ -846,7 +846,7 @@ function Manager.ReplenishAutoPaintedVisible(self: Manager, now: number?): ()
 						kind = "Shift",
 						startedAt = now,
 						origin = currentPivot,
-						duration = Config.AutoOutputShiftSeconds,
+						duration = Config.Automation.Line.OutputShiftSeconds,
 					}
 				else
 					Carry.Static(item, target, false)
@@ -859,7 +859,7 @@ function Manager.ReplenishAutoPaintedVisible(self: Manager, now: number?): ()
 	end
 end
 function Manager.SyncAutoShelfVisible(self: Manager): ()
-	local target = math.min(self.autoShelfCount, Config.AutoQueueVisibleLimit)
+	local target = math.min(self.autoShelfCount, Config.Automation.Line.QueueVisibleLimit)
 	while #self.autoShelfVisible < target do
 		table.insert(self.autoShelfVisible, HttpService:GenerateGUID(false))
 	end
@@ -898,7 +898,7 @@ function Manager.PeekChuteItem(self: Manager): Types.Item?
 	return if id then self.items[id] else nil
 end
 function Manager.PushChuteItem(self: Manager, item: Types.Item, restoreTool: boolean?, landing: CFrame?): ()
-	if Config.KinematicCageEnabled then
+	if Config.Processing.Storage.KinematicCageEnabled then
 		local from = if landing then landing else ModelPivot(item.model)
 		local preferred = if landing then landing.Position else nil
 		PlaceIntoCageKinematic(self, item, "Chute", from, Physics.PoolTossSeconds + 0.15, 0, preferred, nil, "Chute", restoreTool)
@@ -922,7 +922,7 @@ function Manager.PeekAutoPaintedItem(self: Manager): Types.Item?
 	return if id then self.items[id] else nil
 end
 function Manager.PushAutoPaintedItem(self: Manager, item: Types.Item, now: number?, animateFromBed: boolean?): ()
-	if #self.autoPaintedVisible < Config.AutoQueueVisibleLimit then
+	if #self.autoPaintedVisible < Config.Automation.Line.QueueVisibleLimit then
 		local slotIndex = #self.autoPaintedVisible + 1
 		local targetPose = Scene.AutoOutputPose(slotIndex)
 		item.location = "AutoOutput"
@@ -938,7 +938,7 @@ function Manager.PushAutoPaintedItem(self: Manager, item: Types.Item, now: numbe
 				kind = "Ramp",
 				startedAt = now or workspace:GetServerTimeNow(),
 				origin = origin,
-				duration = Config.AutoRampToOutputSeconds,
+				duration = Config.Automation.Line.RampToOutputSeconds,
 			}
 		else
 			self.autoOutputSlides[item.id] = nil
@@ -962,8 +962,8 @@ function Manager.PushAutoPaintedItem(self: Manager, item: Types.Item, now: numbe
 				model = item.model,
 				startedAt = now or workspace:GetServerTimeNow(),
 				origin = origin,
-				target = Scene.AutoOutputPose(Config.AutoQueueVisibleLimit),
-				duration = Config.AutoRampToOutputSeconds,
+				target = Scene.AutoOutputPose(Config.Automation.Line.QueueVisibleLimit),
+				duration = Config.Automation.Line.RampToOutputSeconds,
 			})
 		else
 			Carry.Detach(item, false)
@@ -987,8 +987,8 @@ function Manager.IsNearPad(self: Manager, player: Player, facilityId: number): b
 	local dx = root.Position.X - center.X
 	local dz = root.Position.Z - center.Z
 	local dy = math.abs(root.Position.Y - center.Y)
-	return (dx * dx + dz * dz) <= Config.UnlockPadTriggerRadius * Config.UnlockPadTriggerRadius
-		and dy <= Config.UnlockPadHeightTolerance
+	return (dx * dx + dz * dz) <= Config.Automation.UnlockPad.TriggerRadius * Config.Automation.UnlockPad.TriggerRadius
+		and dy <= Config.Automation.UnlockPad.HeightTolerance
 end
 local function DisableEffectDescendant(descendant: Instance, includeLayerCollector: boolean): (() -> ())?
 	if (includeLayerCollector and descendant:IsA("LayerCollector"))
@@ -1212,26 +1212,26 @@ local function IsChuteItemReadyForAutoRune(item: Types.Item, now: number): boole
 			return false
 		end
 		local arriveAt = math.max(item.chuteEnteredAt or 0, if item.cageState then item.cageState.arriveAt else 0)
-		return now >= arriveAt + Config.AutoChuteDwellSeconds
+		return now >= arriveAt + Config.Automation.Line.ChuteDwellSeconds
 	end
 	local enteredAt = item.chuteEnteredAt or 0
-	if now - enteredAt >= Config.AutoChuteMaxSettleWaitSeconds then
+	if now - enteredAt >= Config.Automation.Line.ChuteMaxSettleWaitSeconds then
 		return true
 	end
 	local asleep = physicsMode == "CageSleep"
 	local torso = item.model:FindFirstChild("UpperTorso") or item.model.PrimaryPart
 	if not torso or not torso:IsA("BasePart") then
 		item.chuteSettledSince = item.chuteSettledSince or now
-		return now - (item.chuteSettledSince :: number) >= Config.AutoChuteDwellSeconds
+		return now - (item.chuteSettledSince :: number) >= Config.Automation.Line.ChuteDwellSeconds
 	end
 	local speed = if asleep then 0 else ChutePartSpeed(torso)
 	local nearFloor = asleep or torso.Position.Y <= Scene.ChuteFloorTopY() + 4.5
-	if speed <= Config.AutoChuteSettleSpeed and nearFloor then
+	if speed <= Config.Automation.Line.ChuteSettleSpeed and nearFloor then
 		item.chuteSettledSince = item.chuteSettledSince or now
 	else
 		item.chuteSettledSince = nil
 	end
-	return item.chuteSettledSince ~= nil and (now - (item.chuteSettledSince :: number)) >= Config.AutoChuteDwellSeconds
+	return item.chuteSettledSince ~= nil and (now - (item.chuteSettledSince :: number)) >= Config.Automation.Line.ChuteDwellSeconds
 end
 function Manager.TakeReadyChuteItem(self: Manager, now: number): Types.Item?
 	for index = #self.chuteVisible, 1, -1 do
@@ -1247,7 +1247,7 @@ function Manager.TakeReadyChuteItem(self: Manager, now: number): Types.Item?
 		if item and IsChuteItemReadyForAutoRune(item, now) then
 			local removedPos = BodyPosition(item)
 			table.remove(self.chuteVisible, index)
-			if Config.KinematicCageEnabled then
+			if Config.Processing.Storage.KinematicCageEnabled then
 				RemoveFromCageAndCollapse(self, "Chute", id, now)
 			elseif removedPos then
 				WakeCageAbove(self, "Chute", removedPos, now)
@@ -1307,7 +1307,7 @@ local function SyncAutoIntakeSlots(self: Manager, now: number): boolean
 				slot = index,
 				startedAt = now,
 				origin = currentPivot,
-				duration = Config.AutoIntakeShiftSeconds,
+				duration = Config.Automation.Line.IntakeShiftSeconds,
 			}
 		else
 			self.autoIntakeSlides[id] = nil
@@ -1320,7 +1320,7 @@ local function FillAutoIntakeQueue(self: Manager, now: number): boolean
 		return false
 	end
 	local changed = SyncAutoIntakeSlots(self, now)
-	while #self.autoIntakeQueue < Config.AutoIntakeQueueLimit and self:ChuteCount() > 0 do
+	while #self.autoIntakeQueue < Config.Automation.Line.IntakeQueueLimit and self:ChuteCount() > 0 do
 		local nextItem = self:TakeReadyChuteItem(now)
 		if not nextItem then
 			break
@@ -1339,7 +1339,7 @@ local function FillAutoIntakeQueue(self: Manager, now: number): boolean
 			slot = #self.autoIntakeQueue,
 			startedAt = now,
 			origin = origin,
-			duration = Config.AutoIntakeEntrySeconds,
+			duration = Config.Automation.Line.IntakeEntrySeconds,
 		}
 		changed = true
 	end
@@ -1381,7 +1381,7 @@ local function AdvanceAutoRuneIntake(self: Manager, now: number): ()
 		self.autoRuneIntake = nil
 		return
 	end
-	local duration = math.max(Config.AutoRuneIntakeSeconds, 1e-3)
+	local duration = math.max(Config.Automation.Line.RuneIntakeSeconds, 1e-3)
 	local alpha = math.clamp((now - intake.startedAt) / duration, 0, 1)
 	local bed = Scene.AutoRunePose()
 	local pose: CFrame
@@ -1449,9 +1449,9 @@ local function AdvanceAutoTransfer(self: Manager, now: number): boolean
 	local transfer = self.autoTransfer
 	if not transfer then return false end
 	local elapsed = math.max(0, now - transfer.startedAt)
-	local toPass = if transfer.fromOutput then Config.AutoTransferAlignSeconds else Config.AutoTransferToPassSeconds
-	local lightEnd = toPass + Config.AutoTransferLightSeconds
-	local arrival = lightEnd + Config.AutoTransferToFurnaceSeconds
+	local toPass = if transfer.fromOutput then Config.Automation.Line.TransferAlignSeconds else Config.Automation.Line.TransferToPassSeconds
+	local lightEnd = toPass + Config.Automation.Line.TransferLightSeconds
+	local arrival = lightEnd + Config.Automation.Line.TransferToFurnaceSeconds
 	local _, _, pass, inlet = Scene.AutoTransferPoses()
 	local furnace = Scene.AutoSmelterPose()
 	local pose = furnace
@@ -1465,7 +1465,7 @@ local function AdvanceAutoTransfer(self: Manager, now: number): boolean
 	elseif elapsed < lightEnd then
 		pose = pass
 	elseif elapsed < arrival then
-		local alpha = (elapsed - lightEnd) / Config.AutoTransferToFurnaceSeconds
+		local alpha = (elapsed - lightEnd) / Config.Automation.Line.TransferToFurnaceSeconds
 		pose = if alpha < 0.8 then pass:Lerp(inlet, alpha / 0.8) else inlet:Lerp(furnace, (alpha - 0.8) / 0.2)
 	end
 	Scene.SetAutoTransferLight(elapsed >= toPass and elapsed < lightEnd)
@@ -1477,7 +1477,7 @@ local function AdvanceAutoTransfer(self: Manager, now: number): boolean
 	end
 	if elapsed < arrival then return false end
 	self.autoTransfer = nil
-	self.autoSmelterEnds = transfer.startedAt + arrival + Config.AutoSmelterSeconds
+	self.autoSmelterEnds = transfer.startedAt + arrival + Config.Automation.Line.SmelterSeconds
 	if item then
 		item.stage = "Converting"
 		item.version += 1
@@ -1512,7 +1512,7 @@ function Manager.StepAutomation(self: Manager, now: number): boolean
 				local model = doneItem.model
 				model:PivotTo(bedPose)
 				self:PushAutoPaintedItem(doneItem, now, true)
-			elseif #self.autoPaintedVisible < Config.AutoQueueVisibleLimit then
+			elseif #self.autoPaintedVisible < Config.Automation.Line.QueueVisibleLimit then
 				local created = self:SpawnAutoPaintedBody()
 				if created then
 					table.insert(self.autoPaintedVisible, created.id)
@@ -1539,13 +1539,13 @@ function Manager.StepAutomation(self: Manager, now: number): boolean
 				local origin = ModelPivot(model)
 				local bedPose = Scene.AutoRunePose()
 				self.autoRuneItemId = nextItem.id
-				self.autoRuneEnds = now + Config.AutoRuneSeconds
+				self.autoRuneEnds = now + Config.Automation.Line.RuneSeconds
 				nextItem.location = "AutoRune"
 				nextItem.stage = "Painting"
 				nextItem.chuteEnteredAt = nil
 				nextItem.chuteSettledSince = nil
 				nextItem.version += 1
-				nextItem.totemId = nextItem.totemId or Config.RuneTotems.defaultId
+				nextItem.totemId = nextItem.totemId or Config.Paint.Rune.Totems.defaultId
 				-- 先以绘画床平躺姿态生成符文落印点位，再恢复起点做滑入过渡。
 				Carry.Static(nextItem, bedPose, false)
 				self.autoRuneSegments = AutoRunePattern.Build(model, nextItem.totemId)
@@ -1558,7 +1558,7 @@ function Manager.StepAutomation(self: Manager, now: number): boolean
 				self.chuteOverflowCount -= 1
 				self.autoRuneItemId = HttpService:GenerateGUID(false)
 				self.autoRuneIntake = nil
-				self.autoRuneEnds = now + Config.AutoRuneSeconds
+				self.autoRuneEnds = now + Config.Automation.Line.RuneSeconds
 				self.autoRuneSegments = nil
 				self.autoRuneCursor = 0
 				changed = true
@@ -1818,7 +1818,7 @@ function Manager.TakeBody(self: Manager, player: Player, item: Types.Item): bool
 		self:Tell(player, "HandsFull")
 		return false
 	end
-	if #stack < Config.CarryVisibleLimit then
+	if #stack < Config.Player.Interaction.CarryVisibleLimit then
 		if not Carry.Take(item, player, #stack, carryLevel) then return false end
 		self:Restack(player)
 		return true
@@ -1871,7 +1871,7 @@ function Manager.Restack(self: Manager, player: Player): ()
 	local carryLevel = if record then record.levels.carryTool else 1
 	local root = self:Root(player)
 	if record and root then
-		while #stack < Config.CarryVisibleLimit and record.carryOverflowCount > 0 do
+		while #stack < Config.Player.Interaction.CarryVisibleLimit and record.carryOverflowCount > 0 do
 			local item = CreateStationBody(self, "Ground", "Unpainted", root.CFrame)
 			if not item then break end
 			if not Carry.Take(item, player, #stack, carryLevel) then
@@ -1927,8 +1927,8 @@ function Manager.PickUpItem(self: Manager, player: Player, id: string, version: 
 		queue = self.chuteVisible
 	end
 	local queueIndex = if queue and not item.poolToss then table.find(queue, id) else nil
-	local reachable = queueIndex ~= nil or location == "Ground" or (location == "Street" and item.hits >= Config.StunHits)
-	local pickupRange = Config.InteractionRange + (Config.PickupServerRangeBuffer or 0)
+	local reachable = queueIndex ~= nil or location == "Ground" or (location == "Street" and item.hits >= Config.Npc.Street.StunHits)
+	local pickupRange = Config.Player.Interaction.Range + (Config.Player.Interaction.PickupServerRangeBuffer or 0)
 	if not reachable or not self:CanReachItem(player, item, pickupRange) then
 		self:Tell(player, "ItemUnavailable")
 		return false
@@ -1938,7 +1938,7 @@ function Manager.PickUpItem(self: Manager, player: Player, id: string, version: 
 	if not self:TakeBody(player, item) then return false end
 	if queue and queueIndex then
 		table.remove(queue, queueIndex)
-		if Config.KinematicCageEnabled and (location == "Pool" or location == "Chute") then
+		if Config.Processing.Storage.KinematicCageEnabled and (location == "Pool" or location == "Chute") then
 			RemoveFromCageAndCollapse(self, location :: ("Pool" | "Chute"), id, workspace:GetServerTimeNow())
 		elseif removedPos then
 			WakeCageAbove(self, location, removedPos, workspace:GetServerTimeNow())
@@ -2004,7 +2004,7 @@ function Manager.LaunchToAltar(self: Manager, item: Types.Item, started: number?
 	end
 end
 function Manager.SpawnAltarPotion(self: Manager, item: Types.Item): string?
-	local quality = Config.DefaultPotionQuality
+	local quality = Config.Player.Economy.DefaultPotionQuality
 	item.model:Destroy()
 	self.items[item.id] = nil
 	self.shelfCounts[quality] = (self.shelfCounts[quality] or 0) + 1
@@ -2013,7 +2013,7 @@ function Manager.SpawnAltarPotion(self: Manager, item: Types.Item): string?
 		visible = {}
 		self.shelfVisible[quality] = visible
 	end
-	if #visible < Config.ShelfVisibleLimit then
+	if #visible < Config.Processing.Storage.ShelfVisibleLimit then
 		local id = HttpService:GenerateGUID(false)
 		table.insert(visible, id)
 		return id
@@ -2053,7 +2053,7 @@ local function ReturnBatchBody(self: Manager, body: Types.Item): ()
 	body.visualState = nil
 	body.location, body.stage = "Pool", "Unpainted"
 	body.version += 1
-	if Config.KinematicCageEnabled then
+	if Config.Processing.Storage.KinematicCageEnabled then
 		PlaceIntoCageKinematic(self, body, "Pool", ModelPivot(body.model), 0.25, 0, nil, nil, "Pool", false)
 		return
 	end
@@ -2074,7 +2074,7 @@ local function TakePoolBody(self: Manager, freshOnly: boolean, settledOnly: bool
 			and (not freshOnly or (item.progress == 0 and item.visualState == nil and item.stage ~= "Painted")) then
 			local removedPos = BodyPosition(item)
 			table.remove(self.pool, index)
-			if Config.KinematicCageEnabled then
+			if Config.Processing.Storage.KinematicCageEnabled then
 				RemoveFromCageAndCollapse(self, "Pool", item.id, workspace:GetServerTimeNow())
 			elseif removedPos then
 				WakeCageAbove(self, "Pool", removedPos, workspace:GetServerTimeNow())
@@ -2186,7 +2186,7 @@ function Manager.EndPaint(self: Manager, player: Player, allowContinuation: bool
 			}
 		end
 		if allowContinuation then
-			local assignedOnly = Config.RuneTotems.randomEnabled and not RuneTotemConfig.HasEnabled()
+			local assignedOnly = Config.Paint.Rune.Totems.randomEnabled and not RuneTotemConfig.HasEnabled()
 			local nextBody = TakePoolBody(self, false, true, assignedOnly)
 			if nextBody then
 				if self:BeginPaint(player, nextBody, tableClearAt) then return end
@@ -2252,7 +2252,7 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arr
 		return false
 	end
 	if not item.totemId then
-		if Config.RuneTotems.randomEnabled then
+		if Config.Paint.Rune.Totems.randomEnabled then
 			local totem = RuneTotemConfig.PickRandom(random)
 			if not totem then
 				self:Tell(player, "NoEnabledRuneTotem")
@@ -2260,7 +2260,7 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arr
 			end
 			item.totemId = totem.id
 		else
-			item.totemId = Config.RuneTotems.defaultId
+			item.totemId = Config.Paint.Rune.Totems.defaultId
 		end
 	end
 	local initialFlipped = false
@@ -2395,7 +2395,7 @@ local function LaunchNextDeposit(self: Manager, player: Player, record: PlayerRe
 		local willReplenish = batch.overflowRemaining > 0 and record.carryOverflowCount > 0
 		local hasMore = willReplenish or HasValidBatchItem(self, player, batch) or self:HasOtherBodies(player, chosen)
 		local restore = not hasMore
-		if Config.KinematicCageEnabled then
+		if Config.Processing.Storage.KinematicCageEnabled then
 			local from = ResolveCarryLaunchFrom(self, player, chosen)
 			local tossKind: "Pool" | "Chute" = if batch.kind == "Pool" then "Pool" else "Chute"
 			local duration = if tossKind == "Chute" then Physics.PoolTossSeconds + 0.2 else Physics.PoolTossSeconds
@@ -2424,7 +2424,7 @@ local function LaunchNextDeposit(self: Manager, player: Player, record: PlayerRe
 		if willReplenish then
 			local root = self:Root(player)
 			local stack = self:Carried(player)
-			if root and #stack < Config.CarryVisibleLimit then
+			if root and #stack < Config.Player.Interaction.CarryVisibleLimit then
 				local spawned = CreateStationBody(self, "Ground", "Unpainted", root.CFrame)
 				if spawned and Carry.Take(spawned, player, #stack, record.levels.carryTool) then
 					record.carryOverflowCount -= 1
@@ -2481,7 +2481,7 @@ local function EnqueueDeposit(self: Manager, player: Player, kind: "Pool" | "Chu
 			local item = self.items[id]
 			if item then
 				local restore = index == #depositIds and #depositIds == #stack
-				if Config.KinematicCageEnabled then
+				if Config.Processing.Storage.KinematicCageEnabled then
 					local from = ResolveCarryLaunchFrom(self, player, item)
 					local duration = if kind == "Chute" then Physics.PoolTossSeconds + 0.2 else Physics.PoolTossSeconds
 					PlaceIntoCageKinematic(self, item, kind, from, duration, player.UserId, nil, nil, kind, restore)
@@ -2558,7 +2558,7 @@ function Manager.Table(self: Manager, player: Player): boolean
 			return self:BeginPaint(player, item)
 		end
 	end
-	local assignedOnly = Config.RuneTotems.randomEnabled and not RuneTotemConfig.HasEnabled()
+	local assignedOnly = Config.Paint.Rune.Totems.randomEnabled and not RuneTotemConfig.HasEnabled()
 	local chosen: Types.Item? = nil
 	for _, item in stack do
 		if item.stage ~= "Painted" and (not assignedOnly or item.totemId ~= nil) then
@@ -2851,7 +2851,7 @@ function Manager.AutoShelf(self: Manager, player: Player): boolean
 	if (self.paint and self.paint.player == player) or not character or not humanoid or humanoid.Health <= 0 or not backpack then
 		return false
 	end
-	local tool = self:GrantStack(player, Config.DefaultPotionQuality, self.autoShelfCount)
+	local tool = self:GrantStack(player, Config.Player.Economy.DefaultPotionQuality, self.autoShelfCount)
 	if not tool then
 		return false
 	end
@@ -2899,7 +2899,7 @@ function Manager.PayPotionSale(self: Manager, count: number, warnIfBlocked: bool
 	for _, other in Players:GetPlayers() do
 		if self.data.IsActive(other) then
 			local record = self.players[other]
-			local amount = PersonalRules.ComputePlayerPayout(count * Config.PotionReward, if record then record.levels.sellBonus else 1)
+			local amount = PersonalRules.ComputePlayerPayout(count * Config.Player.Economy.PotionReward, if record then record.levels.sellBonus else 1)
 			if self.data.CanAddCoins(other, amount) and self.data.AddCoins(other, amount) then
 				self:Tell(other, "CoinsAwarded", { NumberExtension.FormatBigNumberAA(amount) })
 				paid = true
@@ -3013,7 +3013,7 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 		return
 	end
 	local now = workspace:GetServerTimeNow()
-	if now - record.lastAttack < math.max(0, tier.fireInterval - Config.AttackCooldownTolerance) then
+	if now - record.lastAttack < math.max(0, tier.fireInterval - Config.Combat.Melee.CooldownTolerance) then
 		OnResult(nil)
 		return
 	end
@@ -3026,13 +3026,13 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 	local acceptedTargets: { string } = {}
 	local seen: { [string]: boolean } = {}
 	local origin = root.Position
-	local maxRange = tier.range + Config.AttackServerRangeBuffer
+	local maxRange = tier.range + Config.Combat.Melee.ServerRangeBuffer
 	for index, id in targets do
-		if index > Config.AttackMaxTargets then break end
+		if index > Config.Combat.Melee.MaxTargets then break end
 		if seen[id] then continue end
 		seen[id] = true
 		local item = self.items[id]
-		if not item or item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.StunHits then
+		if not item or item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
 			continue
 		end
 		local part = item.model.PrimaryPart
@@ -3049,12 +3049,12 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 			started = now, direction = direction, position = position,
 		})
 		if #acceptedTargets == 0 then
-			if item.hits >= Config.StunHits then
+			if item.hits >= Config.Npc.Street.StunHits then
 				self:Tell(player, "StunnedCarry")
 			else
 				self:Tell(player, "HitCount", {
 					NumberExtension.FormatBigNumberAA(item.hits),
-					NumberExtension.FormatBigNumberAA(Config.StunHits),
+					NumberExtension.FormatBigNumberAA(Config.Npc.Street.StunHits),
 				})
 			end
 		end
@@ -3105,7 +3105,7 @@ function Manager.PaintVisual(self: Manager,player: Player,request: Types.Request
 	local reason: GameTexts.TextId?=nil
 	if now-(session.visualWindow or 0)>=1 then session.visualWindow=now;session.visualPackets=0 end
 	if sequence~=previous+1 then reason="PaintOutOfSequence"
-	elseif (session.visualPackets or 0)>=Config.PaintVisualPacketsPerSecond then reason="PaintRateExceeded" end
+	elseif (session.visualPackets or 0)>=Config.Paint.Network.VisualPacketsPerSecond then reason="PaintRateExceeded" end
 	for _,segment in request.segments do
 		local part=item.model:FindFirstChild(segment.part)
 		if not part or not part:IsA("BasePart") or not part:GetAttribute("Paintable") then reason="InvalidPaintPart";break end
@@ -3124,7 +3124,7 @@ function Manager.PaintVisual(self: Manager,player: Player,request: Types.Request
 	end
 	session.visualSequence=sequence
 	session.visualPackets=(session.visualPackets or 0)+1
-	if Config.PaintPhysicsEnabled and request.bodyPose and BodyPose.Validate(item.model, request.bodyPose) then
+	if Config.Paint.Flip.PhysicsEnabled and request.bodyPose and BodyPose.Validate(item.model, request.bodyPose) then
 		item.poseBody = table.clone(request.bodyPose)
 		Painting.SetPose(session, item, Scene.TablePose(), session.orientation, true)
 		SyncBatchPose(session, item)
@@ -3155,13 +3155,13 @@ function Manager.SettleThrown(self: Manager, item: Types.Item): ()
 		nil
 	)
 	if kind == "Pool" or kind == "Chute" then
-		if Config.KinematicCageEnabled then
+		if Config.Processing.Storage.KinematicCageEnabled then
 			local cage: "Pool" | "Chute" = if kind == "Pool" then "Pool" else "Chute"
 			local space = CageSpace(cage)
 			if space then
 				PruneCageStack(self, cage)
 				local queue = if cage == "Pool" then self.pool else self.chuteVisible
-				local limit = if cage == "Pool" then Config.PoolVisibleLimit else Config.ChuteVisibleLimit
+				local limit = if cage == "Pool" then Config.Processing.Storage.PoolVisibleLimit else Config.Processing.Storage.ChuteVisibleLimit
 				local alreadyQueued = table.find(queue, item.id) ~= nil
 				local overflowRecycle = (not alreadyQueued) and (#queue >= limit)
 				local poseSeed = NextPoseSeed(self)
@@ -3470,13 +3470,13 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 		self.scope:Spawn(function(): ()
 			local packets=0
 			for _,history in histories do
-				for first=1,#history.segments,Config.PaintVisualBatchSize do
+				for first=1,#history.segments,Config.Paint.Network.VisualBatchSize do
 					if self.items[history.id]~=history.item or history.item.visualState~=history.state or self.players[player]~=record or record.closing then break end
 					local chunk: {Types.VisualSegment}={}
-					for index=first,math.min(first+Config.PaintVisualBatchSize-1,#history.segments) do table.insert(chunk,history.segments[index]) end
+					for index=first,math.min(first+Config.Paint.Network.VisualBatchSize-1,#history.segments) do table.insert(chunk,history.segments[index]) end
 					Net.FireNotify(player,{kind="VisualSnapshot",id=history.id,segments=chunk,visualRevision=history.revision})
 					packets+=1
-					if packets%Config.PaintVisualPacketsPerTick==0 then task.wait() end
+					if packets%Config.Paint.Network.VisualPacketsPerTick==0 then task.wait() end
 				end
 			end
 			if self.players[player]==record and not record.closing then Net.FireNotify(player,{kind="SyncComplete"}) end
@@ -3540,7 +3540,7 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 	if request.action == "ResetView" then
 		local session = self.paint
 		local item = session and self.items[session.id]
-		if Config.PaintRotationEnabled and session and item and session.player == player and request.session == session.token and not session.finishing
+		if Config.Paint.Flip.RotationEnabled and session and item and session.player == player and request.session == session.token and not session.finishing
 			and (not session.readyAt or now >= session.readyAt)
 			and session.orientation ~= CFrame.identity then
 			Painting.SetPose(session, item, Scene.TablePose(), CFrame.identity)
@@ -3879,7 +3879,7 @@ function Manager.Update(self: Manager): ()
 				self.items[item.id] = nil
 				changedMotion = true
 			elseif Carry.AdvanceAltarToss(item, now) then
-				item.convertEnds = altarToss.landEnds + Config.ConversionSeconds
+				item.convertEnds = altarToss.landEnds + Config.Processing.Altar.ConversionSeconds
 				changedMotion = true
 			end
 		elseif item.poolToss and item.poolToss.kind == "Manual" then
@@ -3890,7 +3890,7 @@ function Manager.Update(self: Manager): ()
 				changedMotion = true
 			end
 		elseif item.poolToss and Carry.AdvancePoolToss(item, now) then
-			if Config.KinematicCageEnabled and item.cageState and not item.cageState.overflowRecycle then
+			if Config.Processing.Storage.KinematicCageEnabled and item.cageState and not item.cageState.overflowRecycle then
 				TryEnableCageCollide(self, item, now)
 				if item.location == "Chute" then
 					MarkChuteEntered(item, now)
@@ -3940,12 +3940,12 @@ function Manager.Update(self: Manager): ()
 		changedMotion = true
 	end
 	if NPC and NPC.StepCrowd and now >= self.nextCrowdStep then
-		local interval = Config.NpcCrowdStepInterval or 0.05
+		local interval = Config.Npc.Rvo.CrowdStepInterval or 0.05
 		local prevStep = self.nextCrowdStep
 		local stepDt = if prevStep > 0 then math.clamp(now - prevStep + interval, interval, 0.2) else interval
 		self.nextCrowdStep = now + interval
 		local obstacles: { { id: string, position: Vector3, velocity: Vector3, radius: number, locked: boolean } } = {}
-		local obsRadius = Config.NpcDynamicObstacleRadius or 2.0
+		local obsRadius = Config.Npc.Rvo.DynamicObstacleRadius or 2.0
 		if self.players then
 			for player in self.players do
 				local character = player.Character
@@ -3969,7 +3969,7 @@ function Manager.Update(self: Manager): ()
 			for id, brute in self.agents.brutes do
 				if brute.root and brute.root.Parent then
 					local moving = brute.motionState == "Walk" or brute.motionState == "Carry"
-					local vel = if moving then brute.facing * Config.BruteWalkSpeed else Vector3.zero
+					local vel = if moving then brute.facing * Config.Automation.Brute.WalkSpeed else Vector3.zero
 					table.insert(obstacles, {
 						id = "b:" .. id,
 						position = brute.root.Position,
@@ -3992,7 +3992,7 @@ function Manager.Update(self: Manager): ()
 	end
 	self.nextUpdate = now + 0.1
 	local changed = changedMotion
-	if Config.KinematicCageEnabled then
+	if Config.Processing.Storage.KinematicCageEnabled then
 		local recycleIds: { string } = {}
 		for id, item in self.items do
 			local cageState = item.cageState
@@ -4051,7 +4051,7 @@ function Manager.Update(self: Manager): ()
 			end
 			if (item.location == "Pool" or item.location == "Chute") and item.poolToss == nil and item.model:GetAttribute("PhysicsMode") == "Loose" then
 				Ragdoll.LimitVelocity(item.model)
-			elseif item.hits >= Config.StunHits and not item.fall and item.model:GetAttribute("PhysicsMode") == "Loose" then
+			elseif item.hits >= Config.Npc.Street.StunHits and not item.fall and item.model:GetAttribute("PhysicsMode") == "Loose" then
 				Ragdoll.LimitVelocity(item.model)
 			end
 		end
@@ -4085,7 +4085,7 @@ function Manager.Update(self: Manager): ()
 		then
 			if PartSpeed(torso) <= Physics.ManualThrow.PoolSettleSpeed then
 				if Scene.PoolBasinContains(bodyPos) then
-					if Config.KinematicCageEnabled then
+					if Config.Processing.Storage.KinematicCageEnabled then
 						PlaceIntoCageKinematic(self, item, "Pool", ModelPivot(item.model), 0, 0, bodyPos, nil, "Pool", false)
 					else
 						if not table.find(self.pool, item.id) then
@@ -4095,7 +4095,7 @@ function Manager.Update(self: Manager): ()
 					end
 					changed = true
 				elseif self:IsFacilityUnlocked(GameData.FacilityId.FastChute) and Scene.ChuteLandingContains(bodyPos) then
-					if Config.KinematicCageEnabled then
+					if Config.Processing.Storage.KinematicCageEnabled then
 						PlaceIntoCageKinematic(self, item, "Chute", ModelPivot(item.model), 0, 0, bodyPos, nil, "Chute", false)
 					else
 						if not table.find(self.chuteVisible, item.id) then
@@ -4121,13 +4121,13 @@ function Manager.Update(self: Manager): ()
 			changed = true
 		end
 	end
-	if count < Config.StreetPopulation and bodies < Config.MaximumBodies and now >= self.nextSpawn then
+	if count < Config.Npc.Street.Population and bodies < Config.Npc.Street.MaximumBodies and now >= self.nextSpawn then
 		local item = NPC.Spawn(self.runtime, self.items)
 		if item then
 			self.items[item.id] = item
 			changed = true
 		end
-		self.nextSpawn = now + Config.SpawnInterval
+		self.nextSpawn = now + Config.Npc.Street.SpawnInterval
 	end
 	local ready: { Types.Item } = {}
 	for _, item in self.items do
@@ -4252,7 +4252,7 @@ function Manager.Init(self: Manager): ()
 			end))
 		end
 	end
-	for _ = 1, Config.StreetPopulation do
+	for _ = 1, Config.Npc.Street.Population do
 		local item = NPC.Spawn(self.runtime, self.items)
 		if item then
 			self.items[item.id] = item

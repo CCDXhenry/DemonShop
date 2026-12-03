@@ -15,7 +15,7 @@ local function Action(target,held,potions,stack) local a=Rules.Resolve(target,sn
 Check(Action('Pool',nil)==nil,'empty pool hidden')
 Check(Action('Pool',raw)=='StoreBody','store unfinished')
 Check(Action('Pool',painted)==nil and Action('Pool',potion)==nil,'pool rejects completed or potion')
-snapshot.pool=Config.PoolCapacity + 5
+snapshot.pool=Config.Processing.Storage.PoolCapacity + 5
 Check(Action('Pool',raw)=='StoreBody','unlimited pool accepts unfinished body past visible limit')
 Check(Action('Pool',nil)==nil,'stocked pool has no station pickup')
 Check(Action('Table',nil)=='FetchAndPaint','fetch from pool and paint')
@@ -39,7 +39,7 @@ Check(Action('Sigil',nil,{stored=1,equipped=true})=='PromptOffer' and Action('Si
 Check(Action('Sigil',nil,{stored=2,equipped=false})=='PromptOffer','offer unequipped backpack potions at sigil')
 Check(Action('raw',nil)=='PromptPickUp' and Action('raw',potion)==nil,'ground pickup requires free hands')
 Check(Action('potion',nil)=='PromptPickUp' and Rules.Resolve('potion',snapshot,items,nil).object=='PromptPotion','ground potion text')
-local other={id='other',kind='Body',stage='Raw',location='Ground',version=2,hits=Config.StunHits}
+local other={id='other',kind='Body',stage='Raw',location='Ground',version=2,hits=Config.Npc.Street.StunHits}
 items.other=other
 Check(Action('other',raw)=='PromptPickUp','pickup another body while carrying')
 Check(Action('potion',raw)==nil,'potion pickup blocked while carrying a body')
@@ -70,9 +70,9 @@ Check(Action('AutoShelf',nil)==nil,'empty auto shelf hidden')
 snapshot.autoShelfCount=2
 Check(Action('AutoShelf',nil)=='CollectAutoPotion' and Action('AutoShelf',raw)==nil,'auto shelf hidden while carrying body')
 items.other=nil
-raw.location='Street';raw.hits=Config.StunHits-1
+raw.location='Street';raw.hits=Config.Npc.Street.StunHits-1
 Check(Action('raw',nil)==nil,'awake body has no prompt')
-raw.hits=Config.StunHits
+raw.hits=Config.Npc.Street.StunHits
 Check(Action('raw',nil)=='PromptPickUp','stunned body pickup')
 raw.holder=2
 Check(Action('raw',nil)==nil,'other carrier hides item')
@@ -115,7 +115,7 @@ raw.model={Parent={},PrimaryPart={Parent={}}}
 manager:Refresh();manager:Refresh()
 local itemPrompt=manager.bindings.raw.prompt
 Check(itemPrompt.Enabled and itemPrompt.Parent==raw.model,'pickup prompt excludes the whole model from native visibility checks')
-Check(itemPrompt.RequiresLineOfSight==false and itemPrompt.MaxActivationDistance==Config.InteractionRange,'body prompt clones UI template, disables line-of-sight, and keeps interaction range')
+Check(itemPrompt.RequiresLineOfSight==false and itemPrompt.MaxActivationDistance==Config.Player.Interaction.Range,'body prompt clones UI template, disables line-of-sight, and keeps interaction range')
 Check(itemPrompt.ActionText=='PICK UP' and itemPrompt.ObjectText=='BODY','pickup prompt has concise localized text')
 Check(itemPrompt.HoldDuration==0 and manager.bindings.raw.holding==nil,'body prompt has no hold token')
 itemPrompt.Triggered:Fire()
@@ -138,7 +138,7 @@ potion.model={Parent={},PrimaryPart={Parent={}}}
 manager:Refresh();manager:Refresh()
 local potionPrompt=manager.bindings.potion.prompt
 Check(potionPrompt.Enabled and potionPrompt.HoldDuration==0.5,'ground potion retains template hold duration')
-Check(potionPrompt.RequiresLineOfSight==false and potionPrompt.MaxActivationDistance==Config.InteractionRange,'ground potion disables line-of-sight and keeps interaction range')
+Check(potionPrompt.RequiresLineOfSight==false and potionPrompt.MaxActivationDistance==Config.Player.Interaction.Range,'ground potion disables line-of-sight and keeps interaction range')
 potionPrompt.Triggered:Fire()
 Check(#B.requests==2,'ground potion requires a hold token')
 local getEntry=Texts.GetEntry

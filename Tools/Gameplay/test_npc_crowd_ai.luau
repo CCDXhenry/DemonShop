@@ -91,14 +91,26 @@ function Scene.StreetBoundaryPush(pos, margin) return Zones.BoundaryPush(streetZ
 function Scene.GetStreetInterestPoints() return pois end
 
 local configSource = FS.readFile("Scripts/ReplicatedStorage/Scripts/Shared/GameConfig/init.luau")
-local Config = {}
-for name, value in string.gmatch(configSource, "GameConfig%.(%w+)%s*=%s*([%-%d%.]+)") do
-	local num = tonumber(value)
-	if num then Config[name] = num end
-end
-Config.WalkAnimation = ""
-Config.NpcRunAnimation = ""
-Config.IdleAnimation = ""
+local cfgStart = assert(configSource:find("--游戏版本", 1, true))
+local Config = Luau.load("local GameConfig = {}\n" .. configSource:sub(cfgStart), {
+	environment = {
+		Color3 = R.Color3,
+		Vector3 = V,
+		math = math,
+		os = os,
+		game = { GameId = 0 },
+		DateTime = {
+			fromUnixTimestamp = function() return {} end,
+			fromUniversalTime = function() return { UnixTimestamp = 0 } end,
+		},
+		DateTimeExtension = {
+			GetDate = function() return { Year = 2026, Month = 1, Day = 1 } end,
+		},
+	},
+})()
+Config.Assets.Animations.R15.Walk = ""
+Config.Assets.Animations.R15.Run = ""
+Config.Assets.Animations.R15.Idle = ""
 
 local function makeRandom(seed)
 	local state = seed or 12345
@@ -139,7 +151,7 @@ local function createBodyModel()
 		CollisionGroup = "WalkingStreetBodies",
 		IsA = function(_, cls) return cls == "BasePart" end,
 	}
-	local humanoid = { WalkSpeed = Config.NpcStrollSpeed, target = V.zero }
+	local humanoid = { WalkSpeed = Config.Npc.Movement.StrollSpeed, target = V.zero }
 	function humanoid:MoveTo(point) self.target = point end
 	function humanoid:FindFirstChildOfClass() return { Parent = true, LoadAnimation = function() return { Play = function() end, Stop = function() end, AdjustSpeed = function() end } end } end
 	local attrs = {}
@@ -190,7 +202,7 @@ end
 
 local function stepPhysics(dt)
 	for _, item in items do
-		if item.location ~= "Street" or item.hits >= Config.StunHits then continue end
+		if item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then continue end
 		local root = item.model.PrimaryPart
 		local hum = item.model:FindFirstChildOfClass("Humanoid")
 		local target = hum.target
@@ -296,7 +308,7 @@ NPC.Hit(victim, V.xAxis, 10, nil, V.new(-5, 23.28, -67), items)
 assert(witness.panicUntil ~= nil and witness.panicUntil > now, "nearby witness within 16 studs enters panic")
 assert(bystander.panicUntil == nil, "distant bystander beyond 16 studs ignores panic")
 NPC.StepCrowd(items, {}, now + 0.05, dt)
-assert(witness.motionState == "Fleeing" and witness.model:FindFirstChildOfClass("Humanoid").WalkSpeed <= Config.NpcPanicSpeed + 0.01)
+assert(witness.motionState == "Fleeing" and witness.model:FindFirstChildOfClass("Humanoid").WalkSpeed <= Config.Npc.Rvo.PanicSpeed + 0.01)
 
 -- 测试 3：动态避让迎面玩家与倒地白膜
 NPC.ResetCrowd()
@@ -309,7 +321,7 @@ local downed = list[5]
 downed.hits = 3
 downed.model:PivotTo(C.new(-12, 21.0, -67))
 local obstacles = {
-	{ id = "player1", position = V.new(-10, 23.28, -67), velocity = V.new(-16, 0, 0), radius = Config.NpcDynamicObstacleRadius, locked = false },
+	{ id = "player1", position = V.new(-10, 23.28, -67), velocity = V.new(-16, 0, 0), radius = Config.Npc.Rvo.DynamicObstacleRadius, locked = false },
 }
 for _ = 1, 20 do
 	now += dt

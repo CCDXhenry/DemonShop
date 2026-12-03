@@ -132,7 +132,7 @@ function Impact.Input(state: State, key: string, joints: Adapter.Map, frame: CFr
 	local flatDir = Vector3.new(localDir.X, 0, localDir.Z)
 	local dir = if flatDir.Magnitude > 1e-4 then Spring.Limit(flatDir.Unit, 1) else Vector3.zAxis
 	local twistSign = ComputeTwistSign(point, dir, hits)
-	local isFinal = hits >= GameConfig.StunHits
+	local isFinal = hits >= GameConfig.Npc.Street.StunHits
 
 	if pulse then
 		if confirmed and not pulse.confirmed then
