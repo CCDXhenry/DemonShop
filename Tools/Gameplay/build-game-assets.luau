@@ -291,14 +291,17 @@ else
   local c=Instance.new("UICorner");c.CornerRadius=UDim.new(0,14);c.Parent=b
   label(b,"LabelText",text,8,8,w-16,h-16,26);return b
  end
- local exit=button("ExitPaintButton","EXIT",750,1002,320,68);exit.Visible=false
- local reset=button("ResetViewButton","RESET VIEW",1170,1002,320,68);reset.Visible=false
+ local exit=button("ExitPaintButton","EXIT",960,1002,320,68);exit.Visible=false
 end
 if not root:FindFirstChildOfClass("UIScale") then
  local scale=Instance.new("UIScale");scale.Parent=root
 end
 if shopAssets then BuildCoinsOverlay(gui, root, shopAssets) end
-for _, info in { { name = "ExitPaintButton", cx = 750, cy = 1002 }, { name = "ResetViewButton", cx = 1170, cy = 1002 } } do
+local legacyReset = root:FindFirstChild("ResetViewButton")
+if legacyReset then
+ legacyReset:Destroy()
+end
+for _, info in { { name = "ExitPaintButton", cx = 960, cy = 1002 } } do
  local b = root:FindFirstChild(info.name)
  if b and b:IsA("GuiButton") then
   b.AnchorPoint = Vector2.new(0.5, 0.5)

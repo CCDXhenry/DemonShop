@@ -17,7 +17,6 @@ export type Actions = {
 	setFireHeld: ((held: boolean) -> ())?,
 	toggleAutoShoot: (() -> ())?,
 	exitPaint: () -> (),
-	resetView: () -> (),
 }
 export type DisplayState = {
 	painting: boolean,
@@ -165,7 +164,6 @@ function Manager.Refresh(self: Manager, state: DisplayState): ()
 		self:ApplyBrushCursor(false)
 	end
 	self.buttons.ExitPaintButton.Visible = state.painting or self.horrorLocked
-	self.buttons.ResetViewButton.Visible = state.painting
 	local paintFrame = self.paintFrame
 	if paintFrame then
 		paintFrame.Visible = state.painting
@@ -220,7 +218,7 @@ function Manager.CanShowPaintAssist(self: Manager, screen: Vector2): boolean
 	if point.X < 0 or point.Y < 0 or point.X > size.X or point.Y > size.Y then
 		return false
 	end
-	for _, name in { "ExitPaintButton", "ResetViewButton" } do
+	for _, name in { "ExitPaintButton" } do
 		local button = self.buttons[name]
 		if button and button.Visible then
 			local offset = screen - button.AbsolutePosition
@@ -300,7 +298,6 @@ function Manager.BindActions(self: Manager, actions: Actions): ()
 				actions.exitPaint()
 			end
 		end,
-		ResetViewButton = actions.resetView,
 	}
 	local gui = self.gui
 	if not gui then
@@ -411,9 +408,7 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 			self.texts:Bind(actionText, { textId = "ShopAutoShoot" })
 		end
 	end
-	for _, name in { "ExitPaintButton", "ResetViewButton" } do
-		self.buttons[name] = root:WaitForChild(name) :: GuiButton
-	end
+	self.buttons.ExitPaintButton = root:WaitForChild("ExitPaintButton") :: GuiButton
 	self.paintFrame = root:WaitForChild("PaintFrame") :: Frame
 	self.fill = root:FindFirstChild("FillFrame", true) :: Frame
 	self.scope:Connect(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function(): ()

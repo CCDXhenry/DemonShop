@@ -30,6 +30,77 @@ local function GetAttackAnchorPosition(entity: MonsterEntity): Vector3
 	return entity.logicalPos
 end
 
+local function GetTargetLeadConfig(): HorrorRules.TargetLeadConfig
+	local monstersCfg = Config.Horror.Monsters
+	return {
+		pingScale = monstersCfg.TargetLeadPingScale or 0.5,
+		baseSeconds = monstersCfg.TargetLeadBaseSeconds or 0.06,
+		minSeconds = monstersCfg.TargetLeadMinSeconds or 0.06,
+		maxSeconds = monstersCfg.TargetLeadMaxSeconds or 0.22,
+		maxSpeed = monstersCfg.TargetLeadMaxSpeed or 50.0,
+	}
+end
+
+local function SafeGetPlayerPing(player: Player): number
+	local ok, ping = pcall(function(): number
+		return player:GetNetworkPing()
+	end)
+	if ok and type(ping) == "number" and ping == ping and math.abs(ping) ~= math.huge and ping > 0 then
+		return ping
+	end
+	return 0
+end
+
+local function BuildEnvironmentRaycastParams(self: Core): RaycastParams
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local excluded: { Instance } = { self.runtime, self.folder }
+	local district = workspace:FindFirstChild("NeonContractDistrict")
+	local house = if district then district:FindFirstChild("StairEntranceHouse") else nil
+	local autoDoor = if house then house:FindFirstChild("AutoDoor") else nil
+	if autoDoor then
+		table.insert(excluded, autoDoor)
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(excluded, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = excluded
+	return params
+end
+
+local function ResolvePredictedTargetPosition(
+	self: Core,
+	rawPos: Vector3,
+	targetVel: Vector3,
+	pingSeconds: number,
+	allowedZones: { [string]: boolean },
+	scaleFactor: number?
+): Vector3
+	local dx, dz = HorrorRules.ComputeTargetLeadOffset(targetVel, pingSeconds, GetTargetLeadConfig(), scaleFactor)
+	if dx * dx + dz * dz <= 1e-6 then
+		return rawPos
+	end
+	local delta = Vector3.new(dx, 0, dz)
+	local candidate = rawPos + delta
+	local dist = delta.Magnitude
+	local dir = delta / dist
+	local hit = workspace:Raycast(rawPos, delta, BuildEnvironmentRaycastParams(self))
+	if hit then
+		local hitDist = (hit.Position - rawPos).Magnitude
+		if hitDist <= 0.5 then
+			return rawPos
+		end
+		candidate = rawPos + dir * (hitDist - 0.5)
+	end
+	local zone = HorrorZoneService.ClassifyPosition(candidate)
+	if not allowedZones[zone] then
+		return rawPos
+	end
+	return candidate
+end
+
 local ATTACK_ATTR_KEYS = {
 	"AttackOriginHeight",
 	"AttackTriggerRange",
@@ -682,22 +753,7 @@ local function HasAttackLineOfSight(self: Core, entity: MonsterEntity, anchorPos
 	if delta.Magnitude <= 0.35 then
 		return true
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local excluded: { Instance } = { self.runtime, self.folder }
-	local district = workspace:FindFirstChild("NeonContractDistrict")
-	local house = if district then district:FindFirstChild("StairEntranceHouse") else nil
-	local autoDoor = if house then house:FindFirstChild("AutoDoor") else nil
-	if autoDoor then
-		table.insert(excluded, autoDoor)
-	end
-	for _, p in Players:GetPlayers() do
-		if p.Character then
-			table.insert(excluded, p.Character)
-		end
-	end
-	params.FilterDescendantsInstances = excluded
-	local hit = workspace:Raycast(origin, delta, params)
+	local hit = workspace:Raycast(origin, delta, BuildEnvironmentRaycastParams(self))
 	return hit == nil
 end
 
@@ -761,7 +817,7 @@ local function ResolveActiveAttackHits(self: Core, entity: MonsterEntity): ()
 	end
 end
 
-local function BeginMonsterAttack(entity: MonsterEntity, target: Player, now: number): ()
+local function BeginMonsterAttack(entity: MonsterEntity, target: Player, now: number, aimTargetPos: Vector3?): ()
 	local windup, active, recovery, animSpeed = HorrorRules.ComputeAttackTimings(entity.attackCfg, entity.enraged)
 	entity.attackSeq += 1
 	entity.attackPhase = "Windup"
@@ -779,10 +835,14 @@ local function BeginMonsterAttack(entity: MonsterEntity, target: Player, now: nu
 	-- 将逻辑位置锚定到物理实体当前位置，杜绝前摇期间继续滑步追近
 	local anchorPos = GetAttackAnchorPosition(entity)
 	entity.logicalPos = anchorPos
-	local char = target.Character
-	local tRoot = if char then char:FindFirstChild("HumanoidRootPart") else nil
-	if tRoot and tRoot:IsA("BasePart") then
-		entity.logicalFacing = FlatUnit(tRoot.Position - anchorPos, entity.logicalFacing)
+	if aimTargetPos then
+		entity.logicalFacing = FlatUnit(aimTargetPos - anchorPos, entity.logicalFacing)
+	else
+		local char = target.Character
+		local tRoot = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if tRoot and tRoot:IsA("BasePart") then
+			entity.logicalFacing = FlatUnit(tRoot.Position - anchorPos, entity.logicalFacing)
+		end
 	end
 	entity.mover:SetTarget(CFrame.lookAlong(anchorPos, entity.logicalFacing))
 	entity.lastMoveCheckAt = now
@@ -877,25 +937,51 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 				local tz = HorrorZoneService.ClassifyPosition(tRoot.Position)
 				if entity.spec.allowedZones[tz] then
 					entity.patrolPauseUntil = 0
-					targetGoal = tRoot.Position
+					local ping = SafeGetPlayerPing(entity.targetPlayer)
+					local tVel = tRoot.AssemblyLinearVelocity
+					local leadCfg = GetTargetLeadConfig()
+					local chaseGoal = ResolvePredictedTargetPosition(
+						self,
+						tRoot.Position,
+						tVel,
+						ping,
+						entity.spec.allowedZones,
+						Config.Horror.Monsters.ChaseLeadFactor
+					)
+					targetGoal = chaseGoal
 					entity.state = "Chase"
 					speed = entity.spec.chaseSpeed * entity.chaseSpeedMultiplier
 					local cfg = entity.attackCfg
 					local anchorPos = GetAttackAnchorPosition(entity)
-					if now >= entity.nextAttackAllowedAt and HorrorRules.IsPointInAttackTrigger(
+					if now >= entity.nextAttackAllowedAt and HorrorRules.IsTargetInPredictedAttackTrigger(
 						anchorPos,
 						tRoot.Position,
+						tVel,
+						ping,
 						cfg.originHeight,
 						cfg.triggerRange,
-						cfg.verticalTolerance
+						cfg.verticalTolerance,
+						leadCfg
 					) then
-						BeginMonsterAttack(entity, entity.targetPlayer, now)
+						local attackAimPos = ResolvePredictedTargetPosition(
+							self,
+							tRoot.Position,
+							tVel,
+							ping,
+							entity.spec.allowedZones,
+							1.0
+						)
+						BeginMonsterAttack(entity, entity.targetPlayer, now, attackAimPos)
 						continue
 					end
-					local flatDist = Vector3.new(tRoot.Position.X - anchorPos.X, 0, tRoot.Position.Z - anchorPos.Z).Magnitude
-					if flatDist <= cfg.closeRadius * 0.75 and math.abs(tRoot.Position.Y - (anchorPos.Y + cfg.originHeight)) <= cfg.verticalTolerance then
+					local rawFlatDist = Vector3.new(tRoot.Position.X - anchorPos.X, 0, tRoot.Position.Z - anchorPos.Z).Magnitude
+					local predFlatDist = Vector3.new(chaseGoal.X - anchorPos.X, 0, chaseGoal.Z - anchorPos.Z).Magnitude
+					if rawFlatDist <= cfg.closeRadius * 0.75
+						and predFlatDist <= cfg.closeRadius * 0.75
+						and math.abs(tRoot.Position.Y - (anchorPos.Y + cfg.originHeight)) <= cfg.verticalTolerance
+					then
 						entity.logicalPos = anchorPos
-						local desired = FlatUnit(tRoot.Position - anchorPos, entity.logicalFacing)
+						local desired = FlatUnit(chaseGoal - anchorPos, entity.logicalFacing)
 						entity.logicalFacing = SmoothFacing(entity.logicalFacing, desired, safeDt, MONSTER_CHASE_TURN_RATE)
 						entity.mover:SetTarget(CFrame.lookAlong(anchorPos, entity.logicalFacing))
 						entity.lastMoveCheckAt = now

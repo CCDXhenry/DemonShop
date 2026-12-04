@@ -2610,7 +2610,6 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 			end
 		end,
 		exitPaint=function(): () self:RequestPaintEnd() end,
-		resetView=function(): () self:ResetPaintView() end,
 	})
 	self.scope:Connect(Net.ConnectNotify(function(notice: Types.Notice): ()
 		self:OnNotice(notice)

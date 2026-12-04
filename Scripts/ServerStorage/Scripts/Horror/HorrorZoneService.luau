@@ -2,6 +2,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
+local FixedCamera = require(Shared.FixedCamera)
 local HorrorTypes = require(Shared.HorrorTypes)
 
 local HorrorZoneService = {}
@@ -170,13 +171,13 @@ function HorrorZoneService.GetRitualWalls(): { WallMarker }
 	for _, child in children do
 		if child:IsA("Model") then
 			local surface = child:FindFirstChild("WallSurface")
-			local camPose = child:FindFirstChild("CameraPose")
+			local camPose = FixedCamera.FindMarker(child)
 			if surface and surface:IsA("BasePart") then
 				table.insert(list, {
 					id = child.Name,
 					model = child,
 					surface = surface,
-					cameraPose = if camPose and camPose:IsA("BasePart") then camPose else nil,
+					cameraPose = camPose,
 					position = surface.Position,
 					normal = surface.CFrame.LookVector,
 				})

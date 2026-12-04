@@ -1404,10 +1404,7 @@ function WallRitualClient.SetLocked(self: View, locked: boolean): ()
 	if locked then
 		HideAllPlayers(self)
 		if self.wallModel then
-			local marker = self.wallModel:FindFirstChild("CameraPose")
-			local pose = if marker and marker:IsA("BasePart") then marker.CFrame else nil
-			local fov = if marker then marker:GetAttribute("Fov") else nil
-			self.camera:EnterMarker(self.wallModel, pose, if typeof(fov) == "number" then fov else 54)
+			self.camera:EnterMarker(self.wallModel, nil, 54)
 		end
 		local activeRitualId = self.ritualId
 		self.ui:SetHorrorState(true, false, function(): ()

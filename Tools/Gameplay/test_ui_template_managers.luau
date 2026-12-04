@@ -20,7 +20,6 @@ local actions={
 	setFireHeld=function(held) table.insert(heldStates,held) end,
 	toggleAutoShoot=function() autoShootToggles+=1 end,
 	exitPaint=onAction,
-	resetView=onAction,
 }
 local attack=screen.attackButton
 local baseAttackInputs=attack.InputBegan:Count()
@@ -77,7 +76,7 @@ check(not screen.touchAttack.Visible and not screen.throwStick.Visible,'unarmed 
 screen:Refresh({painting=false,hasTarget=false,windowOpen=true,canThrow=true})
 check(not tc.Visible and not screen.touchAttack.Visible and not screen.touchSprint.Visible and not screen.throwStick.Visible,'an open window hides all touch controls')
 screen:SetPainting(true)
-check(screen.paintFrame.Visible and screen.buttons.ExitPaintButton.Visible and screen.buttons.ResetViewButton.Visible and not tc.Visible,'touch painting uses shared ExitPaintButton and ResetViewButton and hides TouchControlsFrame')
+check(screen.paintFrame.Visible and screen.buttons.ExitPaintButton.Visible and root:FindFirstChild('ResetViewButton')==nil and not tc.Visible,'touch painting uses shared ExitPaintButton without ResetViewButton and hides TouchControlsFrame')
 screen:SetProgress(.375)
 check(screen.labels.ProgressText.Text=='37%' and screen.fill.Size==R.UDim2.fromScale(.375,1),'paint progress updates number and fill')
 local brush=root:WaitForChild('PaintBrushCursorImage')
@@ -98,7 +97,7 @@ U.GuiService.MenuIsOpen=false
 screen:SetPainting(true)
 screen:UpdatePointer(R.Vector2.zero,false)
 check(not U.UserInputService.MouseIconEnabled,'desktop paint hides the system cursor')
-check(screen.buttons.ExitPaintButton.Visible and screen.buttons.ResetViewButton.Visible,'desktop painting exposes shared paint buttons')
+check(screen.buttons.ExitPaintButton.Visible and root:FindFirstChild('ResetViewButton')==nil,'desktop painting exposes shared ExitPaintButton without ResetViewButton')
 U.GuiService.MenuIsOpen=true
 screen:Refresh({painting=true,hasTarget=false})
 check(U.UserInputService.MouseIconEnabled,'the Roblox menu restores the system cursor')

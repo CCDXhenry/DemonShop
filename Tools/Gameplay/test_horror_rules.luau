@@ -415,6 +415,51 @@ do
 	assert(HorrorRules.IsPointInAttackSector(mPos, mFwd, Vec3.new(0, 23.2, 1.8), 3.2, 4.9, 60, 2.0, 4.8), "Clipped inside closeRadius behind still hits")
 	assert(not HorrorRules.IsPointInAttackSector(mPos, mFwd, Vec3.new(0, 23.2, -5.2), 3.2, 4.9, 60, 2.0, 4.8), "Beyond hitRange misses")
 	assert(not HorrorRules.IsPointInAttackSector(mPos, mFwd, Vec3.new(0, 10.0, -3.0), 3.2, 4.9, 60, 2.0, 4.8), "Vertical out of bounds misses")
+
+	-- 延迟与速度外推 + 非对称双门控攻击触发
+	local leadCfg: HorrorRules.TargetLeadConfig = {
+		pingScale = 0.5,
+		baseSeconds = 0.06,
+		minSeconds = 0.06,
+		maxSeconds = 0.22,
+		maxSpeed = 50.0,
+	}
+	assert(math.abs(HorrorRules.ComputeTargetLeadSeconds(0, leadCfg) - 0.06) < 1e-6, "Zero ping uses base/min lead")
+	assert(math.abs(HorrorRules.ComputeTargetLeadSeconds(0.16, leadCfg) - 0.14) < 1e-6, "160ms ping yields 0.14s lead")
+	assert(math.abs(HorrorRules.ComputeTargetLeadSeconds(1.2, leadCfg) - 0.22) < 1e-6, "High ping clamps to maxSeconds")
+	assert(math.abs(HorrorRules.ComputeTargetLeadSeconds(-0.5, leadCfg) - 0.06) < 1e-6, "Negative ping falls back to minSeconds")
+	assert(math.abs(HorrorRules.ComputeTargetLeadSeconds(0 / 0, leadCfg) - 0.06) < 1e-6, "NaN ping falls back to minSeconds")
+
+	-- 水平速度限幅与 Y 轴忽略（100 studs/s -> 截断到 50 studs/s * 0.14s = 7.0 studs）
+	local dx1, dz1, lead1 = HorrorRules.ComputeTargetLeadOffset(Vec3.new(0, 999, -100), 0.16, leadCfg, 1)
+	assert(math.abs(lead1 - 0.14) < 1e-6 and math.abs(dx1) < 1e-6 and math.abs(dz1 - (-7.0)) < 1e-4, "Clamps horizontal speed to maxSpeed and ignores Y")
+	local dx2, dz2 = HorrorRules.ComputeTargetLeadOffset(Vec3.new(20, 0, 0), 0.16, leadCfg, 0.5)
+	assert(math.abs(dx2 - 1.4) < 1e-4 and math.abs(dz2) < 1e-6, "ScaleFactor scales offset proportionally")
+
+	-- 静止玩家在圈内 -> 触发
+	assert(HorrorRules.IsTargetInPredictedAttackTrigger(
+		mPos, Vec3.new(0, 23.2, -3.6), Vec3.new(0, 0, 0), 0.16, 3.2, 3.8, 4.8, leadCfg
+	), "Stationary target inside triggerRange triggers")
+
+	-- 玩家当前在圈内(-3.4)，但正以 38 studs/s 高速远离(-Z)，0.14s 后外推到 -8.72 > 3.8 -> 禁止空挥
+	assert(not HorrorRules.IsTargetInPredictedAttackTrigger(
+		mPos, Vec3.new(0, 23.2, -3.4), Vec3.new(0, 0, -38), 0.16, 3.2, 3.8, 4.8, leadCfg
+	), "High-speed fleeing target predicted outside triggerRange must not trigger")
+
+	-- 玩家当前在圈外(-4.5)，正以 30 studs/s 高速迎面跑来(+Z)，外推落入 -0.3 圈内 -> 非对称双门控拒绝提前抬手
+	assert(not HorrorRules.IsTargetInPredictedAttackTrigger(
+		mPos, Vec3.new(0, 23.2, -4.5), Vec3.new(0, 0, 30), 0.16, 3.2, 3.8, 4.8, leadCfg
+	), "Target currently outside triggerRange approaching fast must not pre-trigger")
+
+	-- 玩家在圈内(-2.0)且中低速移动(10 studs/s -> 外推至 -3.4 <= 3.8) -> 正常触发
+	assert(HorrorRules.IsTargetInPredictedAttackTrigger(
+		mPos, Vec3.new(0, 23.2, -2.0), Vec3.new(0, 0, -10), 0.16, 3.2, 3.8, 4.8, leadCfg
+	), "Slow moving target still predicted within triggerRange triggers")
+
+	-- 不同楼层（垂直超差）-> 不触发
+	assert(not HorrorRules.IsTargetInPredictedAttackTrigger(
+		mPos, Vec3.new(0, 12.0, -1.0), Vec3.new(0, 0, 0), 0.16, 3.2, 3.8, 4.8, leadCfg
+	), "Vertical out of bounds must not trigger")
 end
 
 print("PASS: Horror rules unit suite")

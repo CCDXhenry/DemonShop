@@ -36,12 +36,13 @@ end
 check(coinLabels==1 and not center:FindFirstChild('StatusFrame'),'only the overlay coin label remains')
 local slot=center.BottomButtonsFrame.ToolButton.VisualFrame
 check(slot.IconImage:IsA('ImageLabel') and slot.IconImage.ScaleType==R.Enum.ScaleType.Fit and not slot:FindFirstChild('ToolViewport'),'toolbar uses a fitted 2D image')
-check(center.ExitPaintButton.Size==R.UDim2.fromOffset(350,84) and center.ResetViewButton.Size==R.UDim2.fromOffset(350,84),'shared paint buttons resized to 84px height')
-for name,text in {ExitPaintButton='EXIT',ResetViewButton='RESET VIEW'} do
- local visual=center[name].VisualFrame
+check(center:FindFirstChild('ResetViewButton')==nil,'ResetViewButton removed from GameScreenGui')
+check(center.ExitPaintButton.Size==R.UDim2.fromOffset(320,68) and center.ExitPaintButton.Position==R.UDim2.fromOffset(960,1002) and center.ExitPaintButton.AnchorPoint==R.Vector2.new(.5,.5),'ExitPaintButton centered at 320x68')
+do
+ local visual=center.ExitPaintButton.VisualFrame
  local label=visual.LabelText
- check(label:IsA('TextLabel') and label.Text==text and label.Visible and label.TextTransparency<1
-  and label.ZIndex>visual.ButtonImage.ZIndex,'paint button text renders above the opaque artwork: '..name)
+ check(label:IsA('TextLabel') and label.Text=='EXIT' and label.Visible and label.TextTransparency<1
+  and label.ZIndex>visual.ButtonImage.ZIndex,'paint button text renders above the opaque artwork: ExitPaintButton')
 end
 local tc=center:FindFirstChild('TouchControlsFrame')
 check(tc and tc:IsA('Frame') and tc.Size==R.UDim2.fromOffset(1920,1080) and tc.AnchorPoint==R.Vector2.new(.5,.5) and not tc.Visible,'TouchControlsFrame restored inside CenterFrame')

@@ -121,7 +121,7 @@ local scale=U.Node('UIScale','UIScale');scale.Parent=root
 for _,name in {'CarryText','StockText','HintText','NoticeText','ProgressText'} do
  local node=U.Node(name,'TextLabel');node.Parent=root
 end
-for _,name in {'ExitPaintButton','ResetViewButton'} do
+for _,name in {'ExitPaintButton'} do
  local button=U.Node(name,'ImageButton');button.Visible=false;button.Parent=root
  local btnLabel=U.Node('LabelText','TextLabel');btnLabel.Parent=button
 end

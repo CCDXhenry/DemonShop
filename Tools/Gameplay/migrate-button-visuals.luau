@@ -3,7 +3,7 @@
 local heldButtons = { AttackButton = true, JumpButton = true, StickButton = true }
 
 local function KeepPaintButtonTextAboveArt(button: ImageButton, visual: Instance): ()
-	if button.Name ~= "ExitPaintButton" and button.Name ~= "ResetViewButton" then
+	if button.Name ~= "ExitPaintButton" then
 		return
 	end
 	local label = visual:FindFirstChild("LabelText")

@@ -186,7 +186,7 @@ local markers = ReplaceChild(district, "HorrorMarkers", function(): Instance
 		surface.Parent = wallModel
 
 		local camPose = Instance.new("Part")
-		camPose.Name = "CameraPose"
+		camPose.Name = "CameraMarker"
 		camPose.Anchored = true
 		camPose.CanCollide = false
 		camPose.CanTouch = false
@@ -196,7 +196,8 @@ local markers = ReplaceChild(district, "HorrorMarkers", function(): Instance
 		camPose.Size = Vector3.new(1, 1, 1)
 		local camPos = spec.pos + spec.normal * 10.5
 		camPose.CFrame = CFrame.lookAt(camPos, spec.pos)
-		camPose:SetAttribute("Fov", 54)
+		camPose:SetAttribute("CameraMarker", true)
+		camPose:SetAttribute("FOV", 54)
 		camPose.Parent = wallModel
 
 		wallModel.PrimaryPart = surface

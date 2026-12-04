@@ -64,6 +64,14 @@ export type MonsterAttackConfig = {
 	enragedSpeedMultiplier: number,
 }
 
+export type TargetLeadConfig = {
+	pingScale: number,
+	baseSeconds: number,
+	minSeconds: number,
+	maxSeconds: number,
+	maxSpeed: number,
+}
+
 function HorrorRules.ComputeScaledHp(
 	baseHp: number,
 	playerCount: number,
@@ -669,6 +677,61 @@ function HorrorRules.IsPointInAttackTrigger(
 	local dx = targetPos.X - monsterPos.X
 	local dz = targetPos.Z - monsterPos.Z
 	return (dx * dx + dz * dz) <= (triggerRange * triggerRange)
+end
+
+local function IsFiniteNumber(value: number): boolean
+	return value == value and math.abs(value) ~= math.huge
+end
+
+function HorrorRules.ComputeTargetLeadSeconds(pingSeconds: number, cfg: TargetLeadConfig): number
+	local safePing = if type(pingSeconds) == "number" and IsFiniteNumber(pingSeconds) and pingSeconds > 0
+		then pingSeconds
+		else 0
+	local minSec = math.max(0, cfg.minSeconds)
+	local maxSec = math.max(minSec, cfg.maxSeconds)
+	return math.clamp(safePing * math.max(0, cfg.pingScale) + math.max(0, cfg.baseSeconds), minSec, maxSec)
+end
+
+function HorrorRules.ComputeTargetLeadOffset(
+	targetVel: Vector3,
+	pingSeconds: number,
+	cfg: TargetLeadConfig,
+	scaleFactor: number?
+): (number, number, number)
+	local lead = HorrorRules.ComputeTargetLeadSeconds(pingSeconds, cfg) * math.clamp(scaleFactor or 1, 0, 2)
+	local vx = if IsFiniteNumber(targetVel.X) then targetVel.X else 0
+	local vz = if IsFiniteNumber(targetVel.Z) then targetVel.Z else 0
+	local speedSq = vx * vx + vz * vz
+	if speedSq <= 1e-8 or lead <= 0 then
+		return 0, 0, lead
+	end
+	local speed = math.sqrt(speedSq)
+	if cfg.maxSpeed > 0 and speed > cfg.maxSpeed then
+		local ratio = cfg.maxSpeed / speed
+		vx *= ratio
+		vz *= ratio
+	end
+	return vx * lead, vz * lead, lead
+end
+
+function HorrorRules.IsTargetInPredictedAttackTrigger(
+	monsterPos: Vector3,
+	targetPos: Vector3,
+	targetVel: Vector3,
+	pingSeconds: number,
+	originHeight: number,
+	triggerRange: number,
+	verticalTolerance: number,
+	cfg: TargetLeadConfig
+): boolean
+	-- 非对称双门控：服务端当前位置与延迟外推位置均在触发范围内才出手，防止高速逃跑空挥或迎面急停提前抬手
+	if not HorrorRules.IsPointInAttackTrigger(monsterPos, targetPos, originHeight, triggerRange, verticalTolerance) then
+		return false
+	end
+	local leadDx, leadDz = HorrorRules.ComputeTargetLeadOffset(targetVel, pingSeconds, cfg, 1)
+	local predDx = (targetPos.X + leadDx) - monsterPos.X
+	local predDz = (targetPos.Z + leadDz) - monsterPos.Z
+	return (predDx * predDx + predDz * predDz) <= (triggerRange * triggerRange)
 end
 
 function HorrorRules.IsPointInAttackSector(
