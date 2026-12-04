@@ -1,7 +1,7 @@
 -- 工位可视距离、跨玩家药水隔离、死亡重生保护、重生连接作用域与循环音效回归
 local R = require('@lune/roblox')
 local fs = require('@lune/fs')
-local CFrame, Vector3, Instance = R.CFrame, R.Vector3, R.Instance
+local CFrame, Vector3, Instance, Enum = R.CFrame, R.Vector3, R.Instance, R.Enum
 local B = require('./StationPotionBoundary')
 local AltarFurnace = require('./AltarFurnaceView')
 local Config = require('./GameConfig')
@@ -530,6 +530,8 @@ end
 do
 	local loopedLocal = SoundTool.Play('AltarLoop', Vector3.new(1, 2, 3), nil, true)
 	check(loopedLocal ~= nil and loopedLocal.Looped == true and loopedLocal.Playing == true, 'GameSoundTool.Play(name, pos, nil, true) preserves Looped = true')
+	check(B.listenerType == Enum.ListenerType.ObjectPosition and B.listenerTarget == playerA.Character.PrimaryPart,
+		'first sound playback binds the local listener to the current character')
 
 	local loopedGlobal = SoundTool.Play('AltarLoop', nil, 0.5, true)
 	check(loopedGlobal ~= nil and loopedGlobal.Looped == true and math.abs(loopedGlobal.Volume - 0.4) < 1e-6, 'GameSoundTool.Play global looped sound applies volume multiplier and Looped = true')

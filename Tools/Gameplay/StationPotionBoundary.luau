@@ -577,6 +577,9 @@ local soundGroupsFolder = {
 	end,
 }
 B.SoundService = {
+	SetListener = function(_, listenerType, target)
+		B.listenerType, B.listenerTarget = listenerType, target
+	end,
 	IsA = function(_, cls)
 		return cls == 'SoundService'
 	end,

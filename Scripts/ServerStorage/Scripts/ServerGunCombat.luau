@@ -253,8 +253,7 @@ function ServerGunCombat.SetShootingState(self: Controller, player: Player, requ
 	tool:SetAttribute("IsShooting", shooting)
 end
 
-local function PruneExpiredBullets(bucket: { [number]: PendingBullet }, now: number): ()
-	local cutoff = now - Config.Combat.Gun.PendingLifetime
+local function PruneExpiredBullets(bucket: { [number]: PendingBullet }, cutoff: number): ()
 	for bulletId, info in bucket do
 		if info.firedAt < cutoff then
 			bucket[bulletId] = nil
@@ -293,23 +292,27 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 		return
 	end
 	local now = workspace:GetServerTimeNow()
-	local lastFire = self.lastFireTimeByUser[player.UserId] or 0
+	local userId = player.UserId
+	local lastFire = self.lastFireTimeByUser[userId] or 0
 	local minInterval = tier.fireInterval * Config.Combat.Gun.FireIntervalTolerance
 	if now - lastFire < minInterval then
 		return
 	end
-	local bucket = self.pendingBulletsByUser[player.UserId]
-	if not bucket then
-		bucket = {}
-		self.pendingBulletsByUser[player.UserId] = bucket
-	end
-	PruneExpiredBullets(bucket, now)
+	local bucket = self.pendingBulletsByUser[userId]
+	local cutoff = now - Config.Combat.Gun.PendingLifetime
+	local pendingBatch: { [number]: PendingBullet } = {}
+	local scatterIndices: { [number]: boolean } = {}
 	local sanitized: { Types.FireBulletNetInfo } = {}
 	for _, info in bullets do
-		if info.bulletId <= 0 or info.bulletId % 1 ~= 0 or bucket[info.bulletId] ~= nil then
+		local bulletId, scatterIndex = info.bulletId, info.scatterIndex
+		if bulletId <= 0 or bulletId % 1 ~= 0 or pendingBatch[bulletId] then
 			return
 		end
-		if info.scatterIndex < 0 or info.scatterIndex >= maxPellets or info.scatterIndex % 1 ~= 0 then
+		local existing = if bucket then bucket[bulletId] else nil
+		if existing and existing.firedAt >= cutoff then
+			return
+		end
+		if scatterIndex < 0 or scatterIndex >= maxPellets or scatterIndex % 1 ~= 0 or scatterIndices[scatterIndex] then
 			return
 		end
 		if (info.origin - root.Position).Magnitude > Config.Combat.Gun.MuzzleOriginTolerance then
@@ -319,22 +322,32 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 			return
 		end
 		local unitDir = info.direction.Unit
-		bucket[info.bulletId] = {
+		pendingBatch[bulletId] = {
 			weaponLevel = level,
 			origin = info.origin,
 			direction = unitDir,
-			scatterIndex = info.scatterIndex,
+			scatterIndex = scatterIndex,
 			firedAt = now,
 			consumed = false,
 		}
+		scatterIndices[scatterIndex] = true
 		table.insert(sanitized, {
-			bulletId = info.bulletId,
+			bulletId = bulletId,
 			origin = info.origin,
 			direction = unitDir,
-			scatterIndex = info.scatterIndex,
+			scatterIndex = scatterIndex,
 		})
 	end
-	self.lastFireTimeByUser[player.UserId] = now
+
+	if bucket then
+		PruneExpiredBullets(bucket, cutoff)
+		for bulletId, info in pendingBatch do
+			bucket[bulletId] = info
+		end
+	else
+		self.pendingBulletsByUser[userId] = pendingBatch
+	end
+	self.lastFireTimeByUser[userId] = now
 	Net.Broadcast({
 		kind = "RemoteBulletsFired",
 		actor = player.UserId,

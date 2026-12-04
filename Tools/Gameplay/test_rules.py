@@ -649,11 +649,16 @@ pm_prefix = (
 
 sound_src = (shared / "GameSoundTool.luau").read_text(encoding="utf-8")
 sound_body = sound_src[sound_src.index("local soundsPools:"):].replace("part.Parent = workspace", "part.Parent = B.soundRoot")
+sound_body = re.sub(
+    r"\b(player|character)\.(CharacterAdded|CharacterRemoving|ChildAdded|ChildRemoved):Connect\(",
+    r'B.Signal(\1, "\2"):Connect(',
+    sound_body,
+)
 sound_prefix = (
     "local R=require('@lune/roblox')\n"
-    "local Instance,CFrame,Vector3=R.Instance,R.CFrame,R.Vector3\n"
+    "local Instance,CFrame,Vector3,Enum=R.Instance,R.CFrame,R.Vector3,R.Enum\n"
     "local B=require('./StationPotionBoundary')\n"
-    "local ReplicatedStorage,SoundService=B.ReplicatedStorage,B.SoundService\n"
+    "local ReplicatedStorage,SoundService,Players=B.ReplicatedStorage,B.SoundService,B.Players\n"
     "local Config=require('./GameConfig')\n"
     "local Lifecycle=require('./LifecycleTool')\n"
 )

@@ -324,6 +324,41 @@ for idx = beforeExplode + 1, #B.broadcasts do
 end
 Check(sawExplosion and mainG.hp == 0 and nearG.hp == 0 and farG.hp == 30, "Gun19_1 explosion hits within radius and skips outside")
 
+-- A rejected shotgun batch must leave pending bullets, cooldown and observers untouched.
+do
+	record.levels.weapon = 5
+	tool.Name = GameData.GetWeaponByLevel(5).model
+	B.now = 26
+	local beforeBatch = #B.broadcasts
+	local combat = server.gunCombat
+	local userId = B.player.UserId
+	local pending = combat.pendingBulletsByUser[userId]
+	local lastFire = combat.lastFireTimeByUser[userId]
+	local function Pellet(bulletId, scatterIndex)
+		return {
+			bulletId = bulletId,
+			origin = R.Vector3.new(0, 2, -1),
+			direction = R.Vector3.new(0, 0, -2),
+			scatterIndex = scatterIndex,
+		}
+	end
+
+	for _, invalidPellet in { Pellet(101, 3), Pellet(100, 1), Pellet(101, 0) } do
+		server:FireBullets(B.player, { bullets = { Pellet(100, 0), invalidPellet } })
+		Check(pending[100] == nil and pending[101] == nil, "rejected batch adds no pending pellets")
+		Check(combat.lastFireTimeByUser[userId] == lastFire and #B.broadcasts == beforeBatch,
+			"rejected batch neither consumes cooldown nor broadcasts")
+	end
+
+	server:FireBullets(B.player, { bullets = { Pellet(100, 0), Pellet(101, 1), Pellet(102, 2) } })
+	Check(pending[100] and pending[101] and pending[102] and combat.lastFireTimeByUser[userId] == B.now,
+		"valid batch commits all pellets and the cooldown together")
+	local fired = B.broadcasts[#B.broadcasts]
+	Check(#B.broadcasts == beforeBatch + 1 and fired.kind == "RemoteBulletsFired" and #fired.bullets == 3
+		and fired.bullets[2].bulletId == 101 and fired.bullets[2].direction == R.Vector3.new(0, 0, -1),
+		"valid batch broadcasts one ordered, normalized notice")
+end
+
 -- Wood stick uses the original Attack route and reports the accepted subset.
 record.levels.weapon = 1
 record.lastAttack = 0
