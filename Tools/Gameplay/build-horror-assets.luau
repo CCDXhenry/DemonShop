@@ -480,7 +480,7 @@ end
 BuildWhiteboxMonster("MonsterB_Ritual", 0.95, Color3.fromRGB(36, 16, 22), Color3.fromRGB(255, 55, 85), "B")
 BuildWhiteboxMonster("MonsterC_Hatch", 1.45, Color3.fromRGB(32, 16, 44), Color3.fromRGB(215, 70, 255), "C")
 
--- MonsterEgg 模板
+-- MonsterEgg 模板（Blender 精细 Mesh 已上传 Open Cloud：MonsterEgg=129270069105694，EggDebris_Broken=85654935349640，EggDebris_Hatched=95456827020412；此处保留兜底装配）
 ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
 	local m = Instance.new("Model")
 
@@ -489,8 +489,8 @@ ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
 	shell.Shape = Enum.PartType.Ball
 	shell.Size = Vector3.new(4.2, 5.4, 4.2)
 	shell.Material = Enum.Material.Glass
-	shell.Color = Color3.fromRGB(92, 42, 128)
-	shell.Transparency = 0.22
+	shell.Color = Color3.fromRGB(88, 36, 126)
+	shell.Transparency = 0.24
 	shell.Anchored = true
 	shell.CanCollide = true
 	shell.CanQuery = true
@@ -498,12 +498,12 @@ ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
 	shell.Parent = m
 
 	local inner = Instance.new("Part")
-	inner.Name = "InnerSilhouette"
+	inner.Name = "InnerEmbryo"
 	inner.Shape = Enum.PartType.Ball
-	inner.Size = Vector3.new(2.2, 3.0, 2.2)
+	inner.Size = Vector3.new(2.0, 2.8, 2.0)
 	inner.Material = Enum.Material.Neon
-	inner.Color = Color3.fromRGB(48, 12, 68)
-	inner.Transparency = 0.15
+	inner.Color = Color3.fromRGB(78, 16, 108)
+	inner.Transparency = 0.14
 	inner.Anchored = true
 	inner.CanCollide = false
 	inner.CanQuery = false
@@ -515,7 +515,7 @@ ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
 		crack.Name = "CrackStage" .. stage
 		crack.Size = Vector3.new(0.28, 1.4 + stage * 0.45, 4.35)
 		crack.Material = Enum.Material.Neon
-		crack.Color = Color3.fromRGB(255, 196, 84)
+		crack.Color = Color3.fromRGB(255, 182, 68)
 		crack.Transparency = 1
 		crack.Anchored = true
 		crack.CanCollide = false
@@ -537,12 +537,50 @@ ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
 
 	local spark = Instance.new("ParticleEmitter")
 	spark.Name = "HitSparks"
-	spark.Color = ColorSequence.new(Color3.fromRGB(255, 215, 110))
+	spark.Color = ColorSequence.new(Color3.fromRGB(255, 215, 110), Color3.fromRGB(255, 110, 45))
 	spark.Enabled = false
 	spark.Lifetime = NumberRange.new(0.2, 0.45)
-	spark.Speed = NumberRange.new(8, 16)
-	spark.Size = NumberSequence.new(0.25, 0)
+	spark.Speed = NumberRange.new(10, 18)
+	spark.Size = NumberSequence.new(0.35, 0)
 	spark.Parent = sparkAtt
+
+	local slime = Instance.new("ParticleEmitter")
+	slime.Name = "SlimeSplash"
+	slime.Color = ColorSequence.new(Color3.fromRGB(175, 55, 255), Color3.fromRGB(70, 18, 110))
+	slime.Enabled = false
+	slime.Lifetime = NumberRange.new(0.28, 0.55)
+	slime.Speed = NumberRange.new(6, 13)
+	slime.Acceleration = Vector3.new(0, -28, 0)
+	slime.Size = NumberSequence.new(0.42, 0.08)
+	slime.Parent = sparkAtt
+
+	local shockRing = Instance.new("ParticleEmitter")
+	shockRing.Name = "ShockRing"
+	shockRing.Color = ColorSequence.new(Color3.fromRGB(235, 130, 255))
+	shockRing.Enabled = false
+	shockRing.Lifetime = NumberRange.new(0.2, 0.3)
+	shockRing.Speed = NumberRange.new(0, 0)
+	shockRing.Size = NumberSequence.new(1.4, 5.2)
+	shockRing.Parent = sparkAtt
+
+	local cocoonAura = Instance.new("ParticleEmitter")
+	cocoonAura.Name = "CocoonAura"
+	cocoonAura.Color = ColorSequence.new(Color3.fromRGB(155, 45, 225), Color3.fromRGB(50, 12, 75))
+	cocoonAura.Rate = 12
+	cocoonAura.Lifetime = NumberRange.new(0.7, 1.3)
+	cocoonAura.Speed = NumberRange.new(1.0, 2.5)
+	cocoonAura.Size = NumberSequence.new(0.55, 1.35)
+	cocoonAura.Parent = shell
+
+	local ringPart = Instance.new("Part")
+	ringPart.Name = "GroundDangerRing"
+	ringPart.Size = Vector3.new(5.6, 0.05, 5.6)
+	ringPart.Position = Vector3.new(0, 0.04, 0)
+	ringPart.Transparency = 1
+	ringPart.Anchored = true
+	ringPart.CanCollide = false
+	ringPart.CanQuery = false
+	ringPart.Parent = m
 
 	local heart = Instance.new("Sound")
 	heart.Name = "HeartSound"
@@ -550,6 +588,8 @@ ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
 	heart.Looped = true
 	heart.Parent = shell
 
+	m:SetAttribute("GroundPivot", true)
+	m:SetAttribute("BillboardOffsetY", 6.0)
 	m.PrimaryPart = shell
 	return m
 end)
@@ -984,6 +1024,62 @@ ReplaceChild(screenGui, "HorrorOverlayCanvas", function(): Instance
 	wSub.ZIndex = 995
 	wSub.Parent = wBox
 
+	local specBar = Instance.new("ImageLabel")
+	specBar.Name = "SpectatorControls"
+	specBar.AnchorPoint = Vector2.new(0.5, 1)
+	specBar.Position = UDim2.fromOffset(960, 1044)
+	specBar.Size = UDim2.fromOffset(660, 108)
+	specBar.BackgroundTransparency = 1
+	specBar.Image = UI_ASSETS.frame_evilshop_3
+	specBar.ScaleType = Enum.ScaleType.Slice
+	specBar.SliceCenter = Rect.new(24, 24, 64, 64)
+	specBar.ZIndex = 986
+	specBar.Visible = false
+	specBar.Parent = canvas
+
+	local function MakeSpectatorNavButton(btnName: string, posX: number, labelText: string): TextButton
+		local btn = Instance.new("TextButton")
+		btn.Name = btnName
+		btn.AnchorPoint = Vector2.new(0, 0.5)
+		btn.Position = UDim2.fromOffset(posX, 54)
+		btn.Size = UDim2.fromOffset(88, 76)
+		btn.BackgroundColor3 = Color3.fromRGB(48, 26, 68)
+		btn.BorderSizePixel = 0
+		btn.AutoButtonColor = true
+		btn.Font = Enum.Font.BuilderSansExtraBold
+		btn.TextSize = 36
+		btn.TextColor3 = Color3.fromRGB(255, 240, 248)
+		btn.Text = labelText
+		btn.AutoLocalize = false
+		btn.ZIndex = 987
+		btn:SetAttribute("HasInteractionEffect", true)
+		local btnCorner = Instance.new("UICorner")
+		btnCorner.CornerRadius = UDim.new(0, 12)
+		btnCorner.Parent = btn
+		local btnScale = Instance.new("UIScale")
+		btnScale.Scale = 1
+		btnScale.Parent = btn
+		AddContainerStroke(btn, 0.035, Color3.fromRGB(255, 130, 175))
+		return btn
+	end
+
+	MakeSpectatorNavButton("PreviousSpectatorButton", 18, "<").Parent = specBar
+	MakeSpectatorNavButton("NextSpectatorButton", 554, ">").Parent = specBar
+
+	local specStatus = MakeSingleLineLabel("SpectatorStatusText", 30, UDim2.fromOffset(424, 42), UDim2.fromOffset(118, 14), Color3.fromRGB(255, 244, 250))
+	specStatus.TextXAlignment = Enum.TextXAlignment.Center
+	specStatus.AutoLocalize = false
+	specStatus.Text = "SPECTATING: PLAYER"
+	specStatus.ZIndex = 987
+	specStatus.Parent = specBar
+
+	local specRespawn = MakeSingleLineLabel("SpectatorRespawnText", 24, UDim2.fromOffset(424, 34), UDim2.fromOffset(118, 58), Color3.fromRGB(255, 168, 186))
+	specRespawn.TextXAlignment = Enum.TextXAlignment.Center
+	specRespawn.AutoLocalize = false
+	specRespawn.Text = "RESPAWN: 10s"
+	specRespawn.ZIndex = 987
+	specRespawn.Parent = specBar
+
 	return canvas
 end)
 
@@ -1267,6 +1363,42 @@ ReplaceChild(uiRoot, "MonsterHealthBillboard", function(): Instance
 	hpLbl.ZIndex = 3
 	AddTextStroke(hpLbl, 0.055)
 	hpLbl.Parent = barBg
+
+	local hatchBg = Instance.new("Frame")
+	hatchBg.Name = "HatchBarBg"
+	hatchBg.Visible = false
+	hatchBg.Position = UDim2.fromScale(0.07, 0.66)
+	hatchBg.Size = UDim2.fromScale(0.86, 0.25)
+	hatchBg.BackgroundColor3 = Color3.fromRGB(26, 14, 38)
+	hatchBg.BorderSizePixel = 0
+	hatchBg.Parent = panel
+	local hCorner = Instance.new("UICorner")
+	hCorner.CornerRadius = UDim.new(0.35, 0)
+	hCorner.Parent = hatchBg
+	AddContainerStroke(hatchBg, 0.04, Color3.fromRGB(235, 120, 255))
+
+	local hatchFill = Instance.new("Frame")
+	hatchFill.Name = "HatchBarFill"
+	hatchFill.Size = UDim2.fromScale(0, 1)
+	hatchFill.BackgroundColor3 = Color3.fromRGB(245, 155, 55)
+	hatchFill.BorderSizePixel = 0
+	hatchFill.Parent = hatchBg
+	local hfCorner = Instance.new("UICorner")
+	hfCorner.CornerRadius = UDim.new(0.35, 0)
+	hfCorner.Parent = hatchFill
+
+	local hatchLbl = Instance.new("TextLabel")
+	hatchLbl.Name = "HatchText"
+	hatchLbl.Size = UDim2.fromScale(1, 1)
+	hatchLbl.BackgroundTransparency = 1
+	hatchLbl.Font = Enum.Font.BuilderSansExtraBold
+	hatchLbl.TextScaled = true
+	hatchLbl.TextColor3 = Color3.fromRGB(255, 245, 235)
+	hatchLbl.Text = "52s"
+	hatchLbl.AutoLocalize = false
+	hatchLbl.ZIndex = 3
+	AddTextStroke(hatchLbl, 0.055)
+	hatchLbl.Parent = hatchBg
 
 	return bb
 end)

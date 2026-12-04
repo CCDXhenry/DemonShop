@@ -228,7 +228,8 @@ function HorrorHudView.Update(
 	blockedReasons: { HorrorTypes.BlockReason },
 	fogState: HorrorTypes.FogPlayerState,
 	fogActive: boolean,
-	respawnEndsAt: number?
+	respawnEndsAt: number?,
+	suppressRespawnOverlay: boolean?
 ): ()
 	self.pulsePhase += dt * 4.5
 	local remaining = math.max(0, phaseEndsAt - now)
@@ -350,7 +351,7 @@ function HorrorHudView.Update(
 		end
 	end
 
-	local showRespawn = respawnEndsAt ~= nil and phase ~= "WipeResetting"
+	local showRespawn = respawnEndsAt ~= nil and phase ~= "WipeResetting" and suppressRespawnOverlay ~= true
 	if self.respawnBackdrop then
 		self.respawnBackdrop.Visible = showRespawn
 	end

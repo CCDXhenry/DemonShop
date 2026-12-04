@@ -58,6 +58,63 @@ function FogHuntEvent.GetPlayerState(self: Event, player: Player): HorrorTypes.F
 	return self.playerStates[player] or { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }
 end
 
+function FogHuntEvent.GetAllPlayerStates(self: Event): { [number]: HorrorTypes.FogPlayerState }
+	local out: { [number]: HorrorTypes.FogPlayerState } = {}
+	for _, player in self.getActivePlayers() do
+		local st = self:GetPlayerState(player)
+		out[player.UserId] = {
+			dangerSeconds = st.dangerSeconds,
+			safeHideSeconds = st.safeHideSeconds,
+			stage = st.stage,
+		}
+	end
+	return out
+end
+
+local function FireFogStateToTargets(self: Event, targetPlayer: Player, state: HorrorTypes.FogPlayerState, visionAlert: boolean?): ()
+	local payload: HorrorTypes.HorrorNotify = {
+		kind = "FogDangerUpdate",
+		fogUserId = targetPlayer.UserId,
+		dangerSeconds = state.dangerSeconds,
+		safeHideSeconds = state.safeHideSeconds,
+		stage = state.stage,
+		fogActive = self.fogActive,
+		fogClearedByKill = self.fogClearedByKill,
+		visionAlert = if visionAlert then true else nil,
+	}
+	HorrorNet.FireNotify(targetPlayer, payload)
+	for _, viewer in self.getActivePlayers() do
+		if viewer ~= targetPlayer and self.isPlayerDead(viewer) then
+			HorrorNet.FireNotify(viewer, {
+				kind = "FogDangerUpdate",
+				fogUserId = targetPlayer.UserId,
+				dangerSeconds = state.dangerSeconds,
+				safeHideSeconds = state.safeHideSeconds,
+				stage = state.stage,
+				fogActive = self.fogActive,
+				fogClearedByKill = self.fogClearedByKill,
+			})
+		end
+	end
+end
+
+function FogHuntEvent.SyncStatesToViewer(self: Event, viewer: Player): ()
+	for _, targetPlayer in self.getActivePlayers() do
+		if targetPlayer ~= viewer then
+			local st = self:GetPlayerState(targetPlayer)
+			HorrorNet.FireNotify(viewer, {
+				kind = "FogDangerUpdate",
+				fogUserId = targetPlayer.UserId,
+				dangerSeconds = st.dangerSeconds,
+				safeHideSeconds = st.safeHideSeconds,
+				stage = st.stage,
+				fogActive = self.fogActive,
+				fogClearedByKill = self.fogClearedByKill,
+			})
+		end
+	end
+end
+
 function FogHuntEvent.RemovePlayer(self: Event, player: Player): ()
 	self.playerStates[player] = nil
 	self.spottedCooldown[player] = nil
@@ -74,14 +131,7 @@ function FogHuntEvent.ClearAllDanger(self: Event): ()
 	for player in self.playerStates do
 		local clean: HorrorTypes.FogPlayerState = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }
 		self.playerStates[player] = clean
-		HorrorNet.FireNotify(player, {
-			kind = "FogDangerUpdate",
-			dangerSeconds = 0,
-			safeHideSeconds = 0,
-			stage = "Safe",
-			fogActive = self.fogActive,
-			fogClearedByKill = self.fogClearedByKill,
-		})
+		FireFogStateToTargets(self, player, clean, nil)
 	end
 end
 
@@ -221,28 +271,14 @@ function FogHuntEvent.AddDebugDanger(self: Event, delta: number): ()
 			stage = HorrorRules.ResolveFogStage(nextDanger, Config.Horror.FogHunt),
 		}
 		self.playerStates[player] = updated
-		HorrorNet.FireNotify(player, {
-			kind = "FogDangerUpdate",
-			dangerSeconds = updated.dangerSeconds,
-			safeHideSeconds = updated.safeHideSeconds,
-			stage = updated.stage,
-			fogActive = self.fogActive,
-			fogClearedByKill = self.fogClearedByKill,
-		})
+		FireFogStateToTargets(self, player, updated, nil)
 	end
 end
 
 function FogHuntEvent.BroadcastAllDanger(self: Event): ()
 	for _, player in self.getActivePlayers() do
 		local st = self:GetPlayerState(player)
-		HorrorNet.FireNotify(player, {
-			kind = "FogDangerUpdate",
-			dangerSeconds = st.dangerSeconds,
-			safeHideSeconds = st.safeHideSeconds,
-			stage = st.stage,
-			fogActive = self.fogActive,
-			fogClearedByKill = self.fogClearedByKill,
-		})
+		FireFogStateToTargets(self, player, st, nil)
 	end
 end
 
@@ -351,15 +387,7 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 		local progressChanged = math.floor(nextState.dangerSeconds * 4) ~= math.floor(prev.dangerSeconds * 4)
 			or math.floor(nextState.safeHideSeconds * 4) ~= math.floor(prev.safeHideSeconds * 4)
 		if nextState.stage ~= prev.stage or progressChanged or triggerVisionAlert then
-			HorrorNet.FireNotify(player, {
-				kind = "FogDangerUpdate",
-				dangerSeconds = nextState.dangerSeconds,
-				safeHideSeconds = nextState.safeHideSeconds,
-				stage = nextState.stage,
-				fogActive = self.fogActive,
-				fogClearedByKill = self.fogClearedByKill,
-				visionAlert = if triggerVisionAlert then true else nil,
-			})
+			FireFogStateToTargets(self, player, nextState, triggerVisionAlert)
 		end
 
 		-- 只有位于怪物 A 允许攻击的区域（FirstFloor / FirstFloorDoor）才会被锁定追逐、视觉锁定或逼近

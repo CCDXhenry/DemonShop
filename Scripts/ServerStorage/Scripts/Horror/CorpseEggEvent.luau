@@ -50,6 +50,8 @@ type MutatingBodySession = {
 	eggId: string,
 	item: Types.Item,
 	mover: KinematicMover.Mover?,
+	phase: HorrorTypes.MutatingPhaseKind,
+	phaseElapsed: number,
 	logicalPos: Vector3,
 	logicalFacing: Vector3,
 	waypoints: { Vector3 },
@@ -136,16 +138,26 @@ end
 
 function CorpseEggEvent.GetSnapshot(self: Event): HorrorTypes.CorpseEggSnapshot?
 	if self.mutating then
+		local mut = self.mutating
+		local cfg = Config.Horror.CorpseEgg
+		local progress = if mut.phase == "Awakening"
+			then math.clamp(mut.phaseElapsed / math.max(0.05, cfg.AwakenRiseSeconds), 0, 1)
+			elseif mut.phase == "Cocooning"
+				then math.clamp(mut.phaseElapsed / math.max(0.05, cfg.CocoonDurationSeconds), 0, 1)
+			else 1
 		return {
-			eggId = self.mutating.eggId,
+			eggId = mut.eggId,
 			state = "Mutating",
-			sourceItemId = self.mutating.item.id,
-			position = self.mutating.logicalPos,
+			sourceItemId = mut.item.id,
+			position = if mut.phase == "Cocooning" then mut.targetEggPos else mut.logicalPos,
 			hp = 0,
 			maxHp = 0,
 			hatchElapsed = 0,
-			hatchDuration = Config.Horror.CorpseEgg.HatchDuration,
+			hatchDuration = cfg.HatchDuration,
 			warning = false,
+			mutatingPhase = mut.phase,
+			mutatingProgress = progress,
+			cocoonDuration = cfg.CocoonDurationSeconds,
 		}
 	end
 	if self.activeEgg then
@@ -215,17 +227,20 @@ function CorpseEggEvent.TryStart(self: Event, now: number): boolean
 	end
 
 	local eggId = "EGG_" .. HttpService:GenerateGUID(false)
+	local cfg = Config.Horror.CorpseEgg
 	self.mutating = {
 		eggId = eggId,
 		item = item,
 		mover = mover,
+		phase = "Awakening",
+		phaseElapsed = 0,
 		logicalPos = startPos,
 		logicalFacing = startFacing,
 		waypoints = { exitNode, bestEgg },
 		waypointIndex = 1,
 		targetEggPos = bestEgg,
 		startedAt = now,
-		deadlineAt = now + Config.Horror.CorpseEgg.EscapeDurationMax,
+		deadlineAt = now + cfg.AwakenRiseSeconds + cfg.EscapeDurationMax,
 		lastBroadcastAt = now,
 	}
 
@@ -238,8 +253,11 @@ function CorpseEggEvent.TryStart(self: Event, now: number): boolean
 		hp = 0,
 		maxHp = 0,
 		hatchElapsed = 0,
-		hatchDuration = Config.Horror.CorpseEgg.HatchDuration,
+		hatchDuration = cfg.HatchDuration,
 		warning = false,
+		mutatingPhase = "Awakening",
+		mutatingProgress = 0,
+		cocoonDuration = cfg.CocoonDurationSeconds,
 	})
 	return true
 end
@@ -273,9 +291,13 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 	model.Name = "MonsterEgg_" .. eggId
 	model:SetAttribute("ItemId", combatId)
 	local floorPos = Vector3.new(pos.X, 0.4, pos.Z)
-	local primary = model.PrimaryPart
-	local pivotOffset = if primary then model:GetPivot().Position.Y - (primary.Position.Y - primary.Size.Y * 0.5) else 2.7
-	model:PivotTo(CFrame.new(floorPos + Vector3.new(0, math.max(0.5, pivotOffset), 0)))
+	if model:GetAttribute("GroundPivot") == true then
+		model:PivotTo(CFrame.new(floorPos))
+	else
+		local primary = model.PrimaryPart
+		local pivotOffset = if primary then model:GetPivot().Position.Y - (primary.Position.Y - primary.Size.Y * 0.5) else 2.7
+		model:PivotTo(CFrame.new(floorPos + Vector3.new(0, math.max(0.5, pivotOffset), 0)))
+	end
 	for _, desc in model:GetDescendants() do
 		if desc:IsA("BasePart") then
 			desc.Anchored = true
@@ -330,6 +352,16 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 			end
 			egg.pendingDamage += math.max(0, damage)
 			local previewHp = math.max(0, egg.hp - egg.pendingDamage)
+			local attackerPos: Vector3? = nil
+			local char = attacker.Character
+			if char then
+				local aRoot = char:FindFirstChild("HumanoidRootPart")
+				if aRoot and aRoot:IsA("BasePart") then
+					attackerPos = aRoot.Position
+				else
+					attackerPos = char:GetPivot().Position
+				end
+			end
 			HorrorNet.Broadcast({
 				kind = "HorrorHit",
 				targetId = combatId,
@@ -337,6 +369,7 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 				hp = previewHp,
 				maxHp = egg.maxHp,
 				hitPos = hitPos,
+				attackerPos = attackerPos,
 				killed = previewHp <= 0,
 			})
 			return true
@@ -377,6 +410,7 @@ local function SpawnMonsterC(self: Event, spawnPos: Vector3, dayIndex: number, p
 		lethal = Config.Horror.Monsters.MonsterC.Lethal,
 		attackRange = Config.Horror.Monsters.MonsterC.AttackRange,
 		attackCooldown = Config.Horror.Monsters.MonsterC.AttackCooldown,
+		emergeStunSeconds = Config.Horror.CorpseEgg.MonsterCEmergeStunSeconds,
 		spawnCFrame = CFrame.new(spawnPos + Vector3.new(0, 2.0, 0)),
 		patrolPoints = pts,
 		onKilled = function(): ()
@@ -512,50 +546,101 @@ function CorpseEggEvent.Step(self: Event, dt: number, now: number, dayIndex: num
 	local mut = self.mutating
 	if mut then
 		local model = mut.item.model
-		if not model.Parent or now >= mut.deadlineAt then
+		if not model.Parent then
 			SpawnMonsterEgg(self, mut, dayIndex, playerCount)
 			return
 		end
-		local pos = mut.logicalPos
-		local wp = mut.waypoints[mut.waypointIndex]
-		if not wp then
-			SpawnMonsterEgg(self, mut, dayIndex, playerCount)
-			return
+		local cfg = Config.Horror.CorpseEgg
+		local safeDt = math.min(dt, 0.1)
+
+		local function BroadcastMutating(pos: Vector3, phase: HorrorTypes.MutatingPhaseKind, progress: number, escapeStarted: boolean?): ()
+			mut.lastBroadcastAt = now
+			HorrorNet.Broadcast({
+				kind = "CorpseEggState",
+				eggId = mut.eggId,
+				eggState = "Mutating",
+				sourceItemId = mut.item.id,
+				position = pos,
+				hatchDuration = cfg.HatchDuration,
+				mutatingPhase = phase,
+				mutatingProgress = progress,
+				cocoonDuration = cfg.CocoonDurationSeconds,
+				escapeStarted = escapeStarted,
+			})
 		end
-		local targetPt = Vector3.new(wp.X, 3.1, wp.Z)
-		local delta = targetPt - pos
-		local flat = Vector3.new(delta.X, 0, delta.Z)
-		if flat.Magnitude <= 1.2 then
-			mut.waypointIndex += 1
-			if mut.waypointIndex > #mut.waypoints then
+
+		if mut.phase == "Awakening" then
+			mut.phaseElapsed += safeDt
+			local awakenDur = math.max(0.1, cfg.AwakenRiseSeconds)
+			local progress = math.clamp(mut.phaseElapsed / awakenDur, 0, 1)
+			if mut.phaseElapsed >= awakenDur then
+				mut.phase = "Escaping"
+				mut.phaseElapsed = 0
+				mut.escapeAnnounced = true
+				BroadcastMutating(mut.logicalPos, "Escaping", 0, true)
+			elseif now - mut.lastBroadcastAt >= 0.12 then
+				BroadcastMutating(mut.logicalPos, "Awakening", progress, false)
+			end
+		elseif mut.phase == "Escaping" then
+			local function EnterCocooning(): ()
+				local targetPos = Vector3.new(mut.targetEggPos.X, 2.8, mut.targetEggPos.Z)
+				mut.logicalPos = targetPos
+				local cf = CFrame.lookAlong(targetPos, mut.logicalFacing)
+				if mut.mover then
+					mut.mover:SetTarget(cf)
+				else
+					model:PivotTo(cf)
+				end
+				mut.phase = "Cocooning"
+				mut.phaseElapsed = 0
+				BroadcastMutating(mut.targetEggPos, "Cocooning", 0, false)
+			end
+
+			if now >= mut.deadlineAt then
+				EnterCocooning()
+			else
+				local pos = mut.logicalPos
+				local wp = mut.waypoints[mut.waypointIndex]
+				if not wp then
+					EnterCocooning()
+				else
+					local targetPt = Vector3.new(wp.X, 3.1, wp.Z)
+					local delta = targetPt - pos
+					local flat = Vector3.new(delta.X, 0, delta.Z)
+					if flat.Magnitude <= 1.2 then
+						mut.waypointIndex += 1
+						if mut.waypointIndex > #mut.waypoints then
+							EnterCocooning()
+						end
+					else
+						local dir = flat.Unit
+						local stepDist = math.min(flat.Magnitude, cfg.EscapeMoveSpeed * safeDt)
+						local nextPos = Vector3.new(pos.X + dir.X * stepDist, 3.1, pos.Z + dir.Z * stepDist)
+						mut.logicalPos = nextPos
+						mut.logicalFacing = SmoothFacing(mut.logicalFacing, dir, safeDt, ESCAPE_TURN_RATE)
+						local targetCf = CFrame.lookAlong(nextPos, mut.logicalFacing)
+						if mut.mover then
+							mut.mover:SetTarget(targetCf)
+						else
+							model:PivotTo(targetCf)
+						end
+						if not mut.escapeAnnounced or now - mut.lastBroadcastAt >= 0.12 then
+							local escapeStarted = not mut.escapeAnnounced
+							mut.escapeAnnounced = true
+							BroadcastMutating(nextPos, "Escaping", 0, escapeStarted)
+						end
+					end
+				end
+			end
+		elseif mut.phase == "Cocooning" then
+			mut.phaseElapsed += safeDt
+			local cocoonDur = math.max(0.1, cfg.CocoonDurationSeconds)
+			local progress = math.clamp(mut.phaseElapsed / cocoonDur, 0, 1)
+			if mut.phaseElapsed >= cocoonDur then
 				SpawnMonsterEgg(self, mut, dayIndex, playerCount)
 				return
-			end
-		else
-			local safeDt = math.min(dt, 0.1)
-			local dir = flat.Unit
-			local stepDist = math.min(flat.Magnitude, Config.Horror.CorpseEgg.EscapeMoveSpeed * safeDt)
-			local nextPos = Vector3.new(pos.X + dir.X * stepDist, 3.1, pos.Z + dir.Z * stepDist)
-			mut.logicalPos = nextPos
-			mut.logicalFacing = SmoothFacing(mut.logicalFacing, dir, safeDt, ESCAPE_TURN_RATE)
-			local targetCf = CFrame.lookAlong(nextPos, mut.logicalFacing)
-			if mut.mover then
-				mut.mover:SetTarget(targetCf)
-			else
-				model:PivotTo(targetCf)
-			end
-			if not mut.escapeAnnounced or now - mut.lastBroadcastAt >= 0.12 then
-				local escapeStarted = not mut.escapeAnnounced
-				mut.escapeAnnounced = true
-				mut.lastBroadcastAt = now
-				HorrorNet.Broadcast({
-					kind = "CorpseEggState",
-					eggId = mut.eggId,
-					eggState = "Mutating",
-					sourceItemId = mut.item.id,
-					position = nextPos,
-					escapeStarted = escapeStarted,
-				})
+			elseif now - mut.lastBroadcastAt >= 0.12 then
+				BroadcastMutating(mut.targetEggPos, "Cocooning", progress, false)
 			end
 		end
 	end

@@ -2455,7 +2455,10 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 	end
 	self.horror = ClientHorrorManager.new(gui, self.ui, function(wipeState: string): ()
 		self:OnHorrorRoundReset(wipeState)
-	end, quickCommand)
+	end, quickCommand, function(): ()
+		self:ExitView()
+		self.paintCamera:Exit(true)
+	end)
 	local modal = gui:FindFirstChild("ModalButton")
 	self.combatModal = if modal and modal:IsA("GuiObject") then modal else nil
 	self.touchJump = TouchJumpController.new(self.ui:GetJumpButton(), function(): boolean

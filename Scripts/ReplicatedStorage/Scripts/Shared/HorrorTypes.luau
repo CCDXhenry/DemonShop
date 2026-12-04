@@ -28,6 +28,8 @@ export type WallRitualSnapshot = {
 	activePainterIds: { number },
 }
 
+export type MutatingPhaseKind = "Awakening" | "Escaping" | "Cocooning"
+
 export type CorpseEggSnapshot = {
 	eggId: string,
 	state: "Mutating" | "EggActive" | "Broken" | "Hatched",
@@ -38,6 +40,9 @@ export type CorpseEggSnapshot = {
 	hatchElapsed: number,
 	hatchDuration: number,
 	warning: boolean,
+	mutatingPhase: MutatingPhaseKind?,
+	mutatingProgress: number?,
+	cocoonDuration: number?,
 }
 
 export type MonsterView = {
@@ -87,6 +92,8 @@ export type HorrorSnapshot = {
 	activeEgg: CorpseEggSnapshot?,
 	monsters: { MonsterView },
 	respawnEndsAt: number?,
+	deadUserIds: { number }?,
+	playerFogStates: { [number]: FogPlayerState }?,
 	soloNoWipe: boolean,
 	canUseDebug: boolean,
 	debugPlayers: { DebugMonitorEntry }?,
@@ -118,6 +125,7 @@ export type HorrorNotify = {
 	bannerArg: string?,
 	fogActive: boolean?,
 	fogClearedByKill: boolean?,
+	fogUserId: number?,
 	dangerSeconds: number?,
 	safeHideSeconds: number?,
 	stage: DangerStage?,
@@ -145,6 +153,10 @@ export type HorrorNotify = {
 	hatchElapsed: number?,
 	hatchDuration: number?,
 	warning: boolean?,
+	mutatingPhase: MutatingPhaseKind?,
+	mutatingProgress: number?,
+	cocoonDuration: number?,
+	attackerPos: Vector3?,
 	monsterId: string?,
 	monsterKind: MonsterKind?,
 	monsterState: string?,

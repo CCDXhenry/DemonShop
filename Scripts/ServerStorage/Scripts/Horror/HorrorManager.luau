@@ -153,6 +153,7 @@ function HorrorManager.new(host: Host): Manager
 		onPlayerDied = function(player: Player): ()
 			self.ritual:ExitPainterLocked(player, "Died")
 			host.releasePlayer(player)
+			self.fog:SyncStatesToViewer(player)
 		end,
 		onExecuteRoundReset = function(): ()
 			self.fog:StopNight(true)
@@ -336,6 +337,8 @@ function HorrorManager.BuildSnapshotFor(self: Manager, player: Player): HorrorTy
 		activeEgg = self.egg:GetSnapshot(),
 		monsters = self.monsterCore:GetMonsterViews(),
 		respawnEndsAt = self.clock:GetRespawnEndsAt(player),
+		deadUserIds = self.clock:GetDeadUserIds(),
+		playerFogStates = self.fog:GetAllPlayerStates(),
 		soloNoWipe = self.clock.soloNoWipe,
 		canUseDebug = canDebug,
 		debugPlayers = if canDebug then BuildDebugPlayers(self) else nil,

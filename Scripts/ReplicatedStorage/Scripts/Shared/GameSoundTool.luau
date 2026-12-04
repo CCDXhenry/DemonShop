@@ -21,6 +21,7 @@ export type SoundHandle = {
  Stop: (self: SoundHandle) -> (),
  IsPlaying: (self: SoundHandle) -> boolean,
  SetPosition: (self: SoundHandle, position: Vector3) -> (),
+ SetTuning: ((self: SoundHandle, playbackSpeed: number?, volumeMultiplier: number?) -> ())?,
 }
 local function Group(name: string): SoundGroup?
  local folder = SoundService:FindFirstChild("SoundGroups")
@@ -165,6 +166,9 @@ end
 function Tool.PlayHandle(name: string, position: Vector3?, multiplier: number?, looped: boolean?): SoundHandle?
  local sound = Tool.Play(name, position, multiplier, looped)
  if not sound then return nil end
+ local tpl = Tool.GetSoundTemplate(name)
+ local baseSpeed = if tpl then tpl.PlaybackSpeed else 1
+ local baseVolume = if tpl then tpl.Volume else sound.Volume
  local token = tokens[sound]
  local released = false
  return {
@@ -182,6 +186,15 @@ function Tool.PlayHandle(name: string, position: Vector3?, multiplier: number?, 
   end,
   IsPlaying = function(_self: SoundHandle): boolean
    return not released and active[sound] == true and tokens[sound] == token and sound.IsPlaying
+  end,
+  SetTuning = function(_self: SoundHandle, playbackSpeed: number?, volumeMultiplier: number?): ()
+   if released or not active[sound] or tokens[sound] ~= token then return end
+   if playbackSpeed then
+    sound.PlaybackSpeed = baseSpeed * playbackSpeed
+   end
+   if volumeMultiplier then
+    sound.Volume = baseVolume * volumeMultiplier
+   end
   end,
  }
 end

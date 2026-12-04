@@ -1,0 +1,92 @@
+{
+  "MonsterEgg": {
+    "sha256": "88939831dc2a8744ce190bb6d368218e1264c926117869e46ff2320632b923bf",
+    "groupId": "33977495",
+    "operation": "operations/4c5d277e-8027-40e7-af90-cf4ca6a861e4",
+    "result": {
+      "path": "operations/4c5d277e-8027-40e7-af90-cf4ca6a861e4",
+      "operationId": "4c5d277e-8027-40e7-af90-cf4ca6a861e4",
+      "done": true,
+      "response": {
+        "path": "assets/129270069105694",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-04T03:40:50.935Z",
+        "assetId": "129270069105694",
+        "displayName": "DemonShop_MonsterEgg_v1",
+        "description": "Organic horror monster egg with root base, embryo and surface cracks",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "129270069105694"
+  },
+  "EggDebris_Broken": {
+    "sha256": "a0b1f00c605221185bf635b7b3a7d3ead212a476087a63e08a12b050e7071f7b",
+    "groupId": "33977495",
+    "operation": "operations/e184b80f-4824-422e-82be-113ddd06fdce",
+    "result": {
+      "path": "operations/e184b80f-4824-422e-82be-113ddd06fdce",
+      "operationId": "e184b80f-4824-422e-82be-113ddd06fdce",
+      "done": true,
+      "response": {
+        "path": "assets/85654935349640",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-04T03:41:02.563Z",
+        "assetId": "85654935349640",
+        "displayName": "DemonShop_EggDebrisBroken_v1",
+        "description": "12 jagged curved organic eggshell debris shards",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "85654935349640"
+  },
+  "EggDebris_Hatched": {
+    "sha256": "2f44bd79a92c6d2cd46f0e1ba17ab741882c681e3c279701128804f2bc76d658",
+    "groupId": "33977495",
+    "operation": "operations/cb9fb71d-d881-418f-bb84-f04fd7d51955",
+    "result": {
+      "path": "operations/cb9fb71d-d881-418f-bb84-f04fd7d51955",
+      "operationId": "cb9fb71d-d881-418f-bb84-f04fd7d51955",
+      "done": true,
+      "response": {
+        "path": "assets/95456827020412",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-04T03:41:15.656Z",
+        "assetId": "95456827020412",
+        "displayName": "DemonShop_EggDebrisHatched_v1",
+        "description": "Torn hatched organic eggshell cup and roots",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "95456827020412"
+  }
+}

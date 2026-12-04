@@ -1,0 +1,41 @@
+[
+  {
+    "file": "MonsterEgg.fbx",
+    "objects": [
+      "ShellMesh",
+      "RootBase",
+      "InnerEmbryo",
+      "CrackStage1",
+      "CrackStage2",
+      "CrackStage3",
+      "CrackStage4"
+    ],
+    "triangles": 3468
+  },
+  {
+    "file": "EggDebris_Broken.fbx",
+    "objects": [
+      "Shard_01",
+      "Shard_02",
+      "Shard_03",
+      "Shard_04",
+      "Shard_05",
+      "Shard_06",
+      "Shard_07",
+      "Shard_08",
+      "Shard_09",
+      "Shard_10",
+      "Shard_11",
+      "Shard_12"
+    ],
+    "triangles": 336
+  },
+  {
+    "file": "EggDebris_Hatched.fbx",
+    "objects": [
+      "HatchedShellBase",
+      "HatchedRoots"
+    ],
+    "triangles": 1940
+  }
+]

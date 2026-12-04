@@ -21,6 +21,9 @@ type TargetBar = {
 	nameText: TextLabel?,
 	hpText: TextLabel?,
 	barFill: Frame?,
+	hatchBarBg: Frame?,
+	hatchBarFill: Frame?,
+	hatchText: TextLabel?,
 }
 
 type MonsterRuntime = {
@@ -109,6 +112,26 @@ local function EnsureBar(self: View, id: string, kind: string, model: Model): Ta
 	local barBg = if panel then panel:FindFirstChild("BarBg") else nil
 	local barFill = if barBg then barBg:FindFirstChild("BarFill") else nil
 	local hpText = if barBg then barBg:FindFirstChild("HpText") else nil
+	local hatchBarBg = if panel then panel:FindFirstChild("HatchBarBg") else nil
+	local hatchBarFill = if hatchBarBg then hatchBarBg:FindFirstChild("HatchBarFill") else nil
+	local hatchText = if hatchBarBg then hatchBarBg:FindFirstChild("HatchText") else nil
+
+	if kind == "MonsterEgg" and hatchBarBg and hatchBarBg:IsA("Frame") then
+		bb.Size = UDim2.fromScale(4.6, 1.62)
+		if nameText and nameText:IsA("GuiObject") then
+			nameText.Position = UDim2.fromScale(0.06, 0.04)
+			nameText.Size = UDim2.fromScale(0.88, 0.28)
+		end
+		if barBg and barBg:IsA("GuiObject") then
+			barBg.Position = UDim2.fromScale(0.07, 0.35)
+			barBg.Size = UDim2.fromScale(0.86, 0.26)
+		end
+		hatchBarBg.Position = UDim2.fromScale(0.07, 0.66)
+		hatchBarBg.Size = UDim2.fromScale(0.86, 0.25)
+		hatchBarBg.Visible = true
+	elseif hatchBarBg and hatchBarBg:IsA("Frame") then
+		hatchBarBg.Visible = false
+	end
 
 	if nameText and nameText:IsA("TextLabel") then
 		BindMonsterName(self.texts, nameText, kind)
@@ -119,6 +142,9 @@ local function EnsureBar(self: View, id: string, kind: string, model: Model): Ta
 		nameText = if nameText and nameText:IsA("TextLabel") then nameText else nil,
 		hpText = if hpText and hpText:IsA("TextLabel") then hpText else nil,
 		barFill = if barFill and barFill:IsA("Frame") then barFill else nil,
+		hatchBarBg = if hatchBarBg and hatchBarBg:IsA("Frame") then hatchBarBg else nil,
+		hatchBarFill = if hatchBarFill and hatchBarFill:IsA("Frame") then hatchBarFill else nil,
+		hatchText = if hatchText and hatchText:IsA("TextLabel") then hatchText else nil,
 	}
 	self.bars[id] = entry
 	return entry
@@ -131,6 +157,26 @@ local function UpdateBarValues(bar: TargetBar, hp: number, maxHp: number): ()
 	end
 	if bar.hpText then
 		bar.hpText.Text = string.format("%d / %d", math.ceil(hp), math.ceil(maxHp))
+	end
+end
+
+local function UpdateHatchBarValues(bar: TargetBar, hatchElapsed: number, hatchDuration: number, warning: boolean): ()
+	if not bar.hatchBarBg then
+		return
+	end
+	local ratio = if hatchDuration > 0 then math.clamp(hatchElapsed / hatchDuration, 0, 1) else 0
+	local rem = math.max(0, math.ceil(hatchDuration - hatchElapsed))
+	if bar.hatchBarFill then
+		bar.hatchBarFill.Size = UDim2.fromScale(ratio, 1)
+		local baseCol = Color3.fromRGB(245, 165, 55):Lerp(Color3.fromRGB(255, 50, 75), ratio)
+		if warning then
+			local pulse = 0.5 + 0.5 * math.sin(os.clock() * 12)
+			baseCol = baseCol:Lerp(Color3.fromRGB(255, 210, 210), pulse * 0.45)
+		end
+		bar.hatchBarFill.BackgroundColor3 = baseCol
+	end
+	if bar.hatchText then
+		bar.hatchText.Text = string.format("%ds", rem)
 	end
 end
 
@@ -214,7 +260,7 @@ local function PlayAttackTrack(entry: MonsterRuntime, model: Model, animator: An
 end
 
 local function PlayLocomotionAnim(entry: MonsterRuntime, model: Model, animator: Animator, state: string): ()
-	local locoName = if state == "PatrolPause"
+	local locoName = if state == "PatrolPause" or state == "Emerging"
 		then "Idle"
 		elseif state == "Chase" then "Chase"
 		else "Walk"
@@ -332,6 +378,7 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 	local hl = model:FindFirstChild("MonsterHighlight")
 	local isFlashing = entry.flashUntil > 0 and now < entry.flashUntil
 	local isEnragedA = entry.view.kind == "MonsterA" and entry.view.enraged == true
+	local isEmerging = entry.view.state == "Emerging"
 	if isFlashing then
 		local target = if hl and hl:IsA("Highlight") then hl else EnsureMonsterHighlight(model)
 		target.FillColor = Color3.new(1, 1, 1)
@@ -346,6 +393,14 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 		target.FillTransparency = 0.80 + 0.12 * (1 - pulse)
 		target.OutlineColor = Color3.fromRGB(255, 55, 80)
 		target.OutlineTransparency = 0.05 + 0.45 * (1 - pulse)
+		target.Enabled = true
+	elseif isEmerging then
+		local target = if hl and hl:IsA("Highlight") then hl else EnsureMonsterHighlight(model)
+		local pulse = 0.5 + 0.5 * math.sin(now * 14)
+		target.FillColor = Color3.fromRGB(205, 70, 255)
+		target.FillTransparency = 0.55 + 0.25 * (1 - pulse)
+		target.OutlineColor = Color3.fromRGB(245, 160, 255)
+		target.OutlineTransparency = 0.1 + 0.35 * (1 - pulse)
 		target.Enabled = true
 	elseif hl and hl:IsA("Highlight") then
 		hl.Enabled = false
@@ -683,9 +738,7 @@ function MonsterClientView.OnHorrorHit(self: View, targetId: string, hp: number,
 		RemoveBar(self, targetId)
 		return
 	end
-	if string.sub(targetId, 1, 10) == "Horror:Egg" then
-		Audio.Play("EggHit", hitPos, Config.Horror.Sounds.EggHit)
-	else
+	if string.sub(targetId, 1, 10) ~= "Horror:Egg" then
 		Audio.Play(Config.Horror.Sounds.EggHit, hitPos)
 	end
 	local model = FindRuntimeModel(targetId)
@@ -730,6 +783,7 @@ function MonsterClientView.SyncEggBar(self: View, eggSnap: HorrorTypes.CorpseEgg
 		local bar = EnsureBar(self, id, "MonsterEgg", model)
 		if bar then
 			UpdateBarValues(bar, eggSnap.hp, eggSnap.maxHp)
+			UpdateHatchBarValues(bar, eggSnap.hatchElapsed, eggSnap.hatchDuration, eggSnap.warning)
 		end
 	end
 end

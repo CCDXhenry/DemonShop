@@ -10,9 +10,11 @@ local BulletHitbox = require(Shared.BulletHitbox)
 local Sound = require(Shared.GameSoundTool)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorNet = require(Shared.HorrorNet)
+local SpectatorCamera = require(Shared.SpectatorCamera)
 local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
 local DayNightLightingView = require(script.Parent.DayNightLightingView)
 local HorrorHudView = require(script.Parent.HorrorHudView)
+local HorrorSpectatorView = require(script.Parent.HorrorSpectatorView)
 local WallRitualClient = require(script.Parent.WallRitualClient)
 local CorpseEggView = require(script.Parent.CorpseEggView)
 local MonsterClientView = require(script.Parent.MonsterClientView)
@@ -29,6 +31,8 @@ export type Manager = typeof(setmetatable({} :: {
 	scope: Lifecycle.Lifecycle,
 	lighting: DayNightLightingView.View,
 	hud: HorrorHudView.View,
+	spectatorView: HorrorSpectatorView.View,
+	spectator: SpectatorCamera.Controller,
 	wallRitual: WallRitualClient.View,
 	corpseEgg: CorpseEggView.View,
 	monstersView: MonsterClientView.View,
@@ -48,6 +52,8 @@ export type Manager = typeof(setmetatable({} :: {
 	resolvedEggId: string?,
 	fogClearedByKill: boolean,
 	myFogState: HorrorTypes.FogPlayerState,
+	playerFogStates: { [number]: HorrorTypes.FogPlayerState },
+	deadUserIds: { [number]: boolean },
 	activeEgg: HorrorTypes.CorpseEggSnapshot?,
 	respawnEndsAt: number?,
 	dead: boolean,
@@ -55,13 +61,44 @@ export type Manager = typeof(setmetatable({} :: {
 	lastWarnedStage: HorrorTypes.DangerStage,
 	enragedMonsters: { [string]: boolean },
 	onRoundReset: ((wipeState: string) -> ())?,
+	onEnterSpectate: (() -> ())?,
 }, ClientHorrorManager))
+
+local SAFE_FOG_STATE: HorrorTypes.FogPlayerState = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" :: HorrorTypes.DangerStage }
+
+local function ResolveEffectiveFogState(self: Manager): (HorrorTypes.FogPlayerState, boolean, string?, number?)
+	if not self.dead then
+		return self.myFogState, false, nil, nil
+	end
+	local specState = self.spectator:GetState()
+	local target = specState.currentTarget
+	local isActiveTarget = self.phase ~= "WipeResetting"
+		and specState.isSpectating
+		and not specState.isDeathHold
+		and target ~= nil
+	if not isActiveTarget or target == nil then
+		return SAFE_FOG_STATE, false, nil, nil
+	end
+	local fogState = self.playerFogStates[target.id] or SAFE_FOG_STATE
+	return fogState, true, target.displayName, target.id
+end
+
+local function SyncAmbience(self: Manager): ()
+	local enabled = self.audioReady and self.phase ~= "WipeResetting"
+	local ambience = if enabled then (if self.phase == "Day" then "DayAmbience" else "NightAmbience") else nil
+	self.ambience = Audio.SyncLoop(self.ambience, ambience)
+	self.fogAudio = Audio.SyncLoop(self.fogAudio, if enabled and self.fogActive then "FogAmbience" else nil)
+	local effectiveFog, isSpectatingTarget = ResolveEffectiveFogState(self)
+	local chaseActive = enabled and self.fogActive and effectiveFog.stage == "Chase" and (not self.dead or isSpectatingTarget)
+	self.chaseAudio = Audio.SyncLoop(self.chaseAudio, if chaseActive then "ChaseHeartbeat" else nil)
+end
 
 function ClientHorrorManager.new(
 	gui: ScreenGui,
 	ui: GameScreenGuiManager.Manager,
 	onRoundReset: ((wipeState: string) -> ())?,
-	quickCommand: QuickCommandView.View?
+	quickCommand: QuickCommandView.View?,
+	onEnterSpectate: (() -> ())?
 ): Manager
 	local scope = Lifecycle.new()
 	local self: Manager = setmetatable({
@@ -70,6 +107,8 @@ function ClientHorrorManager.new(
 		scope = scope,
 		lighting = DayNightLightingView.new(),
 		hud = HorrorHudView.new(gui),
+		spectatorView = nil :: any,
+		spectator = nil :: any,
 		wallRitual = WallRitualClient.new(ui),
 		corpseEgg = CorpseEggView.new(),
 		monstersView = MonsterClientView.new(),
@@ -84,6 +123,8 @@ function ClientHorrorManager.new(
 		audioReady = false,
 		fogClearedByKill = false,
 		myFogState = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" :: HorrorTypes.DangerStage },
+		playerFogStates = {},
+		deadUserIds = {},
 		activeEgg = nil :: HorrorTypes.CorpseEggSnapshot?,
 		respawnEndsAt = nil :: number?,
 		dead = false,
@@ -91,7 +132,54 @@ function ClientHorrorManager.new(
 		lastWarnedStage = "Safe" :: HorrorTypes.DangerStage,
 		enragedMonsters = {},
 		onRoundReset = onRoundReset,
+		onEnterSpectate = onEnterSpectate,
 	}, ClientHorrorManager) :: Manager
+
+	self.spectator = SpectatorCamera.CreateController({
+		deathHoldSec = Config.Horror.Spectator.DeathHoldSeconds,
+		transitionSec = Config.Horror.Spectator.TransitionSeconds,
+		cameraDistanceStuds = Config.Horror.Spectator.CameraDistanceStuds,
+		cameraHeightStuds = Config.Horror.Spectator.CameraHeightStuds,
+		cameraClearanceStuds = Config.Horror.Spectator.CameraClearanceStuds,
+		getTargets = function(): { SpectatorCamera.TargetInfo }
+			local localPlayer = Players.LocalPlayer
+			local list: { SpectatorCamera.TargetInfo } = {}
+			for _, p in Players:GetPlayers() do
+				if p ~= localPlayer and not self.deadUserIds[p.UserId] then
+					local char = p.Character
+					local hum = if char ~= nil then char:FindFirstChildOfClass("Humanoid") else nil
+					local root = if char ~= nil then char:FindFirstChild("HumanoidRootPart") else nil
+					if char ~= nil and hum ~= nil and hum.Health > 0 and root ~= nil and root:IsA("BasePart") then
+						table.insert(list, {
+							id = p.UserId,
+							displayName = p.DisplayName,
+							character = char,
+							humanoid = hum,
+							rootPart = root,
+						})
+					end
+				end
+			end
+			return list
+		end,
+		canControlCamera = function(): boolean
+			return not self.wallRitual.locked and self.phase ~= "WipeResetting"
+		end,
+		onBeforeEnter = function(): ()
+			self.wallRitual:SetLocked(false)
+			if self.onEnterSpectate then
+				self.onEnterSpectate()
+			end
+		end,
+		onStateChanged = function(): ()
+			SyncAmbience(self)
+		end,
+	})
+	self.spectatorView = HorrorSpectatorView.new(gui, function(): ()
+		self.spectator:SelectPrevious()
+	end, function(): ()
+		self.spectator:SelectNext()
+	end)
 
 	local conn = HorrorNet.ConnectNotify(function(notice: HorrorTypes.HorrorNotify): ()
 		self:OnNotify(notice)
@@ -99,6 +187,14 @@ function ClientHorrorManager.new(
 	if conn then
 		scope:Connect(conn)
 	end
+
+	scope:Connect(Players.PlayerRemoving:Connect(function(removed: Player): ()
+		self.deadUserIds[removed.UserId] = nil
+		self.playerFogStates[removed.UserId] = nil
+		if self.dead then
+			self.spectator:Refresh()
+		end
+	end))
 
 	scope:Connect(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean): ()
 		self.wallRitual:OnInputBegan(input, processed)
@@ -148,30 +244,25 @@ function ClientHorrorManager.GetTargetModel(self: Manager, id: string): Model?
 	return nil
 end
 
-local function SyncAmbience(self: Manager): ()
-	local enabled = self.audioReady and self.phase ~= "WipeResetting"
-	local ambience = if enabled then (if self.phase == "Day" then "DayAmbience" else "NightAmbience") else nil
-	self.ambience = Audio.SyncLoop(self.ambience, ambience)
-	self.fogAudio = Audio.SyncLoop(self.fogAudio, if enabled and self.fogActive then "FogAmbience" else nil)
-	self.chaseAudio = Audio.SyncLoop(self.chaseAudio,
-		if enabled and self.fogActive and not self.dead and self.myFogState.stage == "Chase" then "ChaseHeartbeat" else nil)
-end
-
 local function ResetClientHorrorState(self: Manager): ()
 	table.clear(self.blockedReasons)
 	self.fogActive = false
 	self.audioReady = false
 	self.eggEscapePlayed = nil
 	self.resolvedEggId = nil
-	SyncAmbience(self)
-	Sound.StopBGM()
 	self.fogClearedByKill = false
 	self.myFogState = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" :: HorrorTypes.DangerStage }
+	table.clear(self.playerFogStates)
+	table.clear(self.deadUserIds)
 	self.lastWarnedStage = "Safe" :: HorrorTypes.DangerStage
 	self.activeEgg = nil
 	table.clear(self.enragedMonsters)
 	self.dead = false
 	self.respawnEndsAt = nil
+	self.spectator:Exit(false)
+	self.spectatorView:Update(false, nil, nil)
+	SyncAmbience(self)
+	Sound.StopBGM()
 	self.wallRitual:ResetForRound()
 	self.corpseEgg:ResetForRound()
 	self.monstersView:ResetForRound()
@@ -193,6 +284,18 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		self.fogActive = snap.fogActive
 		self.fogClearedByKill = snap.fogClearedByKill
 		self.myFogState = snap.myFogState
+		table.clear(self.playerFogStates)
+		if snap.playerFogStates then
+			for uid, st in snap.playerFogStates do
+				self.playerFogStates[uid] = st
+			end
+		end
+		table.clear(self.deadUserIds)
+		if snap.deadUserIds then
+			for _, uid in snap.deadUserIds do
+				self.deadUserIds[uid] = true
+			end
+		end
 		self.lastWarnedStage = snap.myFogState.stage
 		self.respawnEndsAt = snap.respawnEndsAt
 		self.dead = snap.respawnEndsAt ~= nil
@@ -211,6 +314,11 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			self.quickCommand:UpdateHorrorMonitor(snap.debugPlayers, snap.soloNoWipe)
 		end
 		self.ui:SetHorrorState(self.wallRitual.locked, self.dead, nil)
+		if self.dead and self.phase ~= "WipeResetting" then
+			self.spectator:Enter(false)
+		else
+			self.spectator:Exit(false)
+		end
 	elseif kind == "DayNightState" then
 		local prevPhase = self.phase
 		self.audioReady = self.phase ~= "WipeResetting"
@@ -253,15 +361,26 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		if notice.fogClearedByKill ~= nil then
 			self.fogClearedByKill = notice.fogClearedByKill
 		end
-		self.myFogState = {
+		local localUserId = if Players.LocalPlayer then Players.LocalPlayer.UserId else 0
+		local targetFogUid = notice.fogUserId or localUserId
+		local updatedState: HorrorTypes.FogPlayerState = {
 			dangerSeconds = notice.dangerSeconds or 0,
 			safeHideSeconds = notice.safeHideSeconds or 0,
 			stage = notice.stage or "Safe",
 		}
+		if notice.fogUserId == nil and self.fogActive == false then
+			table.clear(self.playerFogStates)
+		else
+			self.playerFogStates[targetFogUid] = updatedState
+		end
+		local isLocalUpdate = targetFogUid == localUserId
+		if isLocalUpdate then
+			self.myFogState = updatedState
+		end
 		self.lighting:SetState(self.phase, self.fogActive, self.phaseEndsAt, false)
 		if self.fogClearedByKill and not wasCleared then
 			self.hud:ShowAlert("HorrorFogCleared", Color3.fromRGB(110, 240, 175), 4.0, Audio.Cue("FogCleared", Config.Horror.Sounds.DayStart))
-		else
+		elseif isLocalUpdate then
 			if self.myFogState.stage ~= self.lastWarnedStage then
 				self.lastWarnedStage = self.myFogState.stage
 				if self.myFogState.stage == "Warn" then
@@ -300,6 +419,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		self.wallRitual:SetLocked(notice.locked == true)
 	elseif kind == "CorpseEggState" then
 		local prevState: string? = if self.activeEgg then self.activeEgg.state else nil
+		local prevMutPhase: string? = if self.activeEgg then self.activeEgg.mutatingPhase else nil
 		local prevWarn = if self.activeEgg then self.activeEgg.warning else false
 		local snap: HorrorTypes.CorpseEggSnapshot = {
 			eggId = notice.eggId or "",
@@ -311,6 +431,9 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			hatchElapsed = notice.hatchElapsed or 0,
 			hatchDuration = notice.hatchDuration or Config.Horror.CorpseEgg.HatchDuration,
 			warning = notice.warning == true,
+			mutatingPhase = notice.mutatingPhase,
+			mutatingProgress = notice.mutatingProgress,
+			cocoonDuration = notice.cocoonDuration,
 		}
 		if self.resolvedEggId == snap.eggId then return end
 		if snap.state == "Broken" or snap.state == "Hatched" then
@@ -342,6 +465,8 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			local wasEggActive = prevState == "EggActive"
 			if isMutating and not wasMutating then
 				self.hud:ShowAlert("HorrorEggMutating", Color3.fromRGB(205, 95, 255), 4.0)
+				Audio.Play("EggMutate", snap.position, Config.Horror.Sounds.EggMutate)
+			elseif isMutating and snap.mutatingPhase == "Cocooning" and prevMutPhase ~= "Cocooning" then
 				Audio.Play("EggMutate", snap.position, Config.Horror.Sounds.EggMutate)
 			elseif isEggActive and not wasEggActive then
 				self.hud:ShowAlert("HorrorEggSpawned", Color3.fromRGB(255, 110, 195), 4.5)
@@ -398,17 +523,38 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 	elseif kind == "HorrorHit" and notice.targetId then
 		self.monstersView:OnHorrorHit(notice.targetId, notice.hp or 0, notice.maxHp or 1, notice.hitPos, notice.killed == true)
 		if string.sub(notice.targetId, 1, 10) == "Horror:Egg" and not notice.killed then
-			self.corpseEgg:OnEggHit(notice.hp or 0, notice.maxHp or 1)
+			self.corpseEgg:OnEggHit(notice.hp or 0, notice.maxHp or 1, notice.hitPos, notice.attackerPos)
 		end
 	elseif kind == "PlayerRespawnState" then
+		if notice.userId ~= nil then
+			if notice.dead == true then
+				self.deadUserIds[notice.userId] = true
+			else
+				self.deadUserIds[notice.userId] = nil
+			end
+		end
 		local localUserId = if Players.LocalPlayer then Players.LocalPlayer.UserId else 0
 		if notice.userId == localUserId then
+			local wasDead = self.dead
 			self.dead = notice.dead == true
 			self.respawnEndsAt = if self.dead then notice.respawnEndsAt else nil
 			if self.dead then
 				self.wallRitual:SetLocked(false)
 			end
 			self.ui:SetHorrorState(self.wallRitual.locked, self.dead, nil)
+			if self.dead then
+				if self.phase ~= "WipeResetting" then
+					if not wasDead then
+						self.spectator:Enter(true)
+					else
+						self.spectator:Refresh()
+					end
+				end
+			else
+				self.spectator:Exit(self.phase ~= "WipeResetting")
+			end
+		elseif self.dead then
+			self.spectator:Refresh()
 		end
 	elseif kind == "RoundReset" then
 		if notice.wipeState == "WipeBanner" then
@@ -446,6 +592,7 @@ end
 
 function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	local serverNow = workspace:GetServerTimeNow() + self.serverOffset
+	local displayFogState, isSpectatingTarget, targetName = ResolveEffectiveFogState(self)
 	self.lighting:Update(dt, serverNow)
 	self.hud:Update(
 		dt,
@@ -454,12 +601,19 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 		self.phase,
 		self.phaseEndsAt,
 		self.blockedReasons,
-		self.myFogState,
+		displayFogState,
 		self.fogActive,
-		self.respawnEndsAt
+		self.respawnEndsAt,
+		isSpectatingTarget
 	)
+	local respawnRem = if self.respawnEndsAt ~= nil then math.max(0, self.respawnEndsAt - serverNow) else nil
+	self.spectatorView:Update(isSpectatingTarget, targetName, respawnRem)
 	self.wallRitual:Update(dt)
 	self.corpseEgg:Update(dt)
+	if self.activeEgg and self.activeEgg.state == "EggActive" then
+		self.activeEgg.hatchElapsed = math.min(self.activeEgg.hatchDuration, self.activeEgg.hatchElapsed + dt)
+		self.monstersView:SyncEggBar(self.activeEgg)
+	end
 	self.monstersView:Update()
 	self.damageView:Update(dt)
 
@@ -473,6 +627,8 @@ end
 
 function ClientHorrorManager.Destroy(self: Manager): ()
 	self.audioReady = false
+	self.spectator:Destroy()
+	self.spectatorView:Destroy()
 	SyncAmbience(self)
 	Sound.StopBGM()
 	self.scope:Destroy()

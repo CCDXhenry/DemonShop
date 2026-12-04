@@ -186,6 +186,7 @@ export type MonsterSpec = {
 	attackCooldown: number,
 	durationSeconds: number?,
 	enablePatrolPause: boolean?,
+	emergeStunSeconds: number?,
 	spawnCFrame: CFrame,
 	patrolPoints: { Vector3 },
 	onDamaged: ((attacker: Player, damage: number, newHp: number, maxHp: number) -> ())?,
@@ -232,6 +233,7 @@ export type MonsterEntity = {
 	attackRecovery: number,
 	attackAnimSpeed: number,
 	attackHitPlayers: { [Player]: boolean },
+	emergeUntil: number?,
 	expiresAt: number?,
 	lastBroadcastAt: number,
 }
@@ -555,6 +557,7 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 	local baseMonsterCfg: { [string]: any } = (Config.Horror.Monsters :: any)[spec.kind] or { AttackRange = spec.attackRange }
 	local attackCfg = HorrorRules.ResolveMonsterAttackConfig(baseMonsterCfg, ReadAttackAttrOverrides(model))
 	local now = workspace:GetServerTimeNow()
+	local emergeDur = spec.emergeStunSeconds or 0
 	local entity: MonsterEntity = {
 		id = id,
 		spec = spec,
@@ -569,7 +572,7 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		alive = true,
 		enraged = false,
 		chaseSpeedMultiplier = 1,
-		state = "Patrol",
+		state = if emergeDur > 0 then "Emerging" else "Patrol",
 		targetPlayer = nil,
 		approachPoint = nil,
 		searchPoint = nil,
@@ -594,10 +597,15 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		attackRecovery = attackCfg.recoverySeconds,
 		attackAnimSpeed = attackCfg.animSpeed,
 		attackHitPlayers = {},
+		emergeUntil = if emergeDur > 0 then now + emergeDur else nil,
 		expiresAt = if spec.durationSeconds then now + spec.durationSeconds else nil,
 		lastBroadcastAt = 0,
 	}
 	self.monsters[id] = entity
+	if emergeDur > 0 then
+		entity.lastBroadcastAt = now
+		BroadcastMonsterState(entity)
+	end
 
 	self:RegisterCombatTarget({
 		id = id,
@@ -920,6 +928,26 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 	for id, entity in self.monsters do
 		if not entity.alive then
 			continue
+		end
+
+		if entity.emergeUntil then
+			if now < entity.emergeUntil then
+				entity.state = "Emerging"
+				entity.lastMoveCheckAt = now
+				entity.lastMoveCheckPos = entity.logicalPos
+				entity.mover:SetTarget(CFrame.lookAlong(entity.logicalPos, entity.logicalFacing))
+				if now - entity.lastBroadcastAt >= 0.12 then
+					entity.lastBroadcastAt = now
+					BroadcastMonsterState(entity)
+				end
+				continue
+			end
+			entity.emergeUntil = nil
+			entity.state = "Patrol"
+			entity.lastMoveCheckAt = now
+			entity.lastMoveCheckPos = entity.logicalPos
+			entity.lastBroadcastAt = now
+			BroadcastMonsterState(entity)
 		end
 
 		if StepActiveAttack(self, entity, safeDt, now) then

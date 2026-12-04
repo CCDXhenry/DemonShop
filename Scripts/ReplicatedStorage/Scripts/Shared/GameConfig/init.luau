@@ -768,6 +768,13 @@ GameConfig.Horror = {
 		DelaySeconds = 10, -- 黑夜被怪物击杀后的地下室复活等待时长，秒
 		WipeBannerSeconds = 3.5, -- 全员同时死亡触发团灭后，彻底重开前的结算提示时长，秒
 	},
+	Spectator = {
+		DeathHoldSeconds = 1.1, -- 死亡后定格原机位时长，秒（避免跟随倒地布娃娃晃动）
+		TransitionSeconds = 0.45, -- 观战切镜与复活归位平滑运镜时长，秒
+		CameraDistanceStuds = 12, -- 观战落点相对目标后方距离，studs
+		CameraHeightStuds = 4.5, -- 观战落点相对目标上方高度，studs
+		CameraClearanceStuds = 0.8, -- 观战射线避障退让间隙，studs
+	},
 	Schedule = {
 		FirstCrisisNight = 1, -- 首次允许触发互斥危机（法阵/怪物蛋）的夜晚序号（从 1 起）
 		MaxCrisesPerNight = 2, -- 单个黑夜最多触发互斥危机的次数上限
@@ -826,6 +833,9 @@ GameConfig.Horror = {
 		HighDangerRemainingSeconds = 15, -- 孵化剩余时间低于该值时强化全员高危预警，秒
 		EggBaseHp = 100, -- 怪物蛋基础耐久值（按真实武器伤害扣减）
 		DebrisLifetimeSeconds = 2.5, -- 击破/孵化残骸留存时长，秒
+		AwakenRiseSeconds = 0.8, -- 白尸苏醒抽搐起身时长，秒
+		CocoonDurationSeconds = 1.8, -- 到位后菌丝结茧化卵过渡时长，秒
+		MonsterCEmergeStunSeconds = 1.2, -- 怪物 C 破壳登场硬直/咆哮窗口，秒
 	},
 	Monsters = {
 		PlayerCountHpScale = 0.35, -- 房间每多 1 名玩家，怪物与蛋血量的额外倍率增量（0 表示固定血量）

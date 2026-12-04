@@ -335,12 +335,12 @@
     },
     "EggMutate": {
       "name": "EggMutate",
-      "assetId": "139635945546383",
-      "rbxassetid": "rbxassetid://139635945546383",
+      "assetId": "75965001082391",
+      "rbxassetid": "rbxassetid://75965001082391",
       "file": "EggMutate.wav",
-      "fileSize": 114704,
-      "sha256": "7870bcbe089028ec7fa6021cf94e4be767bfeb0843b239f902feda3febcbe51a",
-      "uploadedAt": "2026-12-04T01:42:19.974338+00:00",
+      "fileSize": 119114,
+      "sha256": "b77485cf7f5c2f52744fd2ea6d943e6de709099955de0315878f41110df8db0a",
+      "uploadedAt": "2026-12-04T03:43:52.954077+00:00",
       "history": [
         {
           "name": "EggMutate",
@@ -350,6 +350,15 @@
           "fileSize": 114704,
           "sha256": "ece2ffd7b54d255895e9641aef8ed7affcbd3c7a1259c1a10d515f10e877c29c",
           "uploadedAt": "2026-12-03T08:13:17.474167+00:00"
+        },
+        {
+          "name": "EggMutate",
+          "assetId": "139635945546383",
+          "rbxassetid": "rbxassetid://139635945546383",
+          "file": "EggMutate.wav",
+          "fileSize": 114704,
+          "sha256": "7870bcbe089028ec7fa6021cf94e4be767bfeb0843b239f902feda3febcbe51a",
+          "uploadedAt": "2026-12-04T01:42:19.974338+00:00"
         }
       ]
     },
@@ -375,12 +384,12 @@
     },
     "EggSpawn": {
       "name": "EggSpawn",
-      "assetId": "79953737085721",
-      "rbxassetid": "rbxassetid://79953737085721",
+      "assetId": "125463927173689",
+      "rbxassetid": "rbxassetid://125463927173689",
       "file": "EggSpawn.wav",
-      "fileSize": 105884,
-      "sha256": "dc09dcdb4c01be747b1a5abd9195b37655039afc1ba62fef9bb8fd5a2ccdd614",
-      "uploadedAt": "2026-12-04T01:42:25.443822+00:00",
+      "fileSize": 110294,
+      "sha256": "f12e7379a28c7631242f3eebc613fa4bf72ab1a28442a559493dd1968da01cdd",
+      "uploadedAt": "2026-12-04T03:43:56.641171+00:00",
       "history": [
         {
           "name": "EggSpawn",
@@ -390,6 +399,15 @@
           "fileSize": 105884,
           "sha256": "10ffe9a72b9b3148236c7c88e85047451d4f4ec9f57cf769ccaf8a192a3bc231",
           "uploadedAt": "2026-12-03T08:13:17.497789+00:00"
+        },
+        {
+          "name": "EggSpawn",
+          "assetId": "79953737085721",
+          "rbxassetid": "rbxassetid://79953737085721",
+          "file": "EggSpawn.wav",
+          "fileSize": 105884,
+          "sha256": "dc09dcdb4c01be747b1a5abd9195b37655039afc1ba62fef9bb8fd5a2ccdd614",
+          "uploadedAt": "2026-12-04T01:42:25.443822+00:00"
         }
       ]
     },
@@ -415,12 +433,12 @@
     },
     "EggHeartbeat": {
       "name": "EggHeartbeat",
-      "assetId": "77455304034564",
-      "rbxassetid": "rbxassetid://77455304034564",
+      "assetId": "111418190095832",
+      "rbxassetid": "rbxassetid://111418190095832",
       "file": "EggHeartbeat.wav",
       "fileSize": 264644,
-      "sha256": "6756ec59b1f2b69bcb73c524876498b6b8738713b354903a7ec101dfdff47cc2",
-      "uploadedAt": "2026-12-04T01:42:32.826097+00:00",
+      "sha256": "9a91c260b159dc181d5361e9ac4d087edc95797bcf4ef182cb4085032b13e99f",
+      "uploadedAt": "2026-12-04T03:44:00.515037+00:00",
       "history": [
         {
           "name": "EggHeartbeat",
@@ -430,17 +448,26 @@
           "fileSize": 264644,
           "sha256": "0060eb01ea1dd73cdb01e563f15206ea729445617c03b6da1ebc2c01d42356c4",
           "uploadedAt": "2026-12-03T08:13:17.522202+00:00"
+        },
+        {
+          "name": "EggHeartbeat",
+          "assetId": "77455304034564",
+          "rbxassetid": "rbxassetid://77455304034564",
+          "file": "EggHeartbeat.wav",
+          "fileSize": 264644,
+          "sha256": "6756ec59b1f2b69bcb73c524876498b6b8738713b354903a7ec101dfdff47cc2",
+          "uploadedAt": "2026-12-04T01:42:32.826097+00:00"
         }
       ]
     },
     "EggShellKnock": {
       "name": "EggShellKnock",
-      "assetId": "138044159961846",
-      "rbxassetid": "rbxassetid://138044159961846",
+      "assetId": "75280434288235",
+      "rbxassetid": "rbxassetid://75280434288235",
       "file": "EggShellKnock.wav",
       "fileSize": 66194,
-      "sha256": "e682ae24cce6b733b1023e7e39e5eb24bbc205243c5991c1eb0a7d9c9a6e6db5",
-      "uploadedAt": "2026-12-04T01:42:36.387773+00:00",
+      "sha256": "cd47d8d7b3631779143a6de5e87e371a75ee5ed86deeaf8e3bd5ca1f7fc02e6b",
+      "uploadedAt": "2026-12-04T03:44:04.119573+00:00",
       "history": [
         {
           "name": "EggShellKnock",
@@ -450,17 +477,26 @@
           "fileSize": 66194,
           "sha256": "2489f92c5eb6d37f6c0fceab5a423244f8fecfd484a8d4e26bd5392d9641efb1",
           "uploadedAt": "2026-12-03T08:13:17.533549+00:00"
+        },
+        {
+          "name": "EggShellKnock",
+          "assetId": "138044159961846",
+          "rbxassetid": "rbxassetid://138044159961846",
+          "file": "EggShellKnock.wav",
+          "fileSize": 66194,
+          "sha256": "e682ae24cce6b733b1023e7e39e5eb24bbc205243c5991c1eb0a7d9c9a6e6db5",
+          "uploadedAt": "2026-12-04T01:42:36.387773+00:00"
         }
       ]
     },
     "EggHit": {
       "name": "EggHit",
-      "assetId": "122268465955252",
-      "rbxassetid": "rbxassetid://122268465955252",
+      "assetId": "118389775256296",
+      "rbxassetid": "rbxassetid://118389775256296",
       "file": "EggHit.wav",
       "fileSize": 44144,
-      "sha256": "757bb19d044b5bede0eda65186f22bff6f62c28a9ce61ea58f208e1a9eb5ccf7",
-      "uploadedAt": "2026-12-04T01:42:39.921794+00:00",
+      "sha256": "d8379410ec66208386f01dea46a5f35b5a80b35b88cbfa3fd8659eca841ff918",
+      "uploadedAt": "2026-12-04T03:44:07.770264+00:00",
       "history": [
         {
           "name": "EggHit",
@@ -470,17 +506,26 @@
           "fileSize": 44144,
           "sha256": "a08bfb890588161e68f7b4f43c2cd31ffa48934ba416e5dad0f14131b5d2b253",
           "uploadedAt": "2026-12-03T08:13:17.543203+00:00"
+        },
+        {
+          "name": "EggHit",
+          "assetId": "122268465955252",
+          "rbxassetid": "rbxassetid://122268465955252",
+          "file": "EggHit.wav",
+          "fileSize": 44144,
+          "sha256": "757bb19d044b5bede0eda65186f22bff6f62c28a9ce61ea58f208e1a9eb5ccf7",
+          "uploadedAt": "2026-12-04T01:42:39.921794+00:00"
         }
       ]
     },
     "EggBreak": {
       "name": "EggBreak",
-      "assetId": "114268817930949",
-      "rbxassetid": "rbxassetid://114268817930949",
+      "assetId": "117161428039598",
+      "rbxassetid": "rbxassetid://117161428039598",
       "file": "EggBreak.wav",
-      "fileSize": 88244,
-      "sha256": "d1d07450342404be1b74971472cb84284b41b383592d6342fa3322fd68b1d5bb",
-      "uploadedAt": "2026-12-04T01:42:43.482900+00:00",
+      "fileSize": 92654,
+      "sha256": "322d0d932d41c625d2c1b8364eb0836b325fad3b9ee01ab09b9fefd38f8001e1",
+      "uploadedAt": "2026-12-04T03:44:11.363695+00:00",
       "history": [
         {
           "name": "EggBreak",
@@ -490,17 +535,26 @@
           "fileSize": 88244,
           "sha256": "845ae8252353226f56ccbfcd615c4a031e01efe0f0ec437f592a8799b36ba704",
           "uploadedAt": "2026-12-03T08:13:17.553504+00:00"
+        },
+        {
+          "name": "EggBreak",
+          "assetId": "114268817930949",
+          "rbxassetid": "rbxassetid://114268817930949",
+          "file": "EggBreak.wav",
+          "fileSize": 88244,
+          "sha256": "d1d07450342404be1b74971472cb84284b41b383592d6342fa3322fd68b1d5bb",
+          "uploadedAt": "2026-12-04T01:42:43.482900+00:00"
         }
       ]
     },
     "EggHatch": {
       "name": "EggHatch",
-      "assetId": "87404367375574",
-      "rbxassetid": "rbxassetid://87404367375574",
+      "assetId": "70512891199960",
+      "rbxassetid": "rbxassetid://70512891199960",
       "file": "EggHatch.wav",
       "fileSize": 136754,
-      "sha256": "07de9f230b4ff455c0730381e7cc21d32daf9918c47f51adef77ac4bef1cdd61",
-      "uploadedAt": "2026-12-04T01:42:47.108652+00:00",
+      "sha256": "526a79711275f7af74599fefe3be1c2ce1b10f1d6290be19c232b6b5c2eaf6e3",
+      "uploadedAt": "2026-12-04T03:44:15.013735+00:00",
       "history": [
         {
           "name": "EggHatch",
@@ -510,6 +564,15 @@
           "fileSize": 136754,
           "sha256": "2fce8e724b6fe55e5ee0e01142a5a6240c14c1193991955be7dcbc9b187e86b6",
           "uploadedAt": "2026-12-03T08:13:17.561784+00:00"
+        },
+        {
+          "name": "EggHatch",
+          "assetId": "87404367375574",
+          "rbxassetid": "rbxassetid://87404367375574",
+          "file": "EggHatch.wav",
+          "fileSize": 136754,
+          "sha256": "07de9f230b4ff455c0730381e7cc21d32daf9918c47f51adef77ac4bef1cdd61",
+          "uploadedAt": "2026-12-04T01:42:47.108652+00:00"
         }
       ]
     },
@@ -795,12 +858,12 @@
     },
     "MonsterCRoar": {
       "name": "MonsterCRoar",
-      "assetId": "95116335568432",
-      "rbxassetid": "rbxassetid://95116335568432",
+      "assetId": "81409174873177",
+      "rbxassetid": "rbxassetid://81409174873177",
       "file": "MonsterCRoar.wav",
-      "fileSize": 123524,
-      "sha256": "165168f07102d3d835f6de616c5ecc045c9cb746be09c372c6664742f91f532e",
-      "uploadedAt": "2026-12-04T01:43:37.753899+00:00",
+      "fileSize": 127934,
+      "sha256": "77235455eac07419271e71b133dce1c3ef817ed9c5240b0c631bb31348262d9f",
+      "uploadedAt": "2026-12-04T03:44:16.948086+00:00",
       "history": [
         {
           "name": "MonsterCRoar",
@@ -810,6 +873,15 @@
           "fileSize": 123524,
           "sha256": "8bff4933eb404923e7f4dcb4c3fbd0dd9b924fa4b7721cedd40f7fb55271f162",
           "uploadedAt": "2026-12-03T08:13:17.757242+00:00"
+        },
+        {
+          "name": "MonsterCRoar",
+          "assetId": "95116335568432",
+          "rbxassetid": "rbxassetid://95116335568432",
+          "file": "MonsterCRoar.wav",
+          "fileSize": 123524,
+          "sha256": "165168f07102d3d835f6de616c5ecc045c9cb746be09c372c6664742f91f532e",
+          "uploadedAt": "2026-12-04T01:43:37.753899+00:00"
         }
       ]
     },
@@ -964,5 +1036,5 @@
       "history": []
     }
   },
-  "updatedAt": "2026-12-04T02:10:40.464590+00:00"
+  "updatedAt": "2026-12-04T03:44:16.948232+00:00"
 }

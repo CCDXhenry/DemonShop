@@ -203,14 +203,14 @@
   },
   {
     "name": "EggMutate",
-    "duration": 1.3,
+    "duration": 1.35,
     "loop": false,
     "category": "egg",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a low squishy rubbery wobble with two soft hollow bubble pops inside a large egg, playful cartoon foley",
+    "prompt": "Sound effect of wet organic alien flesh and sticky mycelium tendrils squelching and stretching rapidly, eerie low squishy cocoon growth, clean horror game foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22049
+    "seed": 22149
   },
   {
     "name": "EggEscape",
@@ -225,14 +225,14 @@
   },
   {
     "name": "EggSpawn",
-    "duration": 1.2,
+    "duration": 1.25,
     "loop": false,
     "category": "egg",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a large heavy hollow egg setting down onto stone with a warm low thump and tiny soft shell tap, clean foley",
+    "prompt": "Sound effect of a heavy wet organic cocoon egg swelling and sealing shut with a deep sub-bass thump and sticky membrane stretch, dark horror game foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22051
+    "seed": 22151
   },
   {
     "name": "EggWarn",
@@ -252,9 +252,9 @@
     "category": "egg",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a slow warm muffled double heartbeat pulse heard through a thick hollow shell, soft low thud, seamless loop",
+    "prompt": "Sound effect of a deep visceral fleshy double heartbeat thumping inside a large organic monster egg sac, low wet pulse, seamless loop",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, reverb",
-    "seed": 22053
+    "seed": 22153
   },
   {
     "name": "EggShellKnock",
@@ -263,9 +263,9 @@
     "category": "egg",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a single hollow wooden knuckle knock from inside a thick egg shell, warm low resonance, clean foley",
+    "prompt": "Sound effect of a heavy monstrous claw thudding and scraping from inside a thick damp organic egg shell, tense horror game foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22054
+    "seed": 22154
   },
   {
     "name": "EggHit",
@@ -274,20 +274,20 @@
     "category": "egg",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of tapping a thick hollow ceramic egg shell with a dull low thud and small surface crack tick, clean foley",
+    "prompt": "Sound effect of a weapon striking a thick brittle organic shell with a sharp crunch, wet flesh thud, and splintering crack, punchy horror foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22055
+    "seed": 22155
   },
   {
     "name": "EggBreak",
-    "duration": 1,
+    "duration": 1.05,
     "loop": false,
     "category": "egg",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a large egg shell cracking and breaking open, crisp shell fracture and brittle pieces dropping onto stone, clean foley",
+    "prompt": "Sound effect of a large organic monster egg shattering violently into brittle shell shards with a wet slime burst and debris clatter, punchy horror foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22056
+    "seed": 22156
   },
   {
     "name": "EggHatch",
@@ -296,9 +296,9 @@
     "category": "egg",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a big egg shell popping open from inside with a warm hollow thump and crisp cracking shell pieces falling, stylized foley",
+    "prompt": "Sound effect of a huge monster egg membrane tearing open explosively from inside with wet flesh ripping, loud shell rupture and deep impact thump",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22057
+    "seed": 22157
   },
   {
     "name": "MonsterAFootstep",
@@ -456,14 +456,14 @@
   },
   {
     "name": "MonsterCRoar",
-    "duration": 1.4,
+    "duration": 1.45,
     "loop": false,
     "category": "monster_c",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a huge giant monster roaring, deep warm sub-bass chesty bellow with rich low rumble, friendly-scary creature voice",
+    "prompt": "Sound effect of a newly hatched horror monster letting out a fierce guttural screeching roar with deep sub-bass chest rumble, terrifying creature emergence",
     "negativePrompt": "music, human speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22072
+    "seed": 22172
   },
   {
     "name": "MonsterCAlert",

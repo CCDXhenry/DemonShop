@@ -81,6 +81,16 @@ function DayNightClock.GetRespawnEndsAt(self: Clock, player: Player): number?
 	return if life and life.dead then life.respawnAt else nil
 end
 
+function DayNightClock.GetDeadUserIds(self: Clock): { number }
+	local result: { number } = {}
+	for player, life in self.playerLife do
+		if life.dead and player.Parent then
+			table.insert(result, player.UserId)
+		end
+	end
+	return result
+end
+
 function DayNightClock.GetSpawnCFrame(self: Clock, player: Player, defaultSpawn: CFrame): CFrame
 	local life = self.playerLife[player]
 	if life and life.respawnInBasement then
