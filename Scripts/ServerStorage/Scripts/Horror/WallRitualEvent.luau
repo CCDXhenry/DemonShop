@@ -1,0 +1,567 @@
+-- 墙壁召唤法阵事件模块：地下室墙面生长、最多 4 人按 E 锁定并发去重擦除、五路安全解除与怪物 B 追杀
+--!strict
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage.Scripts.Shared
+local Config = require(Shared.GameConfig)
+local HorrorTypes = require(Shared.HorrorTypes)
+local HorrorRules = require(Shared.HorrorRules)
+local HorrorNet = require(Shared.HorrorNet)
+local WallRitualPatternData = require(Shared.WallRitualPatternData)
+local WallRitualSigilData = require(Shared.WallRitualSigilData)
+local HorrorZoneService = require(script.Parent.HorrorZoneService)
+local MonsterCore = require(script.Parent.MonsterCore)
+
+local WallRitualEvent = {}
+WallRitualEvent.__index = WallRitualEvent
+
+type PainterSession = {
+	player: Player,
+	lastSequence: number,
+	lastEraseAt: number,
+	lastBrushAt: number,
+	lastHealth: number,
+	savedJumpPower: number?,
+	savedJumpHeight: number?,
+	healthConn: RBXScriptConnection?,
+}
+
+export type ActiveRitual = {
+	ritualId: string,
+	wall: HorrorZoneService.WallMarker,
+	state: "Active" | "Cleared" | "Summoned",
+	totalCells: number,
+	litCells: { [number]: boolean },
+	neighbors: { [number]: { number } }?,
+	growthBudget: number,
+	pendingDots: { HorrorTypes.WallRitualEraseDot },
+	painters: { [Player]: PainterSession },
+	resolved: boolean,
+	lastBroadcastAt: number,
+}
+
+export type Event = typeof(setmetatable({} :: {
+	monsterCore: MonsterCore.Core,
+	getActivePlayers: () -> { Player },
+	isPlayerDead: (player: Player) -> boolean,
+	isPlayerPaintingTable: (player: Player) -> boolean,
+	activeRitual: ActiveRitual?,
+	monsterId: string?,
+	lastWallId: string?,
+}, WallRitualEvent))
+
+function WallRitualEvent.new(
+	monsterCore: MonsterCore.Core,
+	getActivePlayers: () -> { Player },
+	isPlayerDead: (player: Player) -> boolean,
+	isPlayerPaintingTable: (player: Player) -> boolean
+): Event
+	return setmetatable({
+		monsterCore = monsterCore,
+		getActivePlayers = getActivePlayers,
+		isPlayerDead = isPlayerDead,
+		isPlayerPaintingTable = isPlayerPaintingTable,
+		activeRitual = nil,
+		monsterId = nil,
+		lastWallId = nil,
+	}, WallRitualEvent)
+end
+
+local function CollectPainterIds(painters: { [Player]: PainterSession }): { number }
+	local ids: { number } = {}
+	for player in painters do
+		table.insert(ids, player.UserId)
+	end
+	table.sort(ids)
+	return ids
+end
+
+local function CountPainters(painters: { [Player]: PainterSession }): number
+	local count = 0
+	for _ in painters do
+		count += 1
+	end
+	return count
+end
+
+function WallRitualEvent.IsPlayerLocked(self: Event, player: Player): boolean
+	local ritual = self.activeRitual
+	return ritual ~= nil and ritual.painters[player] ~= nil
+end
+
+function WallRitualEvent.IsActiveOrMonsterAlive(self: Event): boolean
+	if self.activeRitual and self.activeRitual.state == "Active" then
+		return true
+	end
+	if self.monsterId and self.monsterCore.monsters[self.monsterId] ~= nil then
+		return true
+	end
+	return false
+end
+
+function WallRitualEvent.GetBlockReasons(self: Event): { HorrorTypes.BlockReason }
+	local reasons: { HorrorTypes.BlockReason } = {}
+	if self.activeRitual and self.activeRitual.state == "Active" then
+		table.insert(reasons, "WallRitual")
+	end
+	if self.monsterId and self.monsterCore.monsters[self.monsterId] ~= nil then
+		table.insert(reasons, "MonsterB")
+	end
+	return reasons
+end
+
+function WallRitualEvent.GetSnapshot(self: Event): HorrorTypes.WallRitualSnapshot?
+	local ritual = self.activeRitual
+	if not ritual then
+		return nil
+	end
+	local litCount = HorrorRules.CountLitCells(ritual.litCells, ritual.totalCells)
+	return {
+		ritualId = ritual.ritualId,
+		wallId = ritual.wall.id,
+		state = ritual.state,
+		totalCells = ritual.totalCells,
+		litCount = litCount,
+		litIndices = {},
+		litBits = HorrorRules.PackLitBits(ritual.litCells, ritual.totalCells),
+		progress = litCount / math.max(1, ritual.totalCells),
+		activePainterIds = CollectPainterIds(ritual.painters),
+	}
+end
+
+function WallRitualEvent.ExitPainterLocked(self: Event, player: Player, reason: string?): ()
+	local ritual = self.activeRitual
+	if not ritual then
+		return
+	end
+	local session = ritual.painters[player]
+	if not session then
+		return
+	end
+	ritual.painters[player] = nil
+	if session.healthConn then
+		session.healthConn:Disconnect()
+		session.healthConn = nil
+	end
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid then
+		if session.savedJumpPower then
+			humanoid.JumpPower = session.savedJumpPower
+		end
+		if session.savedJumpHeight then
+			humanoid.JumpHeight = session.savedJumpHeight
+		end
+	end
+	HorrorNet.FireNotify(player, {
+		kind = "WallRitualLock",
+		ritualId = ritual.ritualId,
+		locked = false,
+		wallId = ritual.wall.id,
+		reason = reason,
+	})
+end
+
+function WallRitualEvent.ReleaseAllPainters(self: Event, reason: string): ()
+	local ritual = self.activeRitual
+	if not ritual then
+		return
+	end
+	local list: { Player } = {}
+	for player in ritual.painters do
+		table.insert(list, player)
+	end
+	for _, player in list do
+		self:ExitPainterLocked(player, reason)
+	end
+end
+
+function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
+	if self:IsActiveOrMonsterAlive() then
+		return false
+	end
+	local walls = HorrorZoneService.GetRitualWalls()
+	if #walls == 0 then
+		return false
+	end
+	local chosen: HorrorZoneService.WallMarker? = nil
+	if wallIdOverride then
+		for _, w in walls do
+			if w.id == wallIdOverride then
+				chosen = w
+				break
+			end
+		end
+	end
+	if not chosen then
+		local pool: { HorrorZoneService.WallMarker } = {}
+		for _, w in walls do
+			if #walls == 1 or w.id ~= self.lastWallId then
+				table.insert(pool, w)
+			end
+		end
+		chosen = pool[math.random(1, #pool)]
+	end
+	if not chosen then
+		return false
+	end
+	self.lastWallId = chosen.id
+
+	local template = WallRitualPatternData.GetTemplate(chosen.model:GetAttribute(WallRitualPatternData.AttributeName))
+	local total = WallRitualSigilData.MicroTotal
+	local initialLit = math.clamp(math.round(total * Config.Horror.WallRitual.InitialLitRatio), 4, total - 1)
+	local litCells: { [number]: boolean } = {}
+	for i = 1, total do
+		litCells[i] = i <= initialLit
+	end
+
+	local ritualId = "WR_" .. HttpService:GenerateGUID(false)
+	self.activeRitual = {
+		ritualId = ritualId,
+		wall = chosen,
+		state = "Active",
+		totalCells = total,
+		litCells = litCells,
+		neighbors = template.neighbors,
+		growthBudget = 0,
+		pendingDots = {},
+		painters = {},
+		resolved = false,
+		lastBroadcastAt = workspace:GetServerTimeNow(),
+	}
+
+	HorrorNet.Broadcast({
+		kind = "WallRitualState",
+		ritualId = ritualId,
+		wallId = chosen.id,
+		ritualState = "Active",
+		litIndices = {},
+		litBits = HorrorRules.PackLitBits(litCells, total),
+		progress = initialLit / total,
+		activePainterIds = {},
+	})
+	return true
+end
+
+function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorTypes.HorrorRequest, now: number): ()
+	local ritual = self.activeRitual
+	if not ritual or ritual.state ~= "Active" or req.ritualId ~= ritual.ritualId then
+		return
+	end
+
+	if req.action == "EnterWallRitual" then
+		if ritual.painters[player] then
+			return
+		end
+		if CountPainters(ritual.painters) >= Config.Horror.WallRitual.MaxPainters then
+			return
+		end
+		if self.isPlayerDead(player) or self.isPlayerPaintingTable(player) then
+			return
+		end
+		local character = player.Character
+		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if not character or not humanoid or humanoid.Health <= 0 or not root or not root:IsA("BasePart") then
+			return
+		end
+		if (root.Position - ritual.wall.position).Magnitude > Config.Horror.WallRitual.InteractRange + 3.5 then
+			return
+		end
+
+		humanoid:UnequipTools()
+		local session: PainterSession = {
+			player = player,
+			lastSequence = 0,
+			lastEraseAt = 0,
+			lastBrushAt = 0,
+			lastHealth = humanoid.Health,
+			savedJumpPower = humanoid.JumpPower,
+			savedJumpHeight = humanoid.JumpHeight,
+			healthConn = nil,
+		}
+		humanoid.WalkSpeed = 0
+		humanoid.JumpPower = 0
+		humanoid.JumpHeight = 0
+		session.healthConn = humanoid.HealthChanged:Connect(function(newHp: number): ()
+			if newHp < session.lastHealth - 0.1 then
+				self:ExitPainterLocked(player, "Damaged")
+			end
+			session.lastHealth = newHp
+		end)
+		ritual.painters[player] = session
+
+		local litCount = HorrorRules.CountLitCells(ritual.litCells, ritual.totalCells)
+		local litBits = HorrorRules.PackLitBits(ritual.litCells, ritual.totalCells)
+		HorrorNet.FireNotify(player, {
+			kind = "WallRitualLock",
+			ritualId = ritual.ritualId,
+			locked = true,
+			wallId = ritual.wall.id,
+			litIndices = {},
+			litBits = litBits,
+			progress = litCount / ritual.totalCells,
+		})
+		HorrorNet.Broadcast({
+			kind = "WallRitualState",
+			ritualId = ritual.ritualId,
+			wallId = ritual.wall.id,
+			ritualState = ritual.state,
+			litIndices = {},
+			litBits = litBits,
+			progress = litCount / ritual.totalCells,
+			activePainterIds = CollectPainterIds(ritual.painters),
+		})
+	elseif req.action == "ExitWallRitual" then
+		self:ExitPainterLocked(player, "ManualExit")
+	elseif req.action == "WallRitualErase" then
+		local session = ritual.painters[player]
+		if not session then
+			return
+		end
+		local seq = req.sequence or 0
+		if seq <= session.lastSequence then
+			return
+		end
+		if now - session.lastEraseAt < 0.035 then
+			return
+		end
+		session.lastSequence = seq
+		session.lastEraseAt = now
+		if req.eraseDots then
+			local accepted = 0
+			for _, dot in req.eraseDots do
+				if typeof(dot.u) == "number" and typeof(dot.v) == "number"
+					and dot.u == dot.u and dot.v == dot.v
+				then
+					table.insert(ritual.pendingDots, {
+						u = math.clamp(dot.u, 0, 1),
+						v = math.clamp(dot.v, 0, 1),
+					})
+					accepted += 1
+					if accepted >= 24 then
+						break
+					end
+				end
+			end
+		end
+	elseif req.action == "WallRitualBrush" then
+		local session = ritual.painters[player]
+		if not session then
+			return
+		end
+		if now - session.lastBrushAt < 0.06 then
+			return
+		end
+		session.lastBrushAt = now
+		HorrorNet.BroadcastExcept(player, {
+			kind = "WallRitualBrush",
+			ritualId = ritual.ritualId,
+			actorUserId = player.UserId,
+			u = req.u,
+			v = req.v,
+			pressed = req.pressed,
+		})
+	end
+end
+
+local function SpawnMonsterB(self: Event, wall: HorrorZoneService.WallMarker, dayIndex: number, playerCount: number): ()
+	local pts = HorrorZoneService.GetPatrolPoints("Basement")
+	local spawnPos = wall.position + wall.normal * 4.5
+	spawnPos = Vector3.new(spawnPos.X, 3.5, spawnPos.Z)
+	local scaledHp = HorrorRules.ComputeScaledHp(
+		Config.Horror.Monsters.MonsterB.BaseHp,
+		playerCount,
+		dayIndex,
+		Config.Horror.Monsters.PlayerCountHpScale,
+		Config.Horror.Monsters.DayIndexHpScale
+	)
+	local entity = self.monsterCore:Spawn({
+		kind = "MonsterB",
+		modelName = "MonsterB_Ritual",
+		allowedZones = { BasementSafe = true, Stair = true },
+		patrolSpeed = Config.Horror.Monsters.MonsterB.PatrolSpeed,
+		chaseSpeed = Config.Horror.Monsters.MonsterB.ChaseSpeed,
+		maxHp = scaledHp,
+		attackDamage = Config.Horror.Monsters.MonsterB.AttackDamage,
+		lethal = false,
+		attackRange = Config.Horror.Monsters.MonsterB.AttackRange,
+		attackCooldown = Config.Horror.Monsters.MonsterB.AttackCooldown,
+		durationSeconds = Config.Horror.WallRitual.MonsterDurationSeconds,
+		spawnCFrame = CFrame.new(spawnPos),
+		patrolPoints = pts,
+		onKilled = function(): ()
+			self.monsterId = nil
+		end,
+		onDespawned = function(): ()
+			self.monsterId = nil
+		end,
+	})
+	self.monsterId = entity.id
+end
+
+function WallRitualEvent.SetDebugProgress(self: Event, pct01: number, dayIndex: number, playerCount: number): boolean
+	local ritual = self.activeRitual
+	if not ritual or ritual.state ~= "Active" then
+		return false
+	end
+	local targetCount = math.clamp(math.round(pct01 * ritual.totalCells), 0, ritual.totalCells)
+	for i = 1, ritual.totalCells do
+		ritual.litCells[i] = i <= targetCount
+	end
+	if targetCount <= 0 then
+		self:ResolveRitual("Cleared", dayIndex, playerCount)
+	elseif targetCount >= ritual.totalCells then
+		self:ResolveRitual("Summoned", dayIndex, playerCount)
+	else
+		HorrorNet.Broadcast({
+			kind = "WallRitualState",
+			ritualId = ritual.ritualId,
+			wallId = ritual.wall.id,
+			ritualState = "Active",
+			litIndices = {},
+			litBits = HorrorRules.PackLitBits(ritual.litCells, ritual.totalCells),
+			progress = targetCount / ritual.totalCells,
+			activePainterIds = CollectPainterIds(ritual.painters),
+		})
+	end
+	return true
+end
+
+function WallRitualEvent.ResolveRitual(self: Event, outcome: "Cleared" | "Summoned", dayIndex: number, playerCount: number): ()
+	local ritual = self.activeRitual
+	if not ritual or ritual.resolved then
+		return
+	end
+	ritual.resolved = true
+	ritual.state = outcome
+	self:ReleaseAllPainters(outcome)
+
+	HorrorNet.Broadcast({
+		kind = "WallRitualState",
+		ritualId = ritual.ritualId,
+		wallId = ritual.wall.id,
+		ritualState = outcome,
+		litIndices = {},
+		litBits = if outcome == "Cleared"
+			then HorrorRules.PackLitBits({}, ritual.totalCells)
+			else HorrorRules.PackLitBits(ritual.litCells, ritual.totalCells),
+		progress = if outcome == "Cleared" then 0 else 1,
+		activePainterIds = {},
+	})
+
+	local wall = ritual.wall
+	self.activeRitual = nil
+	if outcome == "Summoned" then
+		SpawnMonsterB(self, wall, dayIndex, playerCount)
+	end
+end
+
+function WallRitualEvent.ClearAll(self: Event, silent: boolean?): ()
+	if self.activeRitual then
+		local ritual = self.activeRitual
+		self:ReleaseAllPainters("Reset")
+		HorrorNet.Broadcast({
+			kind = "WallRitualState",
+			ritualId = ritual.ritualId,
+			wallId = ritual.wall.id,
+			ritualState = "Cleared",
+			litIndices = {},
+			litBits = HorrorRules.PackLitBits({}, ritual.totalCells),
+			progress = 0,
+			activePainterIds = {},
+			reason = if silent then "Reset" else nil,
+		})
+		self.activeRitual = nil
+	end
+	if self.monsterId then
+		local id = self.monsterId
+		self.monsterId = nil
+		self.monsterCore:Despawn(id, "Reset", nil)
+	end
+end
+
+function WallRitualEvent.Step(self: Event, dt: number, now: number, dayIndex: number, playerCount: number): ()
+	local ritual = self.activeRitual
+	if ritual and ritual.state == "Active" then
+		-- 检查非法锁定者兜底解除（断线、死亡或距离拉远）
+		local toKick: { Player } = {}
+		for player in ritual.painters do
+			local root = if player.Character then player.Character:FindFirstChild("HumanoidRootPart") else nil
+			if not player.Parent or self.isPlayerDead(player) or not root or not root:IsA("BasePart")
+				or (root.Position - ritual.wall.position).Magnitude > Config.Horror.WallRitual.InteractRange + 5
+			then
+				table.insert(toKick, player)
+			end
+		end
+		for _, p in toKick do
+			self:ExitPainterLocked(p, "InvalidState")
+		end
+
+		local frameDots: { HorrorTypes.WallRitualEraseDot } = {}
+		if #ritual.pendingDots > 0 then
+			table.move(ritual.pendingDots, 1, #ritual.pendingDots, 1, frameDots)
+			table.clear(ritual.pendingDots)
+		end
+
+		local budget, added, erased, outcome = HorrorRules.StepWallRitualMicroFrame(
+			ritual.litCells,
+			ritual.totalCells,
+			ritual.growthBudget,
+			dt,
+			Config.Horror.WallRitual.FullGrowSeconds,
+			frameDots,
+			Config.Horror.WallRitual.BrushRadiusUV,
+			WallRitualSigilData.MicroGridSize,
+			WallRitualSigilData.MicroMap,
+			WallRitualSigilData.MicroCoords,
+			Config.Horror.WallRitual.ClearToleranceRatio
+		)
+		ritual.growthBudget = budget
+
+		if outcome == "Cleared" or outcome == "Summoned" then
+			self:ResolveRitual(outcome, dayIndex, playerCount)
+			return
+		end
+
+		if #added > 0 or #erased > 0 or now - ritual.lastBroadcastAt >= 0.45 then
+			ritual.lastBroadcastAt = now
+			local litCount = HorrorRules.CountLitCells(ritual.litCells, ritual.totalCells)
+			HorrorNet.Broadcast({
+				kind = "WallRitualDelta",
+				ritualId = ritual.ritualId,
+				addedCells = added,
+				eraseDots = if #erased > 0 and #frameDots > 0 then frameDots else nil,
+				progress = litCount / ritual.totalCells,
+			})
+		end
+	end
+
+	if self.monsterId then
+		local entity = self.monsterCore.monsters[self.monsterId]
+		if not entity or not entity.alive then
+			self.monsterId = nil
+			return
+		end
+		local bestPlayer: Player? = nil
+		local bestDist = math.huge
+		for _, player in self.getActivePlayers() do
+			if not self.isPlayerDead(player) and player.Character then
+				local root = player.Character:FindFirstChild("HumanoidRootPart")
+				if root and root:IsA("BasePart") then
+					local zone = HorrorZoneService.ClassifyPosition(root.Position)
+					if zone == "BasementSafe" or zone == "Stair" then
+						local d = (root.Position - entity.root.Position).Magnitude
+						if d < bestDist then
+							bestDist = d
+							bestPlayer = player
+						end
+					end
+				end
+			end
+		end
+		entity.targetPlayer = bestPlayer
+	end
+end
+
+return WallRitualEvent

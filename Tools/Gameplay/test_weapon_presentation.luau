@@ -13,7 +13,7 @@ local function CheckSword(sword)
 	Check(sword and sword:IsA("Tool") and sword.Name == "Club", "stable tool contract")
 	Check(sword:GetAttribute("SourceAssetId") == 47433, "official source")
 	Check(tostring(sword.Handle.Mesh.MeshContent):find("rbxasset://fonts/sword.mesh", 1, true), "official mesh")
-	Check(tostring(sword.Handle.SwordSlash.AudioContent):find(Config.Assets.Sounds.WeaponSlash, 1, true), "configured sound")
+	Check(tostring(sword.Handle.SwordSlash.AudioContent):find("rbxassetid://12222216", 1, true), "archived classic sword sound")
 	Check(not sword.CanBeDropped and not sword.Handle.CanTouch and not sword.Handle.CanCollide, "non-physical weapon")
 	for _, child in sword:GetDescendants() do
 		Check(not child:IsA("LuaSourceContainer") and not child:IsA("Camera"), "sanitized prefab")
@@ -22,6 +22,8 @@ end
 local single = Roblox.deserializeModel(fs.readFile("Assets/Models/ClassicSword.rbxm"))
 local full = Roblox.deserializeModel(fs.readFile("Assets/Models/GameModels.rbxm"))
 CheckSword(single[1])
+local audioManifest = require("@lune/serde").decode("json", fs.readFile("Assets/Sounds/audio_manifest.json"))
+Check(Config.Assets.Sounds.WeaponSlash == "rbxassetid://" .. audioManifest.sounds.AttackSwing.assetId, "active fallback uses the project swing")
 Check(full[1]:FindFirstChild("Club") == nil, "retired Club excluded from GameModels.rbxm")
 local weapons = full[1]:FindFirstChild("Weapons")
 Check(weapons ~= nil and weapons:IsA("Folder"), "GameModels.rbxm contains Weapons folder")
@@ -34,7 +36,14 @@ for _, legacyName in { "W01_RustyPan", "W02_IronCrowbar", "W03_DemonScimitar", "
 end
 local starterStick = weapons and weapons:FindFirstChild("Melee_WoodStick")
 Check(starterStick and starterStick:IsA("Tool") and not starterStick.CanBeDropped, "starter melee stick exists under Weapons")
-Check(starterStick and starterStick:FindFirstChild("Handle") and starterStick:FindFirstChild("SwingTrail", true) ~= nil, "starter stick has Handle and SwingTrail")
+local stickHandle = starterStick and starterStick:FindFirstChild("Handle")
+local stickTrailAnchor = stickHandle and stickHandle:FindFirstChild("SwingTrailAnchor")
+Check(
+	stickTrailAnchor ~= nil
+		and stickTrailAnchor:HasTag("ClientVfxAnchor")
+		and stickTrailAnchor:GetAttribute("VfxId") == "Melee_WoodStick_SwingTrail",
+	"starter stick has Handle and SwingTrailAnchor"
+)
 for _, name in gunNames do
 	local tool = weapons and weapons:FindFirstChild(name)
 	Check(tool and tool:IsA("Tool") and not tool.CanBeDropped, "active gun template exists under Weapons: " .. name)
@@ -64,6 +73,10 @@ for _, fxName in { "Bullet1", "Bullet2", "LivingOrganismImpact", "NonLivingThing
 	local fx = effects and effects:FindFirstChild(fxName)
 	Check(fx ~= nil, "gun effect template exists under Effects: " .. fxName)
 end
+
+local mountedVfx = effects and effects:FindFirstChild("MountedVfx")
+local stickTrailBucket = mountedVfx and mountedVfx:FindFirstChild("Melee_WoodStick_SwingTrail")
+Check(stickTrailBucket ~= nil and stickTrailBucket:FindFirstChild("SwingTrail") ~= nil, "MountedVfx contains Melee_WoodStick_SwingTrail")
 
 local character = Boundary.Character()
 local view = Presentation.new()

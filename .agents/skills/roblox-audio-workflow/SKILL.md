@@ -9,11 +9,14 @@ description: >-
 
 先区分素材、业务触发、播放实例和同步状态，按任务读取 reference；修正几个音效不自动扩展到全部 SFX 或 BGM。
 
+商业发布、云端排队或来源待核时，优先执行[商业音效生成与验收](references/commercial-sfx.md)。新增或批量替换游戏音频时，优先复用公共资产库 RDK `audio-commercial-ai-pipeline`（`../Roblox-Development-Kit/Assets/Audio/CommercialAiAudioPipeline/`）提供的 **Stable Audio 3 Small (`small-sfx` / `small-music`) + FFmpeg + 声学 QA** 免费商用流水线。
+
 ## 入口与边界
 
 - 时长、起音、尾音、密集叠响或触发前置条件异常：先读 [校准与触发验收](references/audio-calibration.md)。
 - 新增或合成音频：读 [素材设计与生成](references/audio-generation.md)。
 - 在 Codex 中生成、选定或继续部署 SFX：读 [SFX 自动化](references/sfx-automation.md)。
+- 续跑跨生成、上传、审核与 Studio 的 SFX／BGM 批次：读 [音频批次续跑](references/audio-resume.md)。
 - 上传、替换云端音频：读 [增量上传与回退](references/opencloud-upload.md)。
 - 部署模板、核对源码同步：读 [Studio 部署与同步验收](references/studio-deployment.md)。
 - 播放工具、业务接入、对象池：读 [运行时架构](references/audio-runtime-architecture.md)。

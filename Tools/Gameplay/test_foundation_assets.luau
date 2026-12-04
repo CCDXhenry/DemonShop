@@ -171,7 +171,16 @@ end
 local starterStick = weapons:FindFirstChild('Melee_WoodStick')
 check(starterStick and starterStick:IsA('Tool') and not starterStick.CanBeDropped, 'starter melee stick template under Weapons')
 check(starterStick and starterStick:FindFirstChild('Handle') and starterStick.Handle:IsA('BasePart'), 'starter stick has Handle')
-check(starterStick and starterStick:FindFirstChild('SwingTrail', true) ~= nil, 'starter stick has SwingTrail')
+local stickTrailAnchor = starterStick and starterStick.Handle:FindFirstChild('SwingTrailAnchor')
+check(
+	stickTrailAnchor ~= nil
+		and stickTrailAnchor:HasTag('ClientVfxAnchor')
+		and stickTrailAnchor:GetAttribute('VfxId') == 'Melee_WoodStick_SwingTrail',
+	'starter stick has SwingTrailAnchor'
+)
+local mountedVfx = models.Effects:FindFirstChild('MountedVfx')
+local stickTrailBucket = mountedVfx and mountedVfx:FindFirstChild('Melee_WoodStick_SwingTrail')
+check(stickTrailBucket ~= nil and stickTrailBucket:FindFirstChild('SwingTrail') ~= nil, 'MountedVfx contains SwingTrail')
 for _, name in gunNames do
 	local tool = weapons:FindFirstChild(name)
 	check(tool and tool:IsA('Tool') and not tool.CanBeDropped, 'restored gun tool template under Weapons: ' .. name)

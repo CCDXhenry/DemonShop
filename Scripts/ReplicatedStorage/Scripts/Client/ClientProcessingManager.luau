@@ -55,6 +55,9 @@ local ClientPreloadManager = require(script.Parent.ClientPreloadManager)
 local ClientGunController = require(script.Parent.ClientGunController)
 local ClientGunStrafe = require(script.Parent.ClientGunStrafe)
 local ClientCarryCart = require(script.Parent.ClientCarryCart)
+local ClientHorrorManager = require(script.Parent.Horror.ClientHorrorManager)
+local ClientVfxMountManager = require(script.Parent.ClientVfxMountManager)
+local QuickCommandView = require(script.Parent.QuickCommandView)
 local Client = {}
 Client.__index = Client
 local player = Players.LocalPlayer
@@ -151,6 +154,8 @@ export type Client = typeof(setmetatable(
 		touchJump: TouchJumpController.Controller?,
 		gun: ClientGunController.Controller?,
 		gunStrafe: ClientGunStrafe.Controller,
+		horror: ClientHorrorManager.Manager?,
+		vfxMount: ClientVfxMountManager.Manager?,
 		brush3D: PaintBrush3DView.Controller?,
 		remoteBrush3D: PaintBrush3DView.Controller?,
 		brushNetSentAt: number,
@@ -266,6 +271,8 @@ function Client.new(): Client
 			presentation = tableView,
 			characterView = CharacterPresentation.new(),
 			gunStrafe = ClientGunStrafe.new(),
+			horror = nil,
+			vfxMount = nil,
 			paintCamera = PaintCamera.new(),
 			visualUpload = VisualUpload.new(),
 			visualClosing = false,
@@ -815,6 +822,7 @@ function Client.IsCombatInputAllowed(self: Client): boolean
 	return self.initialized and not self.paintId and not self.visualClosing and not self:ShoulderOccupied()
 		and not UIManager.HasShowingWindow() and not GuiService.MenuIsOpen
 		and not (self.combatModal and self.combatModal.Visible)
+		and not (self.horror and self.horror:IsActionBlocked())
 end
 
 function Client.CancelHitFeedback(self: Client): ()
@@ -898,6 +906,14 @@ local function SelectMeleeTargets(self: Client, pose: CFrame, range: number): { 
 			table.insert(matches, { id = id, position = position, distance = distance })
 		end
 	end
+	if self.horror then
+		for _, hTarget in self.horror:GetCombatTargets() do
+			local distance = MeleeHitbox.GetTargetDistance(pose, hTarget.position, range)
+			if distance ~= nil then
+				table.insert(matches, { id = hTarget.id, position = hTarget.position, distance = distance })
+			end
+		end
+	end
 	table.sort(matches, function(a, b): boolean
 		if a.distance == b.distance then return a.id < b.id end
 		return a.distance < b.distance
@@ -935,13 +951,17 @@ function Client.UpdateMelee(self: Client, now: number): ()
 		end
 		HitRules.SetTargets(self.hitState, sequence, targetIds)
 		for index, id in targetIds do
-			local item = self.items[id]
-			local model = item.model
-			if not model then continue end
 			local position = matches[index].position
 			local delta = position - pose.Position
 			local flatDelta = Vector3.new(delta.X, 0, delta.Z)
 			local direction = if flatDelta.Magnitude > 0.001 then flatDelta.Unit else pose.LookVector
+			if string.sub(id, 1, 7) == "Horror:" then
+				if not self.bodies.pureModel then self.hitView:Burst(id, position, direction, false, now) end
+				continue
+			end
+			local item = self.items[id]
+			local model = item.model
+			if not model then continue end
 			local predictedHits = math.min(item.hits + 1, Config.Npc.Street.StunHits - 1)
 			self.bodies:TrackPrediction(id, sequence, prediction)
 			if not self.bodies:Hit(id, player.UserId, sequence, item.version + 1, predictedHits, direction, position, now, false, true) then
@@ -1163,7 +1183,10 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		local lastChute = self.lastChuteCount or (snapshot.chuteQueue or 0)
 		local currentChute = snapshot.chuteQueue or 0
 		if lastId ~= currentHeldId then
-			if not lastId and currentHeld then
+			-- 首次快照和重排只更新基线；增减叠放时按持有者迁移反馈一次。
+			local priorTop = if currentHeld then previousItems[currentHeld.id] else nil
+			local remainingTop = if lastId then nextItems[lastId] else nil
+			if animate and currentHeld and (not priorTop or priorTop.holder ~= player.UserId) then
 				if currentHeldKind == "Body" then
 					if snapshot.pool < lastPool then
 						Sound.Play("PoolRetrieve", positions.Pool)
@@ -1171,7 +1194,7 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 						Sound.Play("BodyPickup")
 					end
 				end
-			elseif lastId and not currentHeld then
+			elseif animate and lastId and (not remainingTop or remainingTop.holder ~= player.UserId) then
 				if lastKind == "Body" then
 					local released = nextItems[lastId]
 					-- 出手瞬间位置是 Thrown，落地或入池音效等落稳后再播。
@@ -1193,7 +1216,7 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		self.lastChuteCount = currentChute
 		for id, item in nextItems do
 			local previous = previousItems[id]
-			if previous and previous.location == "Thrown" and item.location ~= "Thrown" and item.kind == "Body" then
+			if animate and previous and previous.location == "Thrown" and item.location ~= "Thrown" and item.kind == "Body" then
 				if item.location == "Pool" then
 					Sound.Play("PoolDeposit", positions.Pool)
 				elseif item.location == "Chute" then
@@ -1208,7 +1231,7 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 			end
 		end
 		for id, previous in previousItems do
-			if previous.location == "Thrown" and previous.kind == "Body" and not nextItems[id] and currentChute > lastChute then
+			if animate and previous.location == "Thrown" and previous.kind == "Body" and not nextItems[id] and currentChute > lastChute then
 				Sound.Play("PoolDeposit", positions.Chute or positions.Pool)
 				break
 			end
@@ -2416,7 +2439,7 @@ function Client.BindBruteNameplates(self: Client): ()
 		for _, instance in agents:GetDescendants() do OnAdded(instance) end
 	end
 end
-function Client.Init(self: Client, gui: ScreenGui): ()
+function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandView.View?): ()
 	if self.initialized then
 		return
 	end
@@ -2427,10 +2450,18 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 	end
 	self.closeCameraHideWatch = FixedCamera.WatchAndHide(district)
 	self.ui:Init(gui)
+	if not self.vfxMount then
+		self.vfxMount = ClientVfxMountManager.New()
+	end
+	self.horror = ClientHorrorManager.new(gui, self.ui, function(wipeState: string): ()
+		self:OnHorrorRoundReset(wipeState)
+	end, quickCommand)
 	local modal = gui:FindFirstChild("ModalButton")
 	self.combatModal = if modal and modal:IsA("GuiObject") then modal else nil
 	self.touchJump = TouchJumpController.new(self.ui:GetJumpButton(), function(): boolean
-		if not self.initialized or self.paintId ~= nil or UIManager.HasShowingWindow() or GuiService.MenuIsOpen then
+		if not self.initialized or self.paintId ~= nil or UIManager.HasShowingWindow() or GuiService.MenuIsOpen
+			or (self.horror and self.horror:IsActionBlocked())
+		then
 			return false
 		end
 		if modal and modal:IsA("GuiObject") and modal.Visible then
@@ -2444,7 +2475,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		local modal = gui:FindFirstChild("ModalButton") :: GuiButton?
-		return {snapshot=self.snapshot, items=self.items, held=self:Held(), carried=self:Carried(), potions=self:Potions(), enabled=self.initialized and self.synced and not self.paintId and humanoid ~= nil and humanoid.Health > 0 and not (modal and modal.Visible)}
+		return {snapshot=self.snapshot, items=self.items, held=self:Held(), carried=self:Carried(), potions=self:Potions(), enabled=self.initialized and self.synced and not self.paintId and humanoid ~= nil and humanoid.Health > 0 and not (modal and modal.Visible) and not (self.horror and self.horror:IsActionBlocked())}
 	end)
 	UIManager.GetTargetGuiManager():Init()
 	self:BindBruteNameplates()
@@ -2458,7 +2489,9 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 				local character = player.Character
 				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 				if not self.initialized or self.paintId ~= nil or not humanoid or humanoid.Health <= 0
-					or PersonalRules.FindWeapon(character) then
+					or PersonalRules.FindWeapon(character)
+					or (self.horror and self.horror:IsActionBlocked())
+				then
 					return false
 				end
 				if UIManager.HasShowingWindow() then
@@ -2539,12 +2572,17 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 					end
 				end
 			end
+			if self.horror then
+				for _, hTarget in self.horror:GetCombatTargets() do
+					table.insert(list, hTarget)
+				end
+			end
 			return list
 		end,
 		getTargetPosition = function(id: string): Vector3?
 			local item = self.items[id]
 			if not item then
-				return nil
+				return if self.horror then self.horror:GetTargetPosition(id) else nil
 			end
 			local part = if self.bodies then (self.bodies:GetVisualPart(id, "UpperTorso") or self.bodies:GetVisualPart(id, "HumanoidRootPart")) else nil
 			if part then
@@ -2556,7 +2594,7 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		getTargetModel = function(id: string): Model?
 			local item = self.items[id]
 			if not item then
-				return nil
+				return if self.horror then self.horror:GetTargetModel(id) else nil
 			end
 			return if self.bodies then self.bodies:GetVisualModel(id) else item.model
 		end,
@@ -2687,6 +2725,9 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		end
 		self:UpdateMelee(workspace:GetServerTimeNow())
 		ClientCarryCart.Step(dt)
+		if self.horror then
+			self.horror:Update(dt)
+		end
 		self:Update(dt)
 	end))
 	task.defer(function()
@@ -2695,8 +2736,44 @@ function Client.Init(self: Client, gui: ScreenGui): ()
 		end
 	end)
 end
+function Client.OnHorrorRoundReset(self: Client, _wipeState: string): ()
+	if self.altarLoopSound then
+		Sound.Stop(self.altarLoopSound)
+		self.altarLoopSound = nil
+	end
+	Sound.StopAllEffects()
+	self.meleeHeld = false
+	if self.gun then
+		self.gun:StopAll()
+	end
+	if self.throw then
+		self.throw:Cancel()
+	end
+	if self.touchJump then
+		self.touchJump:Stop()
+	end
+	self.hitView:Clear()
+	self.hitState = HitRules.New()
+	self:ExitView()
+	RestoreHiddenPlayers(self)
+	if self.completeFlash then
+		SetBatchFlash(self.view, self.completeFlash.id, self.completeFlash.batch, nil)
+		self.completeFlash = nil
+	end
+	RestoreTableSigilFlash(self)
+	self.completeRitualEnds = 0
+	UIManager.CloseAllWindow()
+end
 function Client.Destroy(self: Client): ()
 	self.meleeHeld, self.meleeTool, self.combatModal = false, nil, nil
+	if self.horror then
+		self.horror:Destroy()
+		self.horror = nil
+	end
+	if self.vfxMount then
+		self.vfxMount:Destroy()
+		self.vfxMount = nil
+	end
 	if self.gun then
 		self.gun:Destroy()
 		self.gun = nil

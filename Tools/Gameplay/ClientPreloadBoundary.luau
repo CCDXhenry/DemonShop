@@ -311,7 +311,15 @@ sound.Parent = sounds
 local explosionSound = Instance.new("Sound")
 explosionSound.Name = "ExplosionSound"
 explosionSound.SoundId = Boundary.explosionSound
-explosionSound.Parent = sounds
+local combat = Instance.new("Folder")
+combat.Name = "Combat"
+combat.Parent = sounds
+explosionSound.Parent = combat
+Boundary.SoundService = Instance.new("SoundService")
+local nightBGM = Instance.new("Sound")
+nightBGM.Name = "BGMNight"
+nightBGM.SoundId = "rbxassetid://9012"
+nightBGM.Parent = Boundary.SoundService
 
 function Boundary.Reset()
 	table.clear(Boundary.batches)

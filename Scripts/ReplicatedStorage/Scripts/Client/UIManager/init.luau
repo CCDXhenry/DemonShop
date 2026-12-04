@@ -343,12 +343,17 @@ function UIManager.Init(gameScreenGuiNew: ScreenGui): ()
 	local scale = canvas:WaitForChild("UIScale") :: UIScale
 	local overlay = gameScreenGuiNew:WaitForChild("OverlayCanvas") :: Frame
 	local overlayScale = overlay:WaitForChild("UIScale") :: UIScale
+	local horrorOverlay = gameScreenGuiNew:FindFirstChild("HorrorOverlayCanvas")
+	local horrorOverlayScale = if horrorOverlay then horrorOverlay:FindFirstChildOfClass("UIScale") else nil
 	local cameraScope = LifecycleTool.new()
 	local function Resize(): ()
 		local camera = workspace.CurrentCamera
 		if camera then
 			scale.Scale = math.min(camera.ViewportSize.X / 1920, camera.ViewportSize.Y / 1080)
 			overlayScale.Scale = scale.Scale
+			if horrorOverlayScale and horrorOverlayScale:IsA("UIScale") then
+				horrorOverlayScale.Scale = scale.Scale
+			end
 		end
 	end
 	local function BindCamera(): ()

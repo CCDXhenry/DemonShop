@@ -152,6 +152,7 @@ export type Item = {
 	totemId: string?,
 	totemCovered: { [number]: boolean }?,
 	totemCoveredCount: number?,
+	mutatedOnce: boolean?,
 	poseBody: BodyPose?,
 	streetSlot: boolean,
 	nextWalk: number,

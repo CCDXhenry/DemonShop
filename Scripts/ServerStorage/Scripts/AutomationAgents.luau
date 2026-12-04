@@ -17,6 +17,7 @@ local CarryLayoutRules = require(Shared.CarryLayoutRules)
 local NPC = require(script.Parent.NPC)
 local Carry = require(script.Parent.Carry)
 local Scene = require(script.Parent.Scene)
+local KinematicMover = require(script.Parent.KinematicMover)
 
 local AutomationAgents = {}
 
@@ -51,6 +52,7 @@ export type BruteAgent = {
 	variant: number,
 	model: Model,
 	root: BasePart,
+	mover: KinematicMover.Mover,
 	tracks: Tracks,
 	motionState: string,
 	floorPos: Vector3,
@@ -75,8 +77,10 @@ export type BruteAgent = {
 	weaponMuzzle: Attachment?,
 	weaponIdleTrack: AnimationTrack?,
 	weaponShootTrack: AnimationTrack?,
+	swingTrailSeq: number,
 	carryRig: Model?,
 	carryRigMode: string?,
+	carryRigMover: KinematicMover.Mover?,
 	cartLook: Vector3,
 }
 
@@ -84,6 +88,7 @@ export type ClerkAgent = {
 	id: string,
 	model: Model,
 	root: BasePart,
+	mover: KinematicMover.Mover,
 	tracks: Tracks,
 	motionState: string,
 	floorPos: Vector3,
@@ -93,7 +98,7 @@ export type ClerkAgent = {
 	retryAt: number,
 	warnedLimit: boolean,
 	potionParts: { BasePart },
-	potionLights: { PointLight },
+	potionVfxAnchors: { Instance },
 }
 
 export type State = {
@@ -391,8 +396,8 @@ local function SetClerkPotionVisible(agent: ClerkAgent, visible: boolean): ()
 			part.Transparency = if visible then 0 else 1
 		end
 	end
-	for _, light in agent.potionLights do
-		light.Enabled = visible
+	for _, anchor in agent.potionVfxAnchors do
+		anchor:SetAttribute("VfxActive", visible)
 	end
 end
 
@@ -750,13 +755,12 @@ local function SyncBruteWeapon(agent: BruteAgent, weaponLevel: number): ()
 			end
 		end
 	end
+	if agent.mover then
+		agent.mover:RefreshGravity()
+	end
 end
 
-local function UpdateBruteCarryRig(agent: BruteAgent, dt: number): ()
-	local rig = agent.carryRig
-	if not rig or rig.Parent == nil or agent.carryRigMode ~= "Trail" then
-		return
-	end
+local function ComputeBruteCarryRigPose(agent: BruteAgent, rig: Model, dt: number): CFrame
 	local targetLook = FlatUnit(agent.facing, agent.cartLook)
 	local baseLook = agent.cartLook
 	if baseLook:Dot(targetLook) < -0.98 then
@@ -768,10 +772,27 @@ local function UpdateBruteCarryRig(agent: BruteAgent, dt: number): ()
 	local trailDist = (rig:GetAttribute("TrailDistance") :: number?) or 4.5
 	local groundOffset = (rig:GetAttribute("GroundOffset") :: number?) or 0
 	local desiredPos = Vector3.new(agent.floorPos.X, agent.floorPos.Y + groundOffset, agent.floorPos.Z) - agent.cartLook * trailDist
-	rig:PivotTo(CFrame.lookAt(desiredPos, desiredPos + agent.cartLook, Vector3.yAxis))
+	return CFrame.lookAt(desiredPos, desiredPos + agent.cartLook, Vector3.yAxis)
+end
+
+local function UpdateBruteCarryRig(agent: BruteAgent, dt: number): ()
+	local rig = agent.carryRig
+	if not rig or rig.Parent == nil or agent.carryRigMode ~= "Trail" then
+		return
+	end
+	local desiredCf = ComputeBruteCarryRigPose(agent, rig, dt)
+	if agent.carryRigMover then
+		agent.carryRigMover:SetTarget(desiredCf)
+	else
+		rig:PivotTo(desiredCf)
+	end
 end
 
 local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: number): ()
+	if agent.carryRigMover then
+		agent.carryRigMover:Destroy()
+		agent.carryRigMover = nil
+	end
 	if agent.carryRig then
 		agent.carryRig:Destroy()
 		agent.carryRig = nil
@@ -780,10 +801,16 @@ local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: nu
 	agent.carryLevel = carryLevel
 	local tier = BruteRules.GetCarryTier(carryLevel)
 	if tier.model == "" then
+		if agent.mover then
+			agent.mover:RefreshGravity()
+		end
 		return
 	end
 	local template = ModelTemplates.FindCarryRig(tier.model)
 	if not template or not template.PrimaryPart then
+		if agent.mover then
+			agent.mover:RefreshGravity()
+		end
 		return
 	end
 	local mode = template:GetAttribute("CarryMode")
@@ -791,14 +818,14 @@ local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: nu
 		local rig = template:Clone()
 		rig.Name = agent.id .. "_CarryRig"
 		rig:SetAttribute("CarryMode", "Trail")
-		local rootPart = rig.PrimaryPart
+		local rootPart = rig.PrimaryPart :: BasePart
 		for _, desc in rig:GetDescendants() do
 			if desc:IsA("BasePart") then
-				desc.Anchored = (desc == rootPart)
+				desc.Anchored = false
 				desc.CanCollide = false
 				desc.CanTouch = false
 				desc.CanQuery = false
-				desc.Massless = true
+				desc.Massless = (desc ~= rootPart)
 				desc.CollisionGroup = "Default"
 			end
 		end
@@ -806,11 +833,15 @@ local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: nu
 		agent.carryRig = rig
 		agent.carryRigMode = "Trail"
 		agent.cartLook = FlatUnit(agent.facing, -Vector3.zAxis)
-		UpdateBruteCarryRig(agent, 0)
+		local initialCf = ComputeBruteCarryRigPose(agent, rig, 0)
+		agent.carryRigMover = KinematicMover.Attach(rig, rootPart, initialCf)
 	else
 		local torso = agent.model:FindFirstChild("UpperTorso") or agent.model:FindFirstChild("Torso")
 		local offset = template:GetAttribute("MountOffset")
 		if not torso or not torso:IsA("BasePart") or typeof(offset) ~= "CFrame" then
+			if agent.mover then
+				agent.mover:RefreshGravity()
+			end
 			return
 		end
 		local rig = template:Clone()
@@ -834,6 +865,9 @@ local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: nu
 		rig.Parent = agent.model
 		agent.carryRig = rig
 		agent.carryRigMode = "Back"
+	end
+	if agent.mover then
+		agent.mover:RefreshGravity()
 	end
 end
 
@@ -948,11 +982,11 @@ local function PrepareClonedAgent(model: Model, agentId: string, role: string): 
 		elseif desc:IsA("BasePart") then
 			desc:SetAttribute("Paintable", nil)
 			desc:SetAttribute("SurfaceVersion", nil)
-			desc.Anchored = desc == root
+			desc.Anchored = false
 			desc.CanCollide = false
 			desc.CanTouch = false
 			desc.CanQuery = false
-			desc.Massless = true
+			desc.Massless = (desc ~= root)
 			desc.CollisionGroup = "Default"
 			if desc == root then
 				desc.Transparency = 1
@@ -989,8 +1023,9 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 	local root = PrepareClonedAgent(model, templateName, "Brute")
 	local floorPos = BruteSpawnFloor(variant)
 	local facing = -Vector3.zAxis
-	SetModelPose(model, FacingFrame(RootPosFromFloor(floorPos), facing))
+	local initialPose = FacingFrame(RootPosFromFloor(floorPos), facing)
 	model.Parent = state.folder
+	local mover = KinematicMover.Attach(model, root, initialPose)
 	local tracks = LoadAgentTracks(model, false)
 	local levels = if state.host.getBruteLevels then state.host.getBruteLevels(variant) else nil
 	local weaponLevel = if levels and levels.weapon then levels.weapon else 1
@@ -1001,6 +1036,7 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 		variant = variant,
 		model = model,
 		root = root,
+		mover = mover,
 		tracks = tracks,
 		motionState = "",
 		floorPos = floorPos,
@@ -1024,8 +1060,10 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 		weaponMuzzle = nil,
 		weaponIdleTrack = nil,
 		weaponShootTrack = nil,
+		swingTrailSeq = 0,
 		carryRig = nil,
 		carryRigMode = nil,
+		carryRigMover = nil,
 		cartLook = facing,
 	}
 	SyncBruteWeapon(agent, weaponLevel)
@@ -1046,17 +1084,17 @@ local CLERK_POTION_PARTS: { [string]: boolean } = {
 	HeldPotionStopper = true,
 }
 
-local function CollectClerkProps(model: Model): ({ BasePart }, { PointLight })
+local function CollectClerkProps(model: Model): ({ BasePart }, { Instance })
 	local parts: { BasePart } = {}
-	local lights: { PointLight } = {}
+	local anchors: { Instance } = {}
 	for _, desc in model:GetDescendants() do
 		if desc:IsA("BasePart") and CLERK_POTION_PARTS[desc.Name] then
 			table.insert(parts, desc)
-		elseif desc:IsA("PointLight") then
-			table.insert(lights, desc)
+		elseif desc:IsA("Attachment") and (desc:GetAttribute("VfxId") == "AutoClerk_HeldPotionLight" or desc.Name == "HeldPotionLightAnchor") then
+			table.insert(anchors, desc)
 		end
 	end
-	return parts, lights
+	return parts, anchors
 end
 
 local function SpawnClerk(state: State): ()
@@ -1075,16 +1113,18 @@ local function SpawnClerk(state: State): ()
 	end
 	local model = cloned
 	local root = PrepareClonedAgent(model, "AutoClerk", "Clerk")
-	local potionParts, potionLights = CollectClerkProps(model)
+	local potionParts, potionVfxAnchors = CollectClerkProps(model)
 	local floorPos = ClerkSpawnFloor()
 	local facing = Vector3.zAxis
-	SetModelPose(model, FacingFrame(RootPosFromFloor(floorPos), facing))
+	local initialPose = FacingFrame(RootPosFromFloor(floorPos), facing)
 	model.Parent = state.folder
+	local mover = KinematicMover.Attach(model, root, initialPose)
 	local tracks = LoadAgentTracks(model, true)
 	local clerk: ClerkAgent = {
 		id = "AutoClerk",
 		model = model,
 		root = root,
+		mover = mover,
 		tracks = tracks,
 		motionState = "",
 		floorPos = floorPos,
@@ -1094,7 +1134,7 @@ local function SpawnClerk(state: State): ()
 		retryAt = 0,
 		warnedLimit = false,
 		potionParts = potionParts,
-		potionLights = potionLights,
+		potionVfxAnchors = potionVfxAnchors,
 	}
 	SetClerkPotionVisible(clerk, false)
 	clerk.motionState = SetAgentMotion(tracks, clerk.motionState, "Idle")
@@ -1269,12 +1309,14 @@ local function FireBruteWeapon(
 			end)
 		end
 		local weaponModel = agent.weaponModel
-		local swingTrail = if weaponModel then weaponModel:FindFirstChild("SwingTrail", true) else nil
-		if swingTrail and swingTrail:IsA("Trail") then
-			swingTrail.Enabled = true
+		local swingAnchor = if weaponModel then weaponModel:FindFirstChild("SwingTrailAnchor", true) else nil
+		if swingAnchor then
+			agent.swingTrailSeq += 1
+			local seq = agent.swingTrailSeq
+			swingAnchor:SetAttribute("VfxActive", true)
 			task.delay(Config.Combat.Melee.SwingTrailSeconds, function(): ()
-				if swingTrail.Parent then
-					swingTrail.Enabled = false
+				if swingAnchor.Parent and agent.swingTrailSeq == seq then
+					swingAnchor:SetAttribute("VfxActive", false)
 				end
 			end)
 		end
@@ -1682,7 +1724,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 	if liftBend > 0 then
 		rootPose *= CFrame.new(0, -BruteReachDepth * liftBend, 0) * CFrame.Angles(-BruteReachLean * liftBend, 0, 0)
 	end
-	SetModelPose(agent.model, rootPose)
+	agent.mover:SetTarget(rootPose)
 	agent.motionState = SetAgentMotion(agent.tracks, agent.motionState, wantMotion)
 	SyncBruteWeaponIdle(agent, wantMotion)
 	if wantMotion ~= "Idle" then
@@ -1793,7 +1835,7 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 		end
 	end
 
-	SetModelPose(agent.model, FacingFrame(RootPosFromFloor(agent.floorPos), agent.facing))
+	agent.mover:SetTarget(FacingFrame(RootPosFromFloor(agent.floorPos), agent.facing))
 	agent.motionState = SetAgentMotion(agent.tracks, agent.motionState, wantMotion)
 	return changed
 end
@@ -1878,10 +1920,15 @@ function AutomationAgents.Destroy(state: State): ()
 				ClearBruteCarryAttributes(item.model)
 			end
 		end
+		if brute.carryRigMover then
+			brute.carryRigMover:Destroy()
+			brute.carryRigMover = nil
+		end
 		if brute.carryRig then
 			brute.carryRig:Destroy()
 			brute.carryRig = nil
 		end
+		brute.mover:Destroy()
 		table.clear(brute.carryingIds)
 		if brute.model.Parent ~= nil then
 			brute.model:Destroy()
@@ -1890,6 +1937,7 @@ function AutomationAgents.Destroy(state: State): ()
 	table.clear(state.brutes)
 	if state.clerk then
 		StopAndDestroyTracks(state.clerk.tracks)
+		state.clerk.mover:Destroy()
 		if state.clerk.model.Parent ~= nil then
 			state.clerk.model:Destroy()
 		end

@@ -611,6 +611,32 @@ function ClientGunController.SetFireHeld(self: Controller, held: boolean): ()
 	self.fireHeld = held
 end
 
+function ClientGunController.StopAll(self: Controller): ()
+	if self.destroyed then
+		return
+	end
+	self.fireHeld = false
+	self:SyncShootingState(nil, false)
+	self:UpdateReticle(false)
+	local character = localPlayer.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid then
+		if self.aimWasActive then
+			humanoid.AutoRotate = true
+		end
+		if self.cameraOffsetApplied then
+			humanoid.CameraOffset = Vector3.zero
+		end
+	end
+	self.aimWasActive = false
+	self.cameraOffsetApplied = false
+	for _, state in self.weaponStates do
+		state.isShootingLocal = false
+		StopLoopedSounds(state)
+		StopAnimations(state)
+	end
+end
+
 function ClientGunController.ToggleAutoShoot(self: Controller): ()
 	self.autoShootOn = not self.autoShootOn
 	self.host.ui:SetAutoShootActive(self.autoShootOn)

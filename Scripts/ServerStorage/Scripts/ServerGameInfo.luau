@@ -269,6 +269,19 @@ function Info.RemovePlayerInfo(player: Player): ()
 		Net.FireNotifyPlayerLeft(player.UserId)
 	end
 end
+function Info.ResetSessionCoins(): ()
+	if not Config.Player.Economy.SessionOnly then
+		return
+	end
+	for player, info in records do
+		local session = sessions[player]
+		if session and not session.closing and not session.releasing then
+			info.coins = 0
+			player:SetAttribute("Coins", 0)
+			Info.SendPlayerInfo(player)
+		end
+	end
+end
 function Info.Reset(): ()
 	assert(next(records) == nil and next(sessions) == nil, "Player data must be released before reset")
 	store = nil

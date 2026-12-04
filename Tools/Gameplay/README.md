@@ -2,6 +2,16 @@
 
 运行代码位于 `Scripts/`，通过现有 Script Sync 同步，禁止用 MCP 覆写脚本源码。集中数值位于 `Shared/GameConfig.luau`，独立布娃娃模块为 `ServerStorage/Scripts/Ragdoll.luau`。
 
+### 自定义墙阵
+
+准备一张透明 PNG，非透明区域是可擦除的符线，颜色由游戏统一赋予。使用 Pillow 烘焙后，Script Sync 会同步生成的模板数据。每个 `--template` 参数依次填写唯一 ID、Studio 显示名和 PNG 路径。一次运行提供希望保留的全部 PNG 模板，内置的「绯红召唤阵」始终可选。
+
+```powershell
+python Tools/Gameplay/bake_wall_ritual.py --template ash-seal "灰烬法阵" "C:/art/ash-seal.png"
+```
+
+在 Studio Edit 模式打开「项目工具 → 恐怖事件 → 墙阵模板」，从 Explorer 选中 `HorrorMarkers.Events.RitualWalls` 下的一面墙。切换模板会立即在墙上预览，点击「应用到当前墙面」才保存模板 ID。墙面没有配置或 ID 已失效时，游戏使用「绯红召唤阵」。
+
 ## 基础框架结构与行为修复（2026-11-17）
 
 - 只读参考为场景 `17432470623`，清单 `foundation-reference.json`。结构门禁除模块、方法、公开类型和事件外，还约束原生资料结构、迁移边界、初始化顺序和必要的基础行为；运行语义由执行正式模块的离线测试补充。

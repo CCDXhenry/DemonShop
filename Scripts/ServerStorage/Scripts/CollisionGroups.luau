@@ -7,6 +7,7 @@ local Body, Contained = Physics.BodyGroup, Physics.CageContainedGroup
 local Cage, Baffle = Physics.CageWallGroup, Physics.ChuteBaffleGroup
 local Fall, Scenery = Physics.FallGroup, Physics.SceneryGroup
 local Walking = Physics.WalkingNpcGroup
+local HorrorMonster, HorrorEscape = Physics.HorrorMonsterGroup, Physics.HorrorEscapeGroup
 
 function CollisionGroups.Init(): ()
 	for _, name in { Body, Contained, Cage, Baffle, Fall, Scenery, Walking } do
@@ -36,6 +37,31 @@ function CollisionGroups.Init(): ()
 	PhysicsService:CollisionGroupSetCollidable(Walking, Scenery, PhysicsService:CollisionGroupsAreCollidable(Body, Scenery))
 	PhysicsService:CollisionGroupSetCollidable(Scenery, Contained, PhysicsService:CollisionGroupsAreCollidable(Scenery, Body))
 	PhysicsService:CollisionGroupSetCollidable(Scenery, Scenery, PhysicsService:CollisionGroupsAreCollidable("Default", Scenery))
+end
+
+function CollisionGroups.InitHorror(): ()
+	for _, name in { HorrorMonster, HorrorEscape } do
+		if not PhysicsService:IsCollisionGroupRegistered(name) then
+			PhysicsService:RegisterCollisionGroup(name)
+		end
+	end
+	PhysicsService:CollisionGroupSetCollidable(HorrorMonster, HorrorMonster, false)
+	PhysicsService:CollisionGroupSetCollidable(HorrorEscape, HorrorEscape, false)
+	PhysicsService:CollisionGroupSetCollidable(HorrorMonster, HorrorEscape, false)
+	for _, group in PhysicsService:GetRegisteredCollisionGroups() do
+		local name = group.name
+		if name ~= HorrorMonster and name ~= HorrorEscape then
+			local defaultCol = PhysicsService:CollisionGroupsAreCollidable("Default", name)
+			PhysicsService:CollisionGroupSetCollidable(HorrorMonster, name, defaultCol)
+			PhysicsService:CollisionGroupSetCollidable(HorrorEscape, name, defaultCol)
+		end
+	end
+	for _, hGroup in { HorrorMonster, HorrorEscape } do
+		for _, isolated in { Body, Contained, Walking, Cage, Baffle, Fall } do
+			PhysicsService:CollisionGroupSetCollidable(hGroup, isolated, false)
+		end
+		PhysicsService:CollisionGroupSetCollidable(hGroup, Scenery, PhysicsService:CollisionGroupsAreCollidable("Default", Scenery))
+	end
 end
 
 return CollisionGroups

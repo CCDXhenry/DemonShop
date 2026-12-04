@@ -264,7 +264,8 @@ GameConfig.System = {
 		DefaultPlayerConfig = {} :: PlayerConfigInfo, -- 未启用或获取配置失败时使用
 	},
 	SettingRequestInterval = 0.12, -- 每玩家设置/资料请求最小间隔，秒
-	BGMTemplate = "BGM", -- 启用背景音乐，读取 Sounds 中的模板
+	BGMTemplate = "BGMDay", -- SoundService 中的白天背景音乐模板，空字符串关闭背景音乐
+	NightBGMTemplate = "BGMNight", -- 夜间模板未填素材时沿用白天背景音乐
 	DebugAttackLog = false, -- 攻击链路双端诊断 print 开关，排查完毕后可设为 false
 }
 
@@ -291,7 +292,7 @@ GameConfig.Assets = {
 		},
 	},
 	Sounds = {
-		WeaponSlash = "rbxassetid://12222216", -- 武器 Tool 未挂 SlashSound 时的回退挥击音效
+		WeaponSlash = "rbxassetid://91452841866894", -- 武器 Tool 未挂 SlashSound 时的回退挥击音效
 	},
 	Icons = {
 		Potion = "rbxassetid://123588533133210", -- 工具栏药水槽图标
@@ -642,6 +643,328 @@ GameConfig.Automation = {
 		SubmitRange = 5.0, -- A05 自动售货员在召唤法阵提交距离，studs
 	},
 	AgentRootHeight = 3.01, -- R15 AI 代理根节点相对地面的标准站立高度，studs
+}
+
+-- ============================================================================
+-- 9. Horror（昼夜循环、夜间互斥事件、三类怪物与复活团灭）
+-- ============================================================================
+GameConfig.Horror = {
+	Cycle = {
+		InitialPhase = "Day", -- 新开局及团灭重开后的初始阶段（"Day" | "Night"）
+		DayDuration = 120, -- 白天持续时长，秒
+		NightDuration = 120, -- 黑夜基础持续时长，秒
+		DayStartClock = 6.0, -- 白天起始世界时刻（06:00）
+		DayEndClock = 18.0, -- 白天结束 / 入夜起始世界时刻（18:00）
+		NightEndClock = 5.75, -- 黑夜终点及黎明阻塞冻结时刻（05:45）
+		ClockSmoothSeconds = 1.0, -- 小幅跨度（如黎明阻塞解除后）世界时钟平滑过渡时长，秒
+		LightingTransitionSeconds = 4.0, -- 昼夜天空与光照过渡时长，秒
+	},
+	Lighting = {
+		Day = {
+			ClockTime = 15.0,
+			Brightness = 2.0,
+			Ambient = Color3.fromRGB(100, 105, 135),
+			OutdoorAmbient = Color3.fromRGB(115, 120, 155),
+			AtmosphereDensity = 0.072,
+			AtmosphereHaze = 0.7,
+		},
+		Night = {
+			ClockTime = 0.5,
+			Brightness = 0.55,
+			Ambient = Color3.fromRGB(32, 38, 58),
+			OutdoorAmbient = Color3.fromRGB(24, 30, 48),
+			AtmosphereDensity = 0.22,
+			AtmosphereHaze = 1.6,
+		},
+		-- 24 小时关键帧表（按 ClockTime 升序排列，跨零点自动闭环插值）
+		Keyframes = {
+			{
+				ClockTime = 0.0,
+				Brightness = 0.50,
+				Ambient = Color3.fromRGB(30, 36, 56),
+				OutdoorAmbient = Color3.fromRGB(22, 28, 46),
+				AtmosphereDensity = 0.22,
+				AtmosphereHaze = 1.6,
+			},
+			{
+				ClockTime = 5.0,
+				Brightness = 0.65,
+				Ambient = Color3.fromRGB(45, 50, 74),
+				OutdoorAmbient = Color3.fromRGB(40, 45, 70),
+				AtmosphereDensity = 0.19,
+				AtmosphereHaze = 1.4,
+			},
+			{
+				ClockTime = 6.0,
+				Brightness = 1.15,
+				Ambient = Color3.fromRGB(92, 85, 108),
+				OutdoorAmbient = Color3.fromRGB(108, 92, 114),
+				AtmosphereDensity = 0.13,
+				AtmosphereHaze = 1.05,
+			},
+			{
+				ClockTime = 8.0,
+				Brightness = 1.75,
+				Ambient = Color3.fromRGB(98, 102, 130),
+				OutdoorAmbient = Color3.fromRGB(112, 116, 150),
+				AtmosphereDensity = 0.085,
+				AtmosphereHaze = 0.80,
+			},
+			{
+				ClockTime = 12.0,
+				Brightness = 2.25,
+				Ambient = Color3.fromRGB(108, 114, 144),
+				OutdoorAmbient = Color3.fromRGB(124, 130, 165),
+				AtmosphereDensity = 0.068,
+				AtmosphereHaze = 0.62,
+			},
+			{
+				ClockTime = 15.0,
+				Brightness = 2.0,
+				Ambient = Color3.fromRGB(100, 105, 135),
+				OutdoorAmbient = Color3.fromRGB(115, 120, 155),
+				AtmosphereDensity = 0.072,
+				AtmosphereHaze = 0.7,
+			},
+			{
+				ClockTime = 17.5,
+				Brightness = 1.35,
+				Ambient = Color3.fromRGB(106, 84, 104),
+				OutdoorAmbient = Color3.fromRGB(126, 94, 108),
+				AtmosphereDensity = 0.125,
+				AtmosphereHaze = 1.0,
+			},
+			{
+				ClockTime = 18.5,
+				Brightness = 0.72,
+				Ambient = Color3.fromRGB(48, 48, 72),
+				OutdoorAmbient = Color3.fromRGB(42, 42, 68),
+				AtmosphereDensity = 0.19,
+				AtmosphereHaze = 1.4,
+			},
+			{
+				ClockTime = 21.0,
+				Brightness = 0.55,
+				Ambient = Color3.fromRGB(32, 38, 58),
+				OutdoorAmbient = Color3.fromRGB(24, 30, 48),
+				AtmosphereDensity = 0.22,
+				AtmosphereHaze = 1.6,
+			},
+		},
+		OutdoorLights = {
+			DuskOnStartClock = 17.0, -- 室外路灯/商铺灯黄昏开始渐亮时刻
+			DuskOnEndClock = 18.5, -- 室外路灯/商铺灯完全点亮时刻
+			DawnOffStartClock = 5.5, -- 室外路灯/商铺灯黎明开始渐灭时刻
+			DawnOffEndClock = 6.75, -- 室外路灯/商铺灯完全熄灭时刻
+			ContainerPaths = {
+				"StreetUpgrade",
+				"UpperStreetCompletion",
+				"StairEntranceHouse/EntryLamp",
+				"deck",
+			},
+		},
+	},
+	Respawn = {
+		DelaySeconds = 10, -- 黑夜被怪物击杀后的地下室复活等待时长，秒
+		WipeBannerSeconds = 3.5, -- 全员同时死亡触发团灭后，彻底重开前的结算提示时长，秒
+	},
+	Schedule = {
+		FirstCrisisNight = 1, -- 首次允许触发互斥危机（法阵/怪物蛋）的夜晚序号（从 1 起）
+		MaxCrisesPerNight = 2, -- 单个黑夜最多触发互斥危机的次数上限
+		StepInterval = 0.25, -- 夜间总控调度器推进步长，秒
+		CheckInterval = 5.0, -- 夜间空闲时调度轮询间隔，秒
+		InitialNightDelay = 12.0, -- 入夜后首次调度前的缓冲等待时长，秒
+		CooldownAfterCrisis = 18.0, -- 上一危机彻底结束后，下次调度前的冷却时长，秒
+		MinRemainingSecondsToTrigger = 15.0, -- 黑夜剩余时间低于该值时不再开启新任务，秒
+		TriggerChancePerCheck = 0.65, -- 满足冷却与条件后每次轮询的触发概率，0～1
+		WallRitualWeight = 50, -- 互斥抽取中墙壁召唤法阵的权重
+		CorpseEggWeight = 50, -- 互斥抽取中尸体变异/怪物蛋的权重
+	},
+	FogHunt = {
+		SampleInterval = 0.2, -- 玩家所在楼层与危险值采样周期，秒
+		WarnSeconds = 20, -- 非安全区停留进入预警阶段的累计阈值，秒
+		ApproachSeconds = 35, -- 怪物 A 开始向玩家方位接近的累计阈值，秒
+		ChaseSeconds = 50, -- 怪物 A 锁定玩家展开追逐攻击的累计阈值，秒
+		BasementResetSeconds = 10, -- 完全进入地下室安全区后重置个人危险所需的连续躲藏时长，秒
+		VisionRange = 45, -- 怪物 A 前向视野锥探测距离，studs
+		VisionHalfAngleDeg = 55, -- 怪物 A 前向视野半角（总视角 110°），度
+		ProximityDetectRange = 8, -- 怪物 A 贴身 360° 感知距离，studs
+		VisionDangerRateMultiplier = 2.5, -- 被视野锁定/追击时危险值累计倍率
+		SearchDuration = 4.0, -- 脱离视线后搜寻最后目击点时长，秒
+		PatrolPauseMin = 1.5, -- 巡逻到点停顿张望最小时长，秒
+		PatrolPauseMax = 2.5, -- 巡逻到点停顿张望最大时长，秒
+		PatrolLookSweepDeg = 42, -- 巡逻停顿左右摆头扫描角度，度
+		HitAggroDuration = 8.0, -- 受击反击锁定攻击者时长，秒
+		EnrageHpRatio = 0.5, -- 怪物 A 触发半血狂暴的血量比例阈值
+		EnrageChaseSpeedMultiplier = 1.22, -- 狂暴状态下追击移速倍率
+		FirstFloorAtmosphereDensity = 0.68, -- 浓雾生效且本地玩家在一楼/楼梯时的 Atmosphere 密度
+		FirstFloorAtmosphereHaze = 4.5, -- 浓雾生效且本地玩家在一楼/楼梯时的 Atmosphere Haze
+		BasementAtmosphereDensity = 0.26, -- 浓雾生效但本地玩家完全进入地下室时的 Atmosphere 密度
+		BasementAtmosphereHaze = 1.4, -- 浓雾生效但本地玩家完全进入地下室时的 Atmosphere Haze
+	},
+	WallRitual = {
+		TotalCells = 96, -- 墙面法阵兼容路径单元格总数
+		InitialLitCount = 5, -- 兼容模式初始点亮格数
+		InitialLitRatio = 0.05, -- 高精度微格模式下法阵生成时初始点亮比例（分布于 4 个裂隙源头）
+		ClearToleranceRatio = 0.015, -- 剩余亮纹 <= 1.5% 且本帧玩家有效擦除时自动顺滑收尾触发 Cleared
+		ResidueHintThreshold = 0.05, -- 剩余亮纹 <= 5% 时强化残留亮点闪烁引导，0～1
+		FullGrowSeconds = 60, -- 无人干预时法阵从 0% 生长到 100% 的理论总时长，秒
+		HighDangerThreshold = 0.80, -- 高危闪烁、粒子与震动表现阈值，0～1
+		InteractRange = 14, -- 按 E 进入墙面画符的交互距离（容纳最多 4 人同时站位），studs
+		BrushRadiusUV = 0.042, -- 笔刷在墙面 UV 空间的有效擦除半径
+		EraseSpeedScale = 1.0, -- 接触亮纹抹除时的画笔速度上限缩放倍率（1.0 为复用白模画符默认上限）
+		MaxPainters = 4, -- 同一法阵允许同时锁定画符的最大人数
+		EraseBatchInterval = 0.08, -- 客户端批量上传擦除格子的间隔，秒
+		BrushSyncInterval = 0.075, -- 客户端远端画笔位置广播节流间隔，秒
+		MonsterDurationSeconds = 38, -- 达 100% 召唤的怪物 B 在地下室追杀持续时长，秒
+	},
+	CorpseEgg = {
+		EscapeDurationMin = 8, -- 变异尸体跑出笼外的期望最小时长，秒
+		EscapeDurationMax = 12, -- 变异尸体出笼的兜底超时时长（超时直接到位产蛋），秒
+		EscapeMoveSpeed = 9.5, -- 变异尸体出笼奔跑速度，studs/s
+		HatchDuration = 52, -- 怪物蛋从产生到孵化完成的倒计时，秒
+		HighDangerRemainingSeconds = 15, -- 孵化剩余时间低于该值时强化全员高危预警，秒
+		EggBaseHp = 100, -- 怪物蛋基础耐久值（按真实武器伤害扣减）
+		DebrisLifetimeSeconds = 2.5, -- 击破/孵化残骸留存时长，秒
+	},
+	Monsters = {
+		PlayerCountHpScale = 0.35, -- 房间每多 1 名玩家，怪物与蛋血量的额外倍率增量（0 表示固定血量）
+		DayIndexHpScale = 0.10, -- 每递增 1 天，怪物与蛋血量的额外倍率增量（0 表示不随天数成长）
+		StuckCheckSeconds = 1.2, -- 防卡死监测时间窗口，秒
+		StuckMinDistance = 0.8, -- 监测窗口内最小有效位移阈值，studs
+		PathRecomputeSeconds = 0.45, -- 同层 PathfindingService 路径重算周期，秒
+		DirectChaseDistance = 14.0, -- 同层无遮挡直线直追的水平距离阈值，studs
+		AttackWindupTurnRate = 4.5, -- 攻击前摇期允许的缓慢转向角速度，rad/s
+		MonsterA = {
+			BaseHp = 600, -- 怪物 A 基础生命值
+			PatrolSpeed = 10.0, -- 一楼巡逻游荡移速，studs/s
+			ChaseSpeed = 18.5, -- 追逐锁定玩家移速，studs/s
+			AttackDamage = 45, -- 单次攻击伤害
+			AttackRange = 4.9, -- 攻击命中半径兼容字段（同步 AttackHitRange），studs
+			AttackOriginHeight = 3.2, -- 攻击校验原点相对逻辑根部的高度偏移，studs
+			AttackTriggerRange = 3.8, -- 进入攻击前摇的水平触发距离，studs
+			AttackHitRange = 4.9, -- 挥击有效水平命中半径，studs
+			AttackHalfAngleDeg = 60, -- 挥击前方扇形半角，度
+			AttackCloseRadius = 2.0, -- 贴身 360° 防穿模判定半径，studs
+			AttackVerticalTolerance = 4.8, -- 攻击原点与目标根部最大垂直落差，studs
+			AttackWindupSeconds = 0.50, -- 攻击前摇时长，秒
+			AttackActiveSeconds = 0.14, -- 挥击有效判定窗口时长，秒
+			AttackRecoverySeconds = 0.58, -- 攻击后摇收招时长，秒
+			AttackAnimSpeed = 1.0, -- 常态攻击动画播放倍速
+			EnragedAttackSpeedMultiplier = 1.15, -- 狂暴状态下攻速与动画倍速倍率
+			AttackCooldown = 1.4, -- 攻击间隔，秒
+		},
+		MonsterB = {
+			BaseHp = 450, -- 怪物 B 基础生命值
+			PatrolSpeed = 16.0, -- 地下室巡逻移速，studs/s
+			ChaseSpeed = 26.5, -- 地下室/楼梯高速追杀移速，studs/s
+			AttackDamage = 55, -- 单次攻击伤害
+			AttackRange = 3.6, -- 攻击命中半径兼容字段（同步 AttackHitRange），studs
+			AttackOriginHeight = 0.0, -- 攻击校验原点相对逻辑根部的高度偏移，studs
+			AttackTriggerRange = 3.0, -- 进入攻击前摇的水平触发距离，studs
+			AttackHitRange = 3.6, -- 挥击有效水平命中半径，studs
+			AttackHalfAngleDeg = 58, -- 挥击前方扇形半角，度
+			AttackCloseRadius = 1.5, -- 贴身 360° 防穿模判定半径，studs
+			AttackVerticalTolerance = 4.2, -- 攻击原点与目标根部最大垂直落差，studs
+			AttackWindupSeconds = 0.36, -- 攻击前摇时长，秒
+			AttackActiveSeconds = 0.12, -- 挥击有效判定窗口时长，秒
+			AttackRecoverySeconds = 0.14, -- 攻击后摇收招时长，秒
+			AttackAnimSpeed = 0.62, -- 常态攻击动画播放倍速
+			EnragedAttackSpeedMultiplier = 1.0, -- 狂暴状态下攻速与动画倍速倍率
+			AttackCooldown = 1.0, -- 攻击间隔，秒
+		},
+		MonsterC = {
+			BaseHp = 1200, -- 怪物 C 基础生命值
+			PatrolSpeed = 16.0, -- 跨层搜寻移速，studs/s
+			ChaseSpeed = 23.0, -- 跨层追杀移速，studs/s
+			Lethal = true, -- 命中是否直接致死
+			AttackDamage = 999999, -- 致命伤害兜底值
+			AttackRange = 4.8, -- 攻击命中半径兼容字段（同步 AttackHitRange），studs
+			AttackOriginHeight = -0.8, -- 攻击校验原点相对逻辑根部的高度偏移，studs
+			AttackTriggerRange = 4.0, -- 进入攻击前摇的水平触发距离，studs
+			AttackHitRange = 4.8, -- 挥击有效水平命中半径，studs
+			AttackHalfAngleDeg = 62, -- 挥击前方扇形半角，度
+			AttackCloseRadius = 2.0, -- 贴身 360° 防穿模判定半径，studs
+			AttackVerticalTolerance = 5.0, -- 攻击原点与目标根部最大垂直落差，studs
+			AttackWindupSeconds = 0.48, -- 攻击前摇时长，秒
+			AttackActiveSeconds = 0.13, -- 挥击有效判定窗口时长，秒
+			AttackRecoverySeconds = 0.22, -- 攻击后摇收招时长，秒
+			AttackAnimSpeed = 0.45, -- 常态攻击动画播放倍速
+			EnragedAttackSpeedMultiplier = 1.0, -- 狂暴状态下攻速与动画倍速倍率
+			AttackCooldown = 1.2, -- 攻击间隔，秒
+		},
+	},
+	Sounds = {
+		-- 白盒期安全回退至 ReplicatedStorage.Sounds 既有模板，后续替换音频时直接改名即可
+		NightStart = "AltarPlace",
+		DayStart = "CoinReward",
+		WarnCue = "AltarLoop",
+		RitualAppear = "UIOpen",
+		RitualErase = "PaintStroke",
+		RitualComplete = "PaintComplete",
+		RitualSummon = "ExplosionSound",
+		EggMutate = "BodyPickup",
+		EggSpawn = "AltarPlace",
+		EggWarn = "AltarLoop",
+		EggHit = "HitImpact",
+		EggBreak = "BodyStun",
+		EggHatch = "ExplosionSound",
+		MonsterAlert = "UIOpen",
+		MonsterAttack = "AttackSwing",
+		MonsterHit = "HitImpact",
+		MonsterDie = "AltarComplete",
+	},
+}
+
+GameConfig.PlayerDamagePresentation = {
+	LowHealthRatio = 0.50,
+	HitDedupeSec = 0.20,
+	DeathDedupeSec = 0.60,
+	RemoteMaxDistance = 120,
+	RedScreen = {
+		FlashInSec = 0.04,
+		FadeOutSec = 0.60,
+		PeakTransparency = 0.15,
+		DeathIntensity = 1.0,
+		DeathFadeOutSec = 0.80,
+		BreathingPeakTransparency = 0.40,
+		BreathingBaseTransparency = 0.85,
+		BreathingHalfCycleSec = 0.70,
+		BreathingFadeOutSec = 0.50,
+	},
+	Highlight = {
+		DurationSec = 0.45,
+		FillColor = Color3.fromRGB(255, 45, 45),
+		OutlineColor = Color3.fromRGB(255, 120, 120),
+		FillTransparency = 0.65,
+		OutlineTransparency = 0.10,
+	},
+	CameraShake = {
+		NormalDurationSec = 0.22,
+		HeavyDurationSec = 0.30,
+		DeathDurationSec = 0.40,
+		NormalTranslation = 0.28,
+		HeavyTranslation = 0.42,
+		DeathTranslation = 0.55,
+		NormalRotationDeg = 1.1,
+		HeavyRotationDeg = 1.6,
+		DeathRotationDeg = 2.0,
+		FrequencyHz = 22,
+	},
+	Vfx = {
+		PoolInitial = 4,
+		PoolMax = 12,
+		Stage1Count = 8,
+		Stage1Duration = 0.38,
+		Stage2Count = 16,
+		Stage2Duration = 0.48,
+		Stage3Count = 28,
+		Stage3Duration = 0.60,
+	},
+	Sounds = {
+		Hurt = "PlayerHurt",
+		Death = "PlayerDeath",
+	},
 }
 
 return GameConfig

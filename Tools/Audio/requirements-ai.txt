@@ -1,0 +1,10 @@
+# Isolated AI audio generation dependencies (installed into .cache/audio/venv-ai via uv)
+# Base Python keeps Tools/Audio/requirements.txt (numpy==2.4.2, lameenc==1.9.0) untouched
+# for bit-exact commercial_sfx.py --check compatibility.
+stable-audio-3 @ git+https://github.com/Stability-AI/stable-audio-3.git@4007b6f2987bcb760626c2b4ae3e3541753984e9
+huggingface-hub>=1.7.1
+einops>=0.8.2
+einops-exts>=0.0.4
+safetensors>=0.7.0
+soundfile>=0.13.1
+scipy>=1.13.0

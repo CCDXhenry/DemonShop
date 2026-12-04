@@ -1,0 +1,708 @@
+-- 特殊恐怖事件纯规则集：昼夜迁移、黎明阻塞、互斥调度、浓雾危险、法阵与蛋边界竞争（无引擎依赖）
+--!strict
+local HorrorTypes = require(script.Parent.HorrorTypes)
+
+local HorrorRules = {}
+
+export type FogConfig = {
+	WarnSeconds: number,
+	ApproachSeconds: number,
+	ChaseSeconds: number,
+	BasementResetSeconds: number,
+}
+
+export type ScheduleConfig = {
+	FirstCrisisNight: number,
+	MaxCrisesPerNight: number,
+	MinRemainingSecondsToTrigger: number,
+	WallRitualWeight: number,
+	CorpseEggWeight: number,
+}
+
+export type ScheduleState = {
+	phase: HorrorTypes.PhaseKind,
+	dayIndex: number,
+	remainingSeconds: number,
+	nightCrisisCount: number,
+	hasActiveCrisis: boolean,
+	now: number,
+	nextAllowedAt: number,
+}
+
+export type TransitionResult = {
+	nextPhase: HorrorTypes.PhaseKind,
+	nextDayIndex: number,
+	enteredDawnBlocked: boolean,
+	enteredDay: boolean,
+}
+
+export type ClockCycleConfig = {
+	InitialPhase: string,
+	DayStartClock: number,
+	DayEndClock: number,
+	NightEndClock: number,
+}
+
+export type OutdoorLightConfig = {
+	DuskOnStartClock: number,
+	DuskOnEndClock: number,
+	DawnOffStartClock: number,
+	DawnOffEndClock: number,
+}
+
+export type MonsterAttackConfig = {
+	originHeight: number,
+	triggerRange: number,
+	hitRange: number,
+	halfAngleDeg: number,
+	closeRadius: number,
+	verticalTolerance: number,
+	windupSeconds: number,
+	activeSeconds: number,
+	recoverySeconds: number,
+	animSpeed: number,
+	enragedSpeedMultiplier: number,
+}
+
+function HorrorRules.ComputeScaledHp(
+	baseHp: number,
+	playerCount: number,
+	dayIndex: number,
+	playerScale: number,
+	dayScale: number
+): number
+	local pFactor = 1 + math.max(0, playerCount - 1) * math.max(0, playerScale)
+	local dFactor = 1 + math.max(0, dayIndex - 1) * math.max(0, dayScale)
+	return math.max(1, math.ceil(baseHp * pFactor * dFactor))
+end
+
+function HorrorRules.ResolveFogStage(dangerSeconds: number, cfg: FogConfig): HorrorTypes.DangerStage
+	if dangerSeconds >= cfg.ChaseSeconds then
+		return "Chase"
+	elseif dangerSeconds >= cfg.ApproachSeconds then
+		return "Approach"
+	elseif dangerSeconds >= cfg.WarnSeconds then
+		return "Warn"
+	end
+	return "Safe"
+end
+
+function HorrorRules.StepFogPlayerWithRate(
+	state: HorrorTypes.FogPlayerState,
+	zone: string,
+	dt: number,
+	cfg: FogConfig,
+	dangerRateMultiplier: number?
+): HorrorTypes.FogPlayerState
+	local step = math.max(0, dt)
+	local rate = math.max(0, dangerRateMultiplier or 1)
+	local danger = state.dangerSeconds
+	local safeHide = state.safeHideSeconds
+	if zone == "BasementSafe" then
+		safeHide += step
+		if safeHide >= cfg.BasementResetSeconds then
+			danger = 0
+		end
+	else
+		-- FirstFloor / FirstFloorDoor / Stair 均持续累计个人危险并打断安全区重置计时
+		safeHide = 0
+		danger += step * rate
+	end
+	return {
+		dangerSeconds = danger,
+		safeHideSeconds = safeHide,
+		stage = HorrorRules.ResolveFogStage(danger, cfg),
+	}
+end
+
+function HorrorRules.StepFogPlayer(
+	state: HorrorTypes.FogPlayerState,
+	zone: string,
+	dt: number,
+	cfg: FogConfig
+): HorrorTypes.FogPlayerState
+	return HorrorRules.StepFogPlayerWithRate(state, zone, dt, cfg, 1)
+end
+
+function HorrorRules.IsPointInVisionCone(
+	originPos: Vector3,
+	forwardDir: Vector3,
+	targetPos: Vector3,
+	range: number,
+	halfAngleDeg: number,
+	proximityRange: number
+): boolean
+	if math.abs(targetPos.Y - originPos.Y) > 10 then
+		return false
+	end
+	local dx = targetPos.X - originPos.X
+	local dz = targetPos.Z - originPos.Z
+	local distSq = dx * dx + dz * dz
+	if distSq <= proximityRange * proximityRange then
+		return true
+	end
+	if distSq > range * range then
+		return false
+	end
+	local fx = forwardDir.X
+	local fz = forwardDir.Z
+	local fLen = math.sqrt(fx * fx + fz * fz)
+	if fLen <= 1e-4 then
+		return false
+	end
+	local dist = math.sqrt(distSq)
+	local dot = (fx * dx + fz * dz) / (fLen * dist)
+	local cosThreshold = math.cos(math.rad(math.clamp(halfAngleDeg, 0, 180)))
+	return dot >= cosThreshold
+end
+
+function HorrorRules.ComputeFogDangerRatio(dangerSeconds: number, chaseSeconds: number): number
+	return math.clamp(dangerSeconds / math.max(1, chaseSeconds), 0, 1)
+end
+
+function HorrorRules.ResolveDayNightTransition(
+	phase: HorrorTypes.PhaseKind,
+	remainingSeconds: number,
+	blockedReasons: { HorrorTypes.BlockReason },
+	dayIndex: number
+): TransitionResult
+	local blocked = #blockedReasons > 0
+	if phase == "Night" and remainingSeconds <= 0 then
+		if blocked then
+			return {
+				nextPhase = "DawnBlocked",
+				nextDayIndex = dayIndex,
+				enteredDawnBlocked = true,
+				enteredDay = false,
+			}
+		end
+		return {
+			nextPhase = "Day",
+			nextDayIndex = dayIndex + 1,
+			enteredDawnBlocked = false,
+			enteredDay = true,
+		}
+	elseif phase == "DawnBlocked" and not blocked then
+		return {
+			nextPhase = "Day",
+			nextDayIndex = dayIndex + 1,
+			enteredDawnBlocked = false,
+			enteredDay = true,
+		}
+	end
+	return {
+		nextPhase = phase,
+		nextDayIndex = dayIndex,
+		enteredDawnBlocked = false,
+		enteredDay = false,
+	}
+end
+
+function HorrorRules.CanScheduleCrisis(state: ScheduleState, cfg: ScheduleConfig): boolean
+	if state.phase ~= "Night" then
+		return false
+	end
+	if state.dayIndex < cfg.FirstCrisisNight then
+		return false
+	end
+	if state.remainingSeconds < cfg.MinRemainingSecondsToTrigger then
+		return false
+	end
+	if state.nightCrisisCount >= cfg.MaxCrisesPerNight then
+		return false
+	end
+	if state.hasActiveCrisis then
+		return false
+	end
+	if state.now < state.nextAllowedAt then
+		return false
+	end
+	return true
+end
+
+function HorrorRules.PickCrisisKind(
+	roll: number,
+	wallWeight: number,
+	eggWeight: number,
+	hasValidCorpse: boolean
+): "WallRitual" | "CorpseEgg"
+	if not hasValidCorpse then
+		return "WallRitual"
+	end
+	local w = math.max(0, wallWeight)
+	local e = math.max(0, eggWeight)
+	local total = w + e
+	if total <= 0 then
+		return "WallRitual"
+	end
+	if roll * total < w then
+		return "WallRitual"
+	end
+	return "CorpseEgg"
+end
+
+function HorrorRules.CountLitCells(litCells: { [number]: boolean }, totalCells: number): number
+	local count = 0
+	for i = 1, totalCells do
+		if litCells[i] then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- 单帧法阵裁决：先执行玩家去重擦除，再沿脉络邻接前沿（若提供）推进时间生长，同一帧内只产生唯一结果
+function HorrorRules.StepWallRitualFrame(
+	litCells: { [number]: boolean },
+	totalCells: number,
+	growthBudget: number,
+	dt: number,
+	fullGrowSeconds: number,
+	pendingErases: { number },
+	neighbors: { [number]: { number } }?
+): (number, { number }, { number }, ("Cleared" | "Summoned")?)
+	local erasedCells: { number } = {}
+	local addedCells: { number } = {}
+
+	for _, rawId in pendingErases do
+		local id = math.floor(rawId)
+		if id >= 1 and id <= totalCells and litCells[id] == true then
+			litCells[id] = false
+			table.insert(erasedCells, id)
+		end
+	end
+
+	local litCount = HorrorRules.CountLitCells(litCells, totalCells)
+	if litCount <= 0 then
+		return growthBudget, addedCells, erasedCells, "Cleared"
+	end
+
+	local rate = totalCells / math.max(1, fullGrowSeconds)
+	local budget = growthBudget + math.max(0, dt) * rate
+	while budget >= 1 do
+		budget -= 1
+		local picked: number? = nil
+		if neighbors then
+			local bestCandidate: number? = nil
+			for i = 1, totalCells do
+				if litCells[i] then
+					local list = neighbors[i]
+					if list then
+						for _, nid in list do
+							if not litCells[nid] and (bestCandidate == nil or nid < bestCandidate) then
+								bestCandidate = nid
+							end
+						end
+					end
+				end
+			end
+			picked = bestCandidate
+		end
+		if not picked then
+			for i = 1, totalCells do
+				if not litCells[i] then
+					picked = i
+					break
+				end
+			end
+		end
+		if picked then
+			litCells[picked] = true
+			table.insert(addedCells, picked)
+			litCount += 1
+			if litCount >= totalCells then
+				return budget, addedCells, erasedCells, "Summoned"
+			end
+		else
+			return budget, addedCells, erasedCells, "Summoned"
+		end
+	end
+
+	if litCount >= totalCells then
+		return budget, addedCells, erasedCells, "Summoned"
+	end
+	return budget, addedCells, erasedCells, nil
+end
+
+function HorrorRules.PackLitBits(litCells: { [number]: boolean }, totalCells: number): buffer
+	local byteCount = math.max(1, math.ceil(totalCells / 8))
+	local buf = buffer.create(byteCount)
+	for byteIdx = 0, byteCount - 1 do
+		local mask = 0
+		local baseId = byteIdx * 8 + 1
+		for bitIdx = 0, 7 do
+			local id = baseId + bitIdx
+			if id > totalCells then
+				break
+			end
+			if litCells[id] then
+				mask = bit32.bor(mask, bit32.lshift(1, bitIdx))
+			end
+		end
+		if mask ~= 0 then
+			buffer.writeu8(buf, byteIdx, mask)
+		end
+	end
+	return buf
+end
+
+function HorrorRules.UnpackLitBits(bits: buffer, totalCells: number): { [number]: boolean }
+	local out: { [number]: boolean } = {}
+	local byteLen = buffer.len(bits)
+	local byteCount = math.min(byteLen, math.ceil(totalCells / 8))
+	for byteIdx = 0, byteCount - 1 do
+		local mask = buffer.readu8(bits, byteIdx)
+		if mask ~= 0 then
+			local baseId = byteIdx * 8 + 1
+			for bitIdx = 0, 7 do
+				local id = baseId + bitIdx
+				if id > totalCells then
+					break
+				end
+				if bit32.band(mask, bit32.lshift(1, bitIdx)) ~= 0 then
+					out[id] = true
+				end
+			end
+		end
+	end
+	return out
+end
+
+function HorrorRules.FindMicroCellsInRadius(
+	u: number,
+	v: number,
+	radius: number,
+	gridSize: number,
+	microMap: buffer
+): { number }
+	local hit: { number } = {}
+	if gridSize <= 0 then
+		return hit
+	end
+	local seen: { [number]: boolean } = {}
+	local rSq = radius * radius
+	local halfCell = 0.5 / gridSize
+	local pad = radius + halfCell
+	local x0 = math.clamp(math.floor((u - pad) * gridSize), 0, gridSize - 1)
+	local x1 = math.clamp(math.ceil((u + pad) * gridSize) - 1, 0, gridSize - 1)
+	local y0 = math.clamp(math.floor((v - pad) * gridSize), 0, gridSize - 1)
+	local y1 = math.clamp(math.ceil((v + pad) * gridSize) - 1, 0, gridSize - 1)
+	for gy = y0, y1 do
+		local cellTop = gy / gridSize
+		local cellBot = (gy + 1) / gridSize
+		local dy = if v < cellTop then cellTop - v elseif v > cellBot then v - cellBot else 0
+		local dySq = dy * dy
+		local rowOffset = gy * gridSize
+		for gx = x0, x1 do
+			local cellLeft = gx / gridSize
+			local cellRight = (gx + 1) / gridSize
+			local dx = if u < cellLeft then cellLeft - u elseif u > cellRight then u - cellRight else 0
+			if dx * dx + dySq <= rSq then
+				local mid = buffer.readu16(microMap, (rowOffset + gx) * 2)
+				if mid > 0 and not seen[mid] then
+					seen[mid] = true
+					table.insert(hit, mid)
+				end
+			end
+		end
+	end
+	return hit
+end
+
+local MICRO_NEIGHBORS: { { number } } = {
+	{ -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 },
+	{ -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 },
+}
+
+-- 高精度微格单帧法阵裁决：按画笔圆点精确擦除、极小尾段容错清零、8-邻域存活脉络前沿逐微格蔓延
+function HorrorRules.StepWallRitualMicroFrame(
+	litCells: { [number]: boolean },
+	totalCells: number,
+	growthBudget: number,
+	dt: number,
+	fullGrowSeconds: number,
+	pendingDots: { HorrorTypes.WallRitualEraseDot },
+	brushRadius: number,
+	gridSize: number,
+	microMap: buffer,
+	microCoords: buffer,
+	clearToleranceRatio: number
+): (number, { number }, { number }, ("Cleared" | "Summoned")?)
+	local erasedCells: { number } = {}
+	local addedCells: { number } = {}
+
+	for _, dot in pendingDots do
+		local hits = HorrorRules.FindMicroCellsInRadius(dot.u, dot.v, brushRadius, gridSize, microMap)
+		for _, mid in hits do
+			if litCells[mid] == true then
+				litCells[mid] = false
+				table.insert(erasedCells, mid)
+			end
+		end
+	end
+
+	local litCount = HorrorRules.CountLitCells(litCells, totalCells)
+	if litCount <= 0 then
+		return growthBudget, addedCells, erasedCells, "Cleared"
+	end
+	if #erasedCells > 0 and (litCount / math.max(1, totalCells)) <= clearToleranceRatio then
+		for i = 1, totalCells do
+			if litCells[i] then
+				litCells[i] = false
+				table.insert(erasedCells, i)
+			end
+		end
+		return growthBudget, addedCells, erasedCells, "Cleared"
+	end
+
+	local rate = totalCells / math.max(1, fullGrowSeconds)
+	local budget = growthBudget + math.max(0, dt) * rate
+	while budget >= 1 do
+		budget -= 1
+		local bestCandidate: number? = nil
+		for i = 1, totalCells do
+			if litCells[i] then
+				local coordOff = (i - 1) * 2
+				local gx = buffer.readu8(microCoords, coordOff)
+				local gy = buffer.readu8(microCoords, coordOff + 1)
+				for _, dir in MICRO_NEIGHBORS do
+					local nx = gx + dir[1]
+					local ny = gy + dir[2]
+					if nx >= 0 and nx < gridSize and ny >= 0 and ny < gridSize then
+						local nMid = buffer.readu16(microMap, (ny * gridSize + nx) * 2)
+						if nMid > 0 and not litCells[nMid] and (bestCandidate == nil or nMid < bestCandidate) then
+							bestCandidate = nMid
+						end
+					end
+				end
+			end
+		end
+		if not bestCandidate then
+			for i = 1, totalCells do
+				if not litCells[i] then
+					bestCandidate = i
+					break
+				end
+			end
+		end
+		if bestCandidate then
+			litCells[bestCandidate] = true
+			table.insert(addedCells, bestCandidate)
+			litCount += 1
+			if litCount >= totalCells then
+				return budget, addedCells, erasedCells, "Summoned"
+			end
+		else
+			return budget, addedCells, erasedCells, "Summoned"
+		end
+	end
+
+	if litCount >= totalCells then
+		return budget, addedCells, erasedCells, "Summoned"
+	end
+	return budget, addedCells, erasedCells, nil
+end
+
+-- 单帧怪物蛋裁决：先结算伤害再推进孵化（攻击不暂停孵化），唯一结果原子胜出
+function HorrorRules.StepEggFrame(
+	hp: number,
+	hatchElapsed: number,
+	hatchDuration: number,
+	pendingDamage: number,
+	dt: number
+): (number, number, ("Broken" | "Hatched")?)
+	local nextHp = math.max(0, hp - math.max(0, pendingDamage))
+	if nextHp <= 0 then
+		return 0, hatchElapsed, "Broken"
+	end
+	local nextElapsed = math.min(hatchDuration, hatchElapsed + math.max(0, dt))
+	if nextElapsed >= hatchDuration then
+		return nextHp, hatchDuration, "Hatched"
+	end
+	return nextHp, nextElapsed, nil
+end
+
+function HorrorRules.ShouldTriggerWipe(activePlayerCount: number, alivePlayerCount: number, soloNoWipe: boolean): boolean
+	if activePlayerCount <= 0 then
+		return false
+	end
+	if soloNoWipe and activePlayerCount == 1 then
+		return false
+	end
+	return alivePlayerCount <= 0
+end
+
+function HorrorRules.WrapClockTime(clockTime: number): number
+	local wrapped = clockTime % 24
+	if wrapped < 0 then
+		wrapped += 24
+	end
+	return wrapped
+end
+
+function HorrorRules.ComputeWorldClockTime(
+	phase: HorrorTypes.PhaseKind,
+	remainingSeconds: number,
+	dayDuration: number,
+	nightDuration: number,
+	cfg: ClockCycleConfig
+): number
+	if phase == "Day" then
+		local dur = math.max(1, dayDuration)
+		local progress = math.clamp(1 - remainingSeconds / dur, 0, 1)
+		local span = (cfg.DayEndClock - cfg.DayStartClock) % 24
+		return HorrorRules.WrapClockTime(cfg.DayStartClock + span * progress)
+	elseif phase == "Night" then
+		local dur = math.max(1, nightDuration)
+		local progress = math.clamp(1 - remainingSeconds / dur, 0, 1)
+		local span = (cfg.NightEndClock - cfg.DayEndClock) % 24
+		return HorrorRules.WrapClockTime(cfg.DayEndClock + span * progress)
+	elseif phase == "DawnBlocked" then
+		return HorrorRules.WrapClockTime(cfg.NightEndClock)
+	end
+	local initialClock = if cfg.InitialPhase == "Night" then cfg.DayEndClock else cfg.DayStartClock
+	return HorrorRules.WrapClockTime(initialClock)
+end
+
+function HorrorRules.ComputeOutdoorLightFactor(clockTime: number, cfg: OutdoorLightConfig): number
+	local t = HorrorRules.WrapClockTime(clockTime)
+	if t >= cfg.DuskOnEndClock or t < cfg.DawnOffStartClock then
+		return 1
+	end
+	if t >= cfg.DuskOnStartClock and t < cfg.DuskOnEndClock then
+		local span = math.max(0.001, cfg.DuskOnEndClock - cfg.DuskOnStartClock)
+		return math.clamp((t - cfg.DuskOnStartClock) / span, 0, 1)
+	end
+	if t >= cfg.DawnOffStartClock and t < cfg.DawnOffEndClock then
+		local span = math.max(0.001, cfg.DawnOffEndClock - cfg.DawnOffStartClock)
+		return math.clamp(1 - (t - cfg.DawnOffStartClock) / span, 0, 1)
+	end
+	return 0
+end
+
+function HorrorRules.FormatClockTime(clockTime: number): string
+	local t = HorrorRules.WrapClockTime(clockTime)
+	local totalMinutes = math.floor(t * 60 + 0.5) % (24 * 60)
+	local hour = math.floor(totalMinutes / 60)
+	local minute = totalMinutes % 60
+	return string.format("%02d:%02d", hour, minute)
+end
+
+local function PickNumericField(overrides: { [string]: any }?, baseCfg: { [string]: any }, key: string, fallback: number): number
+	if overrides then
+		local ov = overrides[key]
+		if type(ov) == "number" and ov == ov and math.abs(ov) ~= math.huge then
+			return ov
+		end
+	end
+	local bv = baseCfg[key]
+	if type(bv) == "number" and bv == bv and math.abs(bv) ~= math.huge then
+		return bv
+	end
+	return fallback
+end
+
+function HorrorRules.ResolveMonsterAttackConfig(baseCfg: { [string]: any }, overrides: { [string]: any }?): MonsterAttackConfig
+	local fallbackRange = PickNumericField(overrides, baseCfg, "AttackRange", 5.0)
+	local triggerRange = math.max(0.5, PickNumericField(overrides, baseCfg, "AttackTriggerRange", fallbackRange))
+	local hitRange = math.max(triggerRange, PickNumericField(overrides, baseCfg, "AttackHitRange", fallbackRange))
+	local closeRadius = math.clamp(PickNumericField(overrides, baseCfg, "AttackCloseRadius", 1.8), 0, hitRange)
+	local halfAngleDeg = math.clamp(PickNumericField(overrides, baseCfg, "AttackHalfAngleDeg", 60), 5, 180)
+	local verticalTolerance = math.max(0.5, PickNumericField(overrides, baseCfg, "AttackVerticalTolerance", 4.5))
+	local originHeight = PickNumericField(overrides, baseCfg, "AttackOriginHeight", 0)
+	local windupSeconds = math.max(0.05, PickNumericField(overrides, baseCfg, "AttackWindupSeconds", 0.35))
+	local activeSeconds = math.max(0.04, PickNumericField(overrides, baseCfg, "AttackActiveSeconds", 0.12))
+	local recoverySeconds = math.max(0.05, PickNumericField(overrides, baseCfg, "AttackRecoverySeconds", 0.25))
+	local animSpeed = math.max(0.1, PickNumericField(overrides, baseCfg, "AttackAnimSpeed", 1.0))
+	local enragedMult = math.max(0.5, PickNumericField(overrides, baseCfg, "EnragedAttackSpeedMultiplier", 1.0))
+	return {
+		originHeight = originHeight,
+		triggerRange = triggerRange,
+		hitRange = hitRange,
+		halfAngleDeg = halfAngleDeg,
+		closeRadius = closeRadius,
+		verticalTolerance = verticalTolerance,
+		windupSeconds = windupSeconds,
+		activeSeconds = activeSeconds,
+		recoverySeconds = recoverySeconds,
+		animSpeed = animSpeed,
+		enragedSpeedMultiplier = enragedMult,
+	}
+end
+
+function HorrorRules.ComputeAttackTimings(cfg: MonsterAttackConfig, enraged: boolean): (number, number, number, number)
+	local mult = if enraged then math.max(0.5, cfg.enragedSpeedMultiplier) else 1.0
+	return cfg.windupSeconds / mult, cfg.activeSeconds / mult, cfg.recoverySeconds / mult, cfg.animSpeed * mult
+end
+
+function HorrorRules.ResolveAttackPhase(
+	elapsed: number,
+	windup: number,
+	active: number,
+	recovery: number
+): HorrorTypes.AttackPhase?
+	if elapsed < 0 then
+		return "Windup"
+	end
+	if elapsed < windup then
+		return "Windup"
+	end
+	if elapsed < windup + active then
+		return "Active"
+	end
+	if elapsed < windup + active + recovery then
+		return "Recovery"
+	end
+	return nil
+end
+
+function HorrorRules.IsPointInAttackTrigger(
+	monsterPos: Vector3,
+	targetPos: Vector3,
+	originHeight: number,
+	triggerRange: number,
+	verticalTolerance: number
+): boolean
+	if math.abs(targetPos.Y - (monsterPos.Y + originHeight)) > verticalTolerance then
+		return false
+	end
+	local dx = targetPos.X - monsterPos.X
+	local dz = targetPos.Z - monsterPos.Z
+	return (dx * dx + dz * dz) <= (triggerRange * triggerRange)
+end
+
+function HorrorRules.IsPointInAttackSector(
+	monsterPos: Vector3,
+	forwardDir: Vector3,
+	targetPos: Vector3,
+	originHeight: number,
+	hitRange: number,
+	halfAngleDeg: number,
+	closeRadius: number,
+	verticalTolerance: number
+): boolean
+	if math.abs(targetPos.Y - (monsterPos.Y + originHeight)) > verticalTolerance then
+		return false
+	end
+	local dx = targetPos.X - monsterPos.X
+	local dz = targetPos.Z - monsterPos.Z
+	local distSq = dx * dx + dz * dz
+	if distSq <= closeRadius * closeRadius then
+		return true
+	end
+	if distSq > hitRange * hitRange then
+		return false
+	end
+	local fx = forwardDir.X
+	local fz = forwardDir.Z
+	local fLen = math.sqrt(fx * fx + fz * fz)
+	if fLen <= 1e-4 then
+		return false
+	end
+	local dist = math.sqrt(distSq)
+	local dot = (fx * dx + fz * dz) / (fLen * dist)
+	local cosThreshold = math.cos(math.rad(math.clamp(halfAngleDeg, 0, 180)))
+	return dot >= cosThreshold
+end
+
+return HorrorRules

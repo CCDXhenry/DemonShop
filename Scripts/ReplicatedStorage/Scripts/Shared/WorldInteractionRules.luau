@@ -36,6 +36,9 @@ local function ReadCarry(held: Types.ItemView?, stack: { Types.ItemView }?): Car
 	return load
 end
 function Rules.IsPickupLocation(item: Types.ItemView): boolean
+	if item.stage == "Mutating" then
+		return false
+	end
 	return item.location == "Ground"
 		or (item.location == "Street" and item.hits >= Config.Npc.Street.StunHits)
 		or (item.kind == "Body" and item.toss == nil and (item.location == "Pool" or item.location == "Chute"))

@@ -62,10 +62,15 @@ Check(Hints.Action("Sigil",nil,nil,1,equippedPotions).args[1],"237")
 Check(Hints.Next(nil,nil).args,nil)
 Check(Translation.FormatByKey(Texts.Hud.Stock.source,Texts.Hud.Stock.key,{"2","4"}),"POOL 2  |  POTIONS 4")
 Check(Translation.FormatByKey(Texts.Hud.CarryingBodies.source,Texts.Hud.CarryingBodies.key,{"12","30"}),"CARRYING 12 / 30 BODIES")
+Check(Translation.FormatByKey(Texts.Horror.HorrorDayLabel.source,Texts.Horror.HorrorDayLabel.key,{"2","01:45"}),"DAY 2  •  01:45")
+Check(Translation.FormatByKey(Texts.Horror.HorrorBlockedPrefix.source,Texts.Horror.HorrorBlockedPrefix.key,{"WALL RITUAL"}),"BLOCKED: WALL RITUAL")
+Check(Translation.FormatByKey(Texts.Horror.HorrorRespawnCountdown.source,Texts.Horror.HorrorRespawnCountdown.key,{"8"}),"RESPAWNING IN BASEMENT: 8s")
+Check(Texts.Horror.HorrorMonsterA.key,"Horror.MonsterA")
+Check(Texts.Horror.HorrorRespawnTitle.key,"Horror.RespawnTitle")
 Check(Texts.Entries,nil)
 Check(Texts.GetEntry("UnknownId"),nil)
 local expected, ordered, seen = {}, {}, {}
-local groups = {Texts.Prompts,Texts.Guidance,Texts.Interactions,Texts.Hud,Texts.Combat,Texts.Notices,Texts.Automation,Texts.PersonalShop}
+local groups = {Texts.Prompts,Texts.Guidance,Texts.Interactions,Texts.Hud,Texts.Combat,Texts.Notices,Texts.Automation,Texts.PersonalShop,Texts.BruteShop,Texts.Horror}
 for _, group in groups do
 	local names = {}
 	for textId, entry in group do

@@ -555,9 +555,13 @@ B.MakeSoundTemplate('AltarLoop', false)
 B.MakeSoundTemplate('AltarComplete', false)
 B.MakeSoundTemplate('OneShot', false)
 B.MakeSoundTemplate('PresetLoop', true)
+local dayBGM = B.MakeSoundTemplate('BGMDay', true)
+local nightBGM = B.MakeSoundTemplate('BGMNight', true)
+nightBGM.SoundId = ''
 
 B.SoundsFolder = {
-	FindFirstChild = function(_, name)
+	FindFirstChild = function(_, name, recursive)
+		if name == 'AltarLoop' and not recursive then return nil end
 		return sounds[name]
 	end,
 }
@@ -573,7 +577,12 @@ local soundGroupsFolder = {
 	end,
 }
 B.SoundService = {
+	IsA = function(_, cls)
+		return cls == 'SoundService'
+	end,
 	FindFirstChild = function(_, name)
+		if name == 'BGMDay' then return dayBGM end
+		if name == 'BGMNight' then return nightBGM end
 		return if name == 'SoundGroups' then soundGroupsFolder else nil
 	end,
 }

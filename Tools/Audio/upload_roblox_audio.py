@@ -17,6 +17,14 @@ import requests
 API_BASE = 'https://apis.roblox.com'
 
 
+class UploadNotStarted(RuntimeError):
+    """The create endpoint explicitly rejected this submission."""
+
+
+class UploadOperationFailed(RuntimeError):
+    """The accepted operation reached a terminal failure."""
+
+
 def load_manifest(path, creator_type, creator_id):
     creator = {creator_type + 'Id': str(creator_id)}
     if not path.exists():
@@ -40,16 +48,21 @@ def save_manifest(path, data):
     temporary.replace(path)
 
 
-def upload_single_audio(session, api_key, name, file_path, creator_type, creator_id, prefix):
+def start_upload(session, api_key, name, file_path, creator_type, creator_id, prefix, expected_hash=None):
     payload = {'assetType': 'Audio', 'displayName': (prefix + name)[:50],
                'description': 'Project audio: ' + name,
                'creationContext': {'creator': {creator_type + 'Id': str(creator_id)}, 'expectedPrice': 0}}
     headers = {'x-api-key': api_key}
+    content = file_path.read_bytes()
+    if expected_hash is not None and hashlib.sha256(content).hexdigest() != expected_hash:
+        raise UploadNotStarted('Candidate hash changed before upload')
     response = session.post(API_BASE + '/assets/v1/assets', headers=headers,
                             files={'request': (None, json.dumps(payload), 'application/json'),
-                                   'fileContent': (file_path.name, file_path.read_bytes(),
+                                   'fileContent': (file_path.name, content,
                                                    mimetypes.guess_type(file_path.name)[0] or 'application/octet-stream')},
-                            timeout=60)
+                            timeout=60, allow_redirects=False)
+    if response.status_code in (400, 401, 403, 413, 415, 422, 429):
+        raise UploadNotStarted('Create asset HTTP ' + str(response.status_code))
     if response.status_code not in (200, 201, 202):
         raise RuntimeError('Create asset HTTP ' + str(response.status_code))
     operation = response.json().get('path', '').lstrip('/')
@@ -57,22 +70,34 @@ def upload_single_audio(session, api_key, name, file_path, creator_type, creator
         operation = 'assets/v1/' + operation
     if not re.fullmatch(r'assets/v1/operations/[A-Za-z0-9_-]+', operation):
         raise ValueError('Invalid operation path')
+    return operation
+
+
+def check_upload(session, api_key, operation):
+    if not re.fullmatch(r'assets/v1/operations/[A-Za-z0-9_-]+', operation):
+        raise ValueError('Invalid operation path')
+    response = session.get(API_BASE + '/' + operation, headers={'x-api-key': api_key}, timeout=30, allow_redirects=False)
+    if response.status_code == 429:
+        return None
+    if response.status_code != 200:
+        raise RuntimeError('Poll operation HTTP ' + str(response.status_code))
+    data = response.json()
+    if not data.get('done'):
+        return None
+    if data.get('error'):
+        raise UploadOperationFailed('Asset operation failed')
+    asset_id = str(data.get('response', {}).get('assetId', ''))
+    if not re.fullmatch(r'[1-9][0-9]*', asset_id):
+        raise ValueError('Operation missing assetId')
+    return asset_id
+
+
+def upload_single_audio(session, api_key, name, file_path, creator_type, creator_id, prefix):
+    operation = start_upload(session, api_key, name, file_path, creator_type, creator_id, prefix)
     deadline, interval = time.monotonic() + 90, 1.0
     while time.monotonic() < deadline:
-        response = session.get(API_BASE + '/' + operation, headers=headers, timeout=30)
-        if response.status_code == 429:
-            time.sleep(interval)
-            interval = min(interval * 2, 5)
-            continue
-        if response.status_code != 200:
-            raise RuntimeError('Poll operation HTTP ' + str(response.status_code))
-        data = response.json()
-        if data.get('done'):
-            if data.get('error'):
-                raise RuntimeError('Asset operation failed')
-            asset_id = str(data.get('response', {}).get('assetId', ''))
-            if not re.fullmatch(r'[1-9][0-9]*', asset_id):
-                raise ValueError('Operation missing assetId')
+        asset_id = check_upload(session, api_key, operation)
+        if asset_id:
             return asset_id
         time.sleep(interval)
         interval = min(interval * 1.5, 5)
@@ -87,13 +112,18 @@ def upload_selected(names, sounds_dir, manifest_path, creator_type, creator_id, 
         raise ValueError('Select unique sound names')
     manifest = load_manifest(manifest_path, creator_type, creator_id)
     sounds_dir = sounds_dir.resolve()
+    commercial = sounds_dir == Path(__file__).resolve().parents[2] / "Assets/Sounds/Commercial"
+    if commercial:
+        from commercial_sfx import build
+        build(check=True)
     files = {}
     # Preflight the entire selected set before external mutation.
     for name in names:
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', name):
             raise ValueError('Invalid sound name: ' + name)
         old = manifest['sounds'].get(name, {})
-        path = (sounds_dir / old.get('file', name + '.mp3')).resolve()
+        filename = name + '.wav' if commercial else old.get('file', name + '.mp3')
+        path = (sounds_dir / filename).resolve()
         if not path.is_relative_to(sounds_dir) or not path.is_file():
             raise ValueError('Missing or invalid file: ' + name)
         digest = hashlib.sha256(path.read_bytes()).hexdigest()

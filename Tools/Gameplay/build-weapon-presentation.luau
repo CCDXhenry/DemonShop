@@ -1,7 +1,7 @@
 -- 给武器 Tool 补挥击动画和音效，并在 Effects 下生成范围攻击模板
 --!strict
 local DEFAULT_ANIM = "rbxassetid://18297503195"
-local DEFAULT_SOUND = "rbxassetid://12222216"
+local DEFAULT_SOUND = "rbxassetid://91452841866894" -- 项目自制 AttackSwing
 
 local function EnsurePresentation(tool: Tool): ()
 	local animation = tool:FindFirstChild("Slash")
@@ -31,7 +31,7 @@ local function EnsurePresentation(tool: Tool): ()
 		created.RollOffMaxDistance = 10000
 		created.Looped = false
 		created.Parent = tool
-	elseif sound.SoundId == "" then
+	elseif sound.SoundId == "" or sound.SoundId == "rbxassetid://12222216" then
 		sound.SoundId = DEFAULT_SOUND
 	end
 end

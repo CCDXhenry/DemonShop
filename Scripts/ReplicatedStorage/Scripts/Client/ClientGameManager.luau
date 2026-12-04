@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Net = require(Shared.NetMsg)
+local QuickCommandNet = require(Shared.QuickCommandNet)
 local Config = require(Shared.GameConfig)
 local Sound = require(Shared.GameSoundTool)
 local Lifecycle = require(Shared.LifecycleTool)
@@ -13,14 +14,35 @@ local Info = require(script.Parent.ClientGameInfo)
 local UIManager = require(script.Parent.UIManager)
 local Processing = require(script.Parent.ClientProcessingManager)
 local Toolbar = require(script.Parent.ClientToolbar)
+local QuickCommandView = require(script.Parent.QuickCommandView)
 local Manager = {}
 Manager.__index = Manager
 export type Manager = typeof(setmetatable(
-	{} :: { initialized: boolean, started: boolean, scope: Lifecycle.Lifecycle, processing: Processing.Client?, toolbar: Toolbar.Controller?, lastSync: number },
+	{} :: {
+		initialized: boolean,
+		started: boolean,
+		scope: Lifecycle.Lifecycle,
+		gui: ScreenGui?,
+		processing: Processing.Client?,
+		toolbar: Toolbar.Controller?,
+		quickCommand: QuickCommandView.View,
+		quickCommandAllowed: boolean,
+		lastSync: number,
+	},
 	Manager
 ))
 function Manager.new(): Manager
-	return setmetatable({ initialized = false, started = false, scope = Lifecycle.new(), processing = nil, toolbar = nil, lastSync = -math.huge }, Manager)
+	return setmetatable({
+		initialized = false,
+		started = false,
+		scope = Lifecycle.new(),
+		gui = nil,
+		processing = nil,
+		toolbar = nil,
+		quickCommand = QuickCommandView.new(),
+		quickCommandAllowed = false,
+		lastSync = -math.huge,
+	}, Manager)
 end
 function Manager.OnPlayerInfo(
 	self: Manager,
@@ -36,12 +58,16 @@ function Manager.OnPlayerInfo(
 		return
 	end
 	local gui = UIManager.CreateGameScreenGui()
+	self.gui = gui
 	local toolbar = Toolbar.new()
 	self.toolbar = toolbar
 	toolbar:Init(gui)
+	if self.quickCommandAllowed then
+		self.quickCommand:SetEnabled(gui, true)
+	end
 	local processing = Processing.new()
 	self.processing = processing
-	processing:Init(gui)
+	processing:Init(gui, self.quickCommand)
 	self.started = true
 	Sound.PlayBGM()
 end
@@ -63,6 +89,19 @@ function Manager.Init(self: Manager): ()
 	end))
 	self.scope:Connect(Net.ConnectNotifyPlayerAcquiredGamePass(Info.SetLocalPlayerGamePassAcquired))
 	self.scope:Connect(Net.ConnectNotifyPlayerLeft(Info.RemoveOtherPlayerInfo))
+	local quickConn = QuickCommandNet.ConnectNotify(function(notice: QuickCommandNet.QuickCommandNotify): ()
+		if notice.kind == "Permission" then
+			self.quickCommandAllowed = notice.enabled == true
+			if self.gui then
+				self.quickCommand:SetEnabled(self.gui, self.quickCommandAllowed)
+			end
+		elseif notice.kind == "Result" and notice.message then
+			self.quickCommand:ShowFeedback(notice.message, notice.ok == true)
+		end
+	end)
+	if quickConn then
+		self.scope:Connect(quickConn)
+	end
 	self.scope:Connect(RunService.Heartbeat:Connect(function(): ()
 		if not self.started and os.clock() - self.lastSync >= 3 then
 			self.lastSync = os.clock()
@@ -85,6 +124,9 @@ function Manager.Destroy(self: Manager): ()
 		self.toolbar:Destroy()
 		self.toolbar = nil
 	end
+	self.quickCommand:Destroy()
+	self.gui = nil
+	self.quickCommandAllowed = false
 	UIManager.Destroy()
 	Sound.Destroy()
 	Info.Destroy()

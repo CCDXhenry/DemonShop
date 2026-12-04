@@ -41,6 +41,7 @@ local PersonalMovement = require(script.Parent.PersonalMovement)
 local ModelTemplates = require(Shared.ModelTemplates)
 local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
 local ServerGunCombat = require(script.Parent.ServerGunCombat)
+local HorrorManager = require(script.Parent.Horror.HorrorManager)
 type PlayerData = {
 	IsActive: (Player) -> boolean,
 	CanAddCoins: (Player, number) -> boolean,
@@ -132,6 +133,9 @@ export type Manager = typeof(setmetatable(
 		agents: AutomationAgents.State?,
 		bruteUpgrades: BruteRules.BruteUpgradeState,
 		gunCombat: ServerGunCombat.Controller?,
+		horror: HorrorManager.Manager?,
+		padRestores: { () -> () },
+		coverRestores: { () -> () },
 		tableId: string?,
 		altarId: string?,
 		altarEnds: number,
@@ -205,6 +209,9 @@ function Manager.new(data: PlayerData?): Manager
 		agents = nil,
 		bruteUpgrades = BruteRules.New(),
 		gunCombat = nil,
+		horror = nil,
+		padRestores = {},
+		coverRestores = {},
 		tableId = nil,
 		altarId = nil,
 		altarEnds = 0,
@@ -1051,6 +1058,57 @@ local function DimFacilityLightDescendant(descendant: Instance): (() -> ())?
 	return DisableEffectDescendant(descendant, false)
 end
 function Manager.InitFacilityWorldState(self: Manager): ()
+	if #self.padRestores == 0 then
+		for _, pad in Scene.UnlockPads do
+			local unlockedAttr = pad:GetAttribute("Unlocked")
+			local padStateAttr = pad:GetAttribute("PadState")
+			table.insert(self.padRestores, function(): ()
+				pad:SetAttribute("Unlocked", unlockedAttr)
+				pad:SetAttribute("PadState", padStateAttr)
+			end)
+			for _, descendant in pad:GetDescendants() do
+				if descendant:IsA("BasePart") then
+					local trans = descendant.Transparency
+					local touch = descendant.CanTouch
+					table.insert(self.padRestores, function(): ()
+						descendant.Transparency = trans
+						descendant.CanTouch = touch
+					end)
+				elseif descendant:IsA("PointLight") or descendant:IsA("BillboardGui") then
+					local enabled = (descendant :: any).Enabled
+					table.insert(self.padRestores, function(): ()
+						(descendant :: any).Enabled = enabled
+					end)
+				end
+			end
+		end
+	end
+	if #self.coverRestores == 0 and Scene.FastChuteCover then
+		local cover = Scene.FastChuteCover
+		local unlockedAttr = cover:GetAttribute("Unlocked")
+		table.insert(self.coverRestores, function(): ()
+			cover:SetAttribute("Unlocked", unlockedAttr)
+		end)
+		for _, descendant in cover:GetDescendants() do
+			if descendant:IsA("BasePart") then
+				local trans = descendant.Transparency
+				local col = descendant.CanCollide
+				local qry = descendant.CanQuery
+				local tch = descendant.CanTouch
+				table.insert(self.coverRestores, function(): ()
+					descendant.Transparency = trans
+					descendant.CanCollide = col
+					descendant.CanQuery = qry
+					descendant.CanTouch = tch
+				end)
+			elseif descendant:IsA("BillboardGui") or descendant:IsA("SurfaceGui") then
+				local enabled = (descendant :: any).Enabled
+				table.insert(self.coverRestores, function(): ()
+					(descendant :: any).Enabled = enabled
+				end)
+			end
+		end
+	end
 	Scene.SetChuteBarriersEnabled(self:IsFacilityUnlocked(FacilityId.FastChute))
 	for facilityId, model in FacilityModels do
 		if model and not self:IsFacilityUnlocked(facilityId) then
@@ -2953,7 +3011,8 @@ local function EnsureGunCombat(self: Manager): ServerGunCombat.Controller
 			return record ~= nil and not record.closing and self.data.IsActive(player)
 		end,
 		isPainting = function(player: Player): boolean
-			return self.paint ~= nil and self.paint.player == player
+			return (self.paint ~= nil and self.paint.player == player)
+				or (self.horror ~= nil and (self.horror:IsPlayerWallLocked(player) or self.horror:IsPlayerDead(player)))
 		end,
 		isShoulderOccupied = function(player: Player): boolean
 			return self:ShoulderOccupied(player)
@@ -2970,6 +3029,15 @@ local function EnsureGunCombat(self: Manager): ServerGunCombat.Controller
 		end,
 		changed = function(): ()
 			self:Changed()
+		end,
+		getHorrorTarget = function(id: string): { position: Vector3, alive: boolean }?
+			return if self.horror then self.horror:GetCombatTarget(id) else nil
+		end,
+		damageHorrorTarget = function(player: Player, id: string, damage: number, hitPos: Vector3, weaponLevel: number): boolean
+			return if self.horror then self.horror:DamageCombatTarget(player, id, damage, hitPos, weaponLevel) else false
+		end,
+		getHorrorTargetsInRadius = function(center: Vector3, radius: number, heightTol: number): { ServerGunCombat.HorrorTargetRef }
+			return if self.horror then self.horror:GetCombatTargetsInRadius(center, radius, heightTol) else {}
 		end,
 	})
 	self.gunCombat = created
@@ -3001,6 +3069,7 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 	if not record or record.closing or self.closing or not self.data.IsActive(player)
 		or not root or not character or not humanoid or humanoid.Health <= 0
 		or self:ShoulderOccupied(player) or (self.paint and self.paint.player == player)
+		or (self.horror ~= nil and (self.horror:IsPlayerDead(player) or self.horror:IsPlayerWallLocked(player)))
 	then
 		OnResult(nil)
 		return
@@ -3031,6 +3100,12 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 		if index > Config.Combat.Melee.MaxTargets then break end
 		if seen[id] then continue end
 		seen[id] = true
+		if string.sub(id, 1, 7) == "Horror:" then
+			if self.horror and self.horror:ApplyMeleeHit(player, id, tier.damage, maxRange, origin) then
+				table.insert(acceptedTargets, id)
+			end
+			continue
+		end
 		local item = self.items[id]
 		if not item or item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
 			continue
@@ -3486,6 +3561,9 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 	if not self:Root(player) then
 		return
 	end
+	if self.horror and (self.horror:IsPlayerDead(player) or self.horror:IsPlayerWallLocked(player)) then
+		return
+	end
 	local painting = self.paint ~= nil and self.paint.player == player
 	if request.action == "Sprint" then
 		record.movement.wanted = request.sprint == true and not painting
@@ -3671,6 +3749,191 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 		self:Changed()
 	end
 end
+function Manager.ReserveMutatingBody(self: Manager): Types.Item?
+	local now = workspace:GetServerTimeNow()
+	if #self.pool == 0 and self.poolOverflowCount > 0 then
+		self:ReplenishPoolVisible()
+	end
+	for idx, id in self.pool do
+		local item = self.items[id]
+		if item and item.kind == "Body" and item.stage ~= "Mutating" and not item.mutatedOnce
+			and item.poolToss == nil and item.holder == nil and item.model.Parent ~= nil
+		then
+			table.remove(self.pool, idx)
+			RemoveFromCageAndCollapse(self, "Pool", id, now)
+			item.stage = "Mutating"
+			item.mutatedOnce = true
+			item.location = "Mutating"
+			item.cageState = nil
+			item.poolToss = nil
+			item.pendingCageCollide = nil
+			item.version += 1
+			self:ReplenishPoolVisible()
+			self:Changed()
+			return item
+		end
+	end
+	if #self.chuteVisible == 0 and self.chuteOverflowCount > 0 then
+		self:ReplenishChuteVisible()
+	end
+	for idx, id in self.chuteVisible do
+		local item = self.items[id]
+		if item and item.kind == "Body" and item.stage ~= "Mutating" and not item.mutatedOnce
+			and item.poolToss == nil and item.holder == nil and item.model.Parent ~= nil
+			and self.autoRuneItemId ~= id and not table.find(self.autoIntakeQueue, id)
+		then
+			table.remove(self.chuteVisible, idx)
+			RemoveFromCageAndCollapse(self, "Chute", id, now)
+			item.stage = "Mutating"
+			item.mutatedOnce = true
+			item.location = "Mutating"
+			item.cageState = nil
+			item.poolToss = nil
+			item.pendingCageCollide = nil
+			item.version += 1
+			self:ReplenishChuteVisible()
+			self:Changed()
+			return item
+		end
+	end
+	return nil
+end
+
+function Manager.DestroyMutatingBody(self: Manager, itemId: string): ()
+	local item = self.items[itemId]
+	if not item then
+		return
+	end
+	Carry.Detach(item, false)
+	NPC.StopMotion(item)
+	self.items[itemId] = nil
+	if item.model.Parent then
+		item.model:Destroy()
+	end
+	self:Changed()
+end
+
+function Manager.ResetSession(self: Manager): ()
+	if self.paint then
+		self:EndPaint(self.paint.player, false)
+	end
+	Door.Reset()
+	for player, record in self.players do
+		self:ReleasePlayer(player)
+		self:ReleasePotions(player)
+		if self.gunCombat then
+			self.gunCombat:SetShootingState(player, { shooting = false } :: Types.Request)
+			self.gunCombat:OnPlayerRemoving(player)
+		end
+		local backpack = player:FindFirstChild("Backpack")
+		if backpack then
+			for _, child in backpack:GetChildren() do
+				if child:IsA("Tool") then
+					child:Destroy()
+				end
+			end
+		end
+		if player.Character then
+			for _, child in player.Character:GetChildren() do
+				if child:IsA("Tool") then
+					child:Destroy()
+				end
+			end
+		end
+		record.levels = PersonalRules.New()
+		record.movement = PersonalMovement.New()
+		record.carryOverflowCount = 0
+		record.depositQueue = nil
+	end
+	if self.agents then
+		AutomationAgents.Destroy(self.agents)
+		self.agents = nil
+	end
+	for _, slide in self.autoOverflowSlides do
+		if slide.model.Parent ~= nil then
+			slide.model:Destroy()
+		end
+	end
+	for _, item in self.items do
+		Carry.Detach(item, false)
+		NPC.StopMotion(item)
+		if item.model.Parent then
+			item.model:Destroy()
+		end
+	end
+	table.clear(self.items)
+	table.clear(self.pool)
+	table.clear(self.poolStack)
+	table.clear(self.chuteVisible)
+	table.clear(self.chuteStack)
+	table.clear(self.shelfCounts)
+	table.clear(self.shelfVisible)
+	table.clear(self.autoPaintedVisible)
+	table.clear(self.autoIntakeQueue)
+	table.clear(self.autoIntakeSlides)
+	table.clear(self.autoOutputSlides)
+	table.clear(self.autoOverflowSlides)
+	table.clear(self.autoRuneVisualQueue)
+	table.clear(self.autoShelfVisible)
+	table.clear(self.pendingCageCollide)
+	self.poolOverflowCount = 0
+	self.chuteOverflowCount = 0
+	self.autoPaintedOverflowCount = 0
+	self.autoShelfCount = 0
+	self.tableId = nil
+	self.altarId = nil
+	self.altarEnds = 0
+	self.altarHeld = false
+	self.autoRuneItemId = nil
+	self.autoRuneEnds = 0
+	self.autoRuneIntake = nil
+	self.autoRuneSegments = nil
+	self.autoRuneCursor = 0
+	self.autoSmelterItemId = nil
+	self.autoTransfer = nil
+	self.autoSmelterEnds = 0
+	Scene.SetAutoTransferLight(false)
+
+	table.clear(self.unlockedFacilities)
+	table.clear(self.unlockLocks)
+	self.bruteUpgrades = BruteRules.New()
+
+	for model, restores in self.hiddenFacilities do
+		for _, restore in restores do
+			restore()
+		end
+		model:SetAttribute("Unlocked", nil)
+	end
+	table.clear(self.hiddenFacilities)
+	for _, restores in self.dimmedFacilityLights do
+		for _, restore in restores do
+			restore()
+		end
+	end
+	table.clear(self.dimmedFacilityLights)
+	for _, restore in self.padRestores do
+		restore()
+	end
+	for _, restore in self.coverRestores do
+		restore()
+	end
+	self:InitFacilityWorldState()
+
+	if NPC and NPC.ResetCrowd then
+		NPC.ResetCrowd()
+	end
+	for _ = 1, Config.Npc.Street.Population do
+		local item = NPC.Spawn(self.runtime, self.items)
+		if item then
+			self.items[item.id] = item
+		end
+	end
+	for player, record in self.players do
+		self:SyncPersonal(player, record)
+	end
+	self:Changed()
+end
+
 function Manager.ReleasePlayer(self: Manager, player: Player): ()
 	local record = self.players[player]
 	if record then
@@ -3755,7 +4018,11 @@ function Manager.OnCharacter(self: Manager, player: Player, character: Model): (
 		character:WaitForChild("UpperTorso", 5)
 		if not record.scope.alive or record.closing or player.Character ~= character then return end
 	end
-	root.CFrame = Scene.Spawn.CFrame * CFrame.new(0, 4, 0)
+	local defaultSpawn = Scene.Spawn.CFrame * CFrame.new(0, 4, 0)
+	root.CFrame = if self.horror then self.horror:GetSpawnCFrame(player, defaultSpawn) else defaultSpawn
+	if self.horror then
+		self.horror:OnCharacterAdded(player)
+	end
 	record.movement = PersonalMovement.New()
 	humanoid.WalkSpeed = PersonalRules.GetMoveTier(record.levels.moveSpeed).walk
 	PersonalMovement.Publish(record.movement, character, humanoid.WalkSpeed, false)
@@ -3789,6 +4056,9 @@ function Manager.OnCharacter(self: Manager, player: Player, character: Model): (
 	self:GiveWeapon(player, record.levels.weapon)
 	characterScope:Connect(humanoid.Died:Connect(function(): ()
 		self:ReleasePlayer(player)
+		if self.horror then
+			self.horror:OnPlayerDied(player)
+		end
 	end))
 end
 function Manager.AddPlayer(self: Manager, player: Player): ()
@@ -3824,6 +4094,9 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	end
 	self:SyncPersonal(player, record)
 	Net.FireNotify(player, { kind = "State", snapshot = self:Snapshot() })
+	if self.horror then
+		self.horror:AddPlayer(player)
+	end
 end
 function Manager.RemovePlayer(self: Manager, player: Player): ()
 	if self.removing[player] then
@@ -3835,6 +4108,9 @@ function Manager.RemovePlayer(self: Manager, player: Player): ()
 	end
 	self.removing[player] = true
 	record.closing = true
+	if self.horror then
+		self.horror:RemovePlayer(player)
+	end
 	self:ReleasePlayer(player)
 	self:ReleasePotions(player)
 	if self.gunCombat then
@@ -4221,6 +4497,37 @@ function Manager.Init(self: Manager): ()
 	self.scope:Own(self.runtime)
 	if Physics.GroundRootEnabled then Ground.Init() end
 	Door.Init(self.scope)
+	Players.CharacterAutoLoads = false
+	self.horror = HorrorManager.new({
+		runtime = self.runtime,
+		getActivePlayers = function(): { Player }
+			local list: { Player } = {}
+			for player, record in self.players do
+				if not record.closing and self.data.IsActive(player) then
+					table.insert(list, player)
+				end
+			end
+			return list
+		end,
+		isPlayerPaintingTable = function(player: Player): boolean
+			return self.paint ~= nil and self.paint.player == player
+		end,
+		releasePlayer = function(player: Player): ()
+			self:ReleasePlayer(player)
+		end,
+		reserveMutatingBody = function(): Types.Item?
+			return self:ReserveMutatingBody()
+		end,
+		destroyMutatingBody = function(itemId: string): ()
+			self:DestroyMutatingBody(itemId)
+		end,
+		resetSession = function(): ()
+			self:ResetSession()
+		end,
+		resetSessionCoins = function(): ()
+			Info.ResetSessionCoins()
+		end,
+	})
 	self.scope:Connect(Net.ConnectRequest(function(player: Player, request: Types.Request): ()
 		self:OnRequest(player, request)
 	end))
@@ -4229,8 +4536,13 @@ function Manager.Init(self: Manager): ()
 		for player, record in self.players do
 			local character = player.Character
 			if character and record.characterScope and not record.closing then
-				PersonalMovement.Step(record.movement, character, record.levels.moveSpeed, self.paint ~= nil and self.paint.player == player, now, dt)
+				local locked = (self.paint ~= nil and self.paint.player == player)
+					or (self.horror ~= nil and (self.horror:IsPlayerWallLocked(player) or self.horror:IsPlayerDead(player)))
+				PersonalMovement.Step(record.movement, character, record.levels.moveSpeed, locked, now, dt)
 			end
+		end
+		if self.horror then
+			self.horror:Step(dt, now)
 		end
 		self:Update()
 	end))
@@ -4266,6 +4578,10 @@ function Manager.Destroy(self: Manager): ()
 	end
 	self.initialized = false
 	self:Close()
+	if self.horror then
+		self.horror:Destroy()
+		self.horror = nil
+	end
 	if self.agents then
 		AutomationAgents.Destroy(self.agents)
 		self.agents = nil

@@ -92,6 +92,16 @@ function ModelTemplates.FindEffectInstance(name: string): Instance?
 	return ModelTemplates.Find("Effects", name)
 end
 
+function ModelTemplates.GetMountedVfxFolder(): Folder?
+	local folder = ModelTemplates.FindEffectInstance("MountedVfx")
+	return if folder and folder:IsA("Folder") then folder else nil
+end
+
+function ModelTemplates.FindMountedVfx(vfxId: string): Instance?
+	local folder = ModelTemplates.GetMountedVfxFolder()
+	return if folder then folder:FindFirstChild(vfxId) else nil
+end
+
 function ModelTemplates.WaitEffect(name: string): Model
 	local template = ModelTemplates.Wait("Effects", name)
 	assert(template:IsA("Model"), "Effect template must be a Model: " .. name)

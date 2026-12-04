@@ -1,6 +1,6 @@
 -- 加工多语言文案：业务分组、TextId 查询、插件扁平采集及旧通知解析
 --!strict
-export type TextId = "ShopTitle" | "ShopAbilities" | "ShopTools" | "ShopMove" | "ShopRunes" | "ShopSales" | "ShopSprint" | "ShopStamina" | "ShopAutoShoot" | "ShopEquipped" | "ShopMax" | "ShopPrice" | "ShopMoveCompare" | "ShopMoveUnlimitedCompare" | "ShopMoveUnlimitedValue" | "ShopRuneCompare" | "ShopRuneValue" | "ShopSellCompare" | "ShopSellValue" | "ShopCurrentWeapon" | "ShopNextWeapon" | "ShopCurrentCarry" | "ShopNextCarry" | "ShopWeaponMelee" | "ShopWeaponPistol" | "ShopWeaponShotgun" | "ShopWeaponRifle" | "ShopWeaponMachineGun" | "ShopWeaponGrenadeLauncher" | "ShopWeaponGatling" | "BruteShopTitle" | "BruteShopTab1" | "BruteShopTab2" | "BruteShopLocked" | "BruteShopUnlockFirst" | "ToolbarPotion" | "PromptPickUp" | "PromptPool" | "PromptTable" | "PromptAltar" | "PromptShelf" | "PromptSigil" | "PromptBody" | "PromptPotion" | "PromptOffer" | "PromptChute" | "PromptChuteLanding" | "PromptAutoOutput" | "PromptAutoShelf" | "DepositBodies" | "TakeChuteBody" | "TakeAutoRuneBody" | "CollectAutoPotion" | "TakePotion" | "TakeRuneBody" | "TakeBody" | "PotionReady" | "AltarWorking" | "ReturnTable" | "FetchPool" | "StunNpc" | "PoolUnfinishedOnly" | "StoreBody" | "TakeSharedBody" | "PoolEmpty" | "TableOtherPainter" | "TableOccupied" | "PlaceBody" | "TableNeedsBody" | "CollectRuneBody" | "ContinuePainting" | "FetchAndPaint" | "TableEmpty" | "ShelfFull" | "AltarBusy" | "InsertRuneBody" | "AltarNeedsRuneBody" | "HandsFullHint" | "CollectPotion" | "NoPotion" | "OfferPotion" | "EquipPotion" | "BringPotion" | "CarryBody" | "ChuteLocked" | "ChuteUnfinishedOnly" | "ChuteNeedsBody" | "ChuteEmpty" | "AutoOutputEmpty" | "NoAutoPotion" | "TableInUse" | "NoEnabledRuneTotem" | "StoreUnfinished" | "PoolFull" | "PoolIsEmpty" | "TableIsOccupied" | "BringUnfinished" | "BringStunned" | "AltarOccupied" | "AltarNeedsCompleted" | "HandsFull" | "PotionsNotReady" | "BringPotionSigil" | "CoinLimit" | "RuneComplete" | "StationChanged" | "StationTooFar" | "ItemChanged" | "ItemUnavailable" | "PaintOutOfSequence" | "PaintRateExceeded" | "InvalidPaintPart" | "PaintVersionMismatch" | "PaintRejected" | "InvalidVisualSegment" | "DuplicateVisualSegment" | "SegmentOriginChanged" | "PaintBudgetReached" | "Coins" | "Stock" | "AltarCountdown" | "AltarShelfFull" | "CarryingPotion" | "CarryingRuneBody" | "CarryingBody" | "CarryingBodies" | "HandsEmpty" | "Painting" | "PaintingFlat" | "PaintAssistFill" | "PaintAssistSweep" | "PaintAssistConfirm" | "PaintFlipped" | "TakeTableBody" | "ThrowAim" | "HolsterToThrow" | "TargetStunned" | "HitCount" | "StunnedCarry" | "CoinsAwarded" | "FacilityUnlocked" | "PaintSyncFailed" | "PaintSurfaceUnavailable" | "PaintSegmentLimit" | "UnknownNotice" | "PadPrereqNone" | "PadPrereqUnlocked" | "PadPrereqRequires" | "PadPrice"
+export type TextId = "ShopTitle" | "ShopAbilities" | "ShopTools" | "ShopMove" | "ShopRunes" | "ShopSales" | "ShopSprint" | "ShopStamina" | "ShopAutoShoot" | "ShopEquipped" | "ShopMax" | "ShopPrice" | "ShopMoveCompare" | "ShopMoveUnlimitedCompare" | "ShopMoveUnlimitedValue" | "ShopRuneCompare" | "ShopRuneValue" | "ShopSellCompare" | "ShopSellValue" | "ShopCurrentWeapon" | "ShopNextWeapon" | "ShopCurrentCarry" | "ShopNextCarry" | "ShopWeaponMelee" | "ShopWeaponPistol" | "ShopWeaponShotgun" | "ShopWeaponRifle" | "ShopWeaponMachineGun" | "ShopWeaponGrenadeLauncher" | "ShopWeaponGatling" | "BruteShopTitle" | "BruteShopTab1" | "BruteShopTab2" | "BruteShopLocked" | "BruteShopUnlockFirst" | "ToolbarPotion" | "PromptPickUp" | "PromptPool" | "PromptTable" | "PromptAltar" | "PromptShelf" | "PromptSigil" | "PromptBody" | "PromptPotion" | "PromptOffer" | "PromptChute" | "PromptChuteLanding" | "PromptAutoOutput" | "PromptAutoShelf" | "DepositBodies" | "TakeChuteBody" | "TakeAutoRuneBody" | "CollectAutoPotion" | "TakePotion" | "TakeRuneBody" | "TakeBody" | "PotionReady" | "AltarWorking" | "ReturnTable" | "FetchPool" | "StunNpc" | "PoolUnfinishedOnly" | "StoreBody" | "TakeSharedBody" | "PoolEmpty" | "TableOtherPainter" | "TableOccupied" | "PlaceBody" | "TableNeedsBody" | "CollectRuneBody" | "ContinuePainting" | "FetchAndPaint" | "TableEmpty" | "ShelfFull" | "AltarBusy" | "InsertRuneBody" | "AltarNeedsRuneBody" | "HandsFullHint" | "CollectPotion" | "NoPotion" | "OfferPotion" | "EquipPotion" | "BringPotion" | "CarryBody" | "ChuteLocked" | "ChuteUnfinishedOnly" | "ChuteNeedsBody" | "ChuteEmpty" | "AutoOutputEmpty" | "NoAutoPotion" | "TableInUse" | "NoEnabledRuneTotem" | "StoreUnfinished" | "PoolFull" | "PoolIsEmpty" | "TableIsOccupied" | "BringUnfinished" | "BringStunned" | "AltarOccupied" | "AltarNeedsCompleted" | "HandsFull" | "PotionsNotReady" | "BringPotionSigil" | "CoinLimit" | "RuneComplete" | "StationChanged" | "StationTooFar" | "ItemChanged" | "ItemUnavailable" | "PaintOutOfSequence" | "PaintRateExceeded" | "InvalidPaintPart" | "PaintVersionMismatch" | "PaintRejected" | "InvalidVisualSegment" | "DuplicateVisualSegment" | "SegmentOriginChanged" | "PaintBudgetReached" | "Coins" | "Stock" | "AltarCountdown" | "AltarShelfFull" | "CarryingPotion" | "CarryingRuneBody" | "CarryingBody" | "CarryingBodies" | "HandsEmpty" | "Painting" | "PaintingFlat" | "PaintAssistFill" | "PaintAssistSweep" | "PaintAssistConfirm" | "PaintFlipped" | "TakeTableBody" | "ThrowAim" | "HolsterToThrow" | "TargetStunned" | "HitCount" | "StunnedCarry" | "CoinsAwarded" | "FacilityUnlocked" | "PaintSyncFailed" | "PaintSurfaceUnavailable" | "PaintSegmentLimit" | "UnknownNotice" | "PadPrereqNone" | "PadPrereqUnlocked" | "PadPrereqRequires" | "PadPrice" | "HorrorDayLabel" | "HorrorNightLabel" | "HorrorDawnBlocked" | "HorrorBlockedPrefix" | "HorrorBlockWallRitual" | "HorrorBlockMonsterB" | "HorrorBlockMutatingCorpse" | "HorrorBlockMonsterEgg" | "HorrorBlockMonsterC" | "HorrorNightBegin" | "HorrorDawnArrive" | "HorrorFogCleared" | "HorrorFogWarn" | "HorrorFogApproach" | "HorrorFogChase" | "HorrorFogDangerSafe" | "HorrorFogDangerWarn" | "HorrorFogDangerApproach" | "HorrorFogDangerChase" | "HorrorFogDangerResetting" | "HorrorFogSpotted" | "HorrorMonsterAEnraged" | "HorrorWallPromptAction" | "HorrorWallPromptObject" | "HorrorWallLockHint" | "HorrorWallCleared" | "HorrorWallSummon" | "HorrorEggMutating" | "HorrorEggSpawned" | "HorrorEggDanger" | "HorrorEggBroken" | "HorrorEggHatched" | "HorrorRespawnTitle" | "HorrorRespawnCountdown" | "HorrorWipeBanner" | "HorrorWipeResetting" | "HorrorMonsterA" | "HorrorMonsterB" | "HorrorMonsterC" | "HorrorMonsterEgg"
 export type Description = { textId: TextId, args: {string}?, argTextIds: {[number]: TextId}?, argSources: {[number]: string}? }
 export type Entry = { source: string, key: string }
 
@@ -174,6 +174,48 @@ local GameTexts = {
 		BruteShopLocked = { source = "LOCKED", key = "" },
 		BruteShopUnlockFirst = { source = "UNLOCK BRUTE FIRST", key = "" },
 	},
+	Horror = {
+		HorrorDayLabel = { source = "DAY {1}  •  {2}", key = "Horror.DayLabel" },
+		HorrorNightLabel = { source = "NIGHT {1}  •  {2}", key = "Horror.NightLabel" },
+		HorrorDawnBlocked = { source = "NIGHT {1}  •  DAWN BLOCKED", key = "Horror.DawnBlocked" },
+		HorrorBlockedPrefix = { source = "BLOCKED: {1}", key = "Horror.BlockedPrefix" },
+		HorrorBlockWallRitual = { source = "WALL RITUAL", key = "Horror.BlockWallRitual" },
+		HorrorBlockMonsterB = { source = "RITUAL FIEND", key = "Horror.BlockMonsterB" },
+		HorrorBlockMutatingCorpse = { source = "MUTATING BODY", key = "Horror.BlockMutatingCorpse" },
+		HorrorBlockMonsterEgg = { source = "MONSTER EGG", key = "Horror.BlockMonsterEgg" },
+		HorrorBlockMonsterC = { source = "ABYSSAL HATCHLING", key = "Horror.BlockMonsterC" },
+		HorrorNightBegin = { source = "NIGHT FALLS — FOG COVERS THE FIRST FLOOR", key = "Horror.NightBegin" },
+		HorrorDawnArrive = { source = "DAWN BREAKS — THE FOG DISSIPATES", key = "Horror.DawnArrive" },
+		HorrorFogCleared = { source = "FOG MONSTER SLAIN — FIRST FLOOR CLEAR TONIGHT", key = "Horror.FogCleared" },
+		HorrorFogWarn = { source = "DANGER RISING — RETURN TO BASEMENT TO RESET", key = "Horror.FogWarn" },
+		HorrorFogApproach = { source = "SOMETHING IN THE FOG IS APPROACHING!", key = "Horror.FogApproach" },
+		HorrorFogChase = { source = "HUNTED! RUN TO THE BASEMENT NOW!", key = "Horror.FogChase" },
+		HorrorFogDangerSafe = { source = "FOG DANGER  {1}%", key = "Horror.FogDangerSafe" },
+		HorrorFogDangerWarn = { source = "STALKER SENSING  {1}%", key = "Horror.FogDangerWarn" },
+		HorrorFogDangerApproach = { source = "STALKER CLOSING IN  {1}%", key = "Horror.FogDangerApproach" },
+		HorrorFogDangerChase = { source = "HUNTED!  {1}%", key = "Horror.FogDangerChase" },
+		HorrorFogDangerResetting = { source = "SAFE ZONE — RESETTING IN {1}s", key = "Horror.FogDangerResetting" },
+		HorrorFogSpotted = { source = "SPOTTED BY FOG STALKER!", key = "Horror.FogSpotted" },
+		HorrorMonsterAEnraged = { source = "FOG STALKER ENRAGED!", key = "Horror.MonsterAEnraged" },
+		HorrorWallPromptAction = { source = "ERASE RITUAL", key = "Horror.WallPromptAction" },
+		HorrorWallPromptObject = { source = "WALL SUMMONING RITUAL", key = "Horror.WallPromptObject" },
+		HorrorWallLockHint = { source = "DRAG TO ERASE THE GLOWING SIGIL — CLICK EXIT TO LEAVE", key = "Horror.WallLockHint" },
+		HorrorWallCleared = { source = "WALL RITUAL BANISHED!", key = "Horror.WallCleared" },
+		HorrorWallSummon = { source = "RITUAL COMPLETE — BASEMENT STALKER SUMMONED!", key = "Horror.WallSummon" },
+		HorrorEggMutating = { source = "A BODY IS MUTATING AND ESCAPING THE CAGE!", key = "Horror.EggMutating" },
+		HorrorEggSpawned = { source = "MONSTER EGG SPAWNED — DESTROY IT BEFORE IT HATCHES!", key = "Horror.EggSpawned" },
+		HorrorEggDanger = { source = "EGG HATCHING SOON! ({1}s)", key = "Horror.EggDanger" },
+		HorrorEggBroken = { source = "MONSTER EGG DESTROYED!", key = "Horror.EggBroken" },
+		HorrorEggHatched = { source = "THE EGG HATCHED — ALL FLOORS COMPROMISED!", key = "Horror.EggHatched" },
+		HorrorRespawnTitle = { source = "FALLEN IN THE DARK", key = "Horror.RespawnTitle" },
+		HorrorRespawnCountdown = { source = "RESPAWNING IN BASEMENT: {1}s", key = "Horror.RespawnCountdown" },
+		HorrorWipeBanner = { source = "ALL SURVIVORS FALLEN", key = "Horror.WipeBanner" },
+		HorrorWipeResetting = { source = "RESETTING SHIFT TO DAY 1...", key = "Horror.WipeResetting" },
+		HorrorMonsterA = { source = "FOG STALKER", key = "Horror.MonsterA" },
+		HorrorMonsterB = { source = "RITUAL FIEND", key = "Horror.MonsterB" },
+		HorrorMonsterC = { source = "ABYSSAL HATCHLING", key = "Horror.MonsterC" },
+		HorrorMonsterEgg = { source = "MONSTER EGG", key = "Horror.MonsterEgg" },
+	},
 }
 
 -- 分组是词条唯一来源；索引和采集顺序均由它们构建。
@@ -197,7 +239,7 @@ end
 
 local groups: {{[string]: Entry}} = {
 	GameTexts.Prompts, GameTexts.Guidance, GameTexts.Interactions,
-	GameTexts.Hud, GameTexts.Combat, GameTexts.Notices, GameTexts.Automation, GameTexts.PersonalShop, GameTexts.BruteShop,
+	GameTexts.Hud, GameTexts.Combat, GameTexts.Notices, GameTexts.Automation, GameTexts.PersonalShop, GameTexts.BruteShop, GameTexts.Horror,
 }
 for _, group in groups do
 	local names: {string} = {}

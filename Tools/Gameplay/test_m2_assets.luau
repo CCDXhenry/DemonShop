@@ -124,7 +124,16 @@ for _, partName in { "ClerkVisor", "ClerkBadge", "Bottle", "HeldPotionCore", "He
 	local part = clerk:FindFirstChild(partName)
 	check(part ~= nil and part:IsA("BasePart"), "AutoClerk has baked part: " .. partName)
 end
-check(clerk.HeldPotionCore:FindFirstChildOfClass("PointLight") ~= nil, "AutoClerk potion core owns a PointLight")
+local clerkAnchor = clerk.HeldPotionCore:FindFirstChild("HeldPotionLightAnchor")
+check(
+	clerkAnchor ~= nil
+		and clerkAnchor:HasTag("ClientVfxAnchor")
+		and clerkAnchor:GetAttribute("VfxId") == "AutoClerk_HeldPotionLight",
+	"AutoClerk potion core owns a HeldPotionLightAnchor"
+)
+local mountedVfx = models.Effects and models.Effects:FindFirstChild("MountedVfx")
+local clerkBucket = mountedVfx and mountedVfx:FindFirstChild("AutoClerk_HeldPotionLight")
+check(clerkBucket ~= nil and clerkBucket:FindFirstChildOfClass("PointLight") ~= nil, "MountedVfx contains AutoClerk_HeldPotionLight")
 check(clerk.Bottle.Transparency == 1 and clerk.ClerkVisor.Transparency == 0, "AutoClerk hides the carried potion and shows the visor")
 
 local builder = fs.readFile("Tools/Gameplay/build-automation-assets.luau")

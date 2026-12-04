@@ -542,6 +542,22 @@ do
 
 	local defaultOneShot = SoundTool.Play('OneShot', Vector3.zero)
 	check(defaultOneShot ~= nil and defaultOneShot.Looped == false, 'GameSoundTool.Play one-shot template defaults to Looped = false')
+
+	local bgmSound = SoundTool.PlayBGM()
+	local loopA = SoundTool.Play('PresetLoop', Vector3.zero, 1, true)
+	local loopB = SoundTool.Play('AltarLoop', nil, 1, true)
+	check(bgmSound ~= nil and bgmSound.Playing == true, 'PlayBGM starts BGM')
+	check(loopA ~= nil and loopA.Playing == true and loopB ~= nil and loopB.Playing == true, 'active looped effects playing before StopAllEffects')
+	SoundTool.StopAllEffects()
+	check(loopA.Playing == false and loopB.Playing == false, 'StopAllEffects stops all active non-BGM sound effects')
+	check(bgmSound.Playing == true, 'StopAllEffects preserves BGM playback')
+	check(SoundTool.PlayBGM(true) == bgmSound, 'empty night template keeps the day track playing')
+	B.SoundService:FindFirstChild('BGMNight').SoundId = 'rbxassetid://2'
+	local nightSound = SoundTool.PlayBGM(true)
+	check(nightSound ~= nil and nightSound.SoundId == 'rbxassetid://2' and not bgmSound.Playing, 'night starts its track and stops day music')
+	check(SoundTool.PlayBGM(true) == nightSound, 'repeated night state does not restart the track')
+	check(SoundTool.PlayBGM() == nightSound, 'startup call preserves an already-selected night track')
+	check(SoundTool.PlayBGM(false) ~= nightSound and not nightSound.Playing, 'dawn switches back to the day track')
 	SoundTool.Destroy()
 
 	-- 炉口反馈使用实际表现模块，只有一条落位光迹和完成音。

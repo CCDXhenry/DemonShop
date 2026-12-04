@@ -1,6 +1,19 @@
 # 音效设计与声学合成规范 (Audio Generation & Synthesis)
 
-本参考文档规定在 Roblox 项目中进行音频资产规划、AI 工具拉取（SFXMint）以及通过 Python 进行物理声学算法合成（FM 调频、谐波衰减、噪声滤波与 ADSR 包络）的具体实施细节。
+本参考文档规定在 Roblox 项目中进行音频资产规划、**免费商用 AI 音频生成流水线（首选）**、外部 CC0/Firefly 素材检索，以及仅作兜底占位的 Python 物理声学算法合成细节。
+
+---
+
+## 0. 首选路线：Stable Audio 3 Small + FFmpeg + QA（RDK `audio-commercial-ai-pipeline`）
+
+新建或批量替换真实/风格化游戏音频时，优先使用沉淀在公共资产库 `../Roblox-Development-Kit/Assets/Audio/CommercialAiAudioPipeline/`（及本仓库 `Tools/Audio/generate_ai_sfx.py`）的免费商用流水线，**不要用 NumPy 正弦波/白噪直接替代业务长环境音、怪物或仪式音效**：
+
+- **商用前提**：`stabilityai/stable-audio-3-small-sfx` 与 `stabilityai/stable-audio-3-small-music` 遵循 Stability AI Community License（年总营收 `< $1M USD` 免费商用）；需在 Hugging Face 同意条款并持久化 Read Token。
+- **双模型分工**：氛围循环/BGM（目录标记 `"modelKind": "music"`）走 `small-music`；具体物理/风格化拟音（`"Sound effect of ..."`）走 `small-sfx`。
+- **防电流与防刺耳核心规则**：
+  1. `small-sfx` 生成时长下限：单次 `>= 6.0s`、循环 `>= 10.0s`（避免 `< 5s` 塌陷为 `172 Hz` 满幅方波电流），再由 `audio_mastering.py` 智能定位主事件起音或平稳循环段裁切至目标时长；
+  2. 默认关闭 `afftdn` 频域降噪，通过 `--tone-preset`（默认 `kid_warm`，可选 `dark_realistic` / `arcade_bright`）应用分场景温和低通滚降；
+  3. 必经 `audio_qa.py` 检查原始削波率、波峰因数（`>= 6 dB` / 循环 `>= 5 dB`）、`100 Hz ~ 9.5 kHz` 通带平坦度及短脉冲循环 25% 节拍边缘平衡，不达标自动递增 Seed 重试。
 
 ---
 
@@ -41,7 +54,9 @@
 
 ---
 
-## 3. Python 物理声学高保真合成引擎
+## 3. 兜底/占位方案：Python 物理声学合成引擎
+
+仅在无可用权重、离线无网演练或明确只需纯程序化占位音时，使用 `numpy` + `lameenc` 做基础合成（不得用于替代已要求自然声学的场景环境音或生物音）：
 
 当缺少外部音效或需要精确的阶梯式过渡（如武器阶位 T1~T5 的能量频率由低到高）时，使用 `numpy` + `lameenc` 进行物理声学建模。
 

@@ -64,10 +64,26 @@ class AudioTests(unittest.TestCase):
         code = build_setup_code(sounds, 'group', '42', place_id=101)
         self.assertIn('assert(game.PlaceId == 101,', code)
         self.assertIn('Enum.CreatorType.Group', code)
-        self.assertNotIn('Other', code)
+        payload_line = next(line for line in code.splitlines() if ':JSONDecode(' in line)
+        payload = json.loads(json.loads(payload_line.split(':JSONDecode(', 1)[1][:-1]))
+        self.assertEqual(payload, {'Click': {'assetId': '123', 'category': 'Other'}})
         (self.root / 'Click.mp3').write_bytes(b'changed')
         with self.assertRaises(ValueError):
             selected_sounds(['Click'], self.root, self.manifest, 'group', '42')
+
+    def test_deployment_routes_grouped_sfx_and_night_bgm(self):
+        code = build_setup_code({
+            'PaintStroke': {'assetId': '1'},
+            'BGM': {'assetId': '2'},
+            'BGMNight': {'assetId': '3'},
+        }, 'group', '42')
+        payload_line = next(line for line in code.splitlines() if ':JSONDecode(' in line)
+        payload = json.loads(json.loads(payload_line.split(':JSONDecode(', 1)[1][:-1]))
+        self.assertEqual(payload, {
+            'PaintStroke': {'assetId': '1', 'category': 'Painting'},
+            'BGMDay': {'assetId': '2', 'category': None},
+            'BGMNight': {'assetId': '3', 'category': None},
+        })
 
     def test_review_is_checked_once_and_unknown_is_not_approved(self):
         session = Mock()

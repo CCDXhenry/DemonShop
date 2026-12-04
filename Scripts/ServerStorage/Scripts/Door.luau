@@ -5,6 +5,26 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lifecycle = require(ReplicatedStorage.Scripts.Shared.LifecycleTool)
 local Door = {}
+local actorProviders: { [number]: () -> { Vector3 } } = {}
+local nextProviderId = 0
+local resetDoor: (() -> ())? = nil
+local activeScope: Lifecycle.Lifecycle? = nil
+
+function Door.RegisterActorProvider(provider: () -> { Vector3 }): () -> ()
+	nextProviderId += 1
+	local id = nextProviderId
+	actorProviders[id] = provider
+	return function(): ()
+		actorProviders[id] = nil
+	end
+end
+
+function Door.Reset(): ()
+	if resetDoor and activeScope and activeScope.alive then
+		resetDoor()
+	end
+end
+
 function Door.Init(scope: Lifecycle.Lifecycle): ()
 	local house = workspace.NeonContractDistrict:FindFirstChild("StairEntranceHouse")
 	if not house then
@@ -21,6 +41,14 @@ function Door.Init(scope: Lifecycle.Lifecycle): ()
 	end
 	local panel = leaf:FindFirstChild("DoorPanel")
 	local angle, side, lastSeen, elapsed = 0, 0, 0, 0
+	activeScope = scope
+	resetDoor = function(): ()
+		angle, side, lastSeen = 0, 0, 0
+		leaf:PivotTo(closed)
+		if panel and panel:IsA("BasePart") then
+			panel.CanCollide = true
+		end
+	end
 	scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
 		elapsed += dt
 		local nearest: Vector3? = nil
@@ -31,6 +59,17 @@ function Door.Init(scope: Lifecycle.Lifecycle): ()
 			local hum = character and character:FindFirstChildOfClass("Humanoid")
 			if root and root:IsA("BasePart") and hum and hum.Health > 0 then
 				local p = root.Position
+				if math.abs(p.X - center.X) < 7 and math.abs(p.Z - center.Z) < 10 and math.abs(p.Y - center.Y) < 7 then
+					local d = (p - center).Magnitude
+					if d < distance then
+						nearest = p
+						distance = d
+					end
+				end
+			end
+		end
+		for _, provider in actorProviders do
+			for _, p in provider() do
 				if math.abs(p.X - center.X) < 7 and math.abs(p.Z - center.Z) < 10 and math.abs(p.Y - center.Y) < 7 then
 					local d = (p - center).Magnitude
 					if d < distance then

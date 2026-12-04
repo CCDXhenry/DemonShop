@@ -14,11 +14,13 @@ local attachments: { Attachment } = {}
 local scope: Lifecycle.Lifecycle? = nil
 local carrier: Part? = nil
 local bgm: Sound? = nil
+local bgmTemplate: Sound? = nil
 local vibrationOn = true
 local Tool = {}
 export type SoundHandle = {
  Stop: (self: SoundHandle) -> (),
  IsPlaying: (self: SoundHandle) -> boolean,
+ SetPosition: (self: SoundHandle, position: Vector3) -> (),
 }
 local function Group(name: string): SoundGroup?
  local folder = SoundService:FindFirstChild("SoundGroups")
@@ -28,13 +30,16 @@ end
 function Tool.Init(): () if not scope then scope = Lifecycle.new() end end
 function Tool.GetSoundTemplate(name: string): Sound?
  local folder = ReplicatedStorage:FindFirstChild("Sounds")
- local value = folder and folder:FindFirstChild(name)
+ local value = folder and folder:FindFirstChild(name, true)
  return if value and value:IsA("Sound") and value.SoundId ~= "" then value else nil
 end
 local function Recycle(sound: Sound, template: Sound): ()
  if not active[sound] then return end
  active[sound] = nil
- if bgm == sound then bgm = nil end
+ if bgm == sound then
+  bgm = nil
+  bgmTemplate = nil
+ end
  local parent = sound.Parent
  sound.Parent = nil
  if parent and parent:IsA("Attachment") then parent.Parent = nil; table.insert(attachments, parent) end
@@ -146,6 +151,17 @@ function Tool.Stop(sound: Sound?): ()
   sound:Stop()
  end
 end
+function Tool.StopAllEffects(): ()
+ local toStop: { Sound } = {}
+ for sound in active do
+  if sound ~= bgm then
+   table.insert(toStop, sound)
+  end
+ end
+ for _, sound in toStop do
+  sound:Stop()
+ end
+end
 function Tool.PlayHandle(name: string, position: Vector3?, multiplier: number?, looped: boolean?): SoundHandle?
  local sound = Tool.Play(name, position, multiplier, looped)
  if not sound then return nil end
@@ -159,22 +175,48 @@ function Tool.PlayHandle(name: string, position: Vector3?, multiplier: number?, 
     sound:Stop()
    end
   end,
+  SetPosition = function(_self: SoundHandle, position: Vector3): ()
+   if released or not active[sound] or tokens[sound] ~= token then return end
+   local parent = sound.Parent
+   if parent and parent:IsA("Attachment") then parent.WorldPosition = position end
+  end,
   IsPlaying = function(_self: SoundHandle): boolean
    return not released and active[sound] == true and tokens[sound] == token and sound.IsPlaying
   end,
  }
 end
-function Tool.PlayBGM(): Sound?
- if bgm then return bgm end
- if Config.System.BGMTemplate == "" then return nil end
- local template = Tool.GetSoundTemplate(Config.System.BGMTemplate)
- if not template then return nil end
- bgm = Tool.PlayGlobal(template, true, Group("BGM"))
- return bgm
+local function GetMusicTemplate(name: string): Sound?
+ local value = SoundService:FindFirstChild(name)
+ return if value and value:IsA("Sound") and value.SoundId ~= "" then value else nil
+end
+
+function Tool.PlayBGM(isNight: boolean?): Sound?
+ if isNight == nil and bgm then return bgm end
+ local dayName = Config.System.BGMTemplate
+ if dayName == "" then return nil end
+ local template = if isNight then GetMusicTemplate(Config.System.NightBGMTemplate) else nil
+ template = template or GetMusicTemplate(dayName) or Tool.GetSoundTemplate("BGM")
+ if not template then
+  Tool.StopBGM()
+  return nil
+ end
+ if bgmTemplate == template then return bgm end
+
+ Tool.StopBGM()
+ local sound = Acquire(template, false)
+ sound.Name = "ActiveBGM"
+ sound.SoundGroup = Group("BGM")
+ sound.Looped = true
+ sound.Parent = SoundService
+ bgm = sound
+ bgmTemplate = template
+ sound:Play()
+ return sound
 end
 function Tool.StopBGM(): ()
  local current = bgm
  bgm = nil
+ bgmTemplate = nil
  if current and active[current] then current:Stop() end
 end
 function Tool.SetBGMVolume(volume: number): () local group = Group("BGM"); if group then group.Volume = math.clamp(volume, 0, 1) end end
@@ -189,6 +231,7 @@ function Tool.Destroy(): ()
  if carrier then carrier:Destroy(); carrier = nil end
  table.clear(sounds); table.clear(active); table.clear(tokens); table.clear(unpooled); table.clear(dynamicTemplates); table.clear(soundsPools); table.clear(attachments)
  bgm = nil
+ bgmTemplate = nil
  vibrationOn = true
 end
 return Tool

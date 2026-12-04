@@ -6,8 +6,36 @@ from pathlib import Path
 from upload_roblox_audio import load_manifest
 
 
+_HORROR_CATALOG = Path(__file__).with_name("horror_sfx_catalog.json")
+_HORROR_NAMES = tuple(
+    item["name"]
+    for item in json.loads(_HORROR_CATALOG.read_text(encoding="utf-8"))
+    if item["name"] != "BGMNight"
+) if _HORROR_CATALOG.is_file() else ()
+
+SFX_GROUPS = {
+    "Combat": ("AttackSwing", "BodyStun", "ExplosionSound", "HitImpact"),
+    "Carry": ("BodyDrop", "BodyPickup"),
+    "Pool": ("PoolDeposit", "PoolRetrieve"),
+    "Painting": ("PaintComplete", "PaintStroke"),
+    "Altar": ("AltarComplete", "AltarLoop", "AltarPlace"),
+    "Potions": ("PotionPickup",),
+    "Rewards": ("CoinReward",),
+    "UI": ("UIClick", "UIClose", "UIOpen"),
+    "Horror": _HORROR_NAMES,
+}
+SFX_CATEGORIES = {name: group for group, names in SFX_GROUPS.items() for name in names}
+
+
 def build_setup_code(sounds, creator_type, creator_id, place_id=None):
-    payload = json.dumps(json.dumps(sounds, ensure_ascii=True))
+    templates = {}
+    for source_name, item in sounds.items():
+        name = "BGMDay" if source_name == "BGM" else source_name
+        if name in templates:
+            raise ValueError(f"Duplicate Sound template: {name}")
+        category = None if name in ("BGMDay", "BGMNight") else SFX_CATEGORIES.get(name, "Other")
+        templates[name] = {**item, "category": category}
+    payload = json.dumps(json.dumps(templates, ensure_ascii=True))
     enum = 'Group' if creator_type == 'group' else 'User'
     place_guard = ""
     if place_id is not None:
@@ -21,27 +49,40 @@ local storage = game:GetService("ReplicatedStorage")
 local service = game:GetService("SoundService")
 local folder = storage:FindFirstChild("Sounds")
 assert(not folder or folder:IsA("Folder"), "Sounds must be a Folder")
+local existingTemplates = {{}}
 for name, item in pairs(sounds) do
-    local parent = if name == "BGM" then service else folder
-    local existing = if parent then parent:FindFirstChild(name) else nil
+    local category = item.category
+    local group = category and folder and folder:FindFirstChild(category)
+    assert(not group or group:IsA("Folder"), "Invalid SFX folder: " .. tostring(category))
+    local existing = if category then folder and folder:FindFirstChild(name, true) else service:FindFirstChild(name)
     assert(not existing or existing:IsA("Sound"), "Invalid Sound template: " .. name)
     assert(item.assetId:match("^%d+$"), "Invalid asset ID")
-end
-if not folder then
-    folder = Instance.new("Folder")
-    folder.Name = "Sounds"
-    folder.Parent = storage
+    existingTemplates[name] = existing
 end
 for name, item in pairs(sounds) do
-    local parent = if name == "BGM" then service else folder
-    local sound = parent:FindFirstChild(name)
+    local category = item.category
+    local parent = service
+    if category then
+        if not folder then
+            folder = Instance.new("Folder")
+            folder.Name = "Sounds"
+            folder.Parent = storage
+        end
+        parent = folder:FindFirstChild(category)
+        if not parent then
+            parent = Instance.new("Folder")
+            parent.Name = category
+            parent.Parent = folder
+        end
+    end
+    local sound = existingTemplates[name]
     if not sound then
         sound = Instance.new("Sound")
         sound.Name = name
-        sound.Looped = name == "BGM"
-        sound.Parent = parent
+        sound.Looped = not category
     end
     sound.SoundId = "rbxassetid://" .. item.assetId
+    sound.Parent = parent
 end
 return "Selected Sound templates updated; tuning preserved"
 '''

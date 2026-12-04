@@ -1,0 +1,420 @@
+-- 特殊恐怖事件纯规则单元测试：昼夜阻塞、调度互斥与回退、浓雾 4 区域、法阵去重擦除与边界竞争、蛋双轨、血量倍率与团灭
+--!strict
+local HorrorRules = require("./HorrorRules")
+local WallRitualPatternData = require("./WallRitualPatternData")
+
+-- 1. 昼夜迁移与全部 5 种黎明阻塞源
+do
+	local clean = HorrorRules.ResolveDayNightTransition("Night", 0, {}, 1)
+	assert(clean.nextPhase == "Day" and clean.nextDayIndex == 2 and clean.enteredDay, "Clean night end should enter Day 2")
+
+	for _, reason in { "WallRitual", "MonsterB", "MutatingCorpse", "MonsterEgg", "MonsterC" } do
+		local blocked = HorrorRules.ResolveDayNightTransition("Night", 0, { reason :: any }, 1)
+		assert(blocked.nextPhase == "DawnBlocked" and blocked.nextDayIndex == 1 and blocked.enteredDawnBlocked, "Must block dawn on " .. reason)
+		local stillBlocked = HorrorRules.ResolveDayNightTransition("DawnBlocked", 0, { reason :: any }, 1)
+		assert(stillBlocked.nextPhase == "DawnBlocked" and not stillBlocked.enteredDay, "Must stay DawnBlocked")
+	end
+
+	local unblocked = HorrorRules.ResolveDayNightTransition("DawnBlocked", 0, {}, 1)
+	assert(unblocked.nextPhase == "Day" and unblocked.nextDayIndex == 2 and unblocked.enteredDay, "Clearing blockers should enter Day 2 immediately")
+end
+
+-- 2. 夜间互斥调度与空笼回退
+do
+	local cfg: HorrorRules.ScheduleConfig = {
+		FirstCrisisNight = 1,
+		MaxCrisesPerNight = 2,
+		MinRemainingSecondsToTrigger = 15,
+		WallRitualWeight = 50,
+		CorpseEggWeight = 50,
+	}
+	assert(HorrorRules.CanScheduleCrisis({
+		phase = "Night", dayIndex = 1, remainingSeconds = 40, nightCrisisCount = 0,
+		hasActiveCrisis = false, now = 50, nextAllowedAt = 40,
+	}, cfg), "Should allow crisis when idle and cooldown ready")
+
+	assert(not HorrorRules.CanScheduleCrisis({
+		phase = "DawnBlocked", dayIndex = 1, remainingSeconds = 0, nightCrisisCount = 0,
+		hasActiveCrisis = false, now = 50, nextAllowedAt = 40,
+	}, cfg), "DawnBlocked must not trigger new crisis")
+
+	assert(not HorrorRules.CanScheduleCrisis({
+		phase = "Night", dayIndex = 1, remainingSeconds = 10, nightCrisisCount = 0,
+		hasActiveCrisis = false, now = 50, nextAllowedAt = 40,
+	}, cfg), "Remaining below MinRemainingSecondsToTrigger must block")
+
+	assert(not HorrorRules.CanScheduleCrisis({
+		phase = "Night", dayIndex = 1, remainingSeconds = 40, nightCrisisCount = 2,
+		hasActiveCrisis = false, now = 50, nextAllowedAt = 40,
+	}, cfg), "MaxCrisesPerNight must block")
+
+	assert(not HorrorRules.CanScheduleCrisis({
+		phase = "Night", dayIndex = 1, remainingSeconds = 40, nightCrisisCount = 1,
+		hasActiveCrisis = true, now = 50, nextAllowedAt = 40,
+	}, cfg), "Active crisis must block mutually exclusive second crisis")
+
+	assert(HorrorRules.PickCrisisKind(0.99, 50, 50, false) == "WallRitual", "Empty pool/chute must fall back to WallRitual")
+	assert(HorrorRules.PickCrisisKind(0.80, 50, 50, true) == "CorpseEgg", "High roll with valid corpse should pick CorpseEgg")
+	assert(HorrorRules.PickCrisisKind(0.10, 50, 50, true) == "WallRitual", "Low roll should pick WallRitual")
+end
+
+-- 3. 浓雾 4 区域规则（1F/门内/楼梯均累加，地下室安全区满 10s 重置，未满保留）
+do
+	local fogCfg: HorrorRules.FogConfig = {
+		WarnSeconds = 20,
+		ApproachSeconds = 35,
+		ChaseSeconds = 50,
+		BasementResetSeconds = 10,
+	}
+	local st = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" :: any }
+	st = HorrorRules.StepFogPlayer(st, "FirstFloor", 20, fogCfg)
+	assert(st.dangerSeconds == 20 and st.stage == "Warn", "1F 20s should reach Warn")
+
+	st = HorrorRules.StepFogPlayer(st, "FirstFloorDoor", 15, fogCfg)
+	assert(st.dangerSeconds == 35 and st.stage == "Approach", "1F door must keep accumulating to Approach")
+
+	st = HorrorRules.StepFogPlayer(st, "Stair", 15, fogCfg)
+	assert(st.dangerSeconds == 50 and st.stage == "Chase", "Stair must keep accumulating to Chase")
+
+	-- 地下室躲藏 6s 未满 10s，回到楼梯保留原危险
+	st = HorrorRules.StepFogPlayer(st, "BasementSafe", 6, fogCfg)
+	assert(st.dangerSeconds == 50 and st.safeHideSeconds == 6, "Under 10s in basement pauses without resetting")
+
+	st = HorrorRules.StepFogPlayer(st, "Stair", 1, fogCfg)
+	assert(st.dangerSeconds == 51 and st.safeHideSeconds == 0, "Returning to stair resets hide timer and keeps danger")
+
+	-- 连续地下室躲藏满 10s 清零
+	st = HorrorRules.StepFogPlayer(st, "BasementSafe", 10, fogCfg)
+	assert(st.dangerSeconds == 0 and st.stage == "Safe", "10s in BasementSafe resets danger")
+end
+
+-- 4. 墙面法阵 96 格拓扑、多人去重擦除与边界竞争唯一结果
+do
+	assert(WallRitualPatternData.GetTotalCount() == 96, "Pattern must have 96 ordered cells")
+	local template = WallRitualPatternData.GetTemplate("wall-seal")
+	assert(template.id == "wall-seal" and #template.cells == 96)
+	assert(WallRitualPatternData.GetTemplate("obsolete").id == template.id)
+	for index, cell in template.cells do
+		assert(cell.id == index and #cell.segments > 0, "Each playable cell must own visible artwork")
+	end
+	assert(#WallRitualPatternData.FindCellsInRadius(0.01, 0.01, 0.02, template) == 0)
+	local firstCell = WallRitualPatternData.GetCells()[1]
+	local hits = WallRitualPatternData.FindCellsInRadius(firstCell.u, firstCell.v, 0.085)
+	assert(#hits >= 1, "Brush at cell 1 must hit at least cell 1")
+
+	-- 多人同帧提交相同格号 {1, 2, 1, 2}，仅去重扣减一次
+	local lit: { [number]: boolean } = {}
+	for i = 1, 96 do
+		lit[i] = i <= 5
+	end
+	local _, added, erased, outcome = HorrorRules.StepWallRitualFrame(lit, 96, 0, 0.05, 60, { 1, 2, 1, 2 })
+	assert(#erased == 2 and #added == 0 and outcome == nil, "Duplicate cell ids must only erase once")
+	assert(HorrorRules.CountLitCells(lit, 96) == 3, "5 - 2 = 3 lit cells remaining")
+
+	-- 边界竞争：只剩 1 格且本帧足够擦除+足够生长，优先擦除清零仅返回 Cleared
+	local edgeLit: { [number]: boolean } = { [1] = true }
+	local _, _, _, winClear = HorrorRules.StepWallRitualFrame(edgeLit, 96, 0.9, 1.0, 60, { 1 })
+	assert(winClear == "Cleared", "Same-frame erase vs growth when cleared first must only trigger Cleared")
+
+	-- 边界竞争：满 95 格无擦除且成长 >=1 格，仅返回 Summoned
+	local fullLit: { [number]: boolean } = {}
+	for i = 1, 95 do
+		fullLit[i] = true
+	end
+	local _, _, _, winSummon = HorrorRules.StepWallRitualFrame(fullLit, 96, 0.5, 1.0, 60, {})
+	assert(winSummon == "Summoned", "Reaching 96 lit cells must trigger Summoned")
+
+	-- 多裂隙脉络邻接生长：擦除某个分支后优先从剩余已点亮格的邻接前沿扩展
+	local sigilTemplate = WallRitualPatternData.GetTemplate("wall-seal")
+	assert(sigilTemplate.neighbors ~= nil and sigilTemplate.sigil ~= nil, "Default wall-seal must expose multi-rift topology")
+	local branchLit: { [number]: boolean } = { [2] = true }
+	local _, branchAdded, _, branchOutcome = HorrorRules.StepWallRitualFrame(
+		branchLit,
+		96,
+		0.0,
+		1.0,
+		60,
+		{},
+		sigilTemplate.neighbors
+	)
+	assert(branchOutcome == nil and #branchAdded == 1, "Branch should grow by 1 cell")
+	local expectedNbrs = (sigilTemplate.neighbors :: { [number]: { number } })[2]
+	local foundNbr = false
+	for _, nid in expectedNbrs do
+		if nid == branchAdded[1] then
+			foundNbr = true
+			break
+		end
+	end
+	assert(foundNbr, "Multi-rift growth must extend along live neighbor frontier instead of jumping to cell 1")
+
+	-- 4b. 高精度 64x64 微格位图编解码、圆点精确命中与极小尾段容错清零
+	local sigilData = require("./WallRitualSigilData")
+	assert(sigilData.MicroTotal >= 400 and sigilData.MicroGridSize == 64, "Micro grid must be baked")
+	local microLit: { [number]: boolean } = { [1] = true, [2] = true, [sigilData.MicroTotal] = true }
+	local packed = HorrorRules.PackLitBits(microLit, sigilData.MicroTotal)
+	local unpacked = HorrorRules.UnpackLitBits(packed, sigilData.MicroTotal)
+	assert(unpacked[1] == true and unpacked[2] == true and unpacked[sigilData.MicroTotal] == true and unpacked[3] == nil, "Pack/UnpackLitBits roundtrip must match")
+
+	local gx2 = buffer.readu8(sigilData.MicroCoords, 2)
+	local gy2 = buffer.readu8(sigilData.MicroCoords, 3)
+	local u2 = (gx2 + 0.5) / sigilData.MicroGridSize
+	local v2 = (gy2 + 0.5) / sigilData.MicroGridSize
+	local dotHits = HorrorRules.FindMicroCellsInRadius(u2, v2, 0.042, sigilData.MicroGridSize, sigilData.MicroMap)
+	local hit2 = false
+	for _, mid in dotHits do
+		if mid == 2 then
+			hit2 = true
+		end
+		assert(mid ~= 3, "Dot on rift 2 must not erase distant rift 3")
+	end
+	assert(hit2, "FindMicroCellsInRadius must hit micro cell at dot center")
+
+	-- 无人擦除时即使处于极小残留比例也不自动 Cleared
+	local tinyLit: { [number]: boolean } = { [1] = true, [2] = true }
+	local _, tinyAdded, tinyErased, tinyNoClear = HorrorRules.StepWallRitualMicroFrame(
+		tinyLit,
+		sigilData.MicroTotal,
+		0,
+		0.01,
+		60,
+		{},
+		0.042,
+		sigilData.MicroGridSize,
+		sigilData.MicroMap,
+		sigilData.MicroCoords,
+		0.015
+	)
+	assert(tinyNoClear == nil and #tinyAdded == 0 and #tinyErased == 0, "Idle frame without erase dots must not auto-clear")
+
+	-- 玩家有效擦除且剩余 <= 1.5% 时触发容错 Cleared
+	local gx1 = buffer.readu8(sigilData.MicroCoords, 0)
+	local gy1 = buffer.readu8(sigilData.MicroCoords, 1)
+	local u1 = (gx1 + 0.5) / sigilData.MicroGridSize
+	local v1 = (gy1 + 0.5) / sigilData.MicroGridSize
+	local _, _, tolErased, tolOutcome = HorrorRules.StepWallRitualMicroFrame(
+		tinyLit,
+		sigilData.MicroTotal,
+		0,
+		0.01,
+		60,
+		{ { u = u1, v = v1 } },
+		0.042,
+		sigilData.MicroGridSize,
+		sigilData.MicroMap,
+		sigilData.MicroCoords,
+		0.015
+	)
+	assert(tolOutcome == "Cleared" and #tolErased >= 1 and HorrorRules.CountLitCells(tinyLit, sigilData.MicroTotal) == 0, "Active erase under tolerance must smoothly trigger Cleared")
+end
+
+-- 5. 怪物蛋双轨推进与边界竞争
+do
+	local hp, elapsed, res = HorrorRules.StepEggFrame(100, 10, 52, 25, 2.0)
+	assert(hp == 75 and elapsed == 12 and res == nil, "Damage must not pause hatch timer")
+
+	-- 同一帧同时到 0 HP 和孵化满时长：唯一结果 Broken 胜出
+	local hpWin, _, resWin = HorrorRules.StepEggFrame(20, 51.5, 52, 25, 1.0)
+	assert(hpWin == 0 and resWin == "Broken", "Last hit in same frame as hatch must only resolve Broken")
+
+	local hpHatch, elapsedHatch, resHatch = HorrorRules.StepEggFrame(20, 51.5, 52, 0, 1.0)
+	assert(hpHatch == 20 and elapsedHatch == 52 and resHatch == "Hatched", "Completing hatch with HP>0 resolves Hatched")
+end
+
+-- 6. 血量倍率与团灭判定
+do
+	assert(HorrorRules.ComputeScaledHp(100, 1, 1, 0.35, 0.10) == 100)
+	assert(HorrorRules.ComputeScaledHp(100, 3, 2, 0.35, 0.10) == math.ceil(100 * 1.70 * 1.10))
+
+	assert(not HorrorRules.ShouldTriggerWipe(3, 1, false), "3 players with 1 alive must not wipe")
+	assert(HorrorRules.ShouldTriggerWipe(3, 0, false), "All 3 dead must wipe")
+	assert(HorrorRules.ShouldTriggerWipe(1, 0, false), "Solo dead with soloNoWipe=false must wipe")
+	assert(not HorrorRules.ShouldTriggerWipe(1, 0, true), "Solo dead with soloNoWipe=true must not wipe")
+end
+
+-- 7. 24 小时世界时钟映射、黎明阻塞冻结与室外灯光联动系数
+do
+	local cycleCfg: HorrorRules.ClockCycleConfig = {
+		InitialPhase = "Day",
+		DayStartClock = 6.0,
+		DayEndClock = 18.0,
+		NightEndClock = 5.75,
+	}
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Day", 120, 120, 120, cycleCfg) - 6.0) < 1e-6, "Day start must be 06:00")
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Day", 60, 120, 120, cycleCfg) - 12.0) < 1e-6, "Day mid must be 12:00")
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Day", 0, 120, 120, cycleCfg) - 18.0) < 1e-6, "Day end must be 18:00")
+
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Night", 120, 120, 120, cycleCfg) - 18.0) < 1e-6, "Night start must be 18:00")
+	-- 夜间总跨度 11.75h，中点 18 + 5.875 = 23.875；剩余 0s 时为 5.75 (05:45)
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Night", 60, 120, 120, cycleCfg) - 23.875) < 1e-6, "Night mid must wrap near midnight")
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Night", 0, 120, 120, cycleCfg) - 5.75) < 1e-6, "Night end must be 05:45")
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("DawnBlocked", 0, 120, 120, cycleCfg) - 5.75) < 1e-6, "DawnBlocked must freeze at 05:45")
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("WipeResetting", 0, 120, 120, cycleCfg) - 6.0) < 1e-6, "WipeResetting must reset to DayStartClock")
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Day", 999, 120, 120, cycleCfg) - 6.0) < 1e-6, "Excess remaining seconds must clamp to start")
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Day", -10, 120, 120, cycleCfg) - 18.0) < 1e-6, "Negative remaining seconds must clamp to end")
+
+	local lightCfg: HorrorRules.OutdoorLightConfig = {
+		DuskOnStartClock = 17.0,
+		DuskOnEndClock = 18.5,
+		DawnOffStartClock = 5.5,
+		DawnOffEndClock = 6.75,
+	}
+	assert(HorrorRules.ComputeOutdoorLightFactor(12.0, lightCfg) == 0, "Noon outdoor lights must be off")
+	assert(math.abs(HorrorRules.ComputeOutdoorLightFactor(17.75, lightCfg) - 0.5) < 1e-6, "Mid dusk outdoor lights must be 0.5")
+	assert(HorrorRules.ComputeOutdoorLightFactor(23.0, lightCfg) == 1, "Midnight outdoor lights must be full on")
+	assert(HorrorRules.ComputeOutdoorLightFactor(2.0, lightCfg) == 1, "Late night outdoor lights must be full on")
+	assert(math.abs(HorrorRules.ComputeOutdoorLightFactor(6.125, lightCfg) - 0.5) < 1e-6, "Mid dawn outdoor lights must be 0.5")
+	assert(HorrorRules.ComputeOutdoorLightFactor(7.0, lightCfg) == 0, "Morning outdoor lights must be off")
+
+	assert(HorrorRules.FormatClockTime(5.75) == "05:45")
+	assert(HorrorRules.FormatClockTime(23.9999) == "00:00", "Rounding near midnight must wrap cleanly")
+end
+
+-- 8. 视觉锥探测、浓雾加速倍率与危险比例
+do
+	local roblox = require("@lune/roblox")
+	local Vec3 = roblox.Vector3
+	local origin = Vec3.new(0, 20, 0)
+	local forward = Vec3.new(0, 0, -1)
+
+	-- 正前方射程内应检测到
+	assert(HorrorRules.IsPointInVisionCone(origin, forward, Vec3.new(0, 20, -30), 45, 55, 8), "Target straight ahead within range must be visible")
+	-- 超过射程不应检测到
+	assert(not HorrorRules.IsPointInVisionCone(origin, forward, Vec3.new(0, 20, -50), 45, 55, 8), "Target beyond range must not be visible")
+	-- 背后远距离不应检测到
+	assert(not HorrorRules.IsPointInVisionCone(origin, forward, Vec3.new(0, 20, 20), 45, 55, 8), "Target behind beyond proximity must not be visible")
+	-- 贴身 360° 感知（背后 5 studs）应检测到
+	assert(HorrorRules.IsPointInVisionCone(origin, forward, Vec3.new(0, 20, 5), 45, 55, 8), "Target within proximity behind must be detected")
+	-- 垂直落差过大不应检测到（例如地下室 vs 一楼）
+	assert(not HorrorRules.IsPointInVisionCone(origin, forward, Vec3.new(0, 2, -5), 45, 55, 8), "Target on different floor must not be detected")
+
+	local fogCfg: HorrorRules.FogConfig = {
+		WarnSeconds = 20,
+		ApproachSeconds = 35,
+		ChaseSeconds = 50,
+		BasementResetSeconds = 10,
+	}
+	local st = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" :: any }
+	st = HorrorRules.StepFogPlayerWithRate(st, "FirstFloor", 10, fogCfg, 2.5)
+	assert(st.dangerSeconds == 25 and st.stage == "Warn", "2.5x rate for 10s should add 25s danger")
+
+	assert(HorrorRules.ComputeFogDangerRatio(0, 50) == 0)
+	assert(HorrorRules.ComputeFogDangerRatio(25, 50) == 0.5)
+	assert(HorrorRules.ComputeFogDangerRatio(80, 50) == 1)
+end
+
+-- 9. 恐怖 HUD 警报强制非循环与团灭清理危险值条
+do
+	local roblox = require("@lune/roblox")
+	local Instance, Color3, UDim2 = roblox.Instance, roblox.Color3, roblox.UDim2
+	local HudMod = require("./HorrorHudView")
+	local gui = Instance.new("ScreenGui")
+	local center = Instance.new("Frame")
+	center.Name = "CenterFrame"
+	center.Parent = gui
+	local topFrame = Instance.new("ImageLabel")
+	topFrame.Name = "DayNightTopFrame"
+	topFrame.Parent = center
+	local blockedBanner = Instance.new("Frame")
+	blockedBanner.Name = "BlockedBannerFrame"
+	blockedBanner.Visible = true
+	blockedBanner.Parent = topFrame
+	local fogDanger = Instance.new("Frame")
+	fogDanger.Name = "FogDangerFrame"
+	fogDanger.Visible = true
+	fogDanger.Parent = topFrame
+	local fill = Instance.new("Frame")
+	fill.Name = "DangerBarFill"
+	fill.Size = UDim2.fromScale(0.75, 1)
+	fill.Parent = fogDanger
+	local alertBanner = Instance.new("ImageLabel")
+	alertBanner.Name = "HorrorAlertBanner"
+	alertBanner.Visible = false
+	alertBanner.Parent = center
+	local alertText = Instance.new("TextLabel")
+	alertText.Name = "AlertText"
+	alertText.Parent = alertBanner
+	local fogBackdrop = Instance.new("ImageLabel")
+	fogBackdrop.Name = "FogVignetteBackdrop"
+	fogBackdrop.Visible = true
+	fogBackdrop.Parent = gui
+
+	local hud = HudMod.View.new(gui)
+	table.clear(HudMod.Sound.calls)
+	hud:ShowAlert("HorrorFogWarn", Color3.fromRGB(255, 195, 85), 3.0, "AltarLoop")
+	assert(#HudMod.Sound.calls == 1 and HudMod.Sound.calls[1].looped == false, "ShowAlert must force looped = false")
+	assert(alertBanner.Visible == true, "ShowAlert must show alertBanner")
+
+	hud:ClearTransientAlerts()
+	assert(alertBanner.Visible == false, "ClearTransientAlerts must hide alertBanner")
+	assert(blockedBanner.Visible == false, "ClearTransientAlerts must hide blockedBannerFrame")
+	assert(fogDanger.Visible == false, "ClearTransientAlerts must hide fogDangerFrame")
+	assert(fill.Size == UDim2.fromScale(0, 1), "ClearTransientAlerts must reset dangerBarFill size")
+	assert(fogBackdrop.Visible == false, "ClearTransientAlerts must hide fogBackdrop")
+
+	-- 10. 浓雾渐晕在 fogActive=true 且 dangerSeconds>0 时点亮并可被 ClearTransientAlerts 清理
+	hud:Update(0.1, 100, 1, "Night", 120, {}, { dangerSeconds = 3, safeHideSeconds = 0, stage = "Warn" }, true, nil)
+	assert(fogBackdrop.Visible == true, "Update must show fogBackdrop when fogActive=true and dangerSeconds>0")
+	hud:ClearTransientAlerts()
+	assert(fogBackdrop.Visible == false, "ClearTransientAlerts must hide fogBackdrop after fog vignette")
+	hud:Update(0.1, 100, 1, "Night", 120, {}, { dangerSeconds = 3, safeHideSeconds = 0, stage = "Warn" }, false, nil)
+	assert(fogBackdrop.Visible == false, "Update must keep fogBackdrop hidden when fogActive=false")
+end
+
+-- 11. 怪物攻击配置解析、狂暴攻速缩放、三段锁招阶段与扇形/近身几何判定
+do
+	local roblox = require("@lune/roblox")
+	local Vec3 = roblox.Vector3
+	local baseA = {
+		AttackOriginHeight = 3.2,
+		AttackTriggerRange = 3.8,
+		AttackHitRange = 4.9,
+		AttackHalfAngleDeg = 60,
+		AttackCloseRadius = 2.0,
+		AttackVerticalTolerance = 4.8,
+		AttackWindupSeconds = 0.50,
+		AttackActiveSeconds = 0.14,
+		AttackRecoverySeconds = 0.58,
+		AttackAnimSpeed = 1.0,
+		EnragedAttackSpeedMultiplier = 1.15,
+	}
+	local cfgDefault = HorrorRules.ResolveMonsterAttackConfig(baseA, nil)
+	assert(cfgDefault.triggerRange == 3.8 and cfgDefault.hitRange == 4.9 and cfgDefault.originHeight == 3.2)
+
+	local cfgClamped = HorrorRules.ResolveMonsterAttackConfig(baseA, {
+		AttackTriggerRange = 8.0,
+		AttackHitRange = 5.0,
+		AttackCloseRadius = 99.0,
+		AttackHalfAngleDeg = 200,
+	})
+	assert(cfgClamped.triggerRange == 8.0 and cfgClamped.hitRange == 8.0, "hitRange must clamp >= triggerRange")
+	assert(cfgClamped.closeRadius == 8.0 and cfgClamped.halfAngleDeg == 180, "closeRadius and halfAngleDeg must clamp cleanly")
+
+	local w0, a0, r0, s0 = HorrorRules.ComputeAttackTimings(cfgDefault, false)
+	assert(math.abs(w0 - 0.50) < 1e-6 and math.abs(a0 - 0.14) < 1e-6 and math.abs(r0 - 0.58) < 1e-6 and s0 == 1.0)
+	local w1, a1, r1, s1 = HorrorRules.ComputeAttackTimings(cfgDefault, true)
+	assert(math.abs(s1 - 1.15) < 1e-6 and math.abs(w1 - 0.50 / 1.15) < 1e-6 and math.abs(a1 - 0.14 / 1.15) < 1e-6 and math.abs(r1 - 0.58 / 1.15) < 1e-6)
+
+	assert(HorrorRules.ResolveAttackPhase(0.0, 0.50, 0.14, 0.58) == "Windup")
+	assert(HorrorRules.ResolveAttackPhase(0.49, 0.50, 0.14, 0.58) == "Windup")
+	assert(HorrorRules.ResolveAttackPhase(0.50, 0.50, 0.14, 0.58) == "Active")
+	assert(HorrorRules.ResolveAttackPhase(0.63, 0.50, 0.14, 0.58) == "Active")
+	assert(HorrorRules.ResolveAttackPhase(0.65, 0.50, 0.14, 0.58) == "Recovery")
+	assert(HorrorRules.ResolveAttackPhase(1.23, 0.50, 0.14, 0.58) == nil)
+
+	-- MonsterA RootPart 在脚底 Y=20.2，玩家胸口 Y=23.2（正处于 originHeight=3.2 附近），水平 3.6 <= 3.8 应触发，4.1 > 3.8 不触发
+	local mPos = Vec3.new(0, 20.2, 0)
+	local mFwd = Vec3.new(0, 0, -1)
+	assert(HorrorRules.IsPointInAttackTrigger(mPos, Vec3.new(0, 23.2, -3.6), 3.2, 3.8, 4.8), "Horizontal 3.6 within 3.8 trigger despite 3 stud height offset")
+	assert(not HorrorRules.IsPointInAttackTrigger(mPos, Vec3.new(0, 23.2, -4.1), 3.2, 3.8, 4.8), "Horizontal 4.1 exceeds 3.8 trigger")
+	assert(not HorrorRules.IsPointInAttackTrigger(mPos, Vec3.new(0, 12.0, -2.0), 3.2, 3.8, 4.8), "Different floor must not trigger")
+
+	-- 扇形命中：正前方 4.6 <= 4.9 命中；绕背 2.5 > 2.0 闪避；背后 1.8 <= 2.0 防穿模命中；超距 5.2 / 跨层未命中
+	assert(HorrorRules.IsPointInAttackSector(mPos, mFwd, Vec3.new(0, 23.2, -4.6), 3.2, 4.9, 60, 2.0, 4.8), "Front target within hitRange hits")
+	assert(not HorrorRules.IsPointInAttackSector(mPos, mFwd, Vec3.new(0, 23.2, 2.5), 3.2, 4.9, 60, 2.0, 4.8), "Dodged behind beyond closeRadius misses")
+	assert(HorrorRules.IsPointInAttackSector(mPos, mFwd, Vec3.new(0, 23.2, 1.8), 3.2, 4.9, 60, 2.0, 4.8), "Clipped inside closeRadius behind still hits")
+	assert(not HorrorRules.IsPointInAttackSector(mPos, mFwd, Vec3.new(0, 23.2, -5.2), 3.2, 4.9, 60, 2.0, 4.8), "Beyond hitRange misses")
+	assert(not HorrorRules.IsPointInAttackSector(mPos, mFwd, Vec3.new(0, 10.0, -3.0), 3.2, 4.9, 60, 2.0, 4.8), "Vertical out of bounds misses")
+end
+
+print("PASS: Horror rules unit suite")

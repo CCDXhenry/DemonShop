@@ -152,12 +152,20 @@ do
 		if desc:IsA('BasePart') then
 			check(desc.CanCollide == false and desc.CanTouch == false and desc.CanQuery == false, 'Brute1 part disables CanCollide/CanTouch/CanQuery: ' .. desc.Name)
 			if desc == brute1.root then
-				check(desc.Anchored == true, 'Brute1 root is anchored')
+				check(desc.Anchored == false and desc.Massless == false, 'Brute1 root is unanchored and has mass for KinematicMover')
 			else
 				check(desc.Anchored == false and desc.Massless == true, 'Brute1 limb/accessory unanchored & massless: ' .. desc.Name)
 			end
 		end
 	end
+	local moverAtt = brute1.root:FindFirstChild('KinematicMoverAttachment')
+	local moverPos = brute1.root:FindFirstChild('KinematicMoverPosition')
+	local moverOri = brute1.root:FindFirstChild('KinematicMoverOrientation')
+	local moverAntiG = brute1.root:FindFirstChild('KinematicMoverAntiGravity')
+	check(moverAtt ~= nil and moverAtt:IsA('Attachment'), 'Brute1 root has KinematicMoverAttachment')
+	check(moverPos ~= nil and moverPos:IsA('AlignPosition') and moverPos.Mode == R.Enum.PositionAlignmentMode.OneAttachment and moverPos.RigidityEnabled == false, 'Brute1 root has soft OneAttachment AlignPosition')
+	check(moverOri ~= nil and moverOri:IsA('AlignOrientation') and moverOri.Mode == R.Enum.OrientationAlignmentMode.OneAttachment and moverOri.RigidityEnabled == false, 'Brute1 root has soft OneAttachment AlignOrientation')
+	check(moverAntiG ~= nil and moverAntiG:IsA('VectorForce'), 'Brute1 root has KinematicMoverAntiGravity VectorForce')
 
 	-- 放置街区目标，验证击晕、搬运锁定防抢、合法路径进店门与投料入 chuteQueue
 	local npc1 = makeStreetBody(manager, Vector3.new(-35, 23.0, -60), 0)
@@ -658,9 +666,10 @@ do
 	})
 	local brute1Rig = manager.agents.brutes.Brute1.carryRig
 	check(brute1Rig ~= nil and brute1Rig.PrimaryPart ~= nil, 'Brute1 spawns Trail carryRig at level 3')
-	check(brute1Rig.PrimaryPart.Anchored == true, 'Trail carryRig PrimaryPart stays anchored')
+	check(brute1Rig.PrimaryPart.Anchored == false and brute1Rig.PrimaryPart.Massless == false, 'Trail carryRig PrimaryPart uses unanchored KinematicMover root')
+	check(brute1Rig.PrimaryPart:FindFirstChild('KinematicMoverPosition') ~= nil and brute1Rig.PrimaryPart:FindFirstChild('KinematicMoverOrientation') ~= nil, 'Trail carryRig PrimaryPart attaches KinematicMoverPosition and KinematicMoverOrientation')
 	local rigWheel = brute1Rig:FindFirstChild('Wheel_1')
-	check(rigWheel ~= nil and rigWheel.Anchored == false, 'Trail carryRig wheel parts stay unanchored for Motor6D spin')
+	check(rigWheel ~= nil and rigWheel.Anchored == false and rigWheel.Massless == true, 'Trail carryRig wheel parts stay unanchored & massless for Motor6D spin')
 	local rigMotor = brute1Rig.PrimaryPart:FindFirstChild('WheelMotor_1')
 	check(rigMotor ~= nil and rigMotor.C1 == CFrame.identity, 'Trail carryRig WheelMotor_1 starts at identity')
 
@@ -689,6 +698,45 @@ do
 
 	trailTemplate:Destroy()
 	manager:Destroy()
+end
+
+-- 7. KinematicMover 单元测试：普通步进更新目标、超阈值瞬切清零速度、销毁释放约束
+do
+	local KinematicMover = require('./KinematicMover')
+	local m = R.Instance.new('Model')
+	local p = R.Instance.new('Part')
+	p.Name = 'Root'
+	p.Anchored = true
+	p.Parent = m
+	m.PrimaryPart = p
+	m.Parent = B.district
+
+	local startCf = CFrame.new(0, 5, 0)
+	local mover = KinematicMover.Attach(m, p, startCf, { snapDistance = 12 })
+	check(p.Anchored == false and p.Massless == false, 'KinematicMover.Attach sets root unanchored and non-massless')
+	check(mover.alignPos.Position == startCf.Position, 'KinematicMover.Attach initializes alignPos')
+
+	local nearCf = CFrame.new(3, 5, 0) * CFrame.Angles(0, 0.5, 0)
+	mover:SetTarget(nearCf)
+	check((mover.alignPos.Position - nearCf.Position).Magnitude < 1e-4, 'KinematicMover.SetTarget updates alignPos within snapDistance')
+	check((mover.alignOri.CFrame.LookVector - nearCf.LookVector).Magnitude < 1e-4 and (mover.alignOri.CFrame.RightVector - nearCf.RightVector).Magnitude < 1e-4, 'KinematicMover.SetTarget updates alignOri within snapDistance')
+
+	pcall(function()
+		p.AssemblyLinearVelocity = Vector3.new(10, 0, 0)
+	end)
+	local farCf = CFrame.new(50, 5, 0)
+	mover:SetTarget(farCf)
+	check((p.Position - farCf.Position).Magnitude < 0.01, 'KinematicMover.SetTarget snaps immediately beyond snapDistance')
+	local okVel, linVel = pcall(function()
+		return p.AssemblyLinearVelocity
+	end)
+	if okVel then
+		check(linVel == Vector3.zero, 'KinematicMover.Snap zeroes AssemblyLinearVelocity')
+	end
+
+	mover:Destroy()
+	check(p:FindFirstChild('KinematicMoverPosition') == nil and p:FindFirstChild('KinematicMoverOrientation') == nil and p:FindFirstChild('KinematicMoverAntiGravity') == nil and p:FindFirstChild('KinematicMoverAttachment') == nil, 'KinematicMover.Destroy removes all constraints')
+	m:Destroy()
 end
 
 print('PASS: M4 automation checks =', checks)

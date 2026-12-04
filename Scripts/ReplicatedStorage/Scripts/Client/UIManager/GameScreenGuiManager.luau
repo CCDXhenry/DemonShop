@@ -53,6 +53,9 @@ export type Manager = typeof(setmetatable(
 		canAutoShoot: boolean,
 		canThrow: boolean,
 		painting: boolean,
+		horrorLocked: boolean,
+		horrorDead: boolean,
+		horrorExitHandler: (() -> ())?,
 		windowOpen: boolean,
 		brushCursor: boolean,
 		reticleActive: boolean,
@@ -88,6 +91,9 @@ function Manager.new(): Manager
 			reticleFrame = nil,
 			hitmarkerFrame = nil,
 			painting = false,
+			horrorLocked = false,
+			horrorDead = false,
+			horrorExitHandler = nil,
 			windowOpen = false,
 			canAttack = false,
 			canAutoShoot = false,
@@ -120,7 +126,7 @@ function Manager.ShowNotice(self: Manager, notice: Types.Notice): ()
 end
 function Manager.RefreshTouchVisibility(self: Manager): ()
 	local isTouch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	local show = isTouch and not self.painting and not self.windowOpen
+	local show = isTouch and not self.painting and not self.windowOpen and not self.horrorLocked and not self.horrorDead
 	if self.touchControls then
 		self.touchControls.Visible = show
 	end
@@ -158,7 +164,7 @@ function Manager.Refresh(self: Manager, state: DisplayState): ()
 	if not state.painting or GuiService.MenuIsOpen then
 		self:ApplyBrushCursor(false)
 	end
-	self.buttons.ExitPaintButton.Visible = state.painting
+	self.buttons.ExitPaintButton.Visible = state.painting or self.horrorLocked
 	self.buttons.ResetViewButton.Visible = state.painting
 	local paintFrame = self.paintFrame
 	if paintFrame then
@@ -166,7 +172,27 @@ function Manager.Refresh(self: Manager, state: DisplayState): ()
 	end
 	local bar = if self.root then self.root:FindFirstChild("BottomButtonsFrame") else nil
 	if bar and bar:IsA("GuiObject") then
-		bar.Visible = not state.painting
+		bar.Visible = not state.painting and not self.horrorLocked and not self.horrorDead
+	end
+	self:RefreshTouchVisibility()
+end
+function Manager.SetHorrorState(self: Manager, locked: boolean, dead: boolean, onExitWallRitual: (() -> ())?): ()
+	self.horrorLocked = locked
+	self.horrorDead = dead
+	if locked and onExitWallRitual then
+		self.horrorExitHandler = onExitWallRitual
+	elseif not locked then
+		self.horrorExitHandler = nil
+	end
+	if not self.gui then
+		return
+	end
+	if self.buttons.ExitPaintButton then
+		self.buttons.ExitPaintButton.Visible = self.painting or locked
+	end
+	local bar = if self.root then self.root:FindFirstChild("BottomButtonsFrame") else nil
+	if bar and bar:IsA("GuiObject") then
+		bar.Visible = not self.painting and not locked and not dead
 	end
 	self:RefreshTouchVisibility()
 end
@@ -267,7 +293,13 @@ function Manager.BindActions(self: Manager, actions: Actions): ()
 	self:UnbindActions()
 	self.onFireHeld = actions.setFireHeld
 	local callbacks: { [string]: () -> () } = {
-		ExitPaintButton = actions.exitPaint,
+		ExitPaintButton = function(): ()
+			if self.horrorLocked and self.horrorExitHandler then
+				self.horrorExitHandler()
+			else
+				actions.exitPaint()
+			end
+		end,
 		ResetViewButton = actions.resetView,
 	}
 	local gui = self.gui
@@ -436,6 +468,7 @@ function Manager.Destroy(self: Manager): ()
 	self.jumpControlButton, self.attackButton, self.autoShootButton, self.autoShootSelectedImage = nil, nil, nil, nil
 	self.reticleFrame, self.hitmarkerFrame = nil, nil
 	self.painting, self.windowOpen, self.canAttack, self.canThrow = false, false, false, false
+	self.horrorLocked, self.horrorDead, self.horrorExitHandler = false, false, nil
 	self.owned = false
 	table.clear(self.labels)
 	table.clear(self.buttons)

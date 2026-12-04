@@ -1,0 +1,192 @@
+-- 公共快捷命令服务端：校验非正式环境 GM/Studio 权限、解析快捷命令并路由加金币与业务调试命令
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
+local Shared = ReplicatedStorage.Scripts.Shared
+local Config = require(Shared.GameConfig)
+local Lifecycle = require(Shared.LifecycleTool)
+local QuickCommandNet = require(Shared.QuickCommandNet)
+local GMConfig = require(ServerStorage.Core.Scripts.GMConfig)
+local Info = require(script.Parent.ServerGameInfo)
+
+export type CommandHandler = (player: Player, args: { string }) -> (boolean, string)
+
+local QuickCommandService = {}
+QuickCommandService.__index = QuickCommandService
+
+export type Service = typeof(setmetatable({} :: {
+	scope: Lifecycle.Lifecycle?,
+}, QuickCommandService))
+
+local DEFAULT_ADD_COINS_AMOUNT = 1000
+
+local HORROR_SUBCOMMANDS: { [string]: boolean } = {
+	day = true,
+	night = true,
+	time = true,
+	ritual = true,
+	egg = true,
+	progress = true,
+	hp = true,
+	kill = true,
+	despawn = true,
+	danger = true,
+	solonowipe = true,
+	hitbox = true,
+	wipe = true,
+	status = true,
+}
+
+local handlers: { [string]: CommandHandler } = {}
+
+function QuickCommandService.IsAllowed(userId: number): boolean
+	if not RunService:IsStudio() and Config.GameId > 0 and game.GameId == Config.GameId then
+		return false
+	end
+	if RunService:IsStudio() and userId < 0 then
+		return true
+	end
+	return GMConfig.IsGMPlayer(userId)
+end
+
+function QuickCommandService.RegisterHandler(command: string, handler: CommandHandler): ()
+	handlers[string.lower(command)] = handler
+end
+
+function QuickCommandService.UnregisterHandler(command: string): ()
+	handlers[string.lower(command)] = nil
+end
+
+local function ExecuteAddCoins(player: Player, args: { string }): (boolean, string)
+	local rawArg = args[1]
+	local amount = DEFAULT_ADD_COINS_AMOUNT
+	if rawArg ~= nil and rawArg ~= "" then
+		local parsed = tonumber(rawArg)
+		if not parsed or parsed ~= parsed or parsed <= 0 or parsed % 1 ~= 0 or parsed > Config.Player.Economy.MaximumCoins then
+			return false, string.format("加金币失败：数量须为 1~%d 的正整数", Config.Player.Economy.MaximumCoins)
+		end
+		amount = parsed
+	end
+	if not Info.AddCoins(player, amount) then
+		return false, "加金币失败：资料未就绪或已达金币上限"
+	end
+	return true, string.format("已增加 %d 金币", amount)
+end
+
+function QuickCommandService.ParseRawLine(rawText: string): (string?, { string }?, string?)
+	local tokens: { string } = {}
+	for word in string.gmatch(rawText, "%S+") do
+		table.insert(tokens, word)
+	end
+	if #tokens == 0 then
+		return nil, nil, "请输入命令，例如 /AddCoins 5000 或 hp a 50"
+	end
+	local head = string.lower(tokens[1])
+	if string.sub(head, 1, 1) == "/" then
+		head = string.sub(head, 2)
+	end
+	if head == "cleardatastore" or head == "clear" then
+		return nil, nil, "安全限制：公共快捷命令面板不支持清档传送"
+	end
+	if head == "addcoins" then
+		local args: { string } = {}
+		for i = 2, #tokens do
+			table.insert(args, tokens[i])
+		end
+		return "addcoins", args, nil
+	end
+	if head == "horror" then
+		local args: { string } = {}
+		for i = 2, #tokens do
+			table.insert(args, tokens[i])
+		end
+		return "horror", args, nil
+	end
+	if HORROR_SUBCOMMANDS[head] then
+		local args: { string } = { head }
+		for i = 2, #tokens do
+			table.insert(args, tokens[i])
+		end
+		return "horror", args, nil
+	end
+	return nil, nil, "未知快捷命令：" .. tokens[1]
+end
+
+local function ExecuteCommand(player: Player, cmd: string, args: { string }): (boolean, string)
+	if not QuickCommandService.IsAllowed(player.UserId) then
+		return false, "无快捷命令权限（仅非正式环境 GM/Studio 可用）"
+	end
+	local key = string.lower(cmd)
+	if key == "addcoins" then
+		return ExecuteAddCoins(player, args)
+	end
+	local handler = handlers[key]
+	if handler then
+		return handler(player, args)
+	end
+	return false, "命令暂不可用：" .. key
+end
+
+function QuickCommandService.new(): Service
+	return setmetatable({
+		scope = nil,
+	}, QuickCommandService)
+end
+
+function QuickCommandService.Init(self: Service): ()
+	if self.scope then
+		return
+	end
+	local scope = Lifecycle.new()
+	self.scope = scope
+	local conn = QuickCommandNet.ConnectRequest(function(player: Player, req: QuickCommandNet.QuickCommandRequest): ()
+		local cmd: string? = nil
+		local args: { string } = {}
+		if req.rawText ~= nil then
+			local parsedCmd, parsedArgs, errMsg = QuickCommandService.ParseRawLine(req.rawText)
+			if not parsedCmd then
+				QuickCommandNet.FireNotify(player, {
+					kind = "Result",
+					ok = false,
+					message = errMsg or "命令格式无效",
+				})
+				return
+			end
+			cmd = parsedCmd
+			args = parsedArgs or {}
+		elseif req.command ~= nil then
+			cmd = req.command
+			args = req.args or {}
+		end
+		if not cmd then
+			return
+		end
+		local ok, message = ExecuteCommand(player, cmd, args)
+		QuickCommandNet.FireNotify(player, {
+			kind = "Result",
+			ok = ok,
+			message = message,
+			command = cmd,
+		})
+	end)
+	if conn then
+		scope:Connect(conn)
+	end
+end
+
+function QuickCommandService.AddPlayer(_self: Service, player: Player): ()
+	QuickCommandNet.FireNotify(player, {
+		kind = "Permission",
+		enabled = QuickCommandService.IsAllowed(player.UserId),
+	})
+end
+
+function QuickCommandService.Destroy(self: Service): ()
+	if self.scope then
+		self.scope:Destroy()
+		self.scope = nil
+	end
+end
+
+return QuickCommandService

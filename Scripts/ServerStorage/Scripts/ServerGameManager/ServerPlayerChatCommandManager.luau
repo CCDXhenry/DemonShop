@@ -14,6 +14,10 @@ local Manager = {}
 Manager.__index = Manager
 export type Manager = typeof(setmetatable({} :: { scope: Lifecycle.Lifecycle? }, Manager))
 local DefaultAddCoinsAmount = 1000
+local horrorDebugHandler: ((Player, string) -> ())? = nil
+function Manager.SetHorrorDebugHandler(handler: ((Player, string) -> ())?): ()
+	horrorDebugHandler = handler
+end
 local function IsProductionEnvironment(): boolean
 	if RunService:IsStudio() then
 		return false
@@ -95,6 +99,21 @@ function Manager.Init(self: Manager): ()
 			end))
 		else
 			warn("[Chat] Missing AddCoinsCommand under TextChatService.CustomTextChatCommands")
+		end
+		local horrorCommand = folder and folder:FindFirstChild("HorrorDebugCommand")
+		if horrorCommand and horrorCommand:IsA("TextChatCommand") then
+			scope:Connect(horrorCommand.Triggered:Connect(function(source: TextSource, unfilteredText: string): ()
+				if not CanUseAddCoins(source.UserId) then
+					return
+				end
+				local player = Players:GetPlayerByUserId(source.UserId)
+				if not player then
+					return
+				end
+				if horrorDebugHandler then
+					horrorDebugHandler(player, unfilteredText)
+				end
+			end))
 		end
 	end
 end

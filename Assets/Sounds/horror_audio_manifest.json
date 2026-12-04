@@ -1,0 +1,968 @@
+{
+  "kind": "roblox_audio_manifest",
+  "creator": {
+    "groupId": "33977495"
+  },
+  "sounds": {
+    "BGMNight": {
+      "name": "BGMNight",
+      "assetId": "134866194931763",
+      "rbxassetid": "rbxassetid://134866194931763",
+      "file": "BGMNight.wav",
+      "fileSize": 4233644,
+      "sha256": "1b8c7d9302f028cfb47e5c24b348bd29d2687ccf9c61ae5600ec07ee8a821054",
+      "uploadedAt": "2026-12-04T02:10:40.464503+00:00",
+      "history": [
+        {
+          "name": "BGMNight",
+          "assetId": "134936091216317",
+          "rbxassetid": "rbxassetid://134936091216317",
+          "file": "BGMNight.wav",
+          "fileSize": 4233644,
+          "sha256": "c90b3d3ce9d8db06e23d87b315710a0c39111c7595a154e87068fc386f308370",
+          "uploadedAt": "2026-12-03T08:13:16.163409+00:00"
+        },
+        {
+          "name": "BGMNight",
+          "assetId": "130987574734783",
+          "rbxassetid": "rbxassetid://130987574734783",
+          "file": "BGMNight.wav",
+          "fileSize": 8467244,
+          "sha256": "b03017a623780777562c0df3655357ee62122c365f8edf08b3487e542eba9565",
+          "uploadedAt": "2026-12-04T01:41:19.642291+00:00"
+        }
+      ]
+    },
+    "DayAmbience": {
+      "name": "DayAmbience",
+      "assetId": "110837003453082",
+      "rbxassetid": "rbxassetid://110837003453082",
+      "file": "DayAmbience.wav",
+      "fileSize": 1587644,
+      "sha256": "6b56ff56ed9327a24a728a9b69cc9ac4acfb7b919a0fdde4ee914b0ae78aeaa5",
+      "uploadedAt": "2026-12-04T01:41:23.399566+00:00",
+      "history": [
+        {
+          "name": "DayAmbience",
+          "assetId": "105358959283526",
+          "rbxassetid": "rbxassetid://105358959283526",
+          "file": "DayAmbience.wav",
+          "fileSize": 1587644,
+          "sha256": "b916906f2f6a5b453141b2803ed2f95165dae5f28c6e0a2785d1653b1fb3903d",
+          "uploadedAt": "2026-12-03T08:13:16.177577+00:00"
+        }
+      ]
+    },
+    "NightStart": {
+      "name": "NightStart",
+      "assetId": "90700235316091",
+      "rbxassetid": "rbxassetid://90700235316091",
+      "file": "NightStart.wav",
+      "fileSize": 132344,
+      "sha256": "d6882c917b227829123917f06b5c25be72cc4f93ef36f7da31752c561c7644b4",
+      "uploadedAt": "2026-12-04T01:41:30.885113+00:00",
+      "history": [
+        {
+          "name": "NightStart",
+          "assetId": "84700751085461",
+          "rbxassetid": "rbxassetid://84700751085461",
+          "file": "NightStart.wav",
+          "fileSize": 132344,
+          "sha256": "cab9c5f923ff8cd064e76db81823c86c8f68ed9b590974773a066d65423bde2b",
+          "uploadedAt": "2026-12-03T08:13:17.088235+00:00"
+        }
+      ]
+    },
+    "DayStart": {
+      "name": "DayStart",
+      "assetId": "94784693288588",
+      "rbxassetid": "rbxassetid://94784693288588",
+      "file": "DayStart.wav",
+      "fileSize": 114704,
+      "sha256": "5716ea21918118d0c3f55136ba8dca4c3a6ebdc4c319e4aa6ff62c1edd1afa9c",
+      "uploadedAt": "2026-12-04T01:41:34.480552+00:00",
+      "history": [
+        {
+          "name": "DayStart",
+          "assetId": "89705308649881",
+          "rbxassetid": "rbxassetid://89705308649881",
+          "file": "DayStart.wav",
+          "fileSize": 114704,
+          "sha256": "ebc72f91fac2ecf48bc80948459af0c46a0524af7e8bd6b373017c56c58d8568",
+          "uploadedAt": "2026-12-03T08:13:17.098083+00:00"
+        }
+      ]
+    },
+    "FogWarn": {
+      "name": "FogWarn",
+      "assetId": "133775622290564",
+      "rbxassetid": "rbxassetid://133775622290564",
+      "file": "FogWarn.wav",
+      "fileSize": 70604,
+      "sha256": "07c3e89de167c953260e2171d495fa6516537c77ca896dd017bdd024c553ea9b",
+      "uploadedAt": "2026-12-04T01:41:41.722600+00:00",
+      "history": [
+        {
+          "name": "FogWarn",
+          "assetId": "88511890378178",
+          "rbxassetid": "rbxassetid://88511890378178",
+          "file": "FogWarn.wav",
+          "fileSize": 70604,
+          "sha256": "0d7db600f9909436111cf43a7023b63dbeced18143575a44a4e245a073a230e6",
+          "uploadedAt": "2026-12-03T08:13:17.338900+00:00"
+        }
+      ]
+    },
+    "FogApproach": {
+      "name": "FogApproach",
+      "assetId": "109363391198021",
+      "rbxassetid": "rbxassetid://109363391198021",
+      "file": "FogApproach.wav",
+      "fileSize": 79424,
+      "sha256": "568dd36fdb4b4c7348a5bbb2f7714d043d99a1adc0970915b136d1ee2fa908c5",
+      "uploadedAt": "2026-12-04T01:41:43.578389+00:00",
+      "history": [
+        {
+          "name": "FogApproach",
+          "assetId": "92683056996955",
+          "rbxassetid": "rbxassetid://92683056996955",
+          "file": "FogApproach.wav",
+          "fileSize": 79424,
+          "sha256": "d4de9734402674dc15711cfaeeb97f1559e4b9d1605f6762ffea00dfd1336ffc",
+          "uploadedAt": "2026-12-03T08:13:17.348380+00:00"
+        }
+      ]
+    },
+    "FogSpotted": {
+      "name": "FogSpotted",
+      "assetId": "99711030674797",
+      "rbxassetid": "rbxassetid://99711030674797",
+      "file": "FogSpotted.wav",
+      "fileSize": 61784,
+      "sha256": "93a5dca008b97bb6083fe28172505bf4e96acf5626baf9f8f9ed26d02e0627fc",
+      "uploadedAt": "2026-12-04T01:41:47.141692+00:00",
+      "history": [
+        {
+          "name": "FogSpotted",
+          "assetId": "95303896069585",
+          "rbxassetid": "rbxassetid://95303896069585",
+          "file": "FogSpotted.wav",
+          "fileSize": 61784,
+          "sha256": "9c96f326cff1a6d7b395f040b80ceb7f26387e0b2b2787bbc6f26dde499aa7ad",
+          "uploadedAt": "2026-12-03T08:13:17.358160+00:00"
+        }
+      ]
+    },
+    "FogChase": {
+      "name": "FogChase",
+      "assetId": "77811695498401",
+      "rbxassetid": "rbxassetid://77811695498401",
+      "file": "FogChase.wav",
+      "fileSize": 79424,
+      "sha256": "f8ae31e21a06d052a0d2c533bb2ec8d8d462736633e457924fca0dcb88a72b0c",
+      "uploadedAt": "2026-12-04T01:41:49.005253+00:00",
+      "history": [
+        {
+          "name": "FogChase",
+          "assetId": "107163859605578",
+          "rbxassetid": "rbxassetid://107163859605578",
+          "file": "FogChase.wav",
+          "fileSize": 79424,
+          "sha256": "d196207d4bc3091d7ed87f57cfd3f4cfc8a4ebb65ee2ff0d61f7d80f402458d6",
+          "uploadedAt": "2026-12-03T08:13:17.368770+00:00"
+        }
+      ]
+    },
+    "ChaseHeartbeat": {
+      "name": "ChaseHeartbeat",
+      "assetId": "80828286569925",
+      "rbxassetid": "rbxassetid://80828286569925",
+      "file": "ChaseHeartbeat.wav",
+      "fileSize": 211724,
+      "sha256": "b15088524d852371bc12d62f6d7f209c3533270ce504069c94a2d783563e41d0",
+      "uploadedAt": "2026-12-04T01:41:52.581050+00:00",
+      "history": [
+        {
+          "name": "ChaseHeartbeat",
+          "assetId": "115866196012359",
+          "rbxassetid": "rbxassetid://115866196012359",
+          "file": "ChaseHeartbeat.wav",
+          "fileSize": 211724,
+          "sha256": "d020b656d32b97efd710e9d69ba889cfe4ee3f7b12551a4bb5bc6d479c441a83",
+          "uploadedAt": "2026-12-03T08:13:17.379269+00:00"
+        }
+      ]
+    },
+    "FogCleared": {
+      "name": "FogCleared",
+      "assetId": "72552996294148",
+      "rbxassetid": "rbxassetid://72552996294148",
+      "file": "FogCleared.wav",
+      "fileSize": 105884,
+      "sha256": "000bae1edd8a7f078a702cff68673d6ab2c6834f6f850b0a0d77dd07200dc81d",
+      "uploadedAt": "2026-12-04T01:41:56.211854+00:00",
+      "history": [
+        {
+          "name": "FogCleared",
+          "assetId": "96150332553516",
+          "rbxassetid": "rbxassetid://96150332553516",
+          "file": "FogCleared.wav",
+          "fileSize": 105884,
+          "sha256": "9f1fe969948d62ec2dedb15e27177770338454df041bf30465314a01c60c3471",
+          "uploadedAt": "2026-12-03T08:13:17.388897+00:00"
+        }
+      ]
+    },
+    "RitualAppear": {
+      "name": "RitualAppear",
+      "assetId": "85358925049310",
+      "rbxassetid": "rbxassetid://85358925049310",
+      "file": "RitualAppear.wav",
+      "fileSize": 132344,
+      "sha256": "5be1b3fb18fa684de2f6bf75abbee349b5051e93f74d51579adeb31bc3ac81e3",
+      "uploadedAt": "2026-12-04T01:41:59.866587+00:00",
+      "history": [
+        {
+          "name": "RitualAppear",
+          "assetId": "127585678226509",
+          "rbxassetid": "rbxassetid://127585678226509",
+          "file": "RitualAppear.wav",
+          "fileSize": 132344,
+          "sha256": "d97083bbf6e374f1e21f087eeb00241a9252a612164748f579335e851be7f2cd",
+          "uploadedAt": "2026-12-03T08:13:17.400605+00:00"
+        }
+      ]
+    },
+    "RitualHum": {
+      "name": "RitualHum",
+      "assetId": "120793664971990",
+      "rbxassetid": "rbxassetid://120793664971990",
+      "file": "RitualHum.wav",
+      "fileSize": 529244,
+      "sha256": "4321e1c95b64f5cf9731b9e66824c359178702866265dc8dd2ffe71eb78c3d0e",
+      "uploadedAt": "2026-12-04T01:42:03.656624+00:00",
+      "history": [
+        {
+          "name": "RitualHum",
+          "assetId": "103426679081235",
+          "rbxassetid": "rbxassetid://103426679081235",
+          "file": "RitualHum.wav",
+          "fileSize": 529244,
+          "sha256": "d3c638bc39dbaeeed9e86ed9ca7e20afc0d6f168ab8a7e6313a49a2f12970612",
+          "uploadedAt": "2026-12-03T08:13:17.413475+00:00"
+        }
+      ]
+    },
+    "RitualDanger": {
+      "name": "RitualDanger",
+      "assetId": "121293464725174",
+      "rbxassetid": "rbxassetid://121293464725174",
+      "file": "RitualDanger.wav",
+      "fileSize": 441044,
+      "sha256": "020234fb47cfc2c1b7f42e9d7e4125a3e002656f267496e9386575e6c6ec69d1",
+      "uploadedAt": "2026-12-04T01:42:07.369902+00:00",
+      "history": [
+        {
+          "name": "RitualDanger",
+          "assetId": "115365319972508",
+          "rbxassetid": "rbxassetid://115365319972508",
+          "file": "RitualDanger.wav",
+          "fileSize": 441044,
+          "sha256": "cda9b979797dcdeb6cfa9a2b9852ae8bb43ec41b587b376ba62c5628e72580f3",
+          "uploadedAt": "2026-12-03T08:13:17.425676+00:00"
+        }
+      ]
+    },
+    "RitualErase": {
+      "name": "RitualErase",
+      "assetId": "129086583144191",
+      "rbxassetid": "rbxassetid://129086583144191",
+      "file": "RitualErase.wav",
+      "fileSize": 44144,
+      "sha256": "0fc60c66d34b539756fe76985b0f5ab12b343acc90922686c4c83b476bd60bac",
+      "uploadedAt": "2026-12-04T01:42:09.195040+00:00",
+      "history": [
+        {
+          "name": "RitualErase",
+          "assetId": "115311924238296",
+          "rbxassetid": "rbxassetid://115311924238296",
+          "file": "RitualErase.wav",
+          "fileSize": 44144,
+          "sha256": "453b40c632c7e54ef1c53f399663ff83ae046a1307f8fa9867b8f625941565f4",
+          "uploadedAt": "2026-12-03T08:13:17.437940+00:00"
+        }
+      ]
+    },
+    "RitualComplete": {
+      "name": "RitualComplete",
+      "assetId": "121385062357617",
+      "rbxassetid": "rbxassetid://121385062357617",
+      "file": "RitualComplete.wav",
+      "fileSize": 114704,
+      "sha256": "aa3223541f918079d9fecce45f402ab2fe26a0b8c33ea8d4af2bdbf55ea386be",
+      "uploadedAt": "2026-12-04T01:42:12.782715+00:00",
+      "history": [
+        {
+          "name": "RitualComplete",
+          "assetId": "72737335044800",
+          "rbxassetid": "rbxassetid://72737335044800",
+          "file": "RitualComplete.wav",
+          "fileSize": 114704,
+          "sha256": "b2049ac6c0744851c5d993751c6cd47b82c7412895bc9fba802bc15c18069294",
+          "uploadedAt": "2026-12-03T08:13:17.450958+00:00"
+        }
+      ]
+    },
+    "RitualSummon": {
+      "name": "RitualSummon",
+      "assetId": "85589134707107",
+      "rbxassetid": "rbxassetid://85589134707107",
+      "file": "RitualSummon.wav",
+      "fileSize": 149984,
+      "sha256": "7ebf71aa93a28649301a23c277de81defa059dd3d17c3ea5da057b64bb03ec12",
+      "uploadedAt": "2026-12-04T01:42:16.397379+00:00",
+      "history": [
+        {
+          "name": "RitualSummon",
+          "assetId": "96857970701417",
+          "rbxassetid": "rbxassetid://96857970701417",
+          "file": "RitualSummon.wav",
+          "fileSize": 149984,
+          "sha256": "6412a73cb467abd2d6dc2b64d0c580a07f10ee70bfe2ee45988d14c8e87a9c18",
+          "uploadedAt": "2026-12-03T08:13:17.461790+00:00"
+        }
+      ]
+    },
+    "EggMutate": {
+      "name": "EggMutate",
+      "assetId": "139635945546383",
+      "rbxassetid": "rbxassetid://139635945546383",
+      "file": "EggMutate.wav",
+      "fileSize": 114704,
+      "sha256": "7870bcbe089028ec7fa6021cf94e4be767bfeb0843b239f902feda3febcbe51a",
+      "uploadedAt": "2026-12-04T01:42:19.974338+00:00",
+      "history": [
+        {
+          "name": "EggMutate",
+          "assetId": "91550515515332",
+          "rbxassetid": "rbxassetid://91550515515332",
+          "file": "EggMutate.wav",
+          "fileSize": 114704,
+          "sha256": "ece2ffd7b54d255895e9641aef8ed7affcbd3c7a1259c1a10d515f10e877c29c",
+          "uploadedAt": "2026-12-03T08:13:17.474167+00:00"
+        }
+      ]
+    },
+    "EggEscape": {
+      "name": "EggEscape",
+      "assetId": "88290519320678",
+      "rbxassetid": "rbxassetid://88290519320678",
+      "file": "EggEscape.wav",
+      "fileSize": 88244,
+      "sha256": "6a1b62c7b561fe6601eaa5a630852867e91613bbba35ed2097e4fe55392973d2",
+      "uploadedAt": "2026-12-04T01:42:21.826036+00:00",
+      "history": [
+        {
+          "name": "EggEscape",
+          "assetId": "118591000285991",
+          "rbxassetid": "rbxassetid://118591000285991",
+          "file": "EggEscape.wav",
+          "fileSize": 88244,
+          "sha256": "8a7f8750443d3c97e655d167f32504feb0e436e29466dc1de5272a54adf3724a",
+          "uploadedAt": "2026-12-03T08:13:17.486375+00:00"
+        }
+      ]
+    },
+    "EggSpawn": {
+      "name": "EggSpawn",
+      "assetId": "79953737085721",
+      "rbxassetid": "rbxassetid://79953737085721",
+      "file": "EggSpawn.wav",
+      "fileSize": 105884,
+      "sha256": "dc09dcdb4c01be747b1a5abd9195b37655039afc1ba62fef9bb8fd5a2ccdd614",
+      "uploadedAt": "2026-12-04T01:42:25.443822+00:00",
+      "history": [
+        {
+          "name": "EggSpawn",
+          "assetId": "77899538246139",
+          "rbxassetid": "rbxassetid://77899538246139",
+          "file": "EggSpawn.wav",
+          "fileSize": 105884,
+          "sha256": "10ffe9a72b9b3148236c7c88e85047451d4f4ec9f57cf769ccaf8a192a3bc231",
+          "uploadedAt": "2026-12-03T08:13:17.497789+00:00"
+        }
+      ]
+    },
+    "EggWarn": {
+      "name": "EggWarn",
+      "assetId": "114808776540645",
+      "rbxassetid": "rbxassetid://114808776540645",
+      "file": "EggWarn.wav",
+      "fileSize": 123524,
+      "sha256": "22103889825de19d05aeca7ed67afeccafec449fc07403998a2fca7037739ba5",
+      "uploadedAt": "2026-12-04T01:42:29.133910+00:00",
+      "history": [
+        {
+          "name": "EggWarn",
+          "assetId": "121050831391530",
+          "rbxassetid": "rbxassetid://121050831391530",
+          "file": "EggWarn.wav",
+          "fileSize": 123524,
+          "sha256": "e0c3fa1173c351e47eee7ccbe349576393fdfefdadc38e659abca5167cdef91c",
+          "uploadedAt": "2026-12-03T08:13:17.510697+00:00"
+        }
+      ]
+    },
+    "EggHeartbeat": {
+      "name": "EggHeartbeat",
+      "assetId": "77455304034564",
+      "rbxassetid": "rbxassetid://77455304034564",
+      "file": "EggHeartbeat.wav",
+      "fileSize": 264644,
+      "sha256": "6756ec59b1f2b69bcb73c524876498b6b8738713b354903a7ec101dfdff47cc2",
+      "uploadedAt": "2026-12-04T01:42:32.826097+00:00",
+      "history": [
+        {
+          "name": "EggHeartbeat",
+          "assetId": "108877621530334",
+          "rbxassetid": "rbxassetid://108877621530334",
+          "file": "EggHeartbeat.wav",
+          "fileSize": 264644,
+          "sha256": "0060eb01ea1dd73cdb01e563f15206ea729445617c03b6da1ebc2c01d42356c4",
+          "uploadedAt": "2026-12-03T08:13:17.522202+00:00"
+        }
+      ]
+    },
+    "EggShellKnock": {
+      "name": "EggShellKnock",
+      "assetId": "138044159961846",
+      "rbxassetid": "rbxassetid://138044159961846",
+      "file": "EggShellKnock.wav",
+      "fileSize": 66194,
+      "sha256": "e682ae24cce6b733b1023e7e39e5eb24bbc205243c5991c1eb0a7d9c9a6e6db5",
+      "uploadedAt": "2026-12-04T01:42:36.387773+00:00",
+      "history": [
+        {
+          "name": "EggShellKnock",
+          "assetId": "120577168042686",
+          "rbxassetid": "rbxassetid://120577168042686",
+          "file": "EggShellKnock.wav",
+          "fileSize": 66194,
+          "sha256": "2489f92c5eb6d37f6c0fceab5a423244f8fecfd484a8d4e26bd5392d9641efb1",
+          "uploadedAt": "2026-12-03T08:13:17.533549+00:00"
+        }
+      ]
+    },
+    "EggHit": {
+      "name": "EggHit",
+      "assetId": "122268465955252",
+      "rbxassetid": "rbxassetid://122268465955252",
+      "file": "EggHit.wav",
+      "fileSize": 44144,
+      "sha256": "757bb19d044b5bede0eda65186f22bff6f62c28a9ce61ea58f208e1a9eb5ccf7",
+      "uploadedAt": "2026-12-04T01:42:39.921794+00:00",
+      "history": [
+        {
+          "name": "EggHit",
+          "assetId": "115677498749328",
+          "rbxassetid": "rbxassetid://115677498749328",
+          "file": "EggHit.wav",
+          "fileSize": 44144,
+          "sha256": "a08bfb890588161e68f7b4f43c2cd31ffa48934ba416e5dad0f14131b5d2b253",
+          "uploadedAt": "2026-12-03T08:13:17.543203+00:00"
+        }
+      ]
+    },
+    "EggBreak": {
+      "name": "EggBreak",
+      "assetId": "114268817930949",
+      "rbxassetid": "rbxassetid://114268817930949",
+      "file": "EggBreak.wav",
+      "fileSize": 88244,
+      "sha256": "d1d07450342404be1b74971472cb84284b41b383592d6342fa3322fd68b1d5bb",
+      "uploadedAt": "2026-12-04T01:42:43.482900+00:00",
+      "history": [
+        {
+          "name": "EggBreak",
+          "assetId": "127910702137221",
+          "rbxassetid": "rbxassetid://127910702137221",
+          "file": "EggBreak.wav",
+          "fileSize": 88244,
+          "sha256": "845ae8252353226f56ccbfcd615c4a031e01efe0f0ec437f592a8799b36ba704",
+          "uploadedAt": "2026-12-03T08:13:17.553504+00:00"
+        }
+      ]
+    },
+    "EggHatch": {
+      "name": "EggHatch",
+      "assetId": "87404367375574",
+      "rbxassetid": "rbxassetid://87404367375574",
+      "file": "EggHatch.wav",
+      "fileSize": 136754,
+      "sha256": "07de9f230b4ff455c0730381e7cc21d32daf9918c47f51adef77ac4bef1cdd61",
+      "uploadedAt": "2026-12-04T01:42:47.108652+00:00",
+      "history": [
+        {
+          "name": "EggHatch",
+          "assetId": "124553112098238",
+          "rbxassetid": "rbxassetid://124553112098238",
+          "file": "EggHatch.wav",
+          "fileSize": 136754,
+          "sha256": "2fce8e724b6fe55e5ee0e01142a5a6240c14c1193991955be7dcbc9b187e86b6",
+          "uploadedAt": "2026-12-03T08:13:17.561784+00:00"
+        }
+      ]
+    },
+    "MonsterAFootstep": {
+      "name": "MonsterAFootstep",
+      "assetId": "72107266571469",
+      "rbxassetid": "rbxassetid://72107266571469",
+      "file": "MonsterAFootstep.wav",
+      "fileSize": 48554,
+      "sha256": "69d6e0e016b4be6282cf00d2bc68efee109a263d606697c22df2357a31bb23ae",
+      "uploadedAt": "2026-12-04T01:42:50.699610+00:00",
+      "history": [
+        {
+          "name": "MonsterAFootstep",
+          "assetId": "118118775857650",
+          "rbxassetid": "rbxassetid://118118775857650",
+          "file": "MonsterAFootstep.wav",
+          "fileSize": 48554,
+          "sha256": "2442e83587c650d6317d67c0240303cfe6c095edae19160b90cf18cf97bf0c97",
+          "uploadedAt": "2026-12-03T08:13:17.574473+00:00"
+        }
+      ]
+    },
+    "MonsterABreathing": {
+      "name": "MonsterABreathing",
+      "assetId": "79375696745569",
+      "rbxassetid": "rbxassetid://79375696745569",
+      "file": "MonsterABreathing.wav",
+      "fileSize": 441044,
+      "sha256": "1dabdbeea0a86ec85884e7f8e19712d4e4edec55f2c0fe7cc1bacecb5620612e",
+      "uploadedAt": "2026-12-04T01:42:54.317670+00:00",
+      "history": [
+        {
+          "name": "MonsterABreathing",
+          "assetId": "138507084277260",
+          "rbxassetid": "rbxassetid://138507084277260",
+          "file": "MonsterABreathing.wav",
+          "fileSize": 441044,
+          "sha256": "2d7bc0acf4343badbc2d2073bebcb3d7fd8ee54538065fc7d6452eedfc2facb7",
+          "uploadedAt": "2026-12-03T08:13:17.587724+00:00"
+        }
+      ]
+    },
+    "MonsterARoar": {
+      "name": "MonsterARoar",
+      "assetId": "73798603622459",
+      "rbxassetid": "rbxassetid://73798603622459",
+      "file": "MonsterARoar.wav",
+      "fileSize": 123524,
+      "sha256": "c3f234516f85ef5c3eea8cd264a2dc0cdf6a54b3a20e71fb9deabd41c6e5bd66",
+      "uploadedAt": "2026-12-04T01:42:57.847868+00:00",
+      "history": [
+        {
+          "name": "MonsterARoar",
+          "assetId": "104149342409292",
+          "rbxassetid": "rbxassetid://104149342409292",
+          "file": "MonsterARoar.wav",
+          "fileSize": 123524,
+          "sha256": "8bb8b97bc0061e327ac126bd6ec9aeb0c309f3ab60fa204240c9621a4fb366ec",
+          "uploadedAt": "2026-12-03T08:13:17.601171+00:00"
+        }
+      ]
+    },
+    "MonsterAAlert": {
+      "name": "MonsterAAlert",
+      "assetId": "73876887823999",
+      "rbxassetid": "rbxassetid://73876887823999",
+      "file": "MonsterAAlert.wav",
+      "fileSize": 66194,
+      "sha256": "e95cad4f7aa392c8273e1379dd34df8dcda1ffd450be1d13a0103b08b2cbc75c",
+      "uploadedAt": "2026-12-04T01:42:59.707432+00:00",
+      "history": [
+        {
+          "name": "MonsterAAlert",
+          "assetId": "108354576943501",
+          "rbxassetid": "rbxassetid://108354576943501",
+          "file": "MonsterAAlert.wav",
+          "fileSize": 66194,
+          "sha256": "b7d203221e9d3bf165234b35ba43f4b00b3e943ca59ffd2259d3febe9cf43bab",
+          "uploadedAt": "2026-12-03T08:13:17.611845+00:00"
+        }
+      ]
+    },
+    "MonsterAAttack": {
+      "name": "MonsterAAttack",
+      "assetId": "128249353250850",
+      "rbxassetid": "rbxassetid://128249353250850",
+      "file": "MonsterAAttack.wav",
+      "fileSize": 61784,
+      "sha256": "0cbc252a336fd2851f039616250cc0b08331d5f5ba92f5e518353fadc2cdbb22",
+      "uploadedAt": "2026-12-04T01:43:03.259528+00:00",
+      "history": [
+        {
+          "name": "MonsterAAttack",
+          "assetId": "129063854708520",
+          "rbxassetid": "rbxassetid://129063854708520",
+          "file": "MonsterAAttack.wav",
+          "fileSize": 61784,
+          "sha256": "baed8d0c266d6dd88e499bafc9b17b6da5cef342890151945ecc1b0e9486b071",
+          "uploadedAt": "2026-12-03T08:13:17.624531+00:00"
+        }
+      ]
+    },
+    "MonsterADespawn": {
+      "name": "MonsterADespawn",
+      "assetId": "95303313666510",
+      "rbxassetid": "rbxassetid://95303313666510",
+      "file": "MonsterADespawn.wav",
+      "fileSize": 105884,
+      "sha256": "48713dfc0c8df9dc22a6cfea8ad3676d19fc2c03528913384cb4b434aa2d089b",
+      "uploadedAt": "2026-12-04T01:43:06.972903+00:00",
+      "history": [
+        {
+          "name": "MonsterADespawn",
+          "assetId": "87047512218282",
+          "rbxassetid": "rbxassetid://87047512218282",
+          "file": "MonsterADespawn.wav",
+          "fileSize": 105884,
+          "sha256": "38073928544751a032f782a0e405eed4573f0e40fc3d265cd05fa9d1fce0bbfd",
+          "uploadedAt": "2026-12-03T08:13:17.637765+00:00"
+        }
+      ]
+    },
+    "MonsterBFootstep": {
+      "name": "MonsterBFootstep",
+      "assetId": "88060978275200",
+      "rbxassetid": "rbxassetid://88060978275200",
+      "file": "MonsterBFootstep.wav",
+      "fileSize": 48554,
+      "sha256": "eb3a6f270be30508c84b7959fce5b75145a3d8cfece4ff426b2d6e0fce7ab392",
+      "uploadedAt": "2026-12-04T01:43:10.509915+00:00",
+      "history": [
+        {
+          "name": "MonsterBFootstep",
+          "assetId": "74568358277920",
+          "rbxassetid": "rbxassetid://74568358277920",
+          "file": "MonsterBFootstep.wav",
+          "fileSize": 48554,
+          "sha256": "e98d989636b20acd3d0fb2e3c274c69b1699874e7775d1df880cbbb8fbf32be4",
+          "uploadedAt": "2026-12-03T08:13:17.651757+00:00"
+        }
+      ]
+    },
+    "MonsterBBreathing": {
+      "name": "MonsterBBreathing",
+      "assetId": "135057413718888",
+      "rbxassetid": "rbxassetid://135057413718888",
+      "file": "MonsterBBreathing.wav",
+      "fileSize": 441044,
+      "sha256": "ea98374ca9cb494c2ba2092d9c8b05e8fd3bf310e0c7b7aa305ba617f6aecd5f",
+      "uploadedAt": "2026-12-04T01:43:14.226294+00:00",
+      "history": [
+        {
+          "name": "MonsterBBreathing",
+          "assetId": "86523488390887",
+          "rbxassetid": "rbxassetid://86523488390887",
+          "file": "MonsterBBreathing.wav",
+          "fileSize": 441044,
+          "sha256": "24a4aa0be285347771fe1f37e7e56d2046c5838bd3060acf28a890c72b994f47",
+          "uploadedAt": "2026-12-03T08:13:17.666828+00:00"
+        }
+      ]
+    },
+    "MonsterBRoar": {
+      "name": "MonsterBRoar",
+      "assetId": "78440549410686",
+      "rbxassetid": "rbxassetid://78440549410686",
+      "file": "MonsterBRoar.wav",
+      "fileSize": 123524,
+      "sha256": "489f4733ddd4c39c782892ff66740e237874bbea8529827a6c66a129a34675b3",
+      "uploadedAt": "2026-12-04T01:43:17.823900+00:00",
+      "history": [
+        {
+          "name": "MonsterBRoar",
+          "assetId": "108835498932540",
+          "rbxassetid": "rbxassetid://108835498932540",
+          "file": "MonsterBRoar.wav",
+          "fileSize": 123524,
+          "sha256": "32eda524a78caf938f5e72abe327dcfed509f5218b76fecd5010ba0d36da4a79",
+          "uploadedAt": "2026-12-03T08:13:17.678871+00:00"
+        }
+      ]
+    },
+    "MonsterBAlert": {
+      "name": "MonsterBAlert",
+      "assetId": "137041047736559",
+      "rbxassetid": "rbxassetid://137041047736559",
+      "file": "MonsterBAlert.wav",
+      "fileSize": 66194,
+      "sha256": "392e5c00a48c07e7532bb19c91115f38a9f113dbe06052684dd524aeeda658b6",
+      "uploadedAt": "2026-12-04T01:43:21.399635+00:00",
+      "history": [
+        {
+          "name": "MonsterBAlert",
+          "assetId": "129833886188156",
+          "rbxassetid": "rbxassetid://129833886188156",
+          "file": "MonsterBAlert.wav",
+          "fileSize": 66194,
+          "sha256": "45bb4151a1f132bac170b32c4eb26314bff11c266727b86cdd08c55be84413ec",
+          "uploadedAt": "2026-12-03T08:13:17.691643+00:00"
+        }
+      ]
+    },
+    "MonsterBAttack": {
+      "name": "MonsterBAttack",
+      "assetId": "86788197554072",
+      "rbxassetid": "rbxassetid://86788197554072",
+      "file": "MonsterBAttack.wav",
+      "fileSize": 61784,
+      "sha256": "532b26c0a8faf2c76485f249c4cef3cc5b4a31e692b85c38d5d832cef5cb7d62",
+      "uploadedAt": "2026-12-04T01:43:24.990010+00:00",
+      "history": [
+        {
+          "name": "MonsterBAttack",
+          "assetId": "101056838241417",
+          "rbxassetid": "rbxassetid://101056838241417",
+          "file": "MonsterBAttack.wav",
+          "fileSize": 61784,
+          "sha256": "0aa1d09854ab3ef1b60a7b6dd27bd149b4153ab202e3be81b61f1f5a9ede47c1",
+          "uploadedAt": "2026-12-03T08:13:17.704199+00:00"
+        }
+      ]
+    },
+    "MonsterBDespawn": {
+      "name": "MonsterBDespawn",
+      "assetId": "112438584686071",
+      "rbxassetid": "rbxassetid://112438584686071",
+      "file": "MonsterBDespawn.wav",
+      "fileSize": 105884,
+      "sha256": "55baec13e121d34f3b5724e4a7fe101c10ae2ce87c89009fdb1ff0390545b2ab",
+      "uploadedAt": "2026-12-04T01:43:28.544107+00:00",
+      "history": [
+        {
+          "name": "MonsterBDespawn",
+          "assetId": "138120486474777",
+          "rbxassetid": "rbxassetid://138120486474777",
+          "file": "MonsterBDespawn.wav",
+          "fileSize": 105884,
+          "sha256": "2a841175bf2196add2862f958bab89b30d8baeb082c6365693b2a7ab90d5761d",
+          "uploadedAt": "2026-12-03T08:13:17.719196+00:00"
+        }
+      ]
+    },
+    "MonsterCFootstep": {
+      "name": "MonsterCFootstep",
+      "assetId": "97216902595090",
+      "rbxassetid": "rbxassetid://97216902595090",
+      "file": "MonsterCFootstep.wav",
+      "fileSize": 48554,
+      "sha256": "c3a60a73c27be5b5a0c5cb028f732e07cbba60278d6cddc04da1cc5d6ba421dc",
+      "uploadedAt": "2026-12-04T01:43:30.407707+00:00",
+      "history": [
+        {
+          "name": "MonsterCFootstep",
+          "assetId": "103628099352358",
+          "rbxassetid": "rbxassetid://103628099352358",
+          "file": "MonsterCFootstep.wav",
+          "fileSize": 48554,
+          "sha256": "abb461b8d93aa9f15b6954aee0177aabfc1dc258c9af3638d5dc777ce90e7318",
+          "uploadedAt": "2026-12-03T08:13:17.731411+00:00"
+        }
+      ]
+    },
+    "MonsterCBreathing": {
+      "name": "MonsterCBreathing",
+      "assetId": "70782368145352",
+      "rbxassetid": "rbxassetid://70782368145352",
+      "file": "MonsterCBreathing.wav",
+      "fileSize": 441044,
+      "sha256": "245fa4e7ebea8f15e86232a4ca52c0f0df8ee9692de795619e0332cb72bd225f",
+      "uploadedAt": "2026-12-04T01:43:34.160918+00:00",
+      "history": [
+        {
+          "name": "MonsterCBreathing",
+          "assetId": "85357597581625",
+          "rbxassetid": "rbxassetid://85357597581625",
+          "file": "MonsterCBreathing.wav",
+          "fileSize": 441044,
+          "sha256": "8d651531bc4cd33282b0d5f7958a8fc745dfb5bdd788a54b291ef4734570e64e",
+          "uploadedAt": "2026-12-03T08:13:17.743812+00:00"
+        }
+      ]
+    },
+    "MonsterCRoar": {
+      "name": "MonsterCRoar",
+      "assetId": "95116335568432",
+      "rbxassetid": "rbxassetid://95116335568432",
+      "file": "MonsterCRoar.wav",
+      "fileSize": 123524,
+      "sha256": "165168f07102d3d835f6de616c5ecc045c9cb746be09c372c6664742f91f532e",
+      "uploadedAt": "2026-12-04T01:43:37.753899+00:00",
+      "history": [
+        {
+          "name": "MonsterCRoar",
+          "assetId": "134275612746689",
+          "rbxassetid": "rbxassetid://134275612746689",
+          "file": "MonsterCRoar.wav",
+          "fileSize": 123524,
+          "sha256": "8bff4933eb404923e7f4dcb4c3fbd0dd9b924fa4b7721cedd40f7fb55271f162",
+          "uploadedAt": "2026-12-03T08:13:17.757242+00:00"
+        }
+      ]
+    },
+    "MonsterCAlert": {
+      "name": "MonsterCAlert",
+      "assetId": "124542062838500",
+      "rbxassetid": "rbxassetid://124542062838500",
+      "file": "MonsterCAlert.wav",
+      "fileSize": 66194,
+      "sha256": "7f4cd6ac944f30a4917be11a7971f8f15627024b28b28cb5d11be62501bfc741",
+      "uploadedAt": "2026-12-04T01:43:39.587628+00:00",
+      "history": [
+        {
+          "name": "MonsterCAlert",
+          "assetId": "103973194661739",
+          "rbxassetid": "rbxassetid://103973194661739",
+          "file": "MonsterCAlert.wav",
+          "fileSize": 66194,
+          "sha256": "8c21b36b6a7a578656fb20a02b19428ebb5710804e641b36ebb03ed0902375f0",
+          "uploadedAt": "2026-12-03T08:13:17.769929+00:00"
+        }
+      ]
+    },
+    "MonsterCAttack": {
+      "name": "MonsterCAttack",
+      "assetId": "80097158116962",
+      "rbxassetid": "rbxassetid://80097158116962",
+      "file": "MonsterCAttack.wav",
+      "fileSize": 61784,
+      "sha256": "106e11b478be5e2130a1c19ca98c8a71cb5199f978f3241a43f0358eefd74499",
+      "uploadedAt": "2026-12-04T01:43:41.471557+00:00",
+      "history": [
+        {
+          "name": "MonsterCAttack",
+          "assetId": "98950406691381",
+          "rbxassetid": "rbxassetid://98950406691381",
+          "file": "MonsterCAttack.wav",
+          "fileSize": 61784,
+          "sha256": "db7a01a75df6b8a6724f7d06402fa6b256eac8629e8bc85523b7da3aedd5bd07",
+          "uploadedAt": "2026-12-03T08:13:17.784443+00:00"
+        }
+      ]
+    },
+    "MonsterCDespawn": {
+      "name": "MonsterCDespawn",
+      "assetId": "129341574354729",
+      "rbxassetid": "rbxassetid://129341574354729",
+      "file": "MonsterCDespawn.wav",
+      "fileSize": 105884,
+      "sha256": "a51b419bbdbdf9695d76b9d6891224fbc103eca3fc2328ba7343198aca349d64",
+      "uploadedAt": "2026-12-04T01:43:43.428304+00:00",
+      "history": [
+        {
+          "name": "MonsterCDespawn",
+          "assetId": "84277273849464",
+          "rbxassetid": "rbxassetid://84277273849464",
+          "file": "MonsterCDespawn.wav",
+          "fileSize": 105884,
+          "sha256": "c63d65d76e1eb05045b80480f429e429eb39443eb4b53732de2db79eafd4521f",
+          "uploadedAt": "2026-12-03T08:13:17.796781+00:00"
+        }
+      ]
+    },
+    "MonsterADie": {
+      "name": "MonsterADie",
+      "assetId": "111202325170571",
+      "rbxassetid": "rbxassetid://111202325170571",
+      "file": "MonsterADie.wav",
+      "fileSize": 114704,
+      "sha256": "659c4d4bf1fb5f1532e7dc4f7f959e29190e8db204f9aefbe7979f301f41df99",
+      "uploadedAt": "2026-12-04T01:43:45.281116+00:00",
+      "history": [
+        {
+          "name": "MonsterADie",
+          "assetId": "86034481966144",
+          "rbxassetid": "rbxassetid://86034481966144",
+          "file": "MonsterADie.wav",
+          "fileSize": 114704,
+          "sha256": "b5a97580f259f356f8b4901527375341c34d869fe81a70a721ce328b474bf4f1",
+          "uploadedAt": "2026-12-03T08:13:17.808841+00:00"
+        }
+      ]
+    },
+    "MonsterBDie": {
+      "name": "MonsterBDie",
+      "assetId": "129591930451937",
+      "rbxassetid": "rbxassetid://129591930451937",
+      "file": "MonsterBDie.wav",
+      "fileSize": 114704,
+      "sha256": "3b44e9774f53fde74c6f916e53379238d4d47ffc19ee5060584133e5961effa9",
+      "uploadedAt": "2026-12-04T01:43:48.915993+00:00",
+      "history": [
+        {
+          "name": "MonsterBDie",
+          "assetId": "132590376440997",
+          "rbxassetid": "rbxassetid://132590376440997",
+          "file": "MonsterBDie.wav",
+          "fileSize": 114704,
+          "sha256": "e5aed34e30a367ff71bd80f30a085d8c4b9a52927f177d7c7e286ff99defd0df",
+          "uploadedAt": "2026-12-03T08:13:17.821864+00:00"
+        }
+      ]
+    },
+    "MonsterCDie": {
+      "name": "MonsterCDie",
+      "assetId": "72277743157196",
+      "rbxassetid": "rbxassetid://72277743157196",
+      "file": "MonsterCDie.wav",
+      "fileSize": 114704,
+      "sha256": "b2a1ac5b2d5f463bd576457cd55f5dbebedb4d3a5e30a7f1d4f07e4adaf12125",
+      "uploadedAt": "2026-12-04T01:43:52.483303+00:00",
+      "history": [
+        {
+          "name": "MonsterCDie",
+          "assetId": "116768261682121",
+          "rbxassetid": "rbxassetid://116768261682121",
+          "file": "MonsterCDie.wav",
+          "fileSize": 114704,
+          "sha256": "639aae7b72db5e6cde4c3ba94bf0b5ff12bb23607db88c7c3bdbb9033f6e8fa0",
+          "uploadedAt": "2026-12-03T08:13:17.836446+00:00"
+        }
+      ]
+    },
+    "ExplosionSound": {
+      "name": "ExplosionSound",
+      "assetId": "101009398184576",
+      "rbxassetid": "rbxassetid://101009398184576",
+      "file": "ExplosionSound.wav",
+      "fileSize": 42380,
+      "sha256": "9b80e427b013224364d235c7ad01129991c96438cb985a9846464a299baa0023",
+      "uploadedAt": "2026-12-03T08:13:17.849705+00:00",
+      "history": []
+    },
+    "NightAmbience": {
+      "name": "NightAmbience",
+      "assetId": "126885415494179",
+      "rbxassetid": "rbxassetid://126885415494179",
+      "file": "NightAmbience.wav",
+      "fileSize": 1587644,
+      "sha256": "1ede2693726a55ba3fd8a963a7624742bd13fb5f6a22ad86261e22c0e5e7a783",
+      "uploadedAt": "2026-12-04T01:41:27.263326+00:00",
+      "history": []
+    },
+    "FogAmbience": {
+      "name": "FogAmbience",
+      "assetId": "85126109235113",
+      "rbxassetid": "rbxassetid://85126109235113",
+      "file": "FogAmbience.wav",
+      "fileSize": 1323044,
+      "sha256": "38d03aaf9bc47dddd76361ebf75e3dfba12d9b60d91f3d56b4dff48b78741be3",
+      "uploadedAt": "2026-12-04T01:41:38.129186+00:00",
+      "history": []
+    }
+  },
+  "updatedAt": "2026-12-04T02:10:40.464590+00:00"
+}

@@ -13,6 +13,7 @@ local Analytics = require(script.Parent.AnalyticsTool)
 local Settings = require(script.ServerPlayerSettingManager)
 local Marketplace = require(script.ServerMarketplaceManager)
 local Chat = require(script.ServerPlayerChatCommandManager)
+local QuickCommand = require(script.Parent.QuickCommandService)
 local Context = require(script.Parent.PlayerContextTool)
 local Manager = {}
 Manager.__index = Manager
@@ -29,6 +30,7 @@ export type Manager = typeof(setmetatable(
 		settings: Settings.Manager,
 		marketplace: Marketplace.Manager,
 		chat: Chat.Manager,
+		quickCommand: QuickCommand.Service,
 		players: { [Player]: boolean },
 		loading: { [Player]: boolean },
 		removing: { [Player]: boolean },
@@ -50,6 +52,7 @@ function Manager.new(): Manager
 		settings = Settings.new(),
 		marketplace = Marketplace.new(),
 		chat = Chat.new(),
+		quickCommand = QuickCommand.new(),
 		players = {},
 		loading = {},
 		removing = {},
@@ -96,6 +99,7 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	self.loading[player] = nil
 	self.players[player] = true
 	self.processing:AddPlayer(player)
+	self.quickCommand:AddPlayer(player)
 	player:SetAttribute("GameReady", true)
 	self.marketplace:CheckOwnedGamePasses(player)
 	Analytics.AddPlayer(player)
@@ -195,6 +199,7 @@ function Manager.Init(self: Manager): ()
 	self.settings:Init()
 	self.marketplace:Init()
 	self.chat:Init()
+	self.quickCommand:Init()
 	self.processing:Init()
 	self.nextSave = os.clock() + Config.System.Save.Interval
 	self.scope:Connect(Players.PlayerAdded:Connect(function(player: Player): ()
@@ -232,6 +237,7 @@ function Manager.Destroy(self: Manager): ()
 	self.settings:Destroy()
 	self.marketplace:Destroy()
 	self.chat:Destroy()
+	self.quickCommand:Destroy()
 	Analytics.Destroy()
 	self.scope:Destroy()
 	if not next(self.players) and not next(self.loading) then

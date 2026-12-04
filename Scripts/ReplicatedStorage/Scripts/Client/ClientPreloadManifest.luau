@@ -2,6 +2,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
 
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local GameData = require(ReplicatedStorage.Scripts.Shared.GameData)
@@ -271,16 +272,25 @@ end
 
 local function AddSounds(bundle: Bundle): ()
 	local sounds = ReplicatedStorage:FindFirstChild("Sounds")
-	if not sounds then
-		return
+	if sounds then
+		for _, root in sounds:GetDescendants() do
+			if root:IsA("Sound") then
+				local rule = soundRules[root.Name]
+				table.insert(bundle.trees, {
+					root = root,
+					priority = if rule then rule.priority else Manifest.Priority.Normal,
+					groups = if rule then rule.groups else nil,
+				})
+			end
+		end
 	end
-	for _, root in sounds:GetChildren() do
-		local rule = soundRules[root.Name]
-		table.insert(bundle.trees, {
-			root = root,
-			priority = if rule then rule.priority else Manifest.Priority.Normal,
-			groups = if rule then rule.groups else nil,
-		})
+	if Config.System.BGMTemplate ~= "" then
+		for _, name in { Config.System.BGMTemplate, Config.System.NightBGMTemplate } do
+			local root = SoundService:FindFirstChild(name)
+			if root and root:IsA("Sound") and root.SoundId ~= "" then
+				table.insert(bundle.trees, { root = root, priority = Manifest.Priority.Critical })
+			end
+		end
 	end
 end
 

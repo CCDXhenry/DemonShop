@@ -56,6 +56,13 @@ local function CreateBottle(id: string, pose: CFrame, initialPose: CFrame, paren
 	end
 	model:PivotTo(initialPose)
 	model.Parent = parent
+	if next(lights) == nil then
+		for _, child in model:GetDescendants() do
+			if child:IsA("PointLight") then
+				lights[child] = child.Brightness
+			end
+		end
+	end
 	return { model = model, pose = pose, parts = parts, lights = lights }
 end
 

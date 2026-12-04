@@ -273,7 +273,8 @@ for _, weapon in GameData.GetAllWeapons() do
 	end
 	Check(Boundary.preloadedUris[weapon.icon] == 1 and Boundary.renderedImages[weapon.icon], "weapon icon warmed: " .. weapon.id)
 end
-Check(Boundary.preloadedUris[Boundary.explosionSound] == 1, "explosion sound preloaded once")
+Check(Boundary.preloadedUris[Boundary.explosionSound] == 1, "grouped explosion sound preloaded once")
+Check(Boundary.preloadedUris["rbxassetid://9012"] == 1, "night BGM preloaded from SoundService")
 for _, carryTool in GameData.GetAllCarryTools() do
 	Check(Boundary.preloadedUris[carryTool.icon] == 1 and Boundary.renderedImages[carryTool.icon], "carry tool icon warmed: " .. carryTool.id)
 end

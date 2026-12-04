@@ -32,6 +32,11 @@ type ToolBinding = {
 	connections: { RBXScriptConnection },
 }
 
+export type HorrorTargetRef = {
+	id: string,
+	position: Vector3,
+}
+
 export type Host = {
 	runtime: Folder,
 	items: { [string]: Types.Item },
@@ -43,6 +48,9 @@ export type Host = {
 	getRoot: (player: Player) -> BasePart?,
 	tell: (player: Player, textId: any, args: { string }?) -> (),
 	changed: () -> (),
+	getHorrorTarget: ((id: string) -> { position: Vector3, alive: boolean }?)?,
+	damageHorrorTarget: ((player: Player, id: string, damage: number, hitPos: Vector3, weaponLevel: number) -> boolean)?,
+	getHorrorTargetsInRadius: ((center: Vector3, radius: number, heightTol: number) -> { HorrorTargetRef })?,
 }
 
 export type Controller = typeof(setmetatable({} :: {
@@ -403,10 +411,18 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		return
 	end
 	local item = self.host.items[targetId]
-	if not item or item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+	local horrorTarget = if not item and self.host.getHorrorTarget then self.host.getHorrorTarget(targetId) else nil
+	local targetPos: Vector3? = nil
+	if item then
+		if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+			return
+		end
+		targetPos = TargetPosition(item)
+	elseif horrorTarget and horrorTarget.alive then
+		targetPos = horrorTarget.position
+	else
 		return
 	end
-	local targetPos = TargetPosition(item)
 	if not targetPos then
 		return
 	end
@@ -423,8 +439,13 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 	pending.consumed = true
 
 	local damage = PersonalRules.GetBulletDamage(pending.weaponLevel, pending.scatterIndex)
-	local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage) <= 0
-	ApplyHitToItem(self, player, item, pending.direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
+	if item then
+		local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage) <= 0
+		ApplyHitToItem(self, player, item, pending.direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
+	elseif self.host.damageHorrorTarget then
+		local hitPos = if request.hitPosition and (request.hitPosition - targetPos).Magnitude <= 12 then request.hitPosition else targetPos
+		self.host.damageHorrorTarget(player, targetId, damage, hitPos, pending.weaponLevel)
+	end
 
 	if tier.explosionRadius > 0 then
 		local explosionCenter = targetPos
@@ -457,9 +478,19 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 			local aoePos = TargetPosition(aoeItem) or explosionCenter
 			ApplyHitToItem(self, player, aoeItem, aoePos - explosionCenter, true, tier.damage, explosionCenter, now, false)
 		end
+		if self.host.getHorrorTargetsInRadius and self.host.damageHorrorTarget then
+			local horrorAoe = self.host.getHorrorTargetsInRadius(explosionCenter, tier.explosionRadius, Config.Combat.Gun.HitboxHeight)
+			for _, hCandidate in horrorAoe do
+				if hCandidate.id ~= targetId and HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), hCandidate.position, self.host.runtime) then
+					self.host.damageHorrorTarget(player, hCandidate.id, tier.damage, hCandidate.position, pending.weaponLevel)
+				end
+			end
+		end
 	end
 
-	self.host.changed()
+	if item then
+		self.host.changed()
+	end
 end
 
 function ServerGunCombat.OnPlayerRemoving(self: Controller, player: Player): ()
