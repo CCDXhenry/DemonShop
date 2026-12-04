@@ -5,6 +5,7 @@ local Types = require(script.Parent.GameTypes)
 local Surface = require(script.Parent.PaintSurface)
 local Curve = require(script.Parent.CurvedSurface)
 local VisualRules = require(script.Parent.VisualRules)
+local TotemConfig = require(script.Parent.RuneTotemConfig)
 
 local Pattern = {}
 
@@ -27,7 +28,7 @@ function Pattern.WaveProgress(now: number, autoRuneEnds: number, durationSeconds
 end
 
 function Pattern.Build(model: Model, totemId: string?): { Types.VisualSegment }
-	local resolvedTotem = if totemId and totemId ~= "" then totemId else Config.Paint.Rune.Totems.defaultId
+	local resolvedTotem = if totemId and totemId ~= "" then totemId else TotemConfig.GetDefaultId()
 	local hasCurved = false
 	for _, child in model:GetChildren() do
 		if child:IsA("BasePart") and Surface.IsBody(child) and Curve.IsPart(child) then

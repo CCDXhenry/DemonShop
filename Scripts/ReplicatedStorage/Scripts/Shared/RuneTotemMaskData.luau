@@ -1,6 +1,7 @@
 -- 预制符文图腾服务端 96×96 权威校验位图与纯规则查表模块（由 bake_rune_totem.py 离线生成）
 --!strict
 local GameConfig = require(script.Parent.GameConfig)
+local RuneStudioStore = require(script.Parent.RuneStudioStore)
 
 export type PartCells = {
 	id: string,
@@ -265,12 +266,35 @@ local MASKS: { [string]: TotemMask } = {
 }
 
 local MaskData = {}
+local runtimeMasks: { [string]: TotemMask } = {}
+local overrideDefaultId: string? = nil
+
+function MaskData.Reload(): ()
+	table.clear(runtimeMasks)
+	for k, v in MASKS do
+		runtimeMasks[k] = v
+	end
+	overrideDefaultId = nil
+	local bundle = RuneStudioStore.ReadTotemOverrides()
+	if bundle.defaultId and bundle.defaultId ~= "" then
+		overrideDefaultId = bundle.defaultId
+	end
+	for _, ov in bundle.entries do
+		if ov.mask then
+			runtimeMasks[ov.id] = ov.mask :: TotemMask
+		end
+	end
+end
+
+MaskData.Reload()
 
 function MaskData.Get(id: string?): TotemMask
-	if id and MASKS[id] then
-		return MASKS[id]
+	if id and runtimeMasks[id] then
+		return runtimeMasks[id]
 	end
-	return assert(MASKS[GameConfig.Paint.Rune.Totems.defaultId], "Default rune totem mask is not baked")
+	local resolvedDefault = overrideDefaultId or GameConfig.Paint.Rune.Totems.defaultId
+	local fallback = runtimeMasks[resolvedDefault] or MASKS[GameConfig.Paint.Rune.Totems.defaultId]
+	return assert(fallback, "Default rune totem mask is not baked")
 end
 
 function MaskData.WorldToGrid(mask: TotemMask, x: number, y: number): (number?, number?)

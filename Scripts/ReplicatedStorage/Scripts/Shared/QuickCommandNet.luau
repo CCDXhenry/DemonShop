@@ -15,6 +15,7 @@ export type QuickCommandNotify = {
 	ok: boolean?,
 	message: string?,
 	command: string?,
+	healthLocked: boolean?,
 }
 
 local QuickCommandNet = {}
@@ -25,6 +26,7 @@ local notifyEvent: RemoteEvent? = nil
 local ALLOWED_COMMANDS: { [string]: boolean } = {
 	addcoins = true,
 	horror = true,
+	lockhp = true,
 }
 
 local function EnsureRemotes(): (RemoteEvent?, RemoteEvent?)

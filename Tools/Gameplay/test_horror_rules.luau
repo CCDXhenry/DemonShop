@@ -460,6 +460,57 @@ do
 	assert(not HorrorRules.IsTargetInPredictedAttackTrigger(
 		mPos, Vec3.new(0, 12.0, -1.0), Vec3.new(0, 0, 0), 0.16, 3.2, 3.8, 4.8, leadCfg
 	), "Vertical out of bounds must not trigger")
+
+	-- 前摇前冲配置解析与边界夹紧
+	assert(cfgDefault.windupMoveFactor == 0, "windupMoveFactor defaults to 0 when omitted")
+	local cfgLunge = HorrorRules.ResolveMonsterAttackConfig(baseA, { AttackWindupMoveFactor = 0.65 })
+	assert(math.abs(cfgLunge.windupMoveFactor - 0.65) < 1e-6, "windupMoveFactor parses configured value")
+	local cfgLungeNeg = HorrorRules.ResolveMonsterAttackConfig(baseA, { AttackWindupMoveFactor = -0.5 })
+	assert(cfgLungeNeg.windupMoveFactor == 0, "negative windupMoveFactor clamps to 0")
+	local cfgLungeMax = HorrorRules.ResolveMonsterAttackConfig(baseA, { AttackWindupMoveFactor = 2.5 })
+	assert(cfgLungeMax.windupMoveFactor == 1.5, "excessive windupMoveFactor clamps to 1.5")
+
+	-- 带前摇前冲速度补偿的触发门控（防止收紧触发半径后贴身逃跑死锁）
+	-- 距 2.5 < trigger 3.2，移速 16 远离，0.14s 外推至 4.74：无前冲会死锁不挥，带 12 studs/s 前冲后 (4.74 - 1.68 = 3.06 <= 3.2) 正常出手
+	assert(not HorrorRules.IsTargetInPredictedAttackTrigger(
+		mPos, Vec3.new(0, 23.2, -2.5), Vec3.new(0, 0, -16), 0.16, 3.2, 3.2, 4.8, leadCfg
+	), "Without windup lunge compensation, tight trigger deadlocks fleeing target")
+	assert(HorrorRules.IsTargetInPredictedAttackTrigger(
+		mPos, Vec3.new(0, 23.2, -2.5), Vec3.new(0, 0, -16), 0.16, 3.2, 3.2, 4.8, leadCfg, 12.0
+	), "With windup lunge compensation, close fleeing target triggers cleanly")
+	-- 圈外高速迎面跑来（-3.6 < -3.2）仍被 Gate 1 拒绝
+	assert(not HorrorRules.IsTargetInPredictedAttackTrigger(
+		mPos, Vec3.new(0, 23.2, -3.6), Vec3.new(0, 0, 30), 0.16, 3.2, 3.2, 4.8, leadCfg, 12.0
+	), "Target outside triggerRange approaching fast still must not pre-trigger")
+	-- 边缘高速冲刺逃离（-3.1, 移速 38 -> 8.42 - 1.68 = 6.74 > 3.2）仍被 Gate 2 拒绝
+	assert(not HorrorRules.IsTargetInPredictedAttackTrigger(
+		mPos, Vec3.new(0, 23.2, -3.1), Vec3.new(0, 0, -38), 0.16, 3.2, 3.2, 4.8, leadCfg, 12.0
+	), "Fast sprinting target outrunning windup lunge still must not trigger")
+
+	-- 逃跑防隔空受击命中校验（IsTargetInPredictedAttackHit）
+	-- 1) 静止目标在命中半径内（-3.2 <= 3.6）-> 命中
+	assert(HorrorRules.IsTargetInPredictedAttackHit(
+		mPos, mFwd, Vec3.new(0, 23.2, -3.2), Vec3.new(0, 0, 0), 0.12, 0.0, 3.6, 58, 1.5, 4.2, leadCfg, 1.0
+	), "Stationary target inside hitRange hits")
+	-- 2) 迎面跑来目标在命中半径内（-3.4 <= 3.6，且 predDist < rawDist）-> 命中
+	assert(HorrorRules.IsTargetInPredictedAttackHit(
+		mPos, mFwd, Vec3.new(0, 23.2, -3.4), Vec3.new(0, 0, 16), 0.12, 0.0, 3.6, 58, 1.5, 4.2, leadCfg, 1.0
+	), "Approaching target inside hitRange hits")
+	-- 3) 贴身逃跑目标（-1.4，移速 16 远离，0.12s lead -> -1.4 - 1.92 = -3.32 <= 3.6）-> 命中
+	assert(HorrorRules.IsTargetInPredictedAttackHit(
+		mPos, mFwd, Vec3.new(0, 23.2, -1.4), Vec3.new(0, 0, -16), 0.12, 0.0, 3.6, 58, 1.5, 4.2, leadCfg, 1.0
+	), "Close fleeing target predicted still within hitRange hits")
+	-- 4) 边缘逃跑目标（-2.4，移速 16 远离，0.12s lead -> -2.4 - 1.92 = -4.32 > 3.6）-> 拒绝隔空受击
+	assert(not HorrorRules.IsTargetInPredictedAttackHit(
+		mPos, mFwd, Vec3.new(0, 23.2, -2.4), Vec3.new(0, 0, -16), 0.12, 0.0, 3.6, 58, 1.5, 4.2, leadCfg, 1.0
+	), "Edge fleeing target predicted outside hitRange must miss")
+	-- 5) 背后绕后躲避 / 跨层 -> 拒绝
+	assert(not HorrorRules.IsTargetInPredictedAttackHit(
+		mPos, mFwd, Vec3.new(0, 23.2, 2.2), Vec3.new(0, 0, 0), 0.12, 0.0, 3.6, 58, 1.5, 4.2, leadCfg, 1.0
+	), "Behind beyond closeRadius misses")
+	assert(not HorrorRules.IsTargetInPredictedAttackHit(
+		mPos, mFwd, Vec3.new(0, 10.0, -1.0), Vec3.new(0, 0, 0), 0.12, 0.0, 3.6, 58, 1.5, 4.2, leadCfg, 1.0
+	), "Vertical out of bounds misses")
 end
 
 print("PASS: Horror rules unit suite")

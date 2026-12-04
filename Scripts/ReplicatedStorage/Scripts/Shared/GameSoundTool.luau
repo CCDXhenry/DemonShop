@@ -1,6 +1,7 @@
 -- 通用声音工具：模板播放、音量设置、空间音效池和退出清理
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 local SoundService = game:GetService("SoundService")
 local Config = require(script.Parent.GameConfig)
 local Lifecycle = require(script.Parent.LifecycleTool)
@@ -12,6 +13,7 @@ local unpooled: { [Sound]: boolean } = {}
 local dynamicTemplates: { [string]: Sound } = {}
 local attachments: { Attachment } = {}
 local scope: Lifecycle.Lifecycle? = nil
+local stopCharacterListener: (() -> ())? = nil
 local carrier: Part? = nil
 local bgm: Sound? = nil
 local bgmTemplate: Sound? = nil
@@ -28,7 +30,51 @@ local function Group(name: string): SoundGroup?
  local value = folder and folder:FindFirstChild(name)
  return if value and value:IsA("SoundGroup") then value else nil
 end
-function Tool.Init(): () if not scope then scope = Lifecycle.new() end end
+local function BindCharacterListener(player: Player, lifetime: Lifecycle.Lifecycle): () -> ()
+ local activeCharacter: Model? = nil
+ local characterScope: Lifecycle.Lifecycle? = nil
+
+ local function BindCharacter(character: Model?): ()
+  if characterScope then characterScope:Destroy() end
+  activeCharacter, characterScope = character, nil
+  if not character then
+   SoundService:SetListener(Enum.ListenerType.Camera, nil)
+   return
+  end
+
+  local currentScope = Lifecycle.new()
+  characterScope = currentScope
+  local function RefreshListener(): ()
+   local root = character:FindFirstChild("HumanoidRootPart")
+   if root and root:IsA("BasePart") then
+    SoundService:SetListener(Enum.ListenerType.ObjectPosition, root)
+   else
+    SoundService:SetListener(Enum.ListenerType.Camera, nil)
+   end
+  end
+  local function OnCharacterChildChanged(child: Instance): ()
+   if characterScope == currentScope and child.Name == "HumanoidRootPart" then RefreshListener() end
+  end
+  currentScope:Connect(character.ChildAdded:Connect(OnCharacterChildChanged))
+  currentScope:Connect(character.ChildRemoved:Connect(OnCharacterChildChanged))
+  RefreshListener()
+ end
+
+ lifetime:Connect(player.CharacterAdded:Connect(BindCharacter))
+ lifetime:Connect(player.CharacterRemoving:Connect(function(character: Model): ()
+  if character == activeCharacter then BindCharacter(nil) end
+ end))
+ BindCharacter(player.Character)
+ return function(): () BindCharacter(nil) end
+end
+
+function Tool.Init(): ()
+ if scope then return end
+ local lifetime = Lifecycle.new()
+ scope = lifetime
+ local player = Players.LocalPlayer
+ if player then stopCharacterListener = BindCharacterListener(player, lifetime) end
+end
 function Tool.GetSoundTemplate(name: string): Sound?
  local folder = ReplicatedStorage:FindFirstChild("Sounds")
  local value = folder and folder:FindFirstChild(name, true)
@@ -238,6 +284,10 @@ function Tool.SetVibrationsOnOffState(value: boolean): () vibrationOn = value en
 function Tool.IsVibrationEnabled(): boolean return vibrationOn end
 function Tool.Destroy(): ()
  if scope then scope:Destroy(); scope = nil end
+ if stopCharacterListener then
+  stopCharacterListener()
+  stopCharacterListener = nil
+ end
  for sound in sounds do sound:Destroy() end
  for _, template in dynamicTemplates do template:Destroy() end
  for _, attachment in attachments do attachment:Destroy() end

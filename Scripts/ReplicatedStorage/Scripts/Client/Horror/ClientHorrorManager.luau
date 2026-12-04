@@ -187,6 +187,12 @@ function ClientHorrorManager.new(
 	if conn then
 		scope:Connect(conn)
 	end
+	local poseConn = HorrorNet.ConnectMonsterPoses(function(poses: { HorrorTypes.MonsterPosePacket }): ()
+		self.monstersView:ApplyMonsterPoses(poses)
+	end)
+	if poseConn then
+		scope:Connect(poseConn)
+	end
 
 	scope:Connect(Players.PlayerRemoving:Connect(function(removed: Player): ()
 		self.deadUserIds[removed.UserId] = nil
@@ -488,6 +494,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		self.monstersView:ApplyMonsterState({
 			monsterId = notice.monsterId,
 			kind = notice.monsterKind,
+			modelName = notice.modelName,
 			state = notice.monsterState or "Patrol",
 			hp = notice.hp or 0,
 			maxHp = notice.maxHp or 1,
@@ -614,7 +621,7 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 		self.activeEgg.hatchElapsed = math.min(self.activeEgg.hatchDuration, self.activeEgg.hatchElapsed + dt)
 		self.monstersView:SyncEggBar(self.activeEgg)
 	end
-	self.monstersView:Update()
+	self.monstersView:Update(dt)
 	self.damageView:Update(dt)
 
 	local rem = if self.phase == "DawnBlocked" or self.phase == "WipeResetting"

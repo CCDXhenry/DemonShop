@@ -6,12 +6,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
 local ModelTemplates = require(Shared.ModelTemplates)
-local Physics = require(Shared.PhysicsConfig)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
 local Door = require(script.Parent.Parent.Door)
-local KinematicMover = require(script.Parent.Parent.KinematicMover)
+local QuickCommandService = require(script.Parent.Parent.QuickCommandService)
 local HorrorZoneService = require(script.Parent.HorrorZoneService)
 
 local MonsterCore = {}
@@ -21,14 +20,9 @@ local MONSTER_WALK_TURN_RATE = 10
 local MONSTER_CHASE_TURN_RATE = 14
 local MONSTER_FLOOR_Y_RATE = 12
 local MONSTER_FLOOR_Y_SNAP_DELTA = 6.0
-local MONSTER_MAX_LOGICAL_LEAD = 1.2
-
-local function GetAttackAnchorPosition(entity: MonsterEntity): Vector3
-	if entity.root.Parent then
-		return entity.root.Position
-	end
-	return entity.logicalPos
-end
+local MONSTER_POSE_BROADCAST_INTERVAL = 0.05
+local MONSTER_STATE_KEEPALIVE_INTERVAL = 0.25
+local LOCKED_HEALTH_MINIMUM = 1
 
 local function GetTargetLeadConfig(): HorrorRules.TargetLeadConfig
 	local monstersCfg = Config.Horror.Monsters
@@ -54,7 +48,7 @@ end
 local function BuildEnvironmentRaycastParams(self: Core): RaycastParams
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	local excluded: { Instance } = { self.runtime, self.folder }
+	local excluded: { Instance } = { self.runtime }
 	local district = workspace:FindFirstChild("NeonContractDistrict")
 	local house = if district then district:FindFirstChild("StairEntranceHouse") else nil
 	local autoDoor = if house then house:FindFirstChild("AutoDoor") else nil
@@ -99,31 +93,6 @@ local function ResolvePredictedTargetPosition(
 		return rawPos
 	end
 	return candidate
-end
-
-local ATTACK_ATTR_KEYS = {
-	"AttackOriginHeight",
-	"AttackTriggerRange",
-	"AttackHitRange",
-	"AttackHalfAngleDeg",
-	"AttackCloseRadius",
-	"AttackVerticalTolerance",
-	"AttackWindupSeconds",
-	"AttackActiveSeconds",
-	"AttackRecoverySeconds",
-	"AttackAnimSpeed",
-	"EnragedAttackSpeedMultiplier",
-}
-
-local function ReadAttackAttrOverrides(model: Model): { [string]: any }
-	local out: { [string]: any } = {}
-	for _, key in ATTACK_ATTR_KEYS do
-		local val = model:GetAttribute(key)
-		if type(val) == "number" then
-			out[key] = val
-		end
-	end
-	return out
 end
 
 local function FlatUnit(delta: Vector3, fallback: Vector3): Vector3
@@ -197,12 +166,12 @@ export type MonsterSpec = {
 export type MonsterEntity = {
 	id: string,
 	spec: MonsterSpec,
-	model: Model,
-	root: BasePart,
-	mover: KinematicMover.Mover,
+	modelName: string,
 	logicalPos: Vector3,
 	logicalFacing: Vector3,
 	rootHeight: number,
+	combatCenterOffset: Vector3,
+	eyeHeightOffset: number,
 	hp: number,
 	maxHp: number,
 	alive: boolean,
@@ -240,39 +209,24 @@ export type MonsterEntity = {
 
 export type Core = typeof(setmetatable({} :: {
 	runtime: Folder,
-	folder: Folder,
 	monsters: { [string]: MonsterEntity },
 	combatTargets: { [string]: CombatTarget },
 	nextSerial: number,
+	lastPoseBroadcastAt: number,
 	unregisterDoor: (() -> ())?,
 	isPlayerAlive: (player: Player) -> boolean,
 	onPlayerKilled: ((player: Player, killerKind: HorrorTypes.MonsterKind) -> ())?,
 	onPlayerDamaged: ((player: Player, damage: number, killerKind: HorrorTypes.MonsterKind) -> ())?,
 }, MonsterCore))
 
-local function SetMonsterCollision(model: Model, root: BasePart): ()
-	for _, desc in model:GetDescendants() do
-		if desc:IsA("BasePart") then
-			desc.Anchored = false
-			desc.Massless = (desc ~= root)
-			desc.CanCollide = false
-			desc.CanTouch = false
-			desc.CollisionGroup = Physics.HorrorMonsterGroup
-		end
-	end
-	local hum = model:FindFirstChildOfClass("Humanoid")
-	if hum then
-		hum.EvaluateStateMachine = false
-		hum.PlatformStand = true
-		hum.AutoRotate = false
-		hum.WalkSpeed = 0
-	end
+local function GetEntityCFrame(entity: MonsterEntity): CFrame
+	return CFrame.lookAlong(entity.logicalPos, entity.logicalFacing)
 end
 
 local function ComputeFloorY(self: Core, pos: Vector3): number?
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	local excluded: { Instance } = { self.runtime, self.folder }
+	local excluded: { Instance } = { self.runtime }
 	local district = workspace:FindFirstChild("NeonContractDistrict")
 	local house = if district then district:FindFirstChild("StairEntranceHouse") else nil
 	local autoDoor = if house then house:FindFirstChild("AutoDoor") else nil
@@ -304,19 +258,25 @@ local function ComputeRootHeight(model: Model, root: BasePart): number
 	return 3.01
 end
 
-local function ResolveCombatCenterPosition(model: Model, root: BasePart): Vector3
-	local centerName = model:GetAttribute("CombatCenterPart")
-	if type(centerName) == "string" and centerName ~= "" then
-		local part = model:FindFirstChild(centerName)
-		if part and part:IsA("BasePart") then
-			return part.Position
+local function ResolveTemplateMetadata(template: Model?): (number, Vector3, number)
+	if not template then
+		return 3.01, Vector3.zero, 2.2
+	end
+	local root = template.PrimaryPart or template:FindFirstChild("HumanoidRootPart") or template:FindFirstChildWhichIsA("BasePart")
+	local rootHeight = if root and root:IsA("BasePart") then ComputeRootHeight(template, root) else 3.01
+	local centerOffset = Vector3.zero
+	if root and root:IsA("BasePart") then
+		local centerName = template:GetAttribute("CombatCenterPart")
+		local centerInst = if type(centerName) == "string" and centerName ~= ""
+			then template:FindFirstChild(centerName)
+			else template:FindFirstChild("UpperTorso")
+		if centerInst and centerInst:IsA("BasePart") then
+			centerOffset = root.CFrame:PointToObjectSpace(centerInst.Position)
 		end
 	end
-	local torso = model:FindFirstChild("UpperTorso")
-	if torso and torso:IsA("BasePart") then
-		return torso.Position
-	end
-	return root.Position
+	local eyeAttr = template:GetAttribute("EyeHeightOffset")
+	local eyeHeight = if type(eyeAttr) == "number" then eyeAttr else 2.2
+	return rootHeight, centerOffset, eyeHeight
 end
 
 local function BuildHybridWaypoints(fromPos: Vector3, toPos: Vector3, allowedZones: { [string]: boolean }): { Vector3 }
@@ -395,16 +355,12 @@ function MonsterCore.new(
 	onPlayerDamaged: ((player: Player, damage: number, killerKind: HorrorTypes.MonsterKind) -> ())?,
 	onPlayerKilled: ((player: Player, killerKind: HorrorTypes.MonsterKind) -> ())?
 ): Core
-	local folder = Instance.new("Folder")
-	folder.Name = "HorrorMonsters"
-	folder.Parent = runtime
-
 	local self: Core = setmetatable({
 		runtime = runtime,
-		folder = folder,
 		monsters = {},
 		combatTargets = {},
 		nextSerial = 0,
+		lastPoseBroadcastAt = 0,
 		unregisterDoor = nil,
 		isPlayerAlive = isPlayerAlive,
 		onPlayerDamaged = onPlayerDamaged,
@@ -414,8 +370,8 @@ function MonsterCore.new(
 	self.unregisterDoor = Door.RegisterActorProvider(function(): { Vector3 }
 		local list: { Vector3 } = {}
 		for _, m: MonsterEntity in self.monsters do
-			if m.alive and m.root.Parent then
-				table.insert(list, m.root.Position)
+			if m.alive then
+				table.insert(list, m.logicalPos)
 			end
 		end
 		return list
@@ -513,10 +469,11 @@ local function BroadcastMonsterState(entity: MonsterEntity): ()
 		kind = "MonsterState",
 		monsterId = entity.id,
 		monsterKind = entity.spec.kind,
+		modelName = entity.modelName,
 		monsterState = entity.state,
 		hp = entity.hp,
 		maxHp = entity.maxHp,
-		cframe = entity.model:GetPivot(),
+		cframe = GetEntityCFrame(entity),
 		targetUserId = if entity.targetPlayer then entity.targetPlayer.UserId else nil,
 		enraged = entity.enraged,
 		attackSeq = if entity.attackSeq > 0 then entity.attackSeq else nil,
@@ -529,44 +486,24 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 	self.nextSerial += 1
 	local id = string.format("Horror:%s:%d", spec.kind, self.nextSerial)
 	local template = ModelTemplates.FindCharacter(spec.modelName)
-	local model: Model
-	if template then
-		model = template:Clone()
-	else
-		model = Instance.new("Model")
-		local fallbackRoot = Instance.new("Part")
-		fallbackRoot.Name = "HumanoidRootPart"
-		fallbackRoot.Size = Vector3.new(2, 2, 1)
-		fallbackRoot.Parent = model
-		model.PrimaryPart = fallbackRoot
-	end
-	model.Name = spec.kind .. "_" .. tostring(self.nextSerial)
-	model:SetAttribute("ItemId", id)
-	model:SetAttribute("MonsterKind", spec.kind)
-	local root = (model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")) :: BasePart
-	SetMonsterCollision(model, root)
-	model.Parent = self.folder
-	local rootHeight = ComputeRootHeight(model, root)
+	local rootHeight, combatCenterOffset, eyeHeightOffset = ResolveTemplateMetadata(template)
 	local spawnPos = spec.spawnCFrame.Position
 	local floorY = ComputeFloorY(self, spawnPos)
 	local logicalPos = if floorY then Vector3.new(spawnPos.X, floorY + rootHeight, spawnPos.Z) else spawnPos
 	local logicalFacing = FlatUnit(spec.spawnCFrame.LookVector, -Vector3.zAxis)
-	local initialPose = CFrame.lookAlong(logicalPos, logicalFacing)
-	model:PivotTo(initialPose)
-	local mover = KinematicMover.Attach(model, root, initialPose)
 	local baseMonsterCfg: { [string]: any } = (Config.Horror.Monsters :: any)[spec.kind] or { AttackRange = spec.attackRange }
-	local attackCfg = HorrorRules.ResolveMonsterAttackConfig(baseMonsterCfg, ReadAttackAttrOverrides(model))
+	local attackCfg = HorrorRules.ResolveMonsterAttackConfig(baseMonsterCfg, nil)
 	local now = workspace:GetServerTimeNow()
 	local emergeDur = spec.emergeStunSeconds or 0
 	local entity: MonsterEntity = {
 		id = id,
 		spec = spec,
-		model = model,
-		root = root,
-		mover = mover,
+		modelName = spec.modelName,
 		logicalPos = logicalPos,
 		logicalFacing = logicalFacing,
 		rootHeight = rootHeight,
+		combatCenterOffset = combatCenterOffset,
+		eyeHeightOffset = eyeHeightOffset,
 		hp = spec.maxHp,
 		maxHp = spec.maxHp,
 		alive = true,
@@ -610,12 +547,12 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 	self:RegisterCombatTarget({
 		id = id,
 		kind = spec.kind,
-		model = model,
+		model = nil,
 		getPosition = function(): Vector3?
-			if not entity.alive or not entity.root.Parent then
+			if not entity.alive then
 				return nil
 			end
-			return ResolveCombatCenterPosition(model, entity.root)
+			return GetEntityCFrame(entity):PointToWorldSpace(entity.combatCenterOffset)
 		end,
 		getHp = function(): (number, number)
 			return entity.hp, entity.maxHp
@@ -659,18 +596,15 @@ function MonsterCore.Despawn(self: Core, monsterId: string, reason: string, kill
 	entity.alive = false
 	self.monsters[monsterId] = nil
 	self:UnregisterCombatTarget(monsterId)
-	entity.mover:Destroy()
-	if entity.model.Parent then
-		entity.model:Destroy()
-	end
 	HorrorNet.Broadcast({
 		kind = "MonsterState",
 		monsterId = monsterId,
 		monsterKind = entity.spec.kind,
+		modelName = entity.modelName,
 		monsterState = "Despawned",
 		hp = 0,
 		maxHp = entity.maxHp,
-		cframe = entity.root.CFrame,
+		cframe = GetEntityCFrame(entity),
 		reason = reason,
 	})
 	if reason == "Killed" and entity.spec.onKilled then
@@ -689,7 +623,7 @@ function MonsterCore.SetHp(self: Core, kind: HorrorTypes.MonsterKind, hp: number
 				targetId = id,
 				hp = entity.hp,
 				maxHp = entity.maxHp,
-				hitPos = entity.root.Position,
+				hitPos = entity.logicalPos,
 				killed = entity.hp <= 0,
 			})
 			if entity.hp <= 0 then
@@ -731,10 +665,11 @@ function MonsterCore.GetMonsterViews(self: Core): { HorrorTypes.MonsterView }
 			table.insert(list, {
 				monsterId = id,
 				kind = entity.spec.kind,
+				modelName = entity.modelName,
 				state = entity.state,
 				hp = entity.hp,
 				maxHp = entity.maxHp,
-				cframe = entity.model:GetPivot(),
+				cframe = GetEntityCFrame(entity),
 				targetUserId = if entity.targetPlayer then entity.targetPlayer.UserId else nil,
 				enraged = entity.enraged,
 				attackSeq = if entity.attackSeq > 0 then entity.attackSeq else nil,
@@ -765,9 +700,25 @@ local function HasAttackLineOfSight(self: Core, entity: MonsterEntity, anchorPos
 	return hit == nil
 end
 
+local function ApplyProtectedPlayerHit(humanoid: Humanoid, lethal: boolean, attackDamage: number): number
+	local healthBefore = humanoid.Health
+	local maximumDamage = math.max(healthBefore - LOCKED_HEALTH_MINIMUM, 0)
+	if maximumDamage <= 0 then
+		return 0
+	end
+	if lethal then
+		humanoid.Health = LOCKED_HEALTH_MINIMUM
+	else
+		humanoid:TakeDamage(math.min(attackDamage, maximumDamage))
+	end
+	return healthBefore - humanoid.Health
+end
+
 local function ResolveActiveAttackHits(self: Core, entity: MonsterEntity): ()
 	local cfg = entity.attackCfg
-	local anchorPos = GetAttackAnchorPosition(entity)
+	local anchorPos = entity.logicalPos
+	local leadCfg = GetTargetLeadConfig()
+	local hitLeadScale = Config.Horror.Monsters.AttackHitLeadScale
 	for _, player in Players:GetPlayers() do
 		if entity.attackHitPlayers[player] or not self.isPlayerAlive(player) then
 			continue
@@ -782,15 +733,19 @@ local function ResolveActiveAttackHits(self: Core, entity: MonsterEntity): ()
 		if not entity.spec.allowedZones[targetZone] then
 			continue
 		end
-		if not HorrorRules.IsPointInAttackSector(
+		if not HorrorRules.IsTargetInPredictedAttackHit(
 			anchorPos,
 			entity.logicalFacing,
 			tRoot.Position,
+			tRoot.AssemblyLinearVelocity,
+			SafeGetPlayerPing(player),
 			cfg.originHeight,
 			cfg.hitRange,
 			cfg.halfAngleDeg,
 			cfg.closeRadius,
-			cfg.verticalTolerance
+			cfg.verticalTolerance,
+			leadCfg,
+			hitLeadScale
 		) then
 			continue
 		end
@@ -798,7 +753,15 @@ local function ResolveActiveAttackHits(self: Core, entity: MonsterEntity): ()
 			continue
 		end
 		entity.attackHitPlayers[player] = true
-		if entity.spec.lethal then
+		local lethal = entity.spec.lethal == true
+		local damage = entity.spec.attackDamage
+		if QuickCommandService.IsHealthLocked(player) then
+			damage = ApplyProtectedPlayerHit(hum, lethal, damage)
+			lethal = false
+			if damage > 0 and self.onPlayerDamaged then
+				self.onPlayerDamaged(player, damage, entity.spec.kind)
+			end
+		elseif lethal then
 			hum.Health = 0
 			if self.onPlayerKilled then
 				self.onPlayerKilled(player, entity.spec.kind)
@@ -817,10 +780,10 @@ local function ResolveActiveAttackHits(self: Core, entity: MonsterEntity): ()
 			monsterId = entity.id,
 			monsterKind = entity.spec.kind,
 			targetUserId = player.UserId,
-			damage = entity.spec.attackDamage,
+			damage = damage,
 			hitPos = tRoot.Position,
 			knockbackDir = FlatUnit(tRoot.Position - anchorPos, entity.logicalFacing),
-			lethal = entity.spec.lethal == true,
+			lethal = lethal,
 		})
 	end
 end
@@ -840,9 +803,7 @@ local function BeginMonsterAttack(entity: MonsterEntity, target: Player, now: nu
 	local totalDur = windup + active + recovery
 	entity.nextAttackAllowedAt = now + math.max(totalDur, entity.spec.attackCooldown / speedMult)
 	entity.state = "Attack"
-	-- 将逻辑位置锚定到物理实体当前位置，杜绝前摇期间继续滑步追近
-	local anchorPos = GetAttackAnchorPosition(entity)
-	entity.logicalPos = anchorPos
+	local anchorPos = entity.logicalPos
 	if aimTargetPos then
 		entity.logicalFacing = FlatUnit(aimTargetPos - anchorPos, entity.logicalFacing)
 	else
@@ -852,11 +813,41 @@ local function BeginMonsterAttack(entity: MonsterEntity, target: Player, now: nu
 			entity.logicalFacing = FlatUnit(tRoot.Position - anchorPos, entity.logicalFacing)
 		end
 	end
-	entity.mover:SetTarget(CFrame.lookAlong(anchorPos, entity.logicalFacing))
 	entity.lastMoveCheckAt = now
 	entity.lastMoveCheckPos = anchorPos
 	entity.lastBroadcastAt = now
 	BroadcastMonsterState(entity)
+end
+
+local function StepWindupLunge(self: Core, entity: MonsterEntity, tRoot: BasePart, safeDt: number): ()
+	if entity.attackCfg.windupMoveFactor <= 0 then
+		return
+	end
+	local lungeSpeed = entity.spec.chaseSpeed * entity.chaseSpeedMultiplier * entity.attackCfg.windupMoveFactor
+	local stopDist = entity.attackCfg.closeRadius * 0.75
+	local flatDistToTarget = Vector3.new(tRoot.Position.X - entity.logicalPos.X, 0, tRoot.Position.Z - entity.logicalPos.Z).Magnitude
+	if flatDistToTarget <= stopDist then
+		return
+	end
+	local stepDist = math.min(lungeSpeed * safeDt, flatDistToTarget - stopDist)
+	if stepDist <= 0.005 then
+		return
+	end
+	local rayOrigin = entity.logicalPos + Vector3.new(0, 1.2, 0)
+	local wallHit = workspace:Raycast(rayOrigin, entity.logicalFacing * (stepDist + 1.0), BuildEnvironmentRaycastParams(self))
+	if wallHit then
+		return
+	end
+	local candidateFlat = Vector3.new(entity.logicalPos.X, 0, entity.logicalPos.Z) + entity.logicalFacing * stepDist
+	local floorY = ComputeFloorY(self, Vector3.new(candidateFlat.X, entity.logicalPos.Y, candidateFlat.Z))
+	local targetY = if floorY then floorY + entity.rootHeight else entity.logicalPos.Y
+	local nextY = SmoothFloorY(entity.logicalPos.Y, targetY, safeDt)
+	local nextPos = Vector3.new(candidateFlat.X, nextY, candidateFlat.Z)
+	local nextZone = HorrorZoneService.ClassifyPosition(nextPos)
+	if entity.spec.allowedZones[nextZone] then
+		entity.logicalPos = nextPos
+		entity.lastMoveCheckPos = nextPos
+	end
 end
 
 local function StepActiveAttack(self: Core, entity: MonsterEntity, safeDt: number, now: number): boolean
@@ -889,14 +880,14 @@ local function StepActiveAttack(self: Core, entity: MonsterEntity, safeDt: numbe
 			if tRoot and tRoot:IsA("BasePart") then
 				local desired = FlatUnit(tRoot.Position - entity.logicalPos, entity.logicalFacing)
 				entity.logicalFacing = SmoothFacing(entity.logicalFacing, desired, safeDt, Config.Horror.Monsters.AttackWindupTurnRate)
+				StepWindupLunge(self, entity, tRoot, safeDt)
 			end
 		end
 	elseif nextPhase == "Active" then
 		ResolveActiveAttackHits(self, entity)
 	end
 
-	entity.mover:SetTarget(CFrame.lookAlong(entity.logicalPos, entity.logicalFacing))
-	if nextPhase ~= prevPhase or now - entity.lastBroadcastAt >= 0.08 then
+	if nextPhase ~= prevPhase or now - entity.lastBroadcastAt >= MONSTER_STATE_KEEPALIVE_INTERVAL then
 		entity.lastBroadcastAt = now
 		BroadcastMonsterState(entity)
 	end
@@ -908,7 +899,6 @@ local function ApplyLookSweep(entity: MonsterEntity, now: number, startedAt: num
 	local yaw = math.sin((now - startedAt) * 2.2) * math.rad(sweepDeg)
 	local rotated = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(dir)
 	entity.logicalFacing = rotated
-	entity.mover:SetTarget(CFrame.lookAlong(entity.logicalPos, rotated))
 	entity.lastMoveCheckAt = now
 	entity.lastMoveCheckPos = entity.logicalPos
 end
@@ -935,8 +925,7 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 				entity.state = "Emerging"
 				entity.lastMoveCheckAt = now
 				entity.lastMoveCheckPos = entity.logicalPos
-				entity.mover:SetTarget(CFrame.lookAlong(entity.logicalPos, entity.logicalFacing))
-				if now - entity.lastBroadcastAt >= 0.12 then
+				if now - entity.lastBroadcastAt >= MONSTER_STATE_KEEPALIVE_INTERVAL then
 					entity.lastBroadcastAt = now
 					BroadcastMonsterState(entity)
 				end
@@ -980,7 +969,8 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 					entity.state = "Chase"
 					speed = entity.spec.chaseSpeed * entity.chaseSpeedMultiplier
 					local cfg = entity.attackCfg
-					local anchorPos = GetAttackAnchorPosition(entity)
+					local anchorPos = entity.logicalPos
+					local windupLungeSpeed = speed * cfg.windupMoveFactor
 					if now >= entity.nextAttackAllowedAt and HorrorRules.IsTargetInPredictedAttackTrigger(
 						anchorPos,
 						tRoot.Position,
@@ -989,7 +979,8 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 						cfg.originHeight,
 						cfg.triggerRange,
 						cfg.verticalTolerance,
-						leadCfg
+						leadCfg,
+						windupLungeSpeed
 					) then
 						local attackAimPos = ResolvePredictedTargetPosition(
 							self,
@@ -1008,13 +999,11 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 						and predFlatDist <= cfg.closeRadius * 0.75
 						and math.abs(tRoot.Position.Y - (anchorPos.Y + cfg.originHeight)) <= cfg.verticalTolerance
 					then
-						entity.logicalPos = anchorPos
 						local desired = FlatUnit(chaseGoal - anchorPos, entity.logicalFacing)
 						entity.logicalFacing = SmoothFacing(entity.logicalFacing, desired, safeDt, MONSTER_CHASE_TURN_RATE)
-						entity.mover:SetTarget(CFrame.lookAlong(anchorPos, entity.logicalFacing))
 						entity.lastMoveCheckAt = now
 						entity.lastMoveCheckPos = anchorPos
-						if now - entity.lastBroadcastAt >= 0.08 then
+						if now - entity.lastBroadcastAt >= MONSTER_STATE_KEEPALIVE_INTERVAL then
 							entity.lastBroadcastAt = now
 							BroadcastMonsterState(entity)
 						end
@@ -1131,21 +1120,11 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 				local targetY = if floorY then floorY + entity.rootHeight else moveTarget.Y + entity.rootHeight * 0.5
 				local nextY = SmoothFloorY(entity.logicalPos.Y, targetY, safeDt)
 				local nextPos = Vector3.new(candidatePos.X, nextY, candidatePos.Z)
-				-- 限制逻辑位置相对真实物理 root 的最大水平超前量，防止物理滞后导致隔空判定
-				if entity.root.Parent then
-					local physPos = entity.root.Position
-					local leadVec = Vector3.new(nextPos.X - physPos.X, 0, nextPos.Z - physPos.Z)
-					if leadVec.Magnitude > MONSTER_MAX_LOGICAL_LEAD then
-						local clampedFlat = Vector3.new(physPos.X, 0, physPos.Z) + leadVec.Unit * MONSTER_MAX_LOGICAL_LEAD
-						nextPos = Vector3.new(clampedFlat.X, nextY, clampedFlat.Z)
-					end
-				end
 				local nextZone = HorrorZoneService.ClassifyPosition(nextPos)
 				if entity.spec.allowedZones[nextZone] then
 					local turnRate = if entity.state == "Chase" then MONSTER_CHASE_TURN_RATE else MONSTER_WALK_TURN_RATE
 					entity.logicalFacing = SmoothFacing(entity.logicalFacing, dir, safeDt, turnRate)
 					entity.logicalPos = nextPos
-					entity.mover:SetTarget(CFrame.lookAlong(nextPos, entity.logicalFacing))
 				else
 					-- 严禁跨出允许区域：清空路径并切换巡逻点
 					entity.waypoints = {}
@@ -1184,7 +1163,6 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 							end
 						end
 						entity.logicalPos = bestPt + Vector3.new(0, entity.rootHeight, 0)
-						entity.mover:Snap(CFrame.lookAlong(entity.logicalPos, entity.logicalFacing))
 						entity.waypoints = {}
 					end
 				end
@@ -1193,9 +1171,25 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 			end
 		end
 
-		if now - entity.lastBroadcastAt >= 0.08 then
+		if now - entity.lastBroadcastAt >= MONSTER_STATE_KEEPALIVE_INTERVAL then
 			entity.lastBroadcastAt = now
 			BroadcastMonsterState(entity)
+		end
+	end
+
+	if now - self.lastPoseBroadcastAt >= MONSTER_POSE_BROADCAST_INTERVAL then
+		self.lastPoseBroadcastAt = now
+		local poses: { HorrorTypes.MonsterPosePacket } = {}
+		for id, entity in self.monsters do
+			if entity.alive then
+				table.insert(poses, {
+					id = id,
+					cframe = GetEntityCFrame(entity),
+				})
+			end
+		end
+		if #poses > 0 then
+			HorrorNet.BroadcastMonsterPoses(poses)
 		end
 	end
 end
@@ -1205,9 +1199,6 @@ function MonsterCore.Destroy(self: Core): ()
 	if self.unregisterDoor then
 		self.unregisterDoor()
 		self.unregisterDoor = nil
-	end
-	if self.folder.Parent then
-		self.folder:Destroy()
 	end
 end
 

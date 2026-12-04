@@ -1,6 +1,7 @@
 -- 执行正式清档命令：验证原生默认存档、配置入口与权限隔离
 local C=require('./ChatBoundary')
 local Chat=require('./ServerPlayerChatCommandManager')
+local QuickCommand=require('./QuickCommandService')
 local checks=0
 local function check(v,label)assert(v,label);checks+=1 end
 local disabled=Chat.new();C.Config.ClearDataStorePlaceId=0;disabled:Init()
@@ -85,4 +86,62 @@ do
 	check(C.addCoinsCommand:Count() == 0, 'AddCoinsCommand disconnects on Destroy')
 end
 
-print(string.format('PASS: %d foundation reset-command assertions (mock teleport only)',checks))
+do
+	local player = C.playersById[-1]
+	local chat, quick = Chat.new(), QuickCommand.new()
+	C.studio = true
+	chat:Init()
+	quick:Init()
+	local function lastNotice()
+		return C.quickCommandNotices[#C.quickCommandNotices].notice
+	end
+	quick:AddPlayer(player)
+	check(lastNotice().enabled == true and lastNotice().healthLocked == false, 'permission includes initial lock state')
+	C.lockHealthCommand:Fire({UserId=player.UserId}, '/lockhp on')
+	check(QuickCommand.IsHealthLocked(player) and lastNotice().healthLocked == true, 'chat enables lock and updates the panel')
+	C.quickCommandRequest:Fire(player, {command='lockhp',args={'on'}})
+	check(lastNotice().ok and QuickCommand.IsHealthLocked(player), 'explicit repeated on is idempotent')
+	C.quickCommandRequest:Fire(player, {rawText='lockhp off extra'})
+	check(not lastNotice().ok and lastNotice().healthLocked == true, 'invalid arguments keep the confirmed state')
+	C.quickCommandRequest:Fire(player, {rawText='/LOCKHP OFF'})
+	check(lastNotice().ok and lastNotice().healthLocked == false, 'typed panel command can switch off')
+	C.quickCommandRequest:Fire(C.player, {command='lockhp',args={'on'}})
+	check(not lastNotice().ok and not QuickCommand.IsHealthLocked(C.player), 'non-GM request cannot enable lock')
+	C.quickCommandRequest:Fire(player, {command='lockhp',args={'on'}})
+	C.playerRemoving:Fire(player)
+	check(not QuickCommand.IsHealthLocked(player), 'leaving clears lock')
+	C.studio = false
+	C.gm = true
+	C.game.GameId = C.Config.GameId
+	C.lockHealthCommand:Fire({UserId=C.player.UserId}, '/lockhp on')
+	C.quickCommandRequest:Fire(C.player, {command='lockhp',args={'on'}})
+	check(not lastNotice().ok and not QuickCommand.IsHealthLocked(C.player), 'production rejects both entry points')
+	C.Config.GameId = 0
+	C.game.PlaceId = C.Config.GamePlaceId + 1
+	C.quickCommandRequest:Fire(C.player, {command='lockhp',args={'on'}})
+	check(not lastNotice().ok and not QuickCommand.IsHealthLocked(C.player), 'unconfigured production ID blocks unknown cloud places')
+	C.game.PlaceId = C.Config.GamePlaceId
+	C.quickCommandRequest:Fire(C.player, {command='lockhp',args={'on'}})
+	check(lastNotice().ok and QuickCommand.IsHealthLocked(C.player), 'configured development place supports GM even before a production ID is assigned')
+	quick:Destroy()
+	chat:Destroy()
+end
+
+do
+	local applyHit = require('./ProtectedPlayerHit')
+	local humanoid = { Health = 100, shielded = false }
+	function humanoid:TakeDamage(damage)
+		if not self.shielded then self.Health -= damage end
+	end
+	check(applyHit(humanoid, false, 20) == 20 and humanoid.Health == 80, 'non-lethal damage applies normally')
+	check(applyHit(humanoid, false, 200) == 79 and humanoid.Health == 1, 'ordinary fatal damage stops at 1 HP')
+	check(applyHit(humanoid, true, 500) == 0 and humanoid.Health == 1, 'repeated instant kills at the floor leave health unchanged')
+	humanoid.Health = 0.5
+	check(applyHit(humanoid, true, 500) == 0 and humanoid.Health == 0.5, 'protection never heals sub-1 HP')
+	humanoid.Health = 100
+	humanoid.shielded = true
+	check(applyHit(humanoid, false, 20) == 0 and humanoid.Health == 100, 'ordinary attacks still respect a ForceField')
+	check(applyHit(humanoid, true, 500) == 99 and humanoid.Health == 1, 'instant kill is reduced to 1 HP')
+end
+
+print(string.format('PASS: %d foundation chat and quick-command assertions',checks))

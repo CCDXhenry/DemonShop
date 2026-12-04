@@ -165,10 +165,13 @@ type EffectOverrides = {
 
 export type RuneTotemBrush = { color: Color3, pulseIntensity: number, pulseSeconds: number }
 
+export type RuneTotemSourceType = "UVMask" | "FrontProjection"
+
 export type RuneTotemEntry = {
 	enabled: boolean,
 	id: string,
 	maskTextureUri: string,
+	sourceType: RuneTotemSourceType?,
 	completeThreshold: number,
 	partMinCoverage: number,
 	effects: RuneTotemEffects,
@@ -177,6 +180,7 @@ export type RuneTotemEntry = {
 
 type TotemEntryOverrides = {
 	enabled: boolean?,
+	sourceType: RuneTotemSourceType?,
 	completeThreshold: number?,
 	partMinCoverage: number?,
 	effects: RuneTotemEffects?,
@@ -236,6 +240,7 @@ local function MakeRuneTotemEntry(
 		enabled = if custom.enabled ~= nil then custom.enabled else true, -- 是否参与新批次的随机抽取
 		id = id, -- 图腾唯一标识，与预烘焙位图的键一致
 		maskTextureUri = maskTextureUri, -- 客户端用于呈现图腾引导和填充的遮罩纹理资产 URI
+		sourceType = custom.sourceType or "UVMask", -- 纹理源类型：UVMask（已烘焙 UV）或 FrontProjection（正面投影直出）
 		completeThreshold = custom.completeThreshold or 0.9, -- 自动补满所需的总覆盖率，0～1
 		partMinCoverage = custom.partMinCoverage or 0.85, -- 自动补满所需的每个有效部位最低覆盖率，0～1
 		effects = custom.effects or MakeRuneTotemEffects(), -- 该图腾的引导、闪烁和音效配置
@@ -845,12 +850,14 @@ GameConfig.Horror = {
 		PathRecomputeSeconds = 0.45, -- 同层 PathfindingService 路径重算周期，秒
 		DirectChaseDistance = 14.0, -- 同层无遮挡直线直追的水平距离阈值，studs
 		AttackWindupTurnRate = 4.5, -- 攻击前摇期允许的缓慢转向角速度，rad/s
+		AttackWindupMoveFactor = 0.65, -- 攻击前摇期顺步前冲移速占追击移速的比例（0~1）
 		TargetLeadPingScale = 0.5, -- 攻击触发与追击外推使用的网络延迟倍率（0.5 近似单程上行延迟）
 		TargetLeadBaseSeconds = 0.06, -- 引擎物理复制基础滞后补偿时长，秒
 		TargetLeadMinSeconds = 0.06, -- 外推提前量下限，秒
 		TargetLeadMaxSeconds = 0.22, -- 外推提前量上限（防止高延迟尖峰导致过度外推），秒
 		TargetLeadMaxSpeed = 50.0, -- 外推采信的玩家水平速度上限（过滤异常击退/抖动），studs/s
 		ChaseLeadFactor = 0.65, -- 追击目标点相对攻击外推的轻度外推系数（0~1）
+		AttackHitLeadScale = 1.0, -- 命中校验针对逃跑目标的延迟外推系数（防隔空受击）
 		MonsterA = {
 			BaseHp = 600, -- 怪物 A 基础生命值
 			PatrolSpeed = 10.0, -- 一楼巡逻游荡移速，studs/s
@@ -858,7 +865,7 @@ GameConfig.Horror = {
 			AttackDamage = 45, -- 单次攻击伤害
 			AttackRange = 4.9, -- 攻击命中半径兼容字段（同步 AttackHitRange），studs
 			AttackOriginHeight = 3.2, -- 攻击校验原点相对逻辑根部的高度偏移，studs
-			AttackTriggerRange = 3.8, -- 进入攻击前摇的水平触发距离，studs
+			AttackTriggerRange = 3.2, -- 进入攻击前摇的水平触发距离，studs
 			AttackHitRange = 4.9, -- 挥击有效水平命中半径，studs
 			AttackHalfAngleDeg = 60, -- 挥击前方扇形半角，度
 			AttackCloseRadius = 2.0, -- 贴身 360° 防穿模判定半径，studs
@@ -868,6 +875,7 @@ GameConfig.Horror = {
 			AttackRecoverySeconds = 0.58, -- 攻击后摇收招时长，秒
 			AttackAnimSpeed = 1.0, -- 常态攻击动画播放倍速
 			EnragedAttackSpeedMultiplier = 1.15, -- 狂暴状态下攻速与动画倍速倍率
+			AttackWindupMoveFactor = 0.65, -- 攻击前摇期顺步前冲移速占追击移速的比例
 			AttackCooldown = 1.4, -- 攻击间隔，秒
 		},
 		MonsterB = {
@@ -877,7 +885,7 @@ GameConfig.Horror = {
 			AttackDamage = 55, -- 单次攻击伤害
 			AttackRange = 3.6, -- 攻击命中半径兼容字段（同步 AttackHitRange），studs
 			AttackOriginHeight = 0.0, -- 攻击校验原点相对逻辑根部的高度偏移，studs
-			AttackTriggerRange = 3.0, -- 进入攻击前摇的水平触发距离，studs
+			AttackTriggerRange = 2.6, -- 进入攻击前摇的水平触发距离，studs
 			AttackHitRange = 3.6, -- 挥击有效水平命中半径，studs
 			AttackHalfAngleDeg = 58, -- 挥击前方扇形半角，度
 			AttackCloseRadius = 1.5, -- 贴身 360° 防穿模判定半径，studs
@@ -887,6 +895,7 @@ GameConfig.Horror = {
 			AttackRecoverySeconds = 0.14, -- 攻击后摇收招时长，秒
 			AttackAnimSpeed = 0.62, -- 常态攻击动画播放倍速
 			EnragedAttackSpeedMultiplier = 1.0, -- 狂暴状态下攻速与动画倍速倍率
+			AttackWindupMoveFactor = 0.65, -- 攻击前摇期顺步前冲移速占追击移速的比例
 			AttackCooldown = 1.0, -- 攻击间隔，秒
 		},
 		MonsterC = {
@@ -897,7 +906,7 @@ GameConfig.Horror = {
 			AttackDamage = 999999, -- 致命伤害兜底值
 			AttackRange = 4.8, -- 攻击命中半径兼容字段（同步 AttackHitRange），studs
 			AttackOriginHeight = -0.8, -- 攻击校验原点相对逻辑根部的高度偏移，studs
-			AttackTriggerRange = 4.0, -- 进入攻击前摇的水平触发距离，studs
+			AttackTriggerRange = 3.4, -- 进入攻击前摇的水平触发距离，studs
 			AttackHitRange = 4.8, -- 挥击有效水平命中半径，studs
 			AttackHalfAngleDeg = 62, -- 挥击前方扇形半角，度
 			AttackCloseRadius = 2.0, -- 贴身 360° 防穿模判定半径，studs
@@ -907,6 +916,7 @@ GameConfig.Horror = {
 			AttackRecoverySeconds = 0.22, -- 攻击后摇收招时长，秒
 			AttackAnimSpeed = 0.45, -- 常态攻击动画播放倍速
 			EnragedAttackSpeedMultiplier = 1.0, -- 狂暴状态下攻速与动画倍速倍率
+			AttackWindupMoveFactor = 0.65, -- 攻击前摇期顺步前冲移速占追击移速的比例
 			AttackCooldown = 1.2, -- 攻击间隔，秒
 		},
 	},
@@ -981,6 +991,24 @@ GameConfig.PlayerDamagePresentation = {
 		Hurt = "PlayerHurt",
 		Death = "PlayerDeath",
 	},
+}
+
+GameConfig.PlayerHealthBar = {
+	HighRatio = 2 / 3,
+	MediumRatio = 1 / 3,
+	BarBgImage = "rbxassetid://133021459778498",
+	BarImageHigh = "rbxassetid://126599533484751",
+	BarImageMedium = "rbxassetid://111213450281834",
+	BarImageLow = "rbxassetid://117124846227158",
+	BarInnerWidth = 157,
+	FullHideDelaySec = 2.0,
+	MaxDistance = 100,
+	RootOffsetY = 3.2,
+	FillLerpSpeed = 18,
+	TrailHoldSec = 0.28,
+	TrailLerpSpeed = 6.5,
+	LowPulseHz = 5.0,
+	LowPulseTint = Color3.fromRGB(255, 160, 160),
 }
 
 return GameConfig

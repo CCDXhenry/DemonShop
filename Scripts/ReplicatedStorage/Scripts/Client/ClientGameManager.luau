@@ -15,6 +15,7 @@ local UIManager = require(script.Parent.UIManager)
 local Processing = require(script.Parent.ClientProcessingManager)
 local Toolbar = require(script.Parent.ClientToolbar)
 local QuickCommandView = require(script.Parent.QuickCommandView)
+local PlayerHealthBarView = require(script.Parent.PlayerHealthBarView)
 local Manager = {}
 Manager.__index = Manager
 export type Manager = typeof(setmetatable(
@@ -26,6 +27,7 @@ export type Manager = typeof(setmetatable(
 		processing: Processing.Client?,
 		toolbar: Toolbar.Controller?,
 		quickCommand: QuickCommandView.View,
+		healthBars: PlayerHealthBarView.View?,
 		quickCommandAllowed: boolean,
 		lastSync: number,
 	},
@@ -40,6 +42,7 @@ function Manager.new(): Manager
 		processing = nil,
 		toolbar = nil,
 		quickCommand = QuickCommandView.new(),
+		healthBars = nil,
 		quickCommandAllowed = false,
 		lastSync = -math.huge,
 	}, Manager)
@@ -68,6 +71,20 @@ function Manager.OnPlayerInfo(
 	local processing = Processing.new()
 	self.processing = processing
 	processing:Init(gui, self.quickCommand)
+	local healthBars = PlayerHealthBarView.new()
+	self.healthBars = healthBars
+	self.scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
+		local activeBars = self.healthBars
+		if not activeBars then
+			return
+		end
+		local activeProcessing = self.processing
+		local isLocalPainting = activeProcessing ~= nil and activeProcessing.paintId ~= nil
+		local isWallRitualActive = activeProcessing ~= nil
+			and activeProcessing.horror ~= nil
+			and activeProcessing.horror.wallRitual.locked
+		activeBars:Update(dt, isLocalPainting or isWallRitualActive)
+	end))
 	self.started = true
 	Sound.PlayBGM()
 end
@@ -90,6 +107,9 @@ function Manager.Init(self: Manager): ()
 	self.scope:Connect(Net.ConnectNotifyPlayerAcquiredGamePass(Info.SetLocalPlayerGamePassAcquired))
 	self.scope:Connect(Net.ConnectNotifyPlayerLeft(Info.RemoveOtherPlayerInfo))
 	local quickConn = QuickCommandNet.ConnectNotify(function(notice: QuickCommandNet.QuickCommandNotify): ()
+		if notice.healthLocked ~= nil then
+			self.quickCommand:SetHealthLocked(notice.healthLocked)
+		end
 		if notice.kind == "Permission" then
 			self.quickCommandAllowed = notice.enabled == true
 			if self.gui then
@@ -123,6 +143,10 @@ function Manager.Destroy(self: Manager): ()
 	if self.toolbar then
 		self.toolbar:Destroy()
 		self.toolbar = nil
+	end
+	if self.healthBars then
+		self.healthBars:Destroy()
+		self.healthBars = nil
 	end
 	self.quickCommand:Destroy()
 	self.gui = nil

@@ -190,7 +190,7 @@ function FogHuntEvent.StartNight(self: Event, dayIndex: number, playerCount: num
 						monsterState = current.state,
 						hp = current.hp,
 						maxHp = current.maxHp,
-						cframe = current.model:GetPivot(),
+						cframe = CFrame.lookAlong(current.logicalPos, current.logicalFacing),
 						targetUserId = if current.targetPlayer then current.targetPlayer.UserId else nil,
 						enraged = true,
 						attackSeq = if current.attackSeq > 0 then current.attackSeq else nil,
@@ -284,7 +284,7 @@ end
 
 local function HasLineOfSight(
 	self: Event,
-	monsterModel: Model,
+	eyeHeightOffset: number,
 	monsterPos: Vector3,
 	monsterForward: Vector3,
 	targetChar: Model,
@@ -301,9 +301,7 @@ local function HasLineOfSight(
 	) then
 		return false
 	end
-	local eyeOffsetAttr = monsterModel:GetAttribute("EyeHeightOffset")
-	local eyeOffset = if type(eyeOffsetAttr) == "number" then eyeOffsetAttr else 2.2
-	local eyeOrigin = monsterPos + Vector3.new(0, eyeOffset, 0)
+	local eyeOrigin = monsterPos + Vector3.new(0, eyeHeightOffset, 0)
 	local targetEye = targetPos + Vector3.new(0, 1.5, 0)
 	local delta = targetEye - eyeOrigin
 	if delta.Magnitude <= 0.5 then
@@ -311,7 +309,7 @@ local function HasLineOfSight(
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	local excluded: { Instance } = { self.monsterCore.runtime, monsterModel, targetChar }
+	local excluded: { Instance } = { self.monsterCore.runtime, targetChar }
 	local district = workspace:FindFirstChild("NeonContractDistrict")
 	local house = if district then district:FindFirstChild("StairEntranceHouse") else nil
 	local autoDoor = if house then house:FindFirstChild("AutoDoor") else nil
@@ -345,8 +343,8 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 	if entity and not entity.alive then
 		entity = nil
 	end
-	local monsterPos: Vector3? = if entity then entity.root.Position else nil
-	local monsterForward: Vector3 = if entity then entity.root.CFrame.LookVector else Vector3.zAxis
+	local monsterPos: Vector3? = if entity then entity.logicalPos else nil
+	local monsterForward: Vector3 = if entity then entity.logicalFacing else Vector3.zAxis
 	local currentTarget: Player? = if entity then entity.targetPlayer else nil
 
 	for _, player in self.getActivePlayers() do
@@ -361,7 +359,7 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 		local inAllowedZone = (zone == "FirstFloor" or zone == "FirstFloorDoor")
 		local canSee = false
 		if inAllowedZone and entity and monsterPos then
-			canSee = HasLineOfSight(self, entity.model, monsterPos, monsterForward, char, root.Position)
+			canSee = HasLineOfSight(self, entity.eyeHeightOffset, monsterPos, monsterForward, char, root.Position)
 		end
 
 		local rateMult = if canSee or currentTarget == player then Config.Horror.FogHunt.VisionDangerRateMultiplier else 1

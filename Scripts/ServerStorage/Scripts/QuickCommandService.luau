@@ -1,5 +1,6 @@
--- 公共快捷命令服务端：校验非正式环境 GM/Studio 权限、解析快捷命令并路由加金币与业务调试命令
+-- 公共快捷命令服务端：校验 GM/Studio 权限，路由调试命令并持有玩家本局锁血状态
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
@@ -39,6 +40,11 @@ local HORROR_SUBCOMMANDS: { [string]: boolean } = {
 }
 
 local handlers: { [string]: CommandHandler } = {}
+local healthLockedPlayers: { [Player]: boolean? } = {}
+
+function QuickCommandService.IsHealthLocked(player: Player): boolean
+	return healthLockedPlayers[player] == true
+end
 
 function QuickCommandService.IsAllowed(userId: number): boolean
 	if not RunService:IsStudio() and Config.GameId > 0 and game.GameId == Config.GameId then
@@ -89,19 +95,12 @@ function QuickCommandService.ParseRawLine(rawText: string): (string?, { string }
 	if head == "cleardatastore" or head == "clear" then
 		return nil, nil, "安全限制：公共快捷命令面板不支持清档传送"
 	end
-	if head == "addcoins" then
+	if head == "addcoins" or head == "horror" or head == "lockhp" then
 		local args: { string } = {}
 		for i = 2, #tokens do
 			table.insert(args, tokens[i])
 		end
-		return "addcoins", args, nil
-	end
-	if head == "horror" then
-		local args: { string } = {}
-		for i = 2, #tokens do
-			table.insert(args, tokens[i])
-		end
-		return "horror", args, nil
+		return head, args, nil
 	end
 	if HORROR_SUBCOMMANDS[head] then
 		local args: { string } = { head }
@@ -121,11 +120,42 @@ local function ExecuteCommand(player: Player, cmd: string, args: { string }): (b
 	if key == "addcoins" then
 		return ExecuteAddCoins(player, args)
 	end
+	if key == "lockhp" then
+		if not RunService:IsStudio() and Config.GameId <= 0
+			and (Config.GamePlaceId <= 0 or game.PlaceId ~= Config.GamePlaceId)
+		then
+			return false, "当前场景未开放锁血"
+		end
+		local option = string.lower(args[1] or "")
+		if #args ~= 1 or (option ~= "on" and option ~= "off") then
+			return false, "用法：/lockhp on 或 /lockhp off"
+		end
+		healthLockedPlayers[player] = if option == "on" then true else nil
+		return true, if option == "on" then "锁血已开启（最低 1 HP）" else "锁血已关闭"
+	end
 	local handler = handlers[key]
 	if handler then
 		return handler(player, args)
 	end
 	return false, "命令暂不可用：" .. key
+end
+
+local function ExecuteAndNotify(player: Player, cmd: string, args: { string }): ()
+	local ok, message = ExecuteCommand(player, cmd, args)
+	QuickCommandNet.FireNotify(player, {
+		kind = "Result",
+		ok = ok,
+		message = message,
+		command = cmd,
+		healthLocked = if cmd == "lockhp" then QuickCommandService.IsHealthLocked(player) else nil,
+	})
+end
+
+function QuickCommandService.HandleLockHealthChat(player: Player, unfilteredText: string): ()
+	local cmd, args = QuickCommandService.ParseRawLine(unfilteredText)
+	if cmd == "lockhp" and args then
+		ExecuteAndNotify(player, cmd, args)
+	end
 end
 
 function QuickCommandService.new(): Service
@@ -140,6 +170,9 @@ function QuickCommandService.Init(self: Service): ()
 	end
 	local scope = Lifecycle.new()
 	self.scope = scope
+	scope:Connect(Players.PlayerRemoving:Connect(function(player: Player): ()
+		healthLockedPlayers[player] = nil
+	end))
 	local conn = QuickCommandNet.ConnectRequest(function(player: Player, req: QuickCommandNet.QuickCommandRequest): ()
 		local cmd: string? = nil
 		local args: { string } = {}
@@ -162,13 +195,7 @@ function QuickCommandService.Init(self: Service): ()
 		if not cmd then
 			return
 		end
-		local ok, message = ExecuteCommand(player, cmd, args)
-		QuickCommandNet.FireNotify(player, {
-			kind = "Result",
-			ok = ok,
-			message = message,
-			command = cmd,
-		})
+		ExecuteAndNotify(player, cmd, args)
 	end)
 	if conn then
 		scope:Connect(conn)
@@ -179,6 +206,7 @@ function QuickCommandService.AddPlayer(_self: Service, player: Player): ()
 	QuickCommandNet.FireNotify(player, {
 		kind = "Permission",
 		enabled = QuickCommandService.IsAllowed(player.UserId),
+		healthLocked = QuickCommandService.IsHealthLocked(player),
 	})
 end
 
@@ -186,6 +214,7 @@ function QuickCommandService.Destroy(self: Service): ()
 	if self.scope then
 		self.scope:Destroy()
 		self.scope = nil
+		table.clear(healthLockedPlayers)
 	end
 end
 

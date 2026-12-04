@@ -8,7 +8,7 @@ description: Roblox 项目的架构配置、源码同步、严格检查、模型
 
 - 架构、配置、存档兼容：[架构与配置](references/architecture-and-config.md)。
 - 本地源码、Script Sync、strict、包及 Git：[开发交付](references/development-workflow.md)。
-- 模型、锚点、约束：[模型结构](references/model-structure.md)。
+- 模型、锚点、约束与物理贴附前置检查：[模型结构](references/model-structure.md)。
 - 服务端校验、碰撞、高延迟：[网络同步](references/network-sync.md)。
 - Excel、JSON、转换命令：[配表维护](references/xlsx-json-maintenance.md)。
 - UI 读取相邻 roblox-ui-system；模型质量、音频、录屏（MCP 优先，OBS 后备）分别读取对应 skill。

@@ -193,6 +193,8 @@ folder(models,"CarryRigs")
 local items=folder(models,"Items")
 folder(models,"Effects")
 folder(models,"Previews")
+-- 单区轻量地图（约 217x189 studs / 2588 BaseParts），关闭流送避免 SummoningSubmitAnchor 等裸锚点延迟同步
+workspace.StreamingEnabled = false
 local district=workspace:WaitForChild("NeonContractDistrict")
 local CageGeometry = require(RS.Scripts.Shared.CageGeometry)
 local Physics = require(RS.Scripts.Shared.PhysicsConfig)

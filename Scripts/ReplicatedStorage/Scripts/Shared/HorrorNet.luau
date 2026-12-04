@@ -8,6 +8,7 @@ local HorrorNet = {}
 
 local requestEvent: RemoteEvent? = nil
 local notifyEvent: RemoteEvent? = nil
+local poseEvent: UnreliableRemoteEvent? = nil
 
 local ALLOWED_DEBUG_CMDS: { [string]: boolean } = {
 	day = true,
@@ -31,7 +32,7 @@ local function IsFinite(value: unknown): boolean
 end
 
 local function EnsureRemotes(): (RemoteEvent?, RemoteEvent?)
-	if requestEvent and notifyEvent then
+	if requestEvent and notifyEvent and poseEvent then
 		return requestEvent, notifyEvent
 	end
 	local folder = ReplicatedStorage:FindFirstChild("RemoteEvents")
@@ -70,13 +71,32 @@ local function EnsureRemotes(): (RemoteEvent?, RemoteEvent?)
 			ntf = folder:WaitForChild("HorrorNotify", 10)
 		end
 	end
+	local pose = folder:FindFirstChild("HorrorMonsterPose")
+	if not pose then
+		if RunService:IsServer() then
+			local created = Instance.new("UnreliableRemoteEvent")
+			created.Name = "HorrorMonsterPose"
+			created.Parent = folder
+			pose = created
+		else
+			pose = folder:WaitForChild("HorrorMonsterPose", 10)
+		end
+	end
 	if req and req:IsA("RemoteEvent") then
 		requestEvent = req
 	end
 	if ntf and ntf:IsA("RemoteEvent") then
 		notifyEvent = ntf
 	end
+	if pose and pose:IsA("UnreliableRemoteEvent") then
+		poseEvent = pose
+	end
 	return requestEvent, notifyEvent
+end
+
+local function EnsurePoseRemote(): UnreliableRemoteEvent?
+	EnsureRemotes()
+	return poseEvent
 end
 
 function HorrorNet.ValidateRequest(value: unknown): boolean
@@ -236,6 +256,21 @@ function HorrorNet.ConnectNotify(callback: (HorrorTypes.HorrorNotify) -> ()): RB
 		return nil
 	end
 	return ntf.OnClientEvent:Connect(callback)
+end
+
+function HorrorNet.BroadcastMonsterPoses(poses: { HorrorTypes.MonsterPosePacket }): ()
+	local pose = EnsurePoseRemote()
+	if pose and #poses > 0 then
+		pose:FireAllClients(poses)
+	end
+end
+
+function HorrorNet.ConnectMonsterPoses(callback: ({ HorrorTypes.MonsterPosePacket }) -> ()): RBXScriptConnection?
+	local pose = EnsurePoseRemote()
+	if not pose then
+		return nil
+	end
+	return pose.OnClientEvent:Connect(callback)
 end
 
 return HorrorNet

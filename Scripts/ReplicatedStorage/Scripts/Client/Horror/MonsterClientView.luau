@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
 local GameTexts = require(Shared.GameTexts)
+local ModelTemplates = require(Shared.ModelTemplates)
 local Audio = require(script.Parent.HorrorAudio)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
@@ -13,8 +14,9 @@ local ProcessingText = require(script.Parent.Parent.ProcessingTextTool)
 local MonsterClientView = {}
 MonsterClientView.__index = MonsterClientView
 
-local ATTACK_SYNC_ARRIVAL_DIST = 0.9
-local ATTACK_SYNC_MAX_WAIT = 0.22
+local POSE_SNAP_DIST = 14
+local POSE_POS_RATE = 26
+local POSE_ROT_RATE = 22
 
 type TargetBar = {
 	billboard: BillboardGui,
@@ -28,16 +30,15 @@ type TargetBar = {
 
 type MonsterRuntime = {
 	view: HorrorTypes.MonsterView,
+	model: Model?,
+	renderCFrame: CFrame,
+	targetCFrame: CFrame,
 	tracks: { [string]: AnimationTrack },
 	locomotionAnim: string?,
 	lastAttackPlayAt: number,
 	lastAttackSequence: number,
 	lastAttackSeq: number,
 	lastSwingSoundSeq: number,
-	pendingAttackSeq: number?,
-	pendingAttackCFrame: CFrame?,
-	pendingAttackQueuedAt: number,
-	pendingAttackAnimSpeed: number,
 	breathing: Audio.Loop?,
 	lastFootPosition: Vector3?,
 	stepDistance: number,
@@ -51,6 +52,7 @@ export type View = typeof(setmetatable({} :: {
 	monsters: { [string]: MonsterRuntime },
 	bars: { [string]: TargetBar },
 	resolved: { [string]: boolean },
+	localFolder: Folder?,
 	debugHitboxEnabled: boolean,
 	debugFolder: Folder?,
 	debugVisuals: { [string]: { folder: Folder, triggerRing: Part, closeDisc: Part, sectorWedges: { Part } } },
@@ -68,6 +70,86 @@ local function BindMonsterName(texts: ProcessingText.Controller, label: TextLabe
 	else
 		label.Text = kind
 	end
+end
+
+local function DefaultModelNameForKind(kind: HorrorTypes.MonsterKind): string
+	if kind == "MonsterA" then
+		return "MonsterA_Fog"
+	elseif kind == "MonsterB" then
+		return "MonsterB_Ritual"
+	end
+	return "MonsterC_Hatch"
+end
+
+local function EnsureLocalFolder(self: View): Folder
+	local existing = self.localFolder
+	if existing and existing.Parent then
+		return existing
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "LocalHorrorMonsters"
+	folder.Parent = workspace
+	self.localFolder = folder
+	return folder
+end
+
+local function EnsureLocalMonsterModel(self: View, entry: MonsterRuntime): Model
+	local existing = entry.model
+	if existing and existing.Parent then
+		return existing
+	end
+	local modelName = entry.view.modelName or DefaultModelNameForKind(entry.view.kind)
+	local template = ModelTemplates.FindCharacter(modelName)
+	local model: Model
+	if template then
+		model = template:Clone()
+	else
+		model = Instance.new("Model")
+		local fallbackRoot = Instance.new("Part")
+		fallbackRoot.Name = "HumanoidRootPart"
+		fallbackRoot.Size = Vector3.new(2, 2, 1)
+		fallbackRoot.Transparency = 1
+		fallbackRoot.Parent = model
+		model.PrimaryPart = fallbackRoot
+	end
+	model.Name = entry.view.kind .. "_" .. entry.view.monsterId
+	model:SetAttribute("ItemId", entry.view.monsterId)
+	model:SetAttribute("MonsterKind", entry.view.kind)
+	local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("RootPart") or model:FindFirstChildWhichIsA("BasePart")
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			-- 仅根部件锚定供客户端 PivotTo 平滑插值，其余肢体保持非锚定确保 Animator 骨骼动画正常驱动
+			desc.Anchored = (desc == root)
+			desc.Massless = (desc ~= root)
+			desc.CanCollide = false
+			desc.CanTouch = false
+		end
+	end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.EvaluateStateMachine = false
+		hum.PlatformStand = true
+		hum.AutoRotate = false
+		hum.WalkSpeed = 0
+	end
+	model:PivotTo(entry.renderCFrame)
+	model.Parent = EnsureLocalFolder(self)
+	entry.model = model
+	return model
+end
+
+local function DestroyMonsterModel(entry: MonsterRuntime): ()
+	for _, track in entry.tracks do
+		if track.IsPlaying then
+			track:Stop(0)
+		end
+	end
+	table.clear(entry.tracks)
+	entry.locomotionAnim = nil
+	if entry.model and entry.model.Parent then
+		entry.model:Destroy()
+	end
+	entry.model = nil
 end
 
 local function FindRuntimeModel(id: string): Model?
@@ -289,11 +371,7 @@ local function PlayLocomotionAnim(entry: MonsterRuntime, model: Model, animator:
 	entry.locomotionAnim = locoName
 end
 
-local function EnsureMonsterAnim(entry: MonsterRuntime, state: string, view: HorrorTypes.MonsterView): boolean
-	local model = FindRuntimeModel(entry.view.monsterId)
-	if not model then
-		return false
-	end
+local function EnsureMonsterAnim(entry: MonsterRuntime, model: Model, state: string, view: HorrorTypes.MonsterView): boolean
 	local animator = ResolveAnimator(model)
 	if not animator then
 		return false
@@ -302,26 +380,8 @@ local function EnsureMonsterAnim(entry: MonsterRuntime, state: string, view: Hor
 		local seq = view.attackSeq
 		if seq ~= nil and seq > 0 then
 			if seq ~= entry.lastAttackSeq then
-				local pivotPos = model:GetPivot().Position
-				local targetPos = view.cframe.Position
-				local lagDist = Vector3.new(pivotPos.X - targetPos.X, 0, pivotPos.Z - targetPos.Z).Magnitude
-				if lagDist <= ATTACK_SYNC_ARRIVAL_DIST or view.attackPhase == "Active" then
-					entry.pendingAttackSeq = nil
-					entry.pendingAttackCFrame = nil
-					entry.lastAttackSeq = seq
-					PlayAttackTrack(entry, model, animator, view.attackAnimSpeed or 1.0)
-				else
-					if entry.pendingAttackSeq ~= seq then
-						entry.pendingAttackSeq = seq
-						entry.pendingAttackCFrame = view.cframe
-						entry.pendingAttackQueuedAt = os.clock()
-						entry.pendingAttackAnimSpeed = view.attackAnimSpeed or 1.0
-					else
-						entry.pendingAttackCFrame = view.cframe
-					end
-					-- 物理复制插值尚未追上服务端锚点时，继续保持追击奔跑动作，避免远距离提前抬刀
-					PlayLocomotionAnim(entry, model, animator, "Chase")
-				end
+				entry.lastAttackSeq = seq
+				PlayAttackTrack(entry, model, animator, view.attackAnimSpeed or 1.0)
 			end
 			if view.attackPhase == "Active" and entry.lastSwingSoundSeq ~= seq then
 				entry.lastSwingSoundSeq = seq
@@ -339,8 +399,6 @@ local function EnsureMonsterAnim(entry: MonsterRuntime, state: string, view: Hor
 		return false
 	end
 
-	entry.pendingAttackSeq = nil
-	entry.pendingAttackCFrame = nil
 	PlayLocomotionAnim(entry, model, animator, state)
 	return false
 end
@@ -484,29 +542,6 @@ local function ClearDebugVisuals(self: View): ()
 	end
 end
 
-local function ReadModelAttackOverrides(model: Model): { [string]: any }
-	local out: { [string]: any } = {}
-	for _, key in {
-		"AttackOriginHeight",
-		"AttackTriggerRange",
-		"AttackHitRange",
-		"AttackHalfAngleDeg",
-		"AttackCloseRadius",
-		"AttackVerticalTolerance",
-		"AttackWindupSeconds",
-		"AttackActiveSeconds",
-		"AttackRecoverySeconds",
-		"AttackAnimSpeed",
-		"EnragedAttackSpeedMultiplier",
-	} do
-		local v = model:GetAttribute(key)
-		if type(v) == "number" then
-			out[key] = v
-		end
-	end
-	return out
-end
-
 local function UpdateDebugHitboxes(self: View): ()
 	if not self.debugHitboxEnabled then
 		if self.debugFolder then
@@ -535,8 +570,8 @@ local function UpdateDebugHitboxes(self: View): ()
 		if entry.view.hp <= 0 then
 			continue
 		end
-		local model = FindRuntimeModel(id)
-		if not model then
+		local model = entry.model
+		if not model or not model.Parent then
 			continue
 		end
 		aliveIds[id] = true
@@ -561,7 +596,7 @@ local function UpdateDebugHitboxes(self: View): ()
 		end
 
 		local baseCfg: { [string]: any } = (Config.Horror.Monsters :: any)[entry.view.kind] or {}
-		local cfg = HorrorRules.ResolveMonsterAttackConfig(baseCfg, ReadModelAttackOverrides(model))
+		local cfg = HorrorRules.ResolveMonsterAttackConfig(baseCfg, nil)
 		local pivot = model:GetPivot()
 		local look = Vector3.new(pivot.LookVector.X, 0, pivot.LookVector.Z)
 		local facing = if look.Magnitude > 0.001 then look.Unit else -Vector3.zAxis
@@ -634,6 +669,7 @@ function MonsterClientView.new(): View
 		monsters = {},
 		bars = {},
 		resolved = {},
+		localFolder = nil,
 		debugHitboxEnabled = false,
 		debugFolder = nil,
 		debugVisuals = {},
@@ -656,8 +692,19 @@ function MonsterClientView.ApplyMonstersList(self: View, list: { HorrorTypes.Mon
 	for id, entry in self.monsters do
 		if not seen[id] then
 			entry.breathing = Audio.SyncLoop(entry.breathing, nil)
+			DestroyMonsterModel(entry)
 			self.monsters[id] = nil
 			RemoveBar(self, id)
+		end
+	end
+end
+
+function MonsterClientView.ApplyMonsterPoses(self: View, poses: { HorrorTypes.MonsterPosePacket }): ()
+	for _, pkt in poses do
+		local entry = self.monsters[pkt.id]
+		if entry and not self.resolved[pkt.id] then
+			entry.targetCFrame = pkt.cframe
+			entry.view.cframe = pkt.cframe
 		end
 	end
 end
@@ -670,7 +717,10 @@ function MonsterClientView.ApplyMonsterState(
 	if despawned then
 		if self.resolved[id] then return end
 		self.resolved[id] = true
-		if entry then entry.breathing = Audio.SyncLoop(entry.breathing, nil) end
+		if entry then
+			entry.breathing = Audio.SyncLoop(entry.breathing, nil)
+			DestroyMonsterModel(entry)
+		end
 		if reason == "Killed" then
 			Audio.Play(view.kind .. "Die", view.cframe.Position, Config.Horror.Sounds.MonsterDie)
 		elseif reason ~= "Reset" then
@@ -685,16 +735,15 @@ function MonsterClientView.ApplyMonsterState(
 	if not entry then
 		entry = {
 			view = view,
+			model = nil,
+			renderCFrame = view.cframe,
+			targetCFrame = view.cframe,
 			tracks = {},
 			locomotionAnim = nil,
 			lastAttackPlayAt = 0,
 			lastAttackSequence = 0,
 			lastAttackSeq = 0,
 			lastSwingSoundSeq = 0,
-			pendingAttackSeq = nil,
-			pendingAttackCFrame = nil,
-			pendingAttackQueuedAt = 0,
-			pendingAttackAnimSpeed = 1.0,
 			stepDistance = 0,
 			lastStepAt = 0,
 			flashUntil = 0,
@@ -703,8 +752,10 @@ function MonsterClientView.ApplyMonsterState(
 		self.monsters[view.monsterId] = entry
 	else
 		entry.view = view
+		entry.targetCFrame = view.cframe
 	end
-	local triggeredSwing = EnsureMonsterAnim(entry, view.state, view)
+	local model = EnsureLocalMonsterModel(self, entry)
+	local triggeredSwing = EnsureMonsterAnim(entry, model, view.state, view)
 	if not silent then
 		if not previous then
 			Audio.Play(view.kind .. "Roar", view.cframe.Position)
@@ -719,16 +770,13 @@ function MonsterClientView.ApplyMonsterState(
 			Audio.Play(view.kind .. "Attack", view.cframe.Position, Config.Horror.Sounds.MonsterAttack)
 		end
 	end
-	local model = FindRuntimeModel(view.monsterId)
-	if model then
-		local now = os.clock()
-		UpdateMonsterAGlow(entry, model, now)
-		SyncMonsterHighlight(entry, model, now)
-		if view.hp < view.maxHp then
-			local bar = EnsureBar(self, view.monsterId, view.kind, model)
-			if bar then
-				UpdateBarValues(bar, view.hp, view.maxHp)
-			end
+	local now = os.clock()
+	UpdateMonsterAGlow(entry, model, now)
+	SyncMonsterHighlight(entry, model, now)
+	if view.hp < view.maxHp then
+		local bar = EnsureBar(self, view.monsterId, view.kind, model)
+		if bar then
+			UpdateBarValues(bar, view.hp, view.maxHp)
 		end
 	end
 end
@@ -741,14 +789,17 @@ function MonsterClientView.OnHorrorHit(self: View, targetId: string, hp: number,
 	if string.sub(targetId, 1, 10) ~= "Horror:Egg" then
 		Audio.Play(Config.Horror.Sounds.EggHit, hitPos)
 	end
-	local model = FindRuntimeModel(targetId)
+	local entry = self.monsters[targetId]
+	local model = if string.sub(targetId, 1, 10) == "Horror:Egg"
+		then FindRuntimeModel(targetId)
+		elseif entry and entry.model and entry.model.Parent then entry.model
+		else FindRuntimeModel(targetId)
 	if model then
 		local kind = if string.find(targetId, "Egg", 1, true) then "MonsterEgg" else (model:GetAttribute("MonsterKind") :: string? or "Monster")
 		local bar = EnsureBar(self, targetId, kind, model)
 		if bar then
 			UpdateBarValues(bar, hp, maxHp)
 		end
-		local entry = self.monsters[targetId]
 		if entry then
 			local now = os.clock()
 			entry.flashUntil = now + 0.12
@@ -792,10 +843,10 @@ function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.Cor
 	local out: { { id: string, position: Vector3, radius: number, model: Model? } } = {}
 	for id, entry in self.monsters do
 		if entry.view.hp > 0 then
-			local model = FindRuntimeModel(id)
-			local pos = entry.view.cframe.Position
+			local model = entry.model
+			local pos = entry.renderCFrame.Position
 			local radius = 2.2
-			if model then
+			if model and model.Parent then
 				local centerName = model:GetAttribute("CombatCenterPart")
 				local centerPart = if type(centerName) == "string" and centerName ~= ""
 					then model:FindFirstChild(centerName)
@@ -836,9 +887,12 @@ function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.Cor
 	return out
 end
 
-function MonsterClientView.Update(self: View): ()
+function MonsterClientView.Update(self: View, dt: number?): ()
 	local now = os.clock()
-	for id, entry in self.monsters do
+	local safeDt = math.clamp(dt or (1 / 60), 0, 0.1)
+	local posAlpha = 1 - math.exp(-POSE_POS_RATE * safeDt)
+	local rotAlpha = 1 - math.exp(-POSE_ROT_RATE * safeDt)
+	for _, entry in self.monsters do
 		if entry.flashUntil > 0 and now >= entry.flashUntil then
 			entry.flashUntil = 0
 			for part, col in entry.savedColors do
@@ -848,52 +902,41 @@ function MonsterClientView.Update(self: View): ()
 			end
 			table.clear(entry.savedColors)
 		end
-		local model = FindRuntimeModel(id)
-		if model then
-			local position = model:GetPivot().Position
-			local pendingSeq = entry.pendingAttackSeq
-			if pendingSeq ~= nil then
-				local targetCf = entry.pendingAttackCFrame or entry.view.cframe
-				local lagDist = Vector3.new(position.X - targetCf.Position.X, 0, position.Z - targetCf.Position.Z).Magnitude
-				local waited = now - entry.pendingAttackQueuedAt
-				if lagDist <= ATTACK_SYNC_ARRIVAL_DIST or waited >= ATTACK_SYNC_MAX_WAIT or entry.view.attackPhase == "Active" then
-					entry.pendingAttackSeq = nil
-					entry.pendingAttackCFrame = nil
-					entry.lastAttackSeq = pendingSeq
-					local animator = ResolveAnimator(model)
-					if animator then
-						PlayAttackTrack(entry, model, animator, entry.pendingAttackAnimSpeed)
-					end
-				end
-			end
-			local kind = entry.view.kind
-			entry.breathing = Audio.SyncLoop(entry.breathing, kind .. "Breathing", position)
-			local previous = entry.lastFootPosition
-			entry.lastFootPosition = position
-			if previous then
-				local delta = position - previous
-				local distance = Vector3.new(delta.X, 0, delta.Z).Magnitude
-				if distance < 12 and (entry.view.state == "Patrol" or entry.view.state == "Approach"
-					or entry.view.state == "Chase" or entry.view.state == "Search") then
-					entry.stepDistance += distance
-					local stride = if kind == "MonsterB" then 3 elseif kind == "MonsterC" then 6 else 4.5
-					if entry.stepDistance >= stride and now - entry.lastStepAt >= 0.24 then
-						entry.lastStepAt = now
-						entry.stepDistance = 0
-						Audio.Play(kind .. "Footstep", position)
-					end
-				else
-					entry.stepDistance = 0
-				end
-			end
-			SyncMonsterHighlight(entry, model, now)
-			if entry.view.kind == "MonsterA" then
-				UpdateMonsterAGlow(entry, model, now)
-			end
+		local model = EnsureLocalMonsterModel(self, entry)
+		local targetCf = entry.targetCFrame
+		local dist = (targetCf.Position - entry.renderCFrame.Position).Magnitude
+		if dist > POSE_SNAP_DIST then
+			entry.renderCFrame = targetCf
 		else
-			entry.breathing = Audio.SyncLoop(entry.breathing, nil)
-			entry.lastFootPosition = nil
-			entry.stepDistance = 0
+			local nextPos = entry.renderCFrame.Position:Lerp(targetCf.Position, posAlpha)
+			local nextRot = entry.renderCFrame.Rotation:Lerp(targetCf.Rotation, rotAlpha)
+			entry.renderCFrame = CFrame.new(nextPos) * nextRot
+		end
+		model:PivotTo(entry.renderCFrame)
+		local position = entry.renderCFrame.Position
+		local kind = entry.view.kind
+		entry.breathing = Audio.SyncLoop(entry.breathing, kind .. "Breathing", position)
+		local previous = entry.lastFootPosition
+		entry.lastFootPosition = position
+		if previous then
+			local delta = position - previous
+			local distance = Vector3.new(delta.X, 0, delta.Z).Magnitude
+			if distance < 12 and (entry.view.state == "Patrol" or entry.view.state == "Approach"
+				or entry.view.state == "Chase" or entry.view.state == "Search") then
+				entry.stepDistance += distance
+				local stride = if kind == "MonsterB" then 3 elseif kind == "MonsterC" then 6 else 4.5
+				if entry.stepDistance >= stride and now - entry.lastStepAt >= 0.24 then
+					entry.lastStepAt = now
+					entry.stepDistance = 0
+					Audio.Play(kind .. "Footstep", position)
+				end
+			else
+				entry.stepDistance = 0
+			end
+		end
+		SyncMonsterHighlight(entry, model, now)
+		if entry.view.kind == "MonsterA" then
+			UpdateMonsterAGlow(entry, model, now)
 		end
 	end
 	UpdateDebugHitboxes(self)
@@ -903,11 +946,7 @@ function MonsterClientView.ResetForRound(self: View): ()
 	ClearDebugVisuals(self)
 	for _, entry in self.monsters do
 		entry.breathing = Audio.SyncLoop(entry.breathing, nil)
-		for _, track in entry.tracks do
-			if track.IsPlaying then
-				track:Stop(0)
-			end
-		end
+		DestroyMonsterModel(entry)
 		for part, col in entry.savedColors do
 			if part.Parent then
 				part.Color = col
@@ -924,6 +963,10 @@ end
 
 function MonsterClientView.Destroy(self: View): ()
 	self:ResetForRound()
+	if self.localFolder and self.localFolder.Parent then
+		self.localFolder:Destroy()
+		self.localFolder = nil
+	end
 	self.texts:Destroy()
 end
 

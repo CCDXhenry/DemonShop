@@ -743,7 +743,7 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 	local item = self.items[id]
 	self.paintId, self.session, self.paintBatch = id, session, batch
 	self.paintReadyAt = readyAt
-	self.paintTotemId = totemId or (if item then item.totemId else nil) or Config.Paint.Rune.Totems.defaultId
+	self.paintTotemId = totemId or (if item then item.totemId else nil) or TotemConfig.GetDefaultId()
 	if self.brush3D then self.brush3D:SetStyle(TotemConfig.Get(self.paintTotemId).brush) end
 	self.completeRitualEnds = nil
 	self.visualUpload:Begin(session)

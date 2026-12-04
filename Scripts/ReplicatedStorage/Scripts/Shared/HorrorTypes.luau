@@ -19,6 +19,7 @@ export type WallRitualEraseDot = { u: number, v: number }
 export type WallRitualSnapshot = {
 	ritualId: string,
 	wallId: string,
+	templateId: string?,
 	state: "Active" | "Cleared" | "Summoned",
 	totalCells: number,
 	litCount: number,
@@ -48,6 +49,7 @@ export type CorpseEggSnapshot = {
 export type MonsterView = {
 	monsterId: string,
 	kind: MonsterKind,
+	modelName: string?,
 	state: string,
 	hp: number,
 	maxHp: number,
@@ -57,6 +59,11 @@ export type MonsterView = {
 	attackSeq: number?,
 	attackPhase: AttackPhase?,
 	attackAnimSpeed: number?,
+}
+
+export type MonsterPosePacket = {
+	id: string,
+	cframe: CFrame,
 }
 
 export type CombatTargetInfo = {
@@ -131,6 +138,7 @@ export type HorrorNotify = {
 	stage: DangerStage?,
 	ritualId: string?,
 	wallId: string?,
+	templateId: string?,
 	ritualState: string?,
 	litIndices: { number }?,
 	litBits: buffer?,
@@ -159,6 +167,7 @@ export type HorrorNotify = {
 	attackerPos: Vector3?,
 	monsterId: string?,
 	monsterKind: MonsterKind?,
+	modelName: string?,
 	monsterState: string?,
 	cframe: CFrame?,
 	targetUserId: number?,

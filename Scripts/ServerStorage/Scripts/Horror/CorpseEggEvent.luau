@@ -699,7 +699,7 @@ function CorpseEggEvent.Step(self: Event, dt: number, now: number, dayIndex: num
 			if not self.isPlayerDead(player) and player.Character then
 				local root = player.Character:FindFirstChild("HumanoidRootPart")
 				if root and root:IsA("BasePart") then
-					local d = (root.Position - entity.root.Position).Magnitude
+					local d = (root.Position - entity.logicalPos).Magnitude
 					if d < bestDist then
 						bestDist = d
 						bestPlayer = player

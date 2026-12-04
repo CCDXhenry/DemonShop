@@ -5,16 +5,25 @@ C.Config.ClearDataStorePlaceId=123
 C.Config.GamePlaceId=456
 C.command=B.Signal()
 C.addCoinsCommand=B.Signal()
+C.lockHealthCommand=B.Signal()
+C.quickCommandRequest=B.Signal()
+C.playerRemoving=B.Signal()
+C.quickCommandNotices={}
 local commands={
  ClearDataStoreCommand={IsA=function(_,name)return name=='TextChatCommand'end,Triggered=C.command},
  AddCoinsCommand={IsA=function(_,name)return name=='TextChatCommand'end,Triggered=C.addCoinsCommand},
+ LockHealthCommand={IsA=function(_,name)return name=='TextChatCommand'end,Triggered=C.lockHealthCommand},
 }
 C.TextChatService={FindFirstChild=function(_,folderName)
  if folderName~='CustomTextChatCommands' then return nil end
  return {FindFirstChild=function(_,cmdName)return commands[cmdName]end}
 end}
 C.playersById={[B.player.UserId]=B.player,[-1]={UserId=-1},[-2]={UserId=-2}}
-C.Players={GetPlayerByUserId=function(_,id)return C.playersById[id] end}
+C.Players={GetPlayerByUserId=function(_,id)return C.playersById[id] end,PlayerRemoving=C.playerRemoving}
+C.QuickCommandNet={
+ ConnectRequest=function(callback)return C.quickCommandRequest:Connect(callback)end,
+ FireNotify=function(player,notice)table.insert(C.quickCommandNotices,{player=player,notice=notice})end,
+}
 C.RunService={IsStudio=function()return C.studio end}
 C.GMConfig={IsGMPlayer=function()return C.gm end}
 C.Info={AddCoins=function(player,amount)

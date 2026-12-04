@@ -286,6 +286,27 @@ local function EnsureCharacterSubfolders(model: Model, animOverrides: { [string]
 	end
 end
 
+local ATTACK_ATTR_KEYS = {
+	"AttackOriginHeight",
+	"AttackTriggerRange",
+	"AttackHitRange",
+	"AttackHalfAngleDeg",
+	"AttackCloseRadius",
+	"AttackVerticalTolerance",
+	"AttackWindupSeconds",
+	"AttackActiveSeconds",
+	"AttackRecoverySeconds",
+	"AttackAnimSpeed",
+	"EnragedAttackSpeedMultiplier",
+	"AttackWindupMoveFactor",
+}
+
+local function ClearMonsterAttackAttributes(model: Model): ()
+	for _, key in ATTACK_ATTR_KEYS do
+		model:SetAttribute(key, nil)
+	end
+end
+
 local function EnsureCustomMonsterA(model: Model): ()
 	local glowColor = Color3.fromRGB(115, 205, 255)
 	local hostPart = model:FindFirstChild("GhostJason3") or model:FindFirstChild("UpperTorso") or model.PrimaryPart
@@ -329,17 +350,7 @@ local function EnsureCustomMonsterA(model: Model): ()
 	model:SetAttribute("GlowHostPart", "GhostJason3")
 	model:SetAttribute("ChaseAnimSpeed", 1.35)
 	model:SetAttribute("EnragedChaseAnimSpeed", 1.65)
-	model:SetAttribute("AttackOriginHeight", 3.2)
-	model:SetAttribute("AttackTriggerRange", 3.8)
-	model:SetAttribute("AttackHitRange", 4.9)
-	model:SetAttribute("AttackHalfAngleDeg", 60)
-	model:SetAttribute("AttackCloseRadius", 2.0)
-	model:SetAttribute("AttackVerticalTolerance", 4.8)
-	model:SetAttribute("AttackWindupSeconds", 0.50)
-	model:SetAttribute("AttackActiveSeconds", 0.14)
-	model:SetAttribute("AttackRecoverySeconds", 0.58)
-	model:SetAttribute("AttackAnimSpeed", 1.0)
-	model:SetAttribute("EnragedAttackSpeedMultiplier", 1.15)
+	ClearMonsterAttackAttributes(model)
 end
 
 local function BuildWhiteboxMonster(name: string, scale: number, bodyColor: Color3, glowColor: Color3, variant: string): ()
@@ -442,30 +453,8 @@ local function BuildWhiteboxMonster(name: string, scale: number, bodyColor: Colo
 			end
 		end
 		EnsureCharacterSubfolders(clone)
-		if variant == "B" then
-			clone:SetAttribute("AttackOriginHeight", 0.0)
-			clone:SetAttribute("AttackTriggerRange", 3.0)
-			clone:SetAttribute("AttackHitRange", 3.6)
-			clone:SetAttribute("AttackHalfAngleDeg", 58)
-			clone:SetAttribute("AttackCloseRadius", 1.5)
-			clone:SetAttribute("AttackVerticalTolerance", 4.2)
-			clone:SetAttribute("AttackWindupSeconds", 0.36)
-			clone:SetAttribute("AttackActiveSeconds", 0.12)
-			clone:SetAttribute("AttackRecoverySeconds", 0.14)
-			clone:SetAttribute("AttackAnimSpeed", 0.62)
-			clone:SetAttribute("EnragedAttackSpeedMultiplier", 1.0)
-		elseif variant == "C" then
-			clone:SetAttribute("AttackOriginHeight", -0.8)
-			clone:SetAttribute("AttackTriggerRange", 4.0)
-			clone:SetAttribute("AttackHitRange", 4.8)
-			clone:SetAttribute("AttackHalfAngleDeg", 62)
-			clone:SetAttribute("AttackCloseRadius", 2.0)
-			clone:SetAttribute("AttackVerticalTolerance", 5.0)
-			clone:SetAttribute("AttackWindupSeconds", 0.48)
-			clone:SetAttribute("AttackActiveSeconds", 0.13)
-			clone:SetAttribute("AttackRecoverySeconds", 0.22)
-			clone:SetAttribute("AttackAnimSpeed", 0.45)
-			clone:SetAttribute("EnragedAttackSpeedMultiplier", 1.0)
+		if variant == "B" or variant == "C" then
+			ClearMonsterAttackAttributes(clone)
 		end
 		return clone
 	end)
@@ -1403,6 +1392,131 @@ ReplaceChild(uiRoot, "MonsterHealthBillboard", function(): Instance
 	return bb
 end)
 
--- 4.6 HorrorDebugFrame 已迁移至 Tools/Gameplay/build-quick-command-assets.luau（构建公共快捷命令 QuickCommandFrame）
+-- 4.6 独立模板：GamePlayerHeadGui（复用参考场景 120163982834874 血条视觉，支持掉血缓冲条与低血量脉冲）
+ReplaceChild(uiRoot, "GamePlayerHeadGui", function(): Instance
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromScale(5.5, 1)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 4.2, 0)
+	bb.AlwaysOnTop = true
+	bb.LightInfluence = 0
+	bb.MaxDistance = 100
+	bb.ResetOnSpawn = false
+	bb.Enabled = false
+	bb.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	local headFrame = Instance.new("Frame")
+	headFrame.Name = "HeadFrame"
+	headFrame.Size = UDim2.fromOffset(165, 30)
+	headFrame.AnchorPoint = Vector2.new(0.5, 1)
+	headFrame.Position = UDim2.new(0.5, 0, 1, 0)
+	headFrame.BackgroundTransparency = 1
+	headFrame.BorderSizePixel = 0
+	headFrame.Parent = bb
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Name = "UIScale"
+	uiScale.Scale = 1
+	uiScale.Parent = headFrame
+
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.Name = "UIListLayout"
+	listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	listLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	listLayout.Parent = headFrame
+
+	local hpBarFrame = Instance.new("Frame")
+	hpBarFrame.Name = "HpBarFrame"
+	hpBarFrame.LayoutOrder = 2
+	hpBarFrame.Size = UDim2.fromOffset(165, 23)
+	hpBarFrame.AnchorPoint = Vector2.new(0.5, 1)
+	hpBarFrame.Position = UDim2.new(0.5, 0, 1, 0)
+	hpBarFrame.BackgroundTransparency = 1
+	hpBarFrame.BorderSizePixel = 0
+	hpBarFrame.Parent = headFrame
+
+	local barBgImage = Instance.new("ImageLabel")
+	barBgImage.Name = "BarBgImage"
+	barBgImage.ZIndex = 1
+	barBgImage.Size = UDim2.fromOffset(165, 23)
+	barBgImage.AnchorPoint = Vector2.new(0, 0.5)
+	barBgImage.Position = UDim2.new(0, 0, 0.5, 0)
+	barBgImage.BackgroundTransparency = 1
+	barBgImage.BorderSizePixel = 0
+	barBgImage.Image = "rbxassetid://133021459778498"
+	barBgImage.ScaleType = Enum.ScaleType.Stretch
+	barBgImage.Parent = hpBarFrame
+
+	local trailMaskFrame = Instance.new("Frame")
+	trailMaskFrame.Name = "TrailMaskFrame"
+	trailMaskFrame.ZIndex = 2
+	trailMaskFrame.ClipsDescendants = true
+	trailMaskFrame.BackgroundTransparency = 1
+	trailMaskFrame.BorderSizePixel = 0
+	trailMaskFrame.AnchorPoint = Vector2.new(0, 0.5)
+	trailMaskFrame.Position = UDim2.new(0, 4, 0.5, 0)
+	trailMaskFrame.Size = UDim2.new(0, 157, 1, 0)
+	trailMaskFrame.Parent = hpBarFrame
+
+	local trailImage = Instance.new("ImageLabel")
+	trailImage.Name = "TrailImage"
+	trailImage.ZIndex = 2
+	trailImage.Size = UDim2.fromOffset(157, 15)
+	trailImage.AnchorPoint = Vector2.new(0, 0.5)
+	trailImage.Position = UDim2.new(0, 0, 0.5, 0)
+	trailImage.BackgroundTransparency = 1
+	trailImage.BorderSizePixel = 0
+	trailImage.Image = "rbxassetid://126599533484751"
+	trailImage.ImageColor3 = Color3.fromRGB(255, 236, 226)
+	trailImage.ImageTransparency = 0.15
+	trailImage.ScaleType = Enum.ScaleType.Stretch
+	trailImage.Parent = trailMaskFrame
+
+	local barImageMaskFrame = Instance.new("Frame")
+	barImageMaskFrame.Name = "BarImageMaskFrame"
+	barImageMaskFrame.ZIndex = 3
+	barImageMaskFrame.ClipsDescendants = true
+	barImageMaskFrame.BackgroundTransparency = 1
+	barImageMaskFrame.BorderSizePixel = 0
+	barImageMaskFrame.AnchorPoint = Vector2.new(0, 0.5)
+	barImageMaskFrame.Position = UDim2.new(0, 4, 0.5, 0)
+	barImageMaskFrame.Size = UDim2.new(0, 157, 1, 0)
+	barImageMaskFrame.Parent = hpBarFrame
+
+	local barImage = Instance.new("ImageLabel")
+	barImage.Name = "BarImage"
+	barImage.ZIndex = 3
+	barImage.Size = UDim2.fromOffset(157, 15)
+	barImage.AnchorPoint = Vector2.new(0, 0.5)
+	barImage.Position = UDim2.new(0, 0, 0.5, 0)
+	barImage.BackgroundTransparency = 1
+	barImage.BorderSizePixel = 0
+	barImage.Image = "rbxassetid://126599533484751"
+	barImage.ScaleType = Enum.ScaleType.Stretch
+	barImage.Parent = barImageMaskFrame
+
+	local valueText = Instance.new("TextLabel")
+	valueText.Name = "ValueText"
+	valueText.ZIndex = 4
+	valueText.AnchorPoint = Vector2.new(0.5, 0.5)
+	valueText.Position = UDim2.new(0.5, 0, 0.5, 0)
+	valueText.Size = UDim2.fromOffset(140, 17)
+	valueText.BackgroundTransparency = 1
+	valueText.BorderSizePixel = 0
+	valueText.FontFace = Font.fromEnum(Enum.Font.FredokaOne)
+	valueText.TextScaled = true
+	valueText.TextColor3 = Color3.new(1, 1, 1)
+	valueText.Text = "100"
+	valueText.AutoLocalize = false
+	valueText.Parent = hpBarFrame
+
+	local stroke = AddTextStroke(valueText, 0.06, Color3.new(0, 0, 0))
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Transparency = 0
+
+	return bb
+end)
+
+-- 4.7 HorrorDebugFrame 已迁移至 Tools/Gameplay/build-quick-command-assets.luau（构建公共快捷命令 QuickCommandFrame）
 
 return "OK: Built HorrorMarkers(" .. #markers:GetDescendants() .. "), Horror Models, UI Templates, Remotes, /horror"

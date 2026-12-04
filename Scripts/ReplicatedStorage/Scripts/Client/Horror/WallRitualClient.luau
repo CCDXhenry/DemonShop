@@ -67,6 +67,7 @@ export type View = typeof(setmetatable({} :: {
 	editableImage: EditableImage?,
 	pixelBuffer: buffer?,
 	pixelCache: ActivePixelCache?,
+	cacheKey: string?,
 	template: WallRitualPatternData.Template?,
 	cellFrames: { [number]: { Frame } },
 	percentLabel: TextLabel?,
@@ -146,11 +147,31 @@ local BRUSH_STYLE_REMOTE: Config.RuneTotemBrush = {
 	pulseSeconds = 0.16,
 }
 
-local cachedRealCache: ActivePixelCache? = nil
-local cachedFallbackCache: ActivePixelCache? = nil
-local sourceLoadStarted = false
-local sourceLoadFailedAt = 0
+local realCachesByKey: { [string]: ActivePixelCache } = {}
+local fallbackCachesByKey: { [string]: ActivePixelCache } = {}
+local sourceLoadStartedByKey: { [string]: boolean } = {}
+local sourceLoadFailedAtByKey: { [string]: number } = {}
 local instanceSerial = 0
+
+local function GetActiveSigil(self: View): WallRitualPatternData.SigilTopology
+	local tpl = self.template
+	if tpl and tpl.sigil then
+		return tpl.sigil
+	end
+	return WallRitualSigilData
+end
+
+local function MakeTemplateCacheKey(template: WallRitualPatternData.Template, sigil: WallRitualPatternData.SigilTopology): string
+	return template.id .. "|" .. sigil.TextureUri
+end
+
+local function GetBrushRadiusUV(self: View): number
+	local tpl = self.template
+	if tpl and tpl.tuning and tpl.tuning.brushRadiusUV then
+		return tpl.tuning.brushRadiusUV
+	end
+	return Config.Horror.WallRitual.BrushRadiusUV
+end
 
 local function FindWallModel(wallId: string): Model?
 	local district = workspace:FindFirstChild("NeonContractDistrict")
@@ -161,11 +182,15 @@ local function FindWallModel(wallId: string): Model?
 	return if wall and wall:IsA("Model") then wall else nil
 end
 
-local function BuildPixelCacheFromBuffer(rgbaBuf: buffer, isRealTexture: boolean): ActivePixelCache
-	local spreadGridSize = WallRitualSigilData.GridSize
-	local spreadMap = WallRitualSigilData.SpreadMap
-	local microGridSize = WallRitualSigilData.MicroGridSize
-	local microMap = WallRitualSigilData.MicroMap
+local function BuildPixelCacheFromBuffer(
+	rgbaBuf: buffer,
+	isRealTexture: boolean,
+	sigil: WallRitualPatternData.SigilTopology
+): ActivePixelCache
+	local spreadGridSize = sigil.GridSize
+	local spreadMap = sigil.SpreadMap
+	local microGridSize = sigil.MicroGridSize
+	local microMap = sigil.MicroMap
 
 	local offsets: { number } = {}
 	local cellIds: { number } = {}
@@ -260,13 +285,17 @@ local function BuildPixelCacheFromBuffer(rgbaBuf: buffer, isRealTexture: boolean
 	}
 end
 
-local function GetFallbackPixelCache(): ActivePixelCache
-	if cachedFallbackCache then
-		return cachedFallbackCache
+local function GetFallbackPixelCache(
+	cacheKey: string,
+	sigil: WallRitualPatternData.SigilTopology
+): ActivePixelCache
+	local cached = fallbackCachesByKey[cacheKey]
+	if cached then
+		return cached
 	end
 	local buf = buffer.create(SIGIL_BYTES)
-	local microGridSize = WallRitualSigilData.MicroGridSize
-	local microMap = WallRitualSigilData.MicroMap
+	local microGridSize = sigil.MicroGridSize
+	local microMap = sigil.MicroMap
 	for y = 0, SIGIL_RES - 1 do
 		local gy = math.clamp(math.floor((y + 0.5) * microGridSize / SIGIL_RES), 0, microGridSize - 1)
 		local rowOff = y * SIGIL_RES
@@ -283,8 +312,8 @@ local function GetFallbackPixelCache(): ActivePixelCache
 			end
 		end
 	end
-	local built = BuildPixelCacheFromBuffer(buf, false)
-	cachedFallbackCache = built
+	local built = BuildPixelCacheFromBuffer(buf, false, sigil)
+	fallbackCachesByKey[cacheKey] = built
 	return built
 end
 
@@ -334,18 +363,21 @@ local function DownsampleRGBA(raw: buffer, srcW: number, srcH: number, dstSize: 
 	return out
 end
 
-local function EnsureSourceTextureRequested(): ()
-	if cachedRealCache or sourceLoadStarted then
+local function EnsureSourceTextureRequested(
+	cacheKey: string,
+	sigil: WallRitualPatternData.SigilTopology
+): ()
+	if realCachesByKey[cacheKey] or sourceLoadStartedByKey[cacheKey] then
 		return
 	end
-	if os.clock() < sourceLoadFailedAt then
+	if os.clock() < (sourceLoadFailedAtByKey[cacheKey] or 0) then
 		return
 	end
-	local uri = WallRitualSigilData.TextureUri
+	local uri = sigil.TextureUri
 	if uri == "" then
 		return
 	end
-	sourceLoadStarted = true
+	sourceLoadStartedByKey[cacheKey] = true
 	task.spawn(function(): ()
 		local ok, img = pcall(function(): EditableImage
 			return AssetService:CreateEditableImageAsync(Content.fromUri(uri))
@@ -355,11 +387,11 @@ local function EnsureSourceTextureRequested(): ()
 			local w, h = img.Size.X, img.Size.Y
 			img:Destroy()
 			local scaled = DownsampleRGBA(raw, w, h, SIGIL_RES)
-			cachedRealCache = BuildPixelCacheFromBuffer(scaled, true)
+			realCachesByKey[cacheKey] = BuildPixelCacheFromBuffer(scaled, true, sigil)
 		else
-			sourceLoadFailedAt = os.clock() + 4
+			sourceLoadFailedAtByKey[cacheKey] = os.clock() + 4
 		end
-		sourceLoadStarted = false
+		sourceLoadStartedByKey[cacheKey] = nil
 	end)
 end
 
@@ -790,14 +822,25 @@ local function RenderSigilPixels(self: View): ()
 	local isResidueHint = not outcome and p > 0 and p <= Config.Horror.WallRitual.ResidueHintThreshold
 	local residueFlash = if isResidueHint then (0.5 + 0.5 * math.sin(self.pulseTime * 14)) else 0
 
+	local visual = if self.template then self.template.visual else nil
+	local glowR = if visual then visual.glowColor.R * 255 else 232
+	local glowG = if visual then visual.glowColor.G * 255 else 14
+	local glowB = if visual then visual.glowColor.B * 255 else 18
+	local coreR = if visual then visual.coreColor.R * 255 else 255
+	local coreG = if visual then visual.coreColor.G * 255 else 220
+	local coreB = if visual then visual.coreColor.B * 255 else 210
+	local scorchR = if visual then visual.scorchColor.R * 255 else 10
+	local scorchG = if visual then visual.scorchColor.G * 255 else 2
+	local scorchB = if visual then visual.scorchColor.B * 255 else 4
+
 	if outcome == "Cleared" then
 		local waveR = math.clamp(outcomeTime / 0.72, 0, 1.25)
 		local globalFade = math.clamp(1 - math.max(0, outcomeTime - 0.45) / (CLEARED_HOLD_SECONDS - 0.45), 0, 1)
 		for i = 1, scorchCount do
 			local off = scorchOffsets[i]
-			buffer.writeu8(buf, off, 10)
-			buffer.writeu8(buf, off + 1, 4)
-			buffer.writeu8(buf, off + 2, 8)
+			buffer.writeu8(buf, off, math.clamp(math.floor(scorchR + 0.5), 0, 255))
+			buffer.writeu8(buf, off + 1, math.clamp(math.floor(scorchG + 2 + 0.5), 0, 255))
+			buffer.writeu8(buf, off + 2, math.clamp(math.floor(scorchB + 4 + 0.5), 0, 255))
 			buffer.writeu8(buf, off + 3, math.clamp(math.floor(scorchAlphas[i] * 255 * globalFade + 0.5), 0, 255))
 		end
 		for i = 1, count do
@@ -848,13 +891,15 @@ local function RenderSigilPixels(self: View): ()
 		end
 	else
 		-- 1. 暗黑烧灼焦痕底衬：压暗背后红砖与反光纸片，让法阵轮廓清晰立体
-		local scorchHeatR = 10 + math.floor(10 * p + 12 * highStage * heart)
+		local scorchHeatR = math.clamp(math.floor(scorchR + 10 * p + 12 * highStage * heart + 0.5), 0, 255)
+		local scorchHeatG = math.clamp(math.floor(scorchG + 0.5), 0, 255)
+		local scorchHeatB = math.clamp(math.floor(scorchB + 0.5), 0, 255)
 		local scorchAlphaMul = introProgress * (0.86 + 0.14 * p) * 255
 		for i = 1, scorchCount do
 			local off = scorchOffsets[i]
 			buffer.writeu8(buf, off, scorchHeatR)
-			buffer.writeu8(buf, off + 1, 2)
-			buffer.writeu8(buf, off + 2, 4)
+			buffer.writeu8(buf, off + 1, scorchHeatG)
+			buffer.writeu8(buf, off + 2, scorchHeatB)
 			buffer.writeu8(buf, off + 3, math.clamp(math.floor(scorchAlphas[i] * scorchAlphaMul + 0.5), 0, 255))
 		end
 
@@ -893,11 +938,11 @@ local function RenderSigilPixels(self: View): ()
 				local eyeFactor = if dist <= EYE_CORE_RADIUS then (1 - dist / EYE_CORE_RADIUS) else 0
 				local eyeBeat = eyeFactor * heart * (0.35 + 0.65 * p)
 
-				-- 已点亮腐化：释放完整外发光晕，高饱和猩红主干 + 明亮炽白中心线脊
+				-- 已点亮腐化：释放完整外发光晕，高饱和主干 + 明亮炽白中心线脊
 				local spine = cw * cw
-				local litR = 232 + 23 * cw
-				local litG = 14 + 135 * spine + 32 * midStage * spine + 105 * highStage * heart * spine
-				local litB = 18 + 115 * spine + 26 * midStage * spine + 100 * highStage * heart * spine
+				local litR = glowR + (coreR - glowR) * (0.65 * spine + 0.1 * cw)
+				local litG = glowG + (coreG - glowG) * (0.65 * spine) + 32 * midStage * spine + 105 * highStage * heart * spine
+				local litB = glowB + (coreB - glowB) * (0.60 * spine) + 26 * midStage * spine + 100 * highStage * heart * spine
 
 				if eyeBeat > 0.01 then
 					litR = math.min(255, litR + 25 * eyeBeat)
@@ -905,10 +950,10 @@ local function RenderSigilPixels(self: View): ()
 					litB = math.min(255, litB + 85 * eyeBeat * spine)
 				end
 
-				-- 燃烧前沿炽亮猩红白光头
-				litR = litR + (255 - litR) * frontGlow
-				litG = litG + (210 - litG) * (frontGlow * (0.50 + 0.50 * cw))
-				litB = litB + (190 - litB) * (frontGlow * (0.45 + 0.55 * cw))
+				-- 燃烧前沿炽亮光头
+				litR = litR + (math.max(255, coreR) - litR) * frontGlow
+				litG = litG + (coreG - litG) * (frontGlow * (0.50 + 0.50 * cw))
+				litB = litB + (coreB - litB) * (frontGlow * (0.45 + 0.55 * cw))
 
 				-- 尾段残留亮点引导（<= 5%）：剩余极少腐化微格高频耀眼闪烁，方便定位最后残余
 				if isResidueHint then
@@ -972,6 +1017,7 @@ local function ClearWallVisual(self: View): ()
 	self.sigilImageLabel = nil
 	self.pixelBuffer = nil
 	self.pixelCache = nil
+	self.cacheKey = nil
 	self.glowLight = nil
 	self.ambientMist = nil
 	self.emberRise = nil
@@ -980,7 +1026,7 @@ local function ClearWallVisual(self: View): ()
 	table.clear(self.litCells)
 	table.clear(self.pendingEraseDots)
 	self.lastQueuedDot = nil
-	for i = 1, WallRitualSigilData.MicroTotal do
+	for i = 1, #self.cellCharge do
 		self.cellCharge[i] = 0
 		self.cellPurify[i] = 0
 	end
@@ -1003,11 +1049,13 @@ local function ClearWallVisual(self: View): ()
 end
 
 function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
-	EnsureSourceTextureRequested()
+	local defaultTpl = WallRitualPatternData.GetTemplate(nil)
+	local defaultSigil = defaultTpl.sigil or WallRitualSigilData
+	EnsureSourceTextureRequested(MakeTemplateCacheKey(defaultTpl, defaultSigil), defaultSigil)
 	instanceSerial += 1
 	local serial = instanceSerial
-	local cellCharge = table.create(WallRitualSigilData.MicroTotal, 0)
-	local cellPurify = table.create(WallRitualSigilData.MicroTotal, 0)
+	local cellCharge = table.create(defaultSigil.MicroTotal, 0)
+	local cellPurify = table.create(defaultSigil.MicroTotal, 0)
 	local self = setmetatable({
 		ui = ui,
 		camera = PaintCamera.new(),
@@ -1074,12 +1122,11 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 	return self
 end
 
-local function EnsureWallSurface(self: View, ritualId: string, wallId: string): ()
+local function EnsureWallSurface(self: View, ritualId: string, wallId: string, templateId: string?): ()
 	if self.ritualId == ritualId and self.wallId == wallId and self.surfaceGui then
 		return
 	end
 	ClearWallVisual(self)
-	EnsureSourceTextureRequested()
 
 	local wallModel = FindWallModel(wallId)
 	if not wallModel then
@@ -1093,8 +1140,16 @@ local function EnsureWallSurface(self: View, ritualId: string, wallId: string): 
 	self.wallId = wallId
 	self.wallModel = wallModel
 	self.wallSurface = surface
-	local template = WallRitualPatternData.GetTemplate(wallModel:GetAttribute(WallRitualPatternData.AttributeName))
+	local template = WallRitualPatternData.GetTemplate(templateId or wallModel:GetAttribute(WallRitualPatternData.AttributeName))
 	self.template = template
+	local sigil = GetActiveSigil(self)
+	local cacheKey = MakeTemplateCacheKey(template, sigil)
+	self.cacheKey = cacheKey
+	EnsureSourceTextureRequested(cacheKey, sigil)
+	for i = 1, sigil.MicroTotal do
+		self.cellCharge[i] = self.cellCharge[i] or 0
+		self.cellPurify[i] = self.cellPurify[i] or 0
+	end
 
 	local uiRoot = ReplicatedStorage:FindFirstChild("UI")
 	local sgTemplate = if uiRoot then uiRoot:FindFirstChild("WallRitualSurfaceGui") else nil
@@ -1125,11 +1180,11 @@ local function EnsureWallSurface(self: View, ritualId: string, wallId: string): 
 			if okImg and editable then
 				self.editableImage = editable
 				self.pixelBuffer = buffer.create(SIGIL_BYTES)
-				self.pixelCache = cachedRealCache or GetFallbackPixelCache()
+				self.pixelCache = realCachesByKey[cacheKey] or GetFallbackPixelCache(cacheKey, sigil)
 				sigilImg.ImageContent = Content.fromObject(editable)
 				sigilImg.Visible = true
-			elseif WallRitualSigilData.TextureUri ~= "" then
-				sigilImg.Image = WallRitualSigilData.TextureUri
+			elseif sigil.TextureUri ~= "" then
+				sigilImg.Image = sigil.TextureUri
 				sigilImg.Visible = true
 			end
 		elseif cellsLayer then
@@ -1201,9 +1256,10 @@ function WallRitualClient.ApplySnapshot(self: View, snap: HorrorTypes.WallRitual
 		return
 	end
 	local isNew = self.ritualId ~= snap.ritualId
-	EnsureWallSurface(self, snap.ritualId, snap.wallId)
+	EnsureWallSurface(self, snap.ritualId, snap.wallId, snap.templateId)
 	table.clear(self.litCells)
-	local total = WallRitualSigilData.MicroTotal
+	local sigil = GetActiveSigil(self)
+	local total = sigil.MicroTotal
 	local litCount = 0
 	if snap.litBits then
 		local unpacked = HorrorRules.UnpackLitBits(snap.litBits, total)
@@ -1275,11 +1331,11 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 		return
 	end
 	if notice.ritualId and notice.wallId then
-		EnsureWallSurface(self, notice.ritualId, notice.wallId)
+		EnsureWallSurface(self, notice.ritualId, notice.wallId, notice.templateId)
 	end
 	if notice.litBits then
 		table.clear(self.litCells)
-		local unpacked = HorrorRules.UnpackLitBits(notice.litBits, WallRitualSigilData.MicroTotal)
+		local unpacked = HorrorRules.UnpackLitBits(notice.litBits, GetActiveSigil(self).MicroTotal)
 		for id in unpacked do
 			self.litCells[id] = true
 		end
@@ -1334,9 +1390,10 @@ function WallRitualClient.ApplyDelta(self: View, notice: HorrorTypes.HorrorNotif
 		end
 	end
 	if notice.eraseDots and #notice.eraseDots > 0 then
-		local radius = Config.Horror.WallRitual.BrushRadiusUV
-		local gridSize = WallRitualSigilData.MicroGridSize
-		local microMap = WallRitualSigilData.MicroMap
+		local radius = GetBrushRadiusUV(self)
+		local sigil = GetActiveSigil(self)
+		local gridSize = sigil.MicroGridSize
+		local microMap = sigil.MicroMap
 		for _, dot in notice.eraseDots do
 			local hits = HorrorRules.FindMicroCellsInRadius(dot.u, dot.v, radius, gridSize, microMap)
 			for _, mid in hits do
@@ -1431,13 +1488,14 @@ local function EraseAtScreenPoint(self: View, surface: BasePart, pt: Vector2): b
 	end
 	local size = surface.Size
 	local point = WallRitualPatternData.FromSurfaceUV(u, v, size.X, size.Y)
-	local radius = Config.Horror.WallRitual.BrushRadiusUV
+	local radius = GetBrushRadiusUV(self)
+	local sigil = GetActiveSigil(self)
 	local hits = HorrorRules.FindMicroCellsInRadius(
 		point.X,
 		point.Y,
 		radius,
-		WallRitualSigilData.MicroGridSize,
-		WallRitualSigilData.MicroMap
+		sigil.MicroGridSize,
+		sigil.MicroMap
 	)
 	local hitAny = false
 	for _, mid in hits do
@@ -1557,8 +1615,9 @@ function WallRitualClient.Update(self: View, dt: number): ()
 
 	StepWorldTrail(self)
 
-	if cachedRealCache and self.pixelCache and not self.pixelCache.isRealTexture then
-		self.pixelCache = cachedRealCache
+	local realCache = if self.cacheKey then realCachesByKey[self.cacheKey] else nil
+	if realCache and self.pixelCache and not self.pixelCache.isRealTexture then
+		self.pixelCache = realCache
 		self.textureNeedsRedraw = true
 	end
 
@@ -1599,10 +1658,11 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	if self.introTime < INTRO_DURATION then
 		self.introTime = math.min(INTRO_DURATION, self.introTime + dt)
 	end
-	local totalCells = WallRitualSigilData.MicroTotal
+	local sigil = GetActiveSigil(self)
+	local totalCells = sigil.MicroTotal
 	for i = 1, totalCells do
 		local target = if self.litCells[i] then 1 else 0
-		local cur = self.cellCharge[i]
+		local cur = self.cellCharge[i] or 0
 		if cur ~= target then
 			if cur < target then
 				cur = math.min(target, cur + dt * 2.2)
@@ -1639,9 +1699,9 @@ function WallRitualClient.Update(self: View, dt: number): ()
 				local hits = HorrorRules.FindMicroCellsInRadius(
 					point.X,
 					point.Y,
-					Config.Horror.WallRitual.BrushRadiusUV,
-					WallRitualSigilData.MicroGridSize,
-					WallRitualSigilData.MicroMap
+					GetBrushRadiusUV(self),
+					sigil.MicroGridSize,
+					sigil.MicroMap
 				)
 				for _, mid in hits do
 					if self.litCells[mid] then

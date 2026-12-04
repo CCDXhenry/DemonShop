@@ -7,6 +7,7 @@ local Surface = require(ReplicatedStorage.Scripts.Shared.PaintSurface)
 local Curve = require(ReplicatedStorage.Scripts.Shared.CurvedSurface)
 local RuneRules = require(ReplicatedStorage.Scripts.Shared.RuneStampRules)
 local MaskData = require(ReplicatedStorage.Scripts.Shared.RuneTotemMaskData)
+local TotemConfig = require(ReplicatedStorage.Scripts.Shared.RuneTotemConfig)
 local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
 local CurvedView = require(script.Parent.CurvedPaintView)
 local UIManager = require(script.Parent.UIManager)
@@ -723,7 +724,7 @@ local function NextGlyph(self: View, id: string): number
 end
 
 function View.SetTotem(self: View, id: string, totemId: string?): ()
-	local resolved = totemId or Config.Paint.Rune.Totems.defaultId
+	local resolved = totemId or TotemConfig.GetDefaultId()
 	self.totemIds[id] = resolved
 	EnsureCurved(self):SetTotem(id, resolved)
 end
@@ -847,7 +848,7 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 	if model:GetAttribute("SurfaceVersion") == Curve.Version then
 		local curved = EnsureCurved(self)
 		curved:Bind(id, model, self.segments[id] or {})
-		local totemId = self.totemIds[id] or Config.Paint.Rune.Totems.defaultId
+		local totemId = self.totemIds[id] or TotemConfig.GetDefaultId()
 		curved:SetTotem(id, totemId)
 		local mask = MaskData.Get(totemId)
 		local brushRadius = Config.Paint.Brush.Radius

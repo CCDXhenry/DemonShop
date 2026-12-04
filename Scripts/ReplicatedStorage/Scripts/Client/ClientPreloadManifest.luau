@@ -7,6 +7,7 @@ local SoundService = game:GetService("SoundService")
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local GameData = require(ReplicatedStorage.Scripts.Shared.GameData)
 local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
+local TotemConfig = require(ReplicatedStorage.Scripts.Shared.RuneTotemConfig)
 
 local Manifest = {}
 
@@ -75,6 +76,7 @@ Manifest.Tiers = {
 			{ name = "PersonalHudFrame" },
 			{ name = "TargetGui" },
 			{ name = "WorldInteractionPrompt" },
+			{ name = "GamePlayerHeadGui" },
 		} :: { ScopedRule },
 		sounds = {
 			{ name = "UIClick" },
@@ -351,13 +353,24 @@ local function AddConfigAssets(bundle: Bundle): ()
 		end
 	end
 
-	for _, totem in Config.Paint.Rune.Totems.entries do
+	for _, totem in TotemConfig.GetAll() do
 		table.insert(bundle.uris, {
 			uri = totem.maskTextureUri,
 			kind = "Image",
 			priority = Manifest.Priority.Critical,
 			groups = { Manifest.Groups.Processing },
 		})
+	end
+
+	local hpCfg = Config.PlayerHealthBar
+	for _, uri in { hpCfg.BarBgImage, hpCfg.BarImageHigh, hpCfg.BarImageMedium, hpCfg.BarImageLow } do
+		if uri ~= "" then
+			table.insert(bundle.uris, {
+				uri = uri,
+				kind = "Image",
+				priority = Manifest.Priority.Critical,
+			})
+		end
 	end
 end
 

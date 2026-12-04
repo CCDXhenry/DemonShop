@@ -48,6 +48,9 @@ local addCoins = Ensure(commands, "AddCoinsCommand", "TextChatCommand")
 addCoins.PrimaryAlias = "/AddCoins"
 addCoins.SecondaryAlias = "/addcoins"
 addCoins.Enabled = true
+local lockHealth = Ensure(commands, "LockHealthCommand", "TextChatCommand")
+lockHealth.PrimaryAlias = "/lockhp"
+lockHealth.Enabled = true
 local legacy=remotes:FindFirstChild("FoundationNotify")
 if legacy then legacy:Destroy() end
 local starter=game:GetService("StarterGui"):FindFirstChild("GameScreenGui")

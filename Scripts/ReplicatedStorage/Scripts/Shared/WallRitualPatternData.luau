@@ -1,4 +1,4 @@
--- 定义可选墙阵模板与多裂隙拓扑，同一组单元格负责纹理映射、生长邻接与擦除命中。
+-- 定义可选墙阵模板与多裂隙拓扑，合并 RuneStudioData 动态高清阵法目录，同一组单元格负责纹理映射、生长邻接与擦除命中。
 --!strict
 
 export type Segment = { from: Vector2, to: Vector2, width: number, rectHeight: number? }
@@ -11,29 +11,50 @@ export type SigilTopology = {
 	CellMap: buffer,
 	SpreadMap: buffer,
 	Cells: { { id: number, u: number, v: number, neighbors: { number } } },
+	MicroGridSize: number,
+	MicroTotal: number,
+	MicroSeedIds: { number },
+	MicroMap: buffer,
+	MicroCoords: buffer,
+}
+export type VisualPalette = {
+	glowColor: Color3,
+	coreColor: Color3,
+	scorchColor: Color3,
+}
+export type TuningParams = {
+	brushRadiusUV: number?,
+	fullGrowSeconds: number?,
+	initialLitRatio: number?,
+	clearToleranceRatio: number?,
 }
 export type Template = {
 	id: string,
 	label: string,
+	enabled: boolean?,
+	weight: number?,
 	cells: { PatternCell },
 	sigil: SigilTopology?,
 	neighbors: { [number]: { number } }?,
 	seedCellIds: { number }?,
+	visual: VisualPalette?,
+	tuning: TuningParams?,
 }
 
 local WallRitualPatternData = {}
 local PngTemplates = require(script.Parent.WallRitualPngTemplates) :: { Template }
 local SigilData = require(script.Parent.WallRitualSigilData)
+local RuneStudioStore = require(script.Parent.RuneStudioStore)
 WallRitualPatternData.AttributeName = "RitualTemplateId"
 WallRitualPatternData.GlowColor = Color3.fromRGB(255, 91, 64)
 
 local INACTIVE_COLOR = Color3.fromRGB(82, 37, 47)
 
-local function BuildWallSeal(): Template
+local function BuildCellsFromSigil(sigil: SigilTopology): ({ PatternCell }, { [number]: { number } })
 	local cells: { PatternCell } = {}
 	local neighbors: { [number]: { number } } = {}
 	local halfSpan = 0.012
-	for _, sc in SigilData.Cells do
+	for _, sc in sigil.Cells do
 		local center = Vector2.new(sc.u, sc.v)
 		local segments: { Segment } = {
 			{
@@ -46,9 +67,16 @@ local function BuildWallSeal(): Template
 		table.insert(cells, { id = sc.id, u = sc.u, v = sc.v, segments = segments })
 		neighbors[sc.id] = sc.neighbors
 	end
+	return cells, neighbors
+end
+
+local function BuildWallSeal(): Template
+	local cells, neighbors = BuildCellsFromSigil(SigilData)
 	return {
 		id = "wall-seal",
 		label = "绯红召唤阵",
+		enabled = true,
+		weight = 10,
 		cells = cells,
 		sigil = SigilData,
 		neighbors = neighbors,
@@ -56,23 +84,110 @@ local function BuildWallSeal(): Template
 	}
 end
 
-local templates: { Template } = { BuildWallSeal() }
-for _, template in PngTemplates do
-	table.insert(templates, template)
+local templates: { Template } = {}
+local defaultTemplateId: string? = nil
+
+function WallRitualPatternData.Reload(): ()
+	table.clear(templates)
+	defaultTemplateId = nil
+	table.insert(templates, BuildWallSeal())
+	for _, template in PngTemplates do
+		table.insert(templates, template)
+	end
+
+	local bundle = RuneStudioStore.ReadWallRitualOverrides()
+	if bundle.defaultId and bundle.defaultId ~= "" then
+		defaultTemplateId = bundle.defaultId
+	end
+	for _, ov in bundle.entries do
+		local cells, neighbors = BuildCellsFromSigil(ov.sigil)
+		local merged: Template = {
+			id = ov.id,
+			label = ov.label,
+			enabled = ov.enabled,
+			weight = ov.weight,
+			cells = cells,
+			sigil = ov.sigil,
+			neighbors = neighbors,
+			seedCellIds = ov.sigil.SeedCellIds,
+			visual = {
+				glowColor = ov.glowColor,
+				coreColor = ov.coreColor,
+				scorchColor = ov.scorchColor,
+			},
+			tuning = {
+				brushRadiusUV = ov.brushRadiusUV,
+				fullGrowSeconds = ov.fullGrowSeconds,
+				initialLitRatio = ov.initialLitRatio,
+				clearToleranceRatio = ov.clearToleranceRatio,
+			},
+		}
+		local replaced = false
+		for i, item in templates do
+			if item.id == merged.id then
+				templates[i] = merged
+				replaced = true
+				break
+			end
+		end
+		if not replaced then
+			table.insert(templates, merged)
+		end
+	end
 end
-table.freeze(templates)
+
+WallRitualPatternData.Reload()
 
 function WallRitualPatternData.GetTemplates(): { Template }
 	return templates
 end
 
 function WallRitualPatternData.GetTemplate(id: unknown): Template
-	for _, template in templates do
-		if template.id == id then
-			return template
+	if typeof(id) == "string" and id ~= "" then
+		for _, template in templates do
+			if template.id == id then
+				return template
+			end
+		end
+	end
+	if defaultTemplateId then
+		for _, template in templates do
+			if template.id == defaultTemplateId then
+				return template
+			end
 		end
 	end
 	return templates[1]
+end
+
+function WallRitualPatternData.PickRandom(rng: Random?): Template
+	local pool: { Template } = {}
+	local totalWeight = 0
+	for _, template in templates do
+		if template.sigil and template.enabled ~= false then
+			local w = math.max(0, template.weight or 10)
+			if w > 0 then
+				table.insert(pool, template)
+				totalWeight += w
+			end
+		end
+	end
+	if #pool == 0 then
+		return WallRitualPatternData.GetTemplate(defaultTemplateId)
+	end
+	if #pool == 1 then
+		return pool[1]
+	end
+	local roll = if rng then rng:NextNumber() else math.random()
+	local target = roll * totalWeight
+	local acc = 0
+	for _, template in pool do
+		acc += math.max(0, template.weight or 10)
+		if target <= acc then
+			return template
+		end
+	end
+	return pool[#pool]
 end
 
 function WallRitualPatternData.GetCells(): { PatternCell }

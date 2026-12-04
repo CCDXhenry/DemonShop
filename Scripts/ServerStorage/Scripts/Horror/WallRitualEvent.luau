@@ -29,6 +29,8 @@ type PainterSession = {
 export type ActiveRitual = {
 	ritualId: string,
 	wall: HorrorZoneService.WallMarker,
+	template: WallRitualPatternData.Template,
+	sigil: WallRitualPatternData.SigilTopology,
 	state: "Active" | "Cleared" | "Summoned",
 	totalCells: number,
 	litCells: { [number]: boolean },
@@ -119,6 +121,7 @@ function WallRitualEvent.GetSnapshot(self: Event): HorrorTypes.WallRitualSnapsho
 	return {
 		ritualId = ritual.ritualId,
 		wallId = ritual.wall.id,
+		templateId = ritual.template.id,
 		state = ritual.state,
 		totalCells = ritual.totalCells,
 		litCount = litCount,
@@ -207,9 +210,14 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 	end
 	self.lastWallId = chosen.id
 
-	local template = WallRitualPatternData.GetTemplate(chosen.model:GetAttribute(WallRitualPatternData.AttributeName))
-	local total = WallRitualSigilData.MicroTotal
-	local initialLit = math.clamp(math.round(total * Config.Horror.WallRitual.InitialLitRatio), 4, total - 1)
+	local attrTemplate = chosen.model:GetAttribute(WallRitualPatternData.AttributeName)
+	local template = if typeof(attrTemplate) == "string" and attrTemplate ~= ""
+		then WallRitualPatternData.GetTemplate(attrTemplate)
+		else WallRitualPatternData.PickRandom()
+	local sigil: WallRitualPatternData.SigilTopology = template.sigil or WallRitualSigilData
+	local total = sigil.MicroTotal
+	local initialLitRatio = (template.tuning and template.tuning.initialLitRatio) or Config.Horror.WallRitual.InitialLitRatio
+	local initialLit = math.clamp(math.round(total * initialLitRatio), 4, total - 1)
 	local litCells: { [number]: boolean } = {}
 	for i = 1, total do
 		litCells[i] = i <= initialLit
@@ -219,6 +227,8 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 	self.activeRitual = {
 		ritualId = ritualId,
 		wall = chosen,
+		template = template,
+		sigil = sigil,
 		state = "Active",
 		totalCells = total,
 		litCells = litCells,
@@ -234,6 +244,7 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 		kind = "WallRitualState",
 		ritualId = ritualId,
 		wallId = chosen.id,
+		templateId = template.id,
 		ritualState = "Active",
 		litIndices = {},
 		litBits = HorrorRules.PackLitBits(litCells, total),
@@ -298,6 +309,7 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 			ritualId = ritual.ritualId,
 			locked = true,
 			wallId = ritual.wall.id,
+			templateId = ritual.template.id,
 			litIndices = {},
 			litBits = litBits,
 			progress = litCount / ritual.totalCells,
@@ -306,6 +318,7 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 			kind = "WallRitualState",
 			ritualId = ritual.ritualId,
 			wallId = ritual.wall.id,
+			templateId = ritual.template.id,
 			ritualState = ritual.state,
 			litIndices = {},
 			litBits = litBits,
@@ -504,18 +517,23 @@ function WallRitualEvent.Step(self: Event, dt: number, now: number, dayIndex: nu
 			table.clear(ritual.pendingDots)
 		end
 
+		local tuning = ritual.template.tuning
+		local fullGrowSeconds = (tuning and tuning.fullGrowSeconds) or Config.Horror.WallRitual.FullGrowSeconds
+		local brushRadiusUV = (tuning and tuning.brushRadiusUV) or Config.Horror.WallRitual.BrushRadiusUV
+		local clearToleranceRatio = (tuning and tuning.clearToleranceRatio) or Config.Horror.WallRitual.ClearToleranceRatio
+		local sigil = ritual.sigil
 		local budget, added, erased, outcome = HorrorRules.StepWallRitualMicroFrame(
 			ritual.litCells,
 			ritual.totalCells,
 			ritual.growthBudget,
 			dt,
-			Config.Horror.WallRitual.FullGrowSeconds,
+			fullGrowSeconds,
 			frameDots,
-			Config.Horror.WallRitual.BrushRadiusUV,
-			WallRitualSigilData.MicroGridSize,
-			WallRitualSigilData.MicroMap,
-			WallRitualSigilData.MicroCoords,
-			Config.Horror.WallRitual.ClearToleranceRatio
+			brushRadiusUV,
+			sigil.MicroGridSize,
+			sigil.MicroMap,
+			sigil.MicroCoords,
+			clearToleranceRatio
 		)
 		ritual.growthBudget = budget
 
@@ -551,7 +569,7 @@ function WallRitualEvent.Step(self: Event, dt: number, now: number, dayIndex: nu
 				if root and root:IsA("BasePart") then
 					local zone = HorrorZoneService.ClassifyPosition(root.Position)
 					if zone == "BasementSafe" or zone == "Stair" then
-						local d = (root.Position - entity.root.Position).Magnitude
+						local d = (root.Position - entity.logicalPos).Magnitude
 						if d < bestDist then
 							bestDist = d
 							bestPlayer = player

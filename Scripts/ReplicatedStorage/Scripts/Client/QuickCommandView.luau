@@ -23,6 +23,7 @@ export type View = typeof(setmetatable({} :: {
 	playersSummary: { HorrorTypes.DebugMonitorEntry },
 	soloNoWipe: boolean,
 	showHitbox: boolean,
+	healthLocked: boolean,
 	lastFeedbackText: string?,
 	lastFeedbackOk: boolean,
 }, QuickCommandView))
@@ -127,6 +128,15 @@ local function RefreshToggleButtons(self: View): ()
 			if self.showHitbox then COLOR_TOGGLE_ON_STROKE else COLOR_TOGGLE_OFF_STROKE
 		)
 	end
+	local healthLockBtn = self.toggleButtons.HealthLock
+	if healthLockBtn then
+		SetButtonVisualState(
+			healthLockBtn,
+			if self.healthLocked then "锁血：开" else "锁血：关",
+			if self.healthLocked then COLOR_TOGGLE_ON_BG else COLOR_TOGGLE_OFF_BG,
+			if self.healthLocked then COLOR_TOGGLE_ON_STROKE else COLOR_TOGGLE_OFF_STROKE
+		)
+	end
 end
 
 local function SubmitCommandInput(self: View): ()
@@ -159,6 +169,7 @@ function QuickCommandView.new(): View
 		playersSummary = {},
 		soloNoWipe = false,
 		showHitbox = false,
+		healthLocked = false,
 		lastFeedbackText = nil,
 		lastFeedbackOk = true,
 	}, QuickCommandView)
@@ -256,7 +267,9 @@ function QuickCommandView.SetEnabled(self: View, gui: ScreenGui, enabled: boolea
 							table.insert(self.conns, btn.Activated:Connect(function(): ()
 								QuickCommandNet.FireRequest({
 									command = cmd,
-									args = args,
+									args = if toggleKey == "HealthLock"
+										then { if self.healthLocked then "off" else "on" }
+										else args,
 								})
 							end))
 						end
@@ -312,6 +325,13 @@ function QuickCommandView.ShowFeedback(self: View, message: string, ok: boolean)
 		self.feedbackText.Text = message
 		self.feedbackText.TextColor3 = if ok then COLOR_FEEDBACK_OK else COLOR_FEEDBACK_ERR
 		UIManager.FitTextLabel(self.feedbackText)
+	end
+end
+
+function QuickCommandView.SetHealthLocked(self: View, enabled: boolean): ()
+	if self.healthLocked ~= enabled then
+		self.healthLocked = enabled
+		RefreshToggleButtons(self)
 	end
 end
 

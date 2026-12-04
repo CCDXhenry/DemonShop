@@ -68,12 +68,12 @@ server=ROOT/"Scripts/ServerStorage/Scripts"
 (OUT/"GameConfig").mkdir(parents=True,exist_ok=True)
 for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData"):
     (OUT/"GameConfig"/(data_name+".luau")).write_text((shared/"GameConfig"/(data_name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneTotemConfig","RuneTotemMaskData","GunStrafeRules"):
+for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData","GunStrafeRules"):
     src_path=(shared/"GameConfig"/"init.luau") if name == "GameConfig" else (shared/(name+".luau"))
     text=src_path.read_text(encoding="utf-8")
     text=text.replace('require(game:GetService("ReplicatedStorage").Core.Scripts.Shared.NumberExtension)', "require('./NumberExtension')")
     text=text.replace("require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)", "require('./NumberExtension')")
-    for dep in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","VisualRules","AutoRunePattern","RuneTotemConfig","RuneTotemMaskData"):
+    for dep in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","VisualRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData"):
         text=text.replace("require(script.Parent."+dep+")", "require('./"+dep+"')")
     if name == "GameData":
         for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData"):
@@ -83,7 +83,7 @@ for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules"
         end=text.index('--游戏版本')
         text=text[:start]+"local D=require('./FoundationDateBoundary')\nlocal DateTimeExtension,DateTime=D.DateTimeExtension,D.DateTime\n"+text[end:]
         text="local Color3=require('@lune/roblox').Color3\nlocal Vector3=require('@lune/roblox').Vector3\nlocal game={GameId=0}\n"+text
-    if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneTotemConfig","GunStrafeRules"):
+    if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","GunStrafeRules"):
         text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame,Color3,Enum=roblox.Vector2,roblox.Vector3,roblox.CFrame,roblox.Color3,roblox.Enum\n"+text
     (OUT/(name+".luau")).write_text(text,encoding="utf-8")
 (OUT/"test_throw_arc.luau").write_text((ROOT/"Tools/Gameplay/test_throw_arc.luau").read_text(encoding="utf-8"),encoding="utf-8")
@@ -274,7 +274,7 @@ warmup_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloa
 (OUT/"AssetWarmup.luau").write_text(warmup_prefix+warmup_src[warmup_src.index("local AssetWarmup = {}"):],encoding="utf-8")
 
 manifest_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientPreloadManifest.luau").read_text(encoding="utf-8")
-manifest_prefix="local B=require('./ClientPreloadBoundary')\nlocal ReplicatedStorage,Lighting,SoundService=B.ReplicatedStorage,B.Lighting,B.SoundService\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal ModelTemplates=require('./ClientPreloadModelTemplates')\n"
+manifest_prefix="local B=require('./ClientPreloadBoundary')\nlocal ReplicatedStorage,Lighting,SoundService=B.ReplicatedStorage,B.Lighting,B.SoundService\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal ModelTemplates=require('./ClientPreloadModelTemplates')\nlocal TotemConfig=require('./RuneTotemConfig')\n"
 (OUT/"ClientPreloadManifest.luau").write_text(manifest_prefix+manifest_src[manifest_src.index("local Manifest = {}"):],encoding="utf-8")
 
 text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientPreloadManager.luau").read_text(encoding="utf-8")
@@ -430,7 +430,7 @@ foundation_module("ClientGameInfo", "Scripts/ReplicatedStorage/Scripts/Client/Cl
 foundation_module("ServerMarketplaceManager", "Scripts/ServerStorage/Scripts/ServerGameManager/ServerMarketplaceManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal MarketplaceService,Enum=B.MarketplaceService,B.Enum\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Info=require('./ServerGameInfo')\nlocal Analytics=B.Analytics\n")
 foundation_module("ServerPlayerSettingManager", "Scripts/ServerStorage/Scripts/ServerGameManager/ServerPlayerSettingManager.luau", "local Manager =", "local Net=require('./FoundationBoundary').Net\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Info=require('./ServerGameInfo')\n")
 foundation_module("ServerGameManager", "Scripts/ServerStorage/Scripts/ServerGameManager/init.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players,RunService,DataStoreService,game=B.Players,B.RunService,B.DataStoreService,B.game\nlocal task=require('@lune/task')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal Info=require('./ServerGameInfo')\nlocal Store=require('./ServerPlayerSaveStore')\nlocal Processing,Analytics,Chat=B.Processing,B.Analytics,B.Chat\nlocal Settings=require('./ServerPlayerSettingManager')\nlocal Marketplace=require('./ServerMarketplaceManager')\nlocal QuickCommand={new=function() return {Init=function()end,AddPlayer=function()end,Destroy=function()end} end}\nlocal Context=B.Context\n")
-foundation_module("ClientGameManager", "Scripts/ReplicatedStorage/Scripts/Client/ClientGameManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players=B.Players\nlocal StarterGui,Enum=B.StarterGui,B.Enum\nlocal Config=require('./GameConfig')\nlocal RunService,Net,Sound,UIManager,Processing=B.RunService,B.Net,B.Sound,B.UI,B.ClientProcessing\nlocal Toolbar=B.ClientToolbar\nlocal QuickCommandNet={ConnectNotify=function() return nil end}\nlocal QuickCommandView={new=function() return {SetEnabled=function()end,ShowFeedback=function()end,Destroy=function()end} end}\nlocal Lifecycle=require('./LifecycleTool')\nlocal SaveRules=require('./SaveRules')\nlocal Info=require('./ClientGameInfo')\n")
+foundation_module("ClientGameManager", "Scripts/ReplicatedStorage/Scripts/Client/ClientGameManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players=B.Players\nlocal StarterGui,Enum=B.StarterGui,B.Enum\nlocal Config=require('./GameConfig')\nlocal RunService,Net,Sound,UIManager,Processing=B.RunService,B.Net,B.Sound,B.UI,B.ClientProcessing\nlocal Toolbar=B.ClientToolbar\nlocal QuickCommandNet={ConnectNotify=function() return nil end}\nlocal QuickCommandView={new=function() return {SetEnabled=function()end,ShowFeedback=function()end,Destroy=function()end} end}\nlocal PlayerHealthBarView={new=function() return {Update=function()end,Destroy=function()end} end}\nlocal Lifecycle=require('./LifecycleTool')\nlocal SaveRules=require('./SaveRules')\nlocal Info=require('./ClientGameInfo')\n")
 foundation_module("PlayerSaveInfoVersionUpdateTool", "Scripts/ServerStorage/Scripts/PlayerSaveInfoVersionUpdateTool/init.luau", "local Tool =", "local Config=require('./GameConfig')\nlocal Rules=require('./SaveRules')\n")
 subprocess.run(["lune","run",str(OUT/"test_foundation.luau")],cwd=ROOT,check=True)
 
@@ -473,7 +473,15 @@ subprocess.run(["lune","run",str(OUT/"test_analytics.luau")],cwd=ROOT,check=True
 
 for name in ("ChatBoundary", "test_foundation_chat"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-foundation_module("ServerPlayerChatCommandManager", "Scripts/ServerStorage/Scripts/ServerGameManager/ServerPlayerChatCommandManager.luau", "local Manager =", "local C=require('./ChatBoundary')\nlocal Players,RunService,TextChatService,TeleportService,Config,GMConfig,Instance,Info,game=C.Players,C.RunService,C.TextChatService,C.TeleportService,C.Config,C.GMConfig,C.Instance,C.Info,C.game\nlocal Lifecycle=require('./LifecycleTool')\n")
+foundation_module("QuickCommandService", "Scripts/ServerStorage/Scripts/QuickCommandService.luau", "export type CommandHandler", "local C=require('./ChatBoundary')\nlocal Players,RunService,Config,GMConfig,Info,game,QuickCommandNet=C.Players,C.RunService,C.Config,C.GMConfig,C.Info,C.game,C.QuickCommandNet\nlocal Lifecycle=require('./LifecycleTool')\n")
+foundation_module("ServerPlayerChatCommandManager", "Scripts/ServerStorage/Scripts/ServerGameManager/ServerPlayerChatCommandManager.luau", "local Manager =", "local C=require('./ChatBoundary')\nlocal Players,RunService,TextChatService,TeleportService,Config,GMConfig,Instance,Info,game=C.Players,C.RunService,C.TextChatService,C.TeleportService,C.Config,C.GMConfig,C.Instance,C.Info,C.game\nlocal Lifecycle=require('./LifecycleTool')\nlocal QuickCommandService=require('./QuickCommandService')\n")
+monster_core_source = (server / "Horror" / "MonsterCore.luau").read_text(encoding="utf-8")
+protected_hit = monster_core_source.split("local function ApplyProtectedPlayerHit", 1)[1].split("local function ResolveActiveAttackHits", 1)[0]
+locked_health_minimum = re.search(r"local LOCKED_HEALTH_MINIMUM = \d+", monster_core_source).group()
+(OUT / "ProtectedPlayerHit.luau").write_text(
+    f"{locked_health_minimum}\nlocal function ApplyProtectedPlayerHit{protected_hit}return ApplyProtectedPlayerHit\n",
+    encoding="utf-8",
+)
 subprocess.run(["lune","run",str(OUT/"test_foundation_chat.luau")],cwd=ROOT,check=True)
 
 
@@ -835,6 +843,7 @@ for horror_name in ("HorrorTypes", "WallRitualPatternData", "WallRitualPngTempla
         src = "local R = require('@lune/roblox')\nlocal Vector2, Color3 = R.Vector2, R.Color3\n" + src
         src = src.replace("require(script.Parent.WallRitualPngTemplates)", "require('./WallRitualPngTemplates')")
         src = src.replace("require(script.Parent.WallRitualSigilData)", "require('./WallRitualSigilData')")
+        src = src.replace("require(script.Parent.RuneStudioStore)", "require('./RuneStudioStore')")
     (OUT / (horror_name + ".luau")).write_text(src, encoding="utf-8")
 
 hud_src = (client / "Horror" / "HorrorHudView.luau").read_text(encoding="utf-8")
@@ -866,3 +875,13 @@ hud_body = hud_body.replace("return HorrorHudView", "module.View = HorrorHudView
 
 (OUT / "test_horror_rules.luau").write_bytes((ROOT / "Tools/Gameplay/test_horror_rules.luau").read_bytes())
 subprocess.run(["lune", "run", str(OUT / "test_horror_rules.luau")], cwd=ROOT, check=True)
+
+plugin_core = ROOT / "Tools/Plugins/RuneStudio/Core"
+(OUT / "RuneStudio_Base64.luau").write_text((plugin_core / "Base64.luau").read_text(encoding="utf-8"), encoding="utf-8")
+for baker_name in ("TotemBaker", "RitualBaker"):
+    b_src = (plugin_core / (baker_name + ".luau")).read_text(encoding="utf-8")
+    b_src = "local R = require('@lune/roblox')\nlocal Vector2, Vector3 = R.Vector2, R.Vector3\n" + b_src
+    b_src = b_src.replace("require(script.Parent.Base64)", "require('./RuneStudio_Base64')")
+    (OUT / ("RuneStudio_" + baker_name + ".luau")).write_text(b_src, encoding="utf-8")
+(OUT / "test_rune_studio.luau").write_bytes((ROOT / "Tools/Gameplay/test_rune_studio.luau").read_bytes())
+subprocess.run(["lune", "run", str(OUT / "test_rune_studio.luau")], cwd=ROOT, check=True)

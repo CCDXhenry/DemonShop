@@ -1,4 +1,4 @@
--- 聊天管理器：保留 GM 校验，支持清档与非正式环境加金币；Studio 本地测试客户端可自行加币
+-- 聊天管理器：支持清档，以及非正式环境的加金币、锁血与恐怖事件调试命令
 --!strict
 local ServerStorage = game:GetService("ServerStorage")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +10,7 @@ local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local Lifecycle = require(ReplicatedStorage.Scripts.Shared.LifecycleTool)
 local GMConfig = require(ServerStorage.Core.Scripts.GMConfig)
 local Info = require(script.Parent.Parent.ServerGameInfo)
+local QuickCommandService = require(script.Parent.Parent.QuickCommandService)
 local Manager = {}
 Manager.__index = Manager
 export type Manager = typeof(setmetatable({} :: { scope: Lifecycle.Lifecycle? }, Manager))
@@ -81,6 +82,17 @@ function Manager.Init(self: Manager): ()
 		end
 	end
 	if not IsProductionEnvironment() then
+		local lockHealthCommand = folder and folder:FindFirstChild("LockHealthCommand")
+		if lockHealthCommand and lockHealthCommand:IsA("TextChatCommand") then
+			scope:Connect(lockHealthCommand.Triggered:Connect(function(source: TextSource, unfilteredText: string): ()
+				local player = Players:GetPlayerByUserId(source.UserId)
+				if player then
+					QuickCommandService.HandleLockHealthChat(player, unfilteredText)
+				end
+			end))
+		else
+			warn("[Chat] Missing LockHealthCommand under TextChatService.CustomTextChatCommands")
+		end
 		local addCommand = folder and folder:FindFirstChild("AddCoinsCommand")
 		if addCommand and addCommand:IsA("TextChatCommand") then
 			scope:Connect(addCommand.Triggered:Connect(function(source: TextSource, unfilteredText: string): ()

@@ -25,6 +25,9 @@ local ImpactSeconds = 0.24
 local FlashSeconds = 0.34
 local ScanSeconds = 0.35
 local SoundCooldownSeconds = 0.25
+local RuneCompleteVolumeMultiplier = 0.45
+local SmelterStartVolumeMultiplier = 0.42
+local SmelterCompleteVolumeMultiplier = 0.48
 
 type Ripple = { part: BasePart, origin: Vector3, started: number }
 type Flight = { ids: { string }, origin: Vector3, started: number, parts: { BasePart } }
@@ -375,14 +378,14 @@ function View.OnSnapshot(
 			self.paintView:ActivateAll(id, true)
 			self.paintView:SetSacrifice(id, 1, 0)
 			if self.workBed then
-				PlayLocalAutoSound(self, "PaintComplete", self.workBed.Position, 0.30, now)
+				PlayLocalAutoSound(self, "PaintComplete", self.workBed.Position, RuneCompleteVolumeMultiplier, now)
 			end
 		end
 		if item.location == "AutoSmelter" and item.stage == "Converting" and (not prior or prior.stage ~= "Converting") then
 			self.furnacePulseStarted = now
 			local soundPos = if self.inletAnchor then self.inletAnchor.Position elseif self.smelterCenter then self.smelterCenter.Position else nil
 			if soundPos then
-				PlayLocalAutoSound(self, "AltarPlace", soundPos, 0.28, now)
+				PlayLocalAutoSound(self, "AltarPlace", soundPos, SmelterStartVolumeMultiplier, now)
 			end
 		end
 	end
@@ -411,7 +414,7 @@ function View.OnSnapshot(
 			started = now,
 			parts = AcquireTrail(self),
 		})
-		PlayLocalAutoSound(self, "AltarComplete", origin, 0.32, now)
+		PlayLocalAutoSound(self, "AltarComplete", origin, SmelterCompleteVolumeMultiplier, now)
 	end
 end
 

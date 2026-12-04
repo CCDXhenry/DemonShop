@@ -800,7 +800,7 @@ function Manager.SpawnAutoPaintedBody(self: Manager): Types.Item?
 	local pose = Scene.AutoOutputPose(#self.autoPaintedVisible + 1)
 	local item = CreateStationBody(self, "AutoOutput", "Painted", pose)
 	if item then
-		item.totemId = item.totemId or Config.Paint.Rune.Totems.defaultId
+		item.totemId = item.totemId or RuneTotemConfig.GetDefaultId()
 		MarkAutoPaintedAppearance(item)
 		Carry.Static(item, pose, false)
 		QueueAutoRuneSegments(self, item, AutoRunePattern.Build(item.model, item.totemId))
@@ -1603,7 +1603,7 @@ function Manager.StepAutomation(self: Manager, now: number): boolean
 				nextItem.chuteEnteredAt = nil
 				nextItem.chuteSettledSince = nil
 				nextItem.version += 1
-				nextItem.totemId = nextItem.totemId or Config.Paint.Rune.Totems.defaultId
+				nextItem.totemId = nextItem.totemId or RuneTotemConfig.GetDefaultId()
 				-- 先以绘画床平躺姿态生成符文落印点位，再恢复起点做滑入过渡。
 				Carry.Static(nextItem, bedPose, false)
 				self.autoRuneSegments = AutoRunePattern.Build(model, nextItem.totemId)
@@ -2244,7 +2244,7 @@ function Manager.EndPaint(self: Manager, player: Player, allowContinuation: bool
 			}
 		end
 		if allowContinuation then
-			local assignedOnly = Config.Paint.Rune.Totems.randomEnabled and not RuneTotemConfig.HasEnabled()
+			local assignedOnly = RuneTotemConfig.IsRandomEnabled() and not RuneTotemConfig.HasEnabled()
 			local nextBody = TakePoolBody(self, false, true, assignedOnly)
 			if nextBody then
 				if self:BeginPaint(player, nextBody, tableClearAt) then return end
@@ -2310,7 +2310,7 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arr
 		return false
 	end
 	if not item.totemId then
-		if Config.Paint.Rune.Totems.randomEnabled then
+		if RuneTotemConfig.IsRandomEnabled() then
 			local totem = RuneTotemConfig.PickRandom(random)
 			if not totem then
 				self:Tell(player, "NoEnabledRuneTotem")
@@ -2318,7 +2318,7 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arr
 			end
 			item.totemId = totem.id
 		else
-			item.totemId = Config.Paint.Rune.Totems.defaultId
+			item.totemId = RuneTotemConfig.GetDefaultId()
 		end
 	end
 	local initialFlipped = false
@@ -2616,7 +2616,7 @@ function Manager.Table(self: Manager, player: Player): boolean
 			return self:BeginPaint(player, item)
 		end
 	end
-	local assignedOnly = Config.Paint.Rune.Totems.randomEnabled and not RuneTotemConfig.HasEnabled()
+	local assignedOnly = RuneTotemConfig.IsRandomEnabled() and not RuneTotemConfig.HasEnabled()
 	local chosen: Types.Item? = nil
 	for _, item in stack do
 		if item.stage ~= "Painted" and (not assignedOnly or item.totemId ~= nil) then

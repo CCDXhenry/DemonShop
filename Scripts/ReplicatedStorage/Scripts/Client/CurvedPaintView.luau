@@ -204,13 +204,73 @@ local function GetBasePixels(self: View, uri: string, size: number): buffer?
 	return if ready then ready[size] else nil
 end
 
-local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: MaskData.TotemMask): TotemLookup
+local function SampleFrontProjectionPixel(
+	rawPixels: buffer,
+	rawWidth: number,
+	rawHeight: number,
+	u: number,
+	v: number
+): (number, number, number, number)
+	local fx = math.clamp(u, 0, 1) * (rawWidth - 1)
+	local fy = math.clamp(v, 0, 1) * (rawHeight - 1)
+	local x0 = math.floor(fx)
+	local y0 = math.floor(fy)
+	local x1 = math.min(rawWidth - 1, x0 + 1)
+	local y1 = math.min(rawHeight - 1, y0 + 1)
+	local tx = fx - x0
+	local ty = fy - y0
+
+	local w00 = (1 - tx) * (1 - ty)
+	local w10 = tx * (1 - ty)
+	local w01 = (1 - tx) * ty
+	local w11 = tx * ty
+
+	local o00 = (y0 * rawWidth + x0) * 4
+	local o10 = (y0 * rawWidth + x1) * 4
+	local o01 = (y1 * rawWidth + x0) * 4
+	local o11 = (y1 * rawWidth + x1) * 4
+
+	local a00 = buffer.readu8(rawPixels, o00 + 3)
+	local a10 = buffer.readu8(rawPixels, o10 + 3)
+	local a01 = buffer.readu8(rawPixels, o01 + 3)
+	local a11 = buffer.readu8(rawPixels, o11 + 3)
+
+	local alpha = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11
+	if alpha <= 0.5 then
+		return 0, 0, 0, 0
+	end
+	local wt00, wt10, wt01, wt11 = a00 * w00, a10 * w10, a01 * w01, a11 * w11
+	local wSum = wt00 + wt10 + wt01 + wt11
+	if wSum <= 1e-4 then
+		return 0, 0, 0, 0
+	end
+	local r = (buffer.readu8(rawPixels, o00) * wt00 + buffer.readu8(rawPixels, o10) * wt10 + buffer.readu8(rawPixels, o01) * wt01 + buffer.readu8(rawPixels, o11) * wt11) / wSum
+	local g = (buffer.readu8(rawPixels, o00 + 1) * wt00 + buffer.readu8(rawPixels, o10 + 1) * wt10 + buffer.readu8(rawPixels, o01 + 1) * wt01 + buffer.readu8(rawPixels, o11 + 1) * wt11) / wSum
+	local b = (buffer.readu8(rawPixels, o00 + 2) * wt00 + buffer.readu8(rawPixels, o10 + 2) * wt10 + buffer.readu8(rawPixels, o01 + 2) * wt01 + buffer.readu8(rawPixels, o11 + 2) * wt11) / wSum
+	return math.clamp(math.floor(r + 0.5), 0, 255),
+		math.clamp(math.floor(g + 0.5), 0, 255),
+		math.clamp(math.floor(b + 0.5), 0, 255),
+		math.clamp(math.floor(alpha + 0.5), 0, 255)
+end
+
+local function BuildTotemLookup(
+	rawPixels: buffer,
+	rawWidth: number,
+	rawHeight: number,
+	size: number,
+	maskMeta: MaskData.TotemMask,
+	sourceType: string?
+): TotemLookup
 	local totalPixels = size * size
 	local rxBuf = buffer.create(totalPixels * 4)
 	local ryBuf = buffer.create(totalPixels * 4)
 	local hasPos = buffer.create(totalPixels)
 	local partIdBuf = buffer.create(totalPixels)
 	local partNames: { string } = {}
+	local isFrontProj = sourceType == "FrontProjection"
+	local maskPixels = if isFrontProj
+		then buffer.create(totalPixels * 4)
+		else ScalePixels(rawPixels, rawWidth, rawHeight, size)
 
 	for partName, source in Data.Parts do
 		table.insert(partNames, partName)
@@ -271,26 +331,57 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 		end
 	end
 
+	local spanX = math.max(maskMeta.maxX - maskMeta.minX, 1e-4)
+	local spanY = math.max(maskMeta.maxY - maskMeta.minY, 1e-4)
+
+	if isFrontProj then
+		for idx = 0, totalPixels - 1 do
+			if buffer.readu8(hasPos, idx) == 1 then
+				local rx = buffer.readf32(rxBuf, idx * 4)
+				local ry = buffer.readf32(ryBuf, idx * 4)
+				local fu = (rx - maskMeta.minX) / spanX
+				local fv = (maskMeta.maxY - ry) / spanY
+				if fu >= 0 and fu <= 1 and fv >= 0 and fv <= 1 then
+					local r, g, b, a = SampleFrontProjectionPixel(rawPixels, rawWidth, rawHeight, fu, fv)
+					if a > 0 then
+						local off = idx * 4
+						buffer.writeu8(maskPixels, off, r)
+						buffer.writeu8(maskPixels, off + 1, g)
+						buffer.writeu8(maskPixels, off + 2, b)
+						buffer.writeu8(maskPixels, off + 3, a)
+					end
+				end
+			end
+		end
+	end
+
 	-- 对 UV 岛边缘做 2 像素坐标外扩，匹配烘焙时的 2px Dilate 防止采样边缘丢失落点坐标。
 	for _ = 1, 2 do
 		local pendingIdx: { number } = {}
 		local pendingRx: { number } = {}
 		local pendingRy: { number } = {}
 		local pendingPartId: { number } = {}
+		local pendingSrc: { number } = {}
 		for idx = 0, totalPixels - 1 do
 			if buffer.readu8(hasPos, idx) == 0 then
 				local off = idx * 4
-				if buffer.readu8(maskPixels, off + 3) > 0 then
+				if isFrontProj or buffer.readu8(maskPixels, off + 3) > 0 then
 					local y = math.floor(idx / size)
 					local x = idx - y * size
 					local nIdx: number? = nil
-					if x > 0 and buffer.readu8(hasPos, idx - 1) == 1 then
+					local function IsValidNeighbor(cand: number): boolean
+						if buffer.readu8(hasPos, cand) ~= 1 then
+							return false
+						end
+						return not isFrontProj or buffer.readu8(maskPixels, cand * 4 + 3) > 0
+					end
+					if x > 0 and IsValidNeighbor(idx - 1) then
 						nIdx = idx - 1
-					elseif x < size - 1 and buffer.readu8(hasPos, idx + 1) == 1 then
+					elseif x < size - 1 and IsValidNeighbor(idx + 1) then
 						nIdx = idx + 1
-					elseif y > 0 and buffer.readu8(hasPos, idx - size) == 1 then
+					elseif y > 0 and IsValidNeighbor(idx - size) then
 						nIdx = idx - size
-					elseif y < size - 1 and buffer.readu8(hasPos, idx + size) == 1 then
+					elseif y < size - 1 and IsValidNeighbor(idx + size) then
 						nIdx = idx + size
 					end
 					if nIdx then
@@ -298,6 +389,7 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 						table.insert(pendingRx, buffer.readf32(rxBuf, nIdx * 4))
 						table.insert(pendingRy, buffer.readf32(ryBuf, nIdx * 4))
 						table.insert(pendingPartId, buffer.readu8(partIdBuf, nIdx))
+						table.insert(pendingSrc, nIdx)
 					end
 				end
 			end
@@ -308,6 +400,11 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 			buffer.writef32(rxBuf, idx * 4, pendingRx[i])
 			buffer.writef32(ryBuf, idx * 4, pendingRy[i])
 			buffer.writeu8(partIdBuf, idx, pendingPartId[i])
+			if isFrontProj then
+				local srcOff = pendingSrc[i] * 4
+				local dstOff = idx * 4
+				buffer.writeu32(maskPixels, dstOff, buffer.readu32(maskPixels, srcOff))
+			end
 		end
 		if #pendingIdx == 0 then
 			break
@@ -319,8 +416,6 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 	local waveBuckets: { [number]: { number } } = {}
 	local grid: { [number]: { number } } = {}
 	local partPixels: { [string]: { number } } = {}
-	local spanX = math.max(maskMeta.maxX - maskMeta.minX, 1e-4)
-	local spanY = math.max(maskMeta.maxY - maskMeta.minY, 1e-4)
 	local chestX, chestY = maskMeta.chestX, maskMeta.chestY
 	local maxRadius = math.max(maskMeta.maxRadius, 1e-4)
 
@@ -384,23 +479,31 @@ local function BuildTotemLookup(maskPixels: buffer, size: number, maskMeta: Mask
 	}
 end
 
+local function MakeTotemAssetKey(cfg: Config.RuneTotemEntry): string
+	if cfg.sourceType == "FrontProjection" then
+		return cfg.id .. "|" .. cfg.maskTextureUri .. "|FrontProjection"
+	end
+	return cfg.maskTextureUri
+end
+
 local function GetTotemLookup(self: View, totemId: string, size: number): TotemLookup?
 	local cfg = TotemConfig.Get(totemId)
 	local uri = cfg.maskTextureUri
-	local cached = self.totemAssets[uri]
+	local assetKey = MakeTotemAssetKey(cfg)
+	local cached = self.totemAssets[assetKey]
 	if cached then
 		return cached[size]
 	end
-	if os.clock() < (self.totemAssetRetry[uri] or 0) then
+	if os.clock() < (self.totemAssetRetry[assetKey] or 0) then
 		return nil
 	end
-	self.totemAssetRetry[uri] = math.huge
+	self.totemAssetRetry[assetKey] = math.huge
 	task.spawn(function()
 		local ok, source = pcall(function()
 			return AssetService:CreateEditableImageAsync(Content.fromUri(uri))
 		end)
 		if not ok or not source then
-			self.totemAssetRetry[uri] = os.clock() + 3
+			self.totemAssetRetry[assetKey] = os.clock() + 3
 			return
 		end
 		local width, height = source.Size.X, source.Size.Y
@@ -409,16 +512,15 @@ local function GetTotemLookup(self: View, totemId: string, size: number): TotemL
 		local maskMeta = MaskData.Get(cfg.id)
 		local bySize: { [number]: TotemLookup } = {}
 		for _, target in { Config.Paint.Texture.ActiveSize, Config.Paint.Texture.ObserverSize } do
-			local scaled = ScalePixels(rawPixels, width, height, target)
-			bySize[target] = BuildTotemLookup(scaled, target, maskMeta)
+			bySize[target] = BuildTotemLookup(rawPixels, width, height, target, maskMeta, cfg.sourceType)
 		end
-		self.totemAssets[uri] = bySize
-		self.totemAssetRetry[uri] = nil
+		self.totemAssets[assetKey] = bySize
+		self.totemAssetRetry[assetKey] = nil
 		if self.prewarmRequested then
 			PrerenderReadyGuides(self)
 		end
 	end)
-	local ready = self.totemAssets[uri]
+	local ready = self.totemAssets[assetKey]
 	return if ready then ready[size] else nil
 end
 
@@ -618,7 +720,7 @@ function View.GetAssistColor(self: View, id: string): Color3
 	if texture and texture.assistHighlight then
 		return texture.assistHighlight.gapColor
 	end
-	return ResolveAssistGapColor(self.totemIds[id] or Config.Paint.Rune.Totems.defaultId)
+	return ResolveAssistGapColor(self.totemIds[id] or TotemConfig.GetDefaultId())
 end
 
 local function MakeGuideKey(totemId: string, baseUri: string?, size: number): string
@@ -671,8 +773,8 @@ end
 
 PrerenderReadyGuides = function(self: View): ()
 	local sizes = { Config.Paint.Texture.ActiveSize, Config.Paint.Texture.ObserverSize }
-	for _, entry in Config.Paint.Rune.Totems.entries do
-		local bySize = self.totemAssets[entry.maskTextureUri]
+	for _, entry in TotemConfig.GetAll() do
+		local bySize = self.totemAssets[MakeTotemAssetKey(entry)]
 		if bySize then
 			for _, size in sizes do
 				local totem = bySize[size]
@@ -691,8 +793,8 @@ PrerenderReadyGuides = function(self: View): ()
 	end
 	if not self.gpuWarmed then
 		local activeSize = Config.Paint.Texture.ActiveSize
-		local defaultCfg = TotemConfig.Get(Config.Paint.Rune.Totems.defaultId)
-		local defaultBySize = self.totemAssets[defaultCfg.maskTextureUri]
+		local defaultCfg = TotemConfig.Get(TotemConfig.GetDefaultId())
+		local defaultBySize = self.totemAssets[MakeTotemAssetKey(defaultCfg)]
 		local defaultTotem = if defaultBySize then defaultBySize[activeSize] else nil
 		if defaultTotem then
 			local warmBuf: buffer? = nil
@@ -1017,7 +1119,7 @@ function View.ReleaseMirrors(self: View, id: string): ()
 end
 
 function View.SetTotem(self: View, id: string, totemId: string?): ()
-	local resolved = if totemId and totemId ~= "" then totemId else Config.Paint.Rune.Totems.defaultId
+	local resolved = if totemId and totemId ~= "" then totemId else TotemConfig.GetDefaultId()
 	if self.totemIds[id] == resolved then
 		return
 	end
@@ -1060,7 +1162,7 @@ function View.Ensure(self: View, id: string): Texture?
 		return nil
 	end
 	local size = if self.active == id then Config.Paint.Texture.ActiveSize else Config.Paint.Texture.ObserverSize
-	local totemId = self.totemIds[id] or Config.Paint.Rune.Totems.defaultId
+	local totemId = self.totemIds[id] or TotemConfig.GetDefaultId()
 	local texture: Texture? = self.textures[id]
 	-- 已有高分辨率图集继续驻留，避免降采样重画；仅在需要升级分辨率或切换图腾时重建。
 	if texture and (texture.size < size or texture.totemId ~= totemId) then
@@ -1278,7 +1380,7 @@ function View.Prewarm(self: View, baseTextureUris: { string }?): ()
 			end
 		end
 	end
-	for _, entry in Config.Paint.Rune.Totems.entries do
+	for _, entry in TotemConfig.GetAll() do
 		GetTotemLookup(self, entry.id, Config.Paint.Texture.ActiveSize)
 	end
 	for baseUri in self.prewarmBaseUris do

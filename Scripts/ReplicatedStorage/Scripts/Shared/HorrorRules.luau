@@ -62,6 +62,7 @@ export type MonsterAttackConfig = {
 	recoverySeconds: number,
 	animSpeed: number,
 	enragedSpeedMultiplier: number,
+	windupMoveFactor: number,
 }
 
 export type TargetLeadConfig = {
@@ -623,6 +624,7 @@ function HorrorRules.ResolveMonsterAttackConfig(baseCfg: { [string]: any }, over
 	local recoverySeconds = math.max(0.05, PickNumericField(overrides, baseCfg, "AttackRecoverySeconds", 0.25))
 	local animSpeed = math.max(0.1, PickNumericField(overrides, baseCfg, "AttackAnimSpeed", 1.0))
 	local enragedMult = math.max(0.5, PickNumericField(overrides, baseCfg, "EnragedAttackSpeedMultiplier", 1.0))
+	local windupMoveFactor = math.clamp(PickNumericField(overrides, baseCfg, "AttackWindupMoveFactor", 0), 0, 1.5)
 	return {
 		originHeight = originHeight,
 		triggerRange = triggerRange,
@@ -635,6 +637,7 @@ function HorrorRules.ResolveMonsterAttackConfig(baseCfg: { [string]: any }, over
 		recoverySeconds = recoverySeconds,
 		animSpeed = animSpeed,
 		enragedSpeedMultiplier = enragedMult,
+		windupMoveFactor = windupMoveFactor,
 	}
 end
 
@@ -722,16 +725,21 @@ function HorrorRules.IsTargetInPredictedAttackTrigger(
 	originHeight: number,
 	triggerRange: number,
 	verticalTolerance: number,
-	cfg: TargetLeadConfig
+	cfg: TargetLeadConfig,
+	windupLungeSpeed: number?
 ): boolean
-	-- 非对称双门控：服务端当前位置与延迟外推位置均在触发范围内才出手，防止高速逃跑空挥或迎面急停提前抬手
+	-- 非对称双门控：服务端当前位置与延迟外推位置（扣除前摇前冲可覆盖距离）均在触发范围内才出手，防止高速逃跑空挥或迎面急停提前抬手
 	if not HorrorRules.IsPointInAttackTrigger(monsterPos, targetPos, originHeight, triggerRange, verticalTolerance) then
 		return false
 	end
-	local leadDx, leadDz = HorrorRules.ComputeTargetLeadOffset(targetVel, pingSeconds, cfg, 1)
+	local leadDx, leadDz, lead = HorrorRules.ComputeTargetLeadOffset(targetVel, pingSeconds, cfg, 1)
 	local predDx = (targetPos.X + leadDx) - monsterPos.X
 	local predDz = (targetPos.Z + leadDz) - monsterPos.Z
-	return (predDx * predDx + predDz * predDz) <= (triggerRange * triggerRange)
+	local predDist = math.sqrt(predDx * predDx + predDz * predDz)
+	local lungeStep = if type(windupLungeSpeed) == "number" and IsFiniteNumber(windupLungeSpeed) and windupLungeSpeed > 0
+		then windupLungeSpeed * lead
+		else 0
+	return math.max(0, predDist - lungeStep) <= triggerRange
 end
 
 function HorrorRules.IsPointInAttackSector(
@@ -766,6 +774,46 @@ function HorrorRules.IsPointInAttackSector(
 	local dot = (fx * dx + fz * dz) / (fLen * dist)
 	local cosThreshold = math.cos(math.rad(math.clamp(halfAngleDeg, 0, 180)))
 	return dot >= cosThreshold
+end
+
+function HorrorRules.IsTargetInPredictedAttackHit(
+	monsterPos: Vector3,
+	forwardDir: Vector3,
+	targetPos: Vector3,
+	targetVel: Vector3,
+	pingSeconds: number,
+	originHeight: number,
+	hitRange: number,
+	halfAngleDeg: number,
+	closeRadius: number,
+	verticalTolerance: number,
+	cfg: TargetLeadConfig,
+	leadScale: number?
+): boolean
+	if not HorrorRules.IsPointInAttackSector(
+		monsterPos,
+		forwardDir,
+		targetPos,
+		originHeight,
+		hitRange,
+		halfAngleDeg,
+		closeRadius,
+		verticalTolerance
+	) then
+		return false
+	end
+	local rawDx = targetPos.X - monsterPos.X
+	local rawDz = targetPos.Z - monsterPos.Z
+	local rawDistSq = rawDx * rawDx + rawDz * rawDz
+	local leadDx, leadDz = HorrorRules.ComputeTargetLeadOffset(targetVel, pingSeconds, cfg, leadScale or 1.0)
+	local predDx = (targetPos.X + leadDx) - monsterPos.X
+	local predDz = (targetPos.Z + leadDz) - monsterPos.Z
+	local predDistSq = predDx * predDx + predDz * predDz
+	-- 仅当目标正朝远离方向移动时，要求延迟外推后的位置仍留在命中半径内，避免高速逃跑边缘隔空受击
+	if predDistSq > rawDistSq then
+		return predDistSq <= hitRange * hitRange
+	end
+	return true
 end
 
 return HorrorRules
