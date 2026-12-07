@@ -42,6 +42,7 @@ local ModelTemplates = require(Shared.ModelTemplates)
 local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
 local ServerGunCombat = require(script.Parent.ServerGunCombat)
 local HorrorManager = require(script.Parent.Horror.HorrorManager)
+local HorrorZoneService = require(script.Parent.Horror.HorrorZoneService)
 type PlayerData = {
 	IsActive: (Player) -> boolean,
 	CanAddCoins: (Player, number) -> boolean,
@@ -823,6 +824,18 @@ function Manager.ReplenishChuteVisible(self: Manager): ()
 		table.insert(self.chuteVisible, item.id)
 	end
 end
+local function TakeAutoPaintedOverflow(self: Manager): ()
+	-- 溢出滑行动画对应最新入队的份额。份额提前被取用时同步移除它的展示实体。
+	if self.autoPaintedOverflowCount <= #self.autoOverflowSlides then
+		local slide = table.remove(self.autoOverflowSlides, 1)
+		if slide then
+			self.items[slide.id] = nil
+			slide.model:Destroy()
+		end
+	end
+	self.autoPaintedOverflowCount -= 1
+end
+
 function Manager.ReplenishAutoPaintedVisible(self: Manager, now: number?): ()
 	for index = #self.autoPaintedVisible, 1, -1 do
 		if self.items[self.autoPaintedVisible[index]] == nil then
@@ -834,7 +847,7 @@ function Manager.ReplenishAutoPaintedVisible(self: Manager, now: number?): ()
 		if not item then
 			break
 		end
-		self.autoPaintedOverflowCount -= 1
+		TakeAutoPaintedOverflow(self)
 		table.insert(self.autoPaintedVisible, item.id)
 	end
 	for index, id in self.autoPaintedVisible do
@@ -1646,7 +1659,7 @@ function Manager.StepAutomation(self: Manager, now: number): boolean
 				BeginAutoTransfer(self, nextItem, now)
 				changed = true
 			elseif self.autoPaintedOverflowCount > 0 then
-				self.autoPaintedOverflowCount -= 1
+				TakeAutoPaintedOverflow(self)
 				BeginAutoTransfer(self, nil, now)
 				changed = true
 			end
@@ -1923,12 +1936,12 @@ function Manager.HasOtherBodies(self: Manager, player: Player, except: Types.Ite
 	end
 	return false
 end
-function Manager.Restack(self: Manager, player: Player): ()
+function Manager.Restack(self: Manager, player: Player, replenish: boolean?): ()
 	local stack = self:Carried(player)
 	local record = self.players[player]
 	local carryLevel = if record then record.levels.carryTool else 1
 	local root = self:Root(player)
-	if record and root then
+	if record and root and replenish ~= false then
 		while #stack < Config.Player.Interaction.CarryVisibleLimit and record.carryOverflowCount > 0 do
 			local item = CreateStationBody(self, "Ground", "Unpainted", root.CFrame)
 			if not item then break end
@@ -2160,10 +2173,10 @@ local function SetPaintArrival(body: Types.Item, from: CFrame, started: number):
 	}
 end
 
-local function FillPaintBatch(self: Manager, session: PaintSession, center: Types.Item, limit: number, arrivalStarts: number?): ()
+local function FillPaintBatch(self: Manager, session: PaintSession, center: Types.Item, limit: number, arrivalStarts: number?, existingBatch: { Types.Item }?): ()
 	local batch = session.batch or {}
 	session.batch = batch
-	if limit <= 1 then return end
+	if limit <= 1 and not existingBatch then return end
 	local origins: { [Types.Item]: CFrame } = {}
 	local function Place(body: Types.Item): ()
 		if arrivalStarts then origins[body] = body.model:GetPivot() end
@@ -2177,7 +2190,9 @@ local function FillPaintBatch(self: Manager, session: PaintSession, center: Type
 		Carry.Static(body, Scene.TablePose(slot), false)
 		BodyPlacementMarkers.ApplyToModel(body.model, Scene.TableSlot(slot))
 	end
-	if not arrivalStarts then
+	if existingBatch then
+		for _, body in existingBatch do Place(body) end
+	elseif not arrivalStarts then
 		for _, body in self:Carried(session.player) do
 			if #batch >= limit - 1 then break end
 			if body.progress == 0 and body.visualState == nil and body.stage ~= "Painted" then
@@ -2185,7 +2200,7 @@ local function FillPaintBatch(self: Manager, session: PaintSession, center: Type
 			end
 		end
 	end
-	while #batch < limit - 1 do
+	while not existingBatch and #batch < limit - 1 do
 		local body = TakePoolBody(self, true, arrivalStarts ~= nil)
 		if not body then break end
 		Place(body)
@@ -2208,7 +2223,8 @@ function Manager.EndPaint(self: Manager, player: Player, allowContinuation: bool
 		actor = session.player.UserId,
 		brushVisible = false,
 	})
-	local item = self.items[session.id]
+	local item: Types.Item? = self.items[session.id]
+	if item and item.location == "Mutating" then item = nil end
 	local altarToss: Types.AltarTossView? = nil
 	local altarTossStarted: number? = nil
 	if session.releaseAt then
@@ -2297,9 +2313,9 @@ function Manager.EndPaint(self: Manager, player: Player, allowContinuation: bool
 	self.paint = nil
 	Net.FireNotify(player, { kind = "EndPaint", session = session.token, id = session.id, started = altarTossStarted, altarToss = altarToss })
 end
-function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arrivalStarts: number?): boolean
+function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arrivalStarts: number?, existingBatch: { Types.Item }?): boolean
 	local previous = self.paint
-	if previous and (not arrivalStarts or previous.player ~= player) then
+	if previous and ((not arrivalStarts and not existingBatch) or previous.player ~= player) then
 		self:Tell(player, "TableInUse")
 		return false
 	end
@@ -2308,6 +2324,18 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arr
 	local hum = character and character:FindFirstChildOfClass("Humanoid")
 	if not character or not root or not hum or hum.Health <= 0 then
 		return false
+	end
+	local previousCenter = if existingBatch and previous then self.items[previous.id] else nil
+	if previousCenter then
+		item.totemId = previousCenter.totemId
+		item.paintSlot = nil
+		item.covered, item.strokes, item.strokePoints = previousCenter.covered, previousCenter.strokes, previousCenter.strokePoints
+		item.totemCovered, item.totemCoveredCount = previousCenter.totemCovered, previousCenter.totemCoveredCount
+		item.area, item.progress, item.paintSeconds = previousCenter.area, previousCenter.progress, previousCenter.paintSeconds
+		item.frontArea, item.backArea = previousCenter.frontArea, previousCenter.backArea
+		item.totalArea, item.frontTotalArea, item.backTotalArea = previousCenter.totalArea, previousCenter.frontTotalArea, previousCenter.backTotalArea
+		item.exteriorMeasured = previousCenter.exteriorMeasured
+		item.visualState = previousCenter.visualState
 	end
 	if not item.totemId then
 		if RuneTotemConfig.IsRandomEnabled() then
@@ -2381,7 +2409,7 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arr
 	if initialFlipped then
 		Painting.SetPose(session, item, Scene.TablePose(), initialOrientation, true)
 	end
-	FillPaintBatch(self, session, item, if record then PersonalRules.GetRuneBatch(record.levels.runeBatch) else 1, arrivalStarts)
+	FillPaintBatch(self, session, item, if record then PersonalRules.GetRuneBatch(record.levels.runeBatch) else 1, arrivalStarts, existingBatch)
 	if arrivalStarts and arrivalFrom then
 		SetPaintArrival(item, arrivalFrom, arrivalStarts)
 	else
@@ -2390,6 +2418,10 @@ function Manager.BeginPaint(self: Manager, player: Player, item: Types.Item, arr
 	Painting.UpdateAssist(session, item, Scene.CameraPose(1 + #(session.batch or {})).Position)
 	Net.FireNotify(player, { kind = "BeginPaint", id = item.id, session = session.token, paintBatch = BatchIds(session), bodyPose = frames, orientation = initialOrientation, flipped = initialFlipped, totemId = item.totemId, readyAt = session.readyAt,
 		paintAssist = { samples = session.assistSamples, sweep = session.assistSweep == true, coveredCount = item.totemCoveredCount or 0 } })
+	if previousCenter and item.progress >= 1 then
+		session.finishing = true
+		Net.FireNotify(player, { kind = "FinishPaint", session = session.token, id = item.id })
+	end
 	return true
 end
 local function HasValidBatchItem(self: Manager, player: Player, batch: DepositBatch): boolean
@@ -3749,54 +3781,159 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 		self:Changed()
 	end
 end
-function Manager.ReserveMutatingBody(self: Manager): Types.Item?
+local function RemoveMutatingBodyFromPaint(self: Manager, item: Types.Item): ()
+	local session = self.paint
+	if self.tableId == item.id then self.tableId = nil end
+	if not session then return end
+	local batch = session.batch or {}
+	if session.id == item.id then
+		local replacement = batch[1]
+		if replacement then
+			local followers = table.clone(batch)
+			table.remove(followers, 1)
+			if self:BeginPaint(session.player, replacement, nil, followers) then
+				return
+			end
+		end
+		self:EndPaint(session.player, false)
+		return
+	end
+	local index = table.find(batch, item)
+	if not index then return end
+	table.remove(batch, index)
+	for followerIndex = index, #batch do
+		local body = batch[followerIndex]
+		body.paintSlot = followerIndex + 1
+		body.paintArrival = nil
+		body.version += 1
+	end
+	local center = self.items[session.id]
+	if center then SyncBatchPose(session, center) end
+end
+
+local function RemoveMutatingBodyFromAutomation(self: Manager, id: string, now: number): ()
+	if self.autoIntakeSlides[id] or table.find(self.autoIntakeQueue, id) then
+		SyncAutoIntakeSlots(self, now)
+	end
+	if self.autoRuneItemId == id then
+		self.autoRuneItemId = nil
+		self.autoRuneEnds = 0
+		self.autoRuneIntake, self.autoRuneSegments, self.autoRuneCursor = nil, nil, 0
+		for index = #self.autoRuneVisualQueue, 1, -1 do
+			if self.autoRuneVisualQueue[index].id == id then table.remove(self.autoRuneVisualQueue, index) end
+		end
+	end
+	local outputIndex = table.find(self.autoPaintedVisible, id)
+	if outputIndex then
+		table.remove(self.autoPaintedVisible, outputIndex)
+		self.autoOutputSlides[id] = nil
+		self:ReplenishAutoPaintedVisible(now)
+	end
+	for index, slide in self.autoOverflowSlides do
+		if slide.id == id then
+			table.remove(self.autoOverflowSlides, index)
+			self.autoPaintedOverflowCount = math.max(0, self.autoPaintedOverflowCount - 1)
+			break
+		end
+	end
+	if self.autoSmelterItemId == id then
+		self.autoSmelterItemId = nil
+		self.autoSmelterEnds = 0
+		self.autoTransfer = nil
+		Scene.SetAutoTransferLight(false)
+	end
+end
+
+local function MutationFlightPose(item: Types.Item, now: number): CFrame?
+	local toss = item.poolToss
+	if not toss or not toss.kinematic then return nil end
+	local elapsed = math.max(0, now - toss.started)
+	local duration = math.max(0.01, if toss.arriveAt then toss.arriveAt - toss.started else toss.duration or 0)
+	if elapsed >= duration then return nil end
+	local alpha = elapsed / duration
+	local position: Vector3
+	if toss.segments and #toss.segments > 0 then
+		position = ThrowArc.SampleSegments(toss.segments, elapsed, workspace.Gravity)
+	elseif toss.chuteDropFrom then
+		position = CageStackRules.SampleChuteTwoStagePosition(toss.from.Position, toss.chuteDropFrom, toss.target.Position,
+			elapsed, Physics.PoolTossSeconds, duration, Physics.PoolTossArcHeight, Physics.PoolDropSpeed, workspace.Gravity)
+	else
+		position = CageStackRules.SampleTossArc(toss.from.Position, toss.target.Position, Physics.PoolTossArcHeight, alpha)
+	end
+	return CFrame.new(position) * toss.from.Rotation:Lerp(toss.target.Rotation, alpha)
+end
+
+function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?): (Types.Item?, ("Pool" | "Chute")?)
 	local now = workspace:GetServerTimeNow()
 	if #self.pool == 0 and self.poolOverflowCount > 0 then
 		self:ReplenishPoolVisible()
 	end
-	for idx, id in self.pool do
-		local item = self.items[id]
-		if item and item.kind == "Body" and item.stage ~= "Mutating" and not item.mutatedOnce
-			and item.poolToss == nil and item.holder == nil and item.model.Parent ~= nil
-		then
-			table.remove(self.pool, idx)
-			RemoveFromCageAndCollapse(self, "Pool", id, now)
-			item.stage = "Mutating"
-			item.mutatedOnce = true
-			item.location = "Mutating"
-			item.cageState = nil
-			item.poolToss = nil
-			item.pendingCageCollide = nil
-			item.version += 1
-			self:ReplenishPoolVisible()
-			self:Changed()
-			return item
-		end
-	end
 	if #self.chuteVisible == 0 and self.chuteOverflowCount > 0 then
 		self:ReplenishChuteVisible()
 	end
-	for idx, id in self.chuteVisible do
-		local item = self.items[id]
-		if item and item.kind == "Body" and item.stage ~= "Mutating" and not item.mutatedOnce
-			and item.poolToss == nil and item.holder == nil and item.model.Parent ~= nil
-			and self.autoRuneItemId ~= id and not table.find(self.autoIntakeQueue, id)
-		then
-			table.remove(self.chuteVisible, idx)
-			RemoveFromCageAndCollapse(self, "Chute", id, now)
-			item.stage = "Mutating"
-			item.mutatedOnce = true
-			item.location = "Mutating"
-			item.cageState = nil
-			item.poolToss = nil
-			item.pendingCageCollide = nil
-			item.version += 1
-			self:ReplenishChuteVisible()
-			self:Changed()
-			return item
+	local candidates: { Types.Item } = {}
+	for _, item in self.items do
+		if item.kind ~= "Body" or item.mutatedOnce or item.stage == "Mutating" or item.model.Parent == nil then continue end
+		local position = (MutationFlightPose(item, now) or ModelPivot(item.model)).Position
+		if HorrorZoneService.IsBasementLayer(HorrorZoneService.ClassifyPosition(position)) then
+			table.insert(candidates, item)
 		end
 	end
-	return nil
+	if #candidates == 0 then
+		local item = if allowFallbackBody then CreateStationBody(self, "Mutating", "Mutating", Scene.PoolPose(1)) else nil
+		if not item then return nil, nil end
+		item.mutatedOnce = true
+		self:Changed()
+		return item, "Pool"
+	end
+
+	local item = candidates[random:NextInteger(1, #candidates)]
+	local id, location, carrier = item.id, item.location, item.holder
+	local flightPose = MutationFlightPose(item, now)
+	local position = (flightPose or ModelPivot(item.model)).Position
+	local poolIndex, chuteIndex = table.find(self.pool, id), table.find(self.chuteVisible, id)
+	local cage = item.cageState and item.cageState.cage
+	local sourceCage: ("Pool" | "Chute")? = nil
+	if poolIndex or cage == "Pool" or location == "Pool" then
+		if poolIndex then table.remove(self.pool, poolIndex) end
+		RemoveFromCageAndCollapse(self, "Pool", id, now)
+		if Scene.CageRetains("Pool", position) then sourceCage = "Pool" end
+	elseif chuteIndex or cage == "Chute" or location == "Chute" then
+		if chuteIndex then table.remove(self.chuteVisible, chuteIndex) end
+		RemoveFromCageAndCollapse(self, "Chute", id, now)
+		if Scene.CageRetains("Chute", position) then sourceCage = "Chute" end
+	end
+	Carry.Detach(item, false)
+	if flightPose then
+		local model = item.model
+		model:PivotTo(flightPose)
+	end
+	NPC.StopMotion(item)
+	item.stage, item.location = "Mutating", "Mutating"
+	item.mutatedOnce, item.streetSlot = true, false
+	item.convertEnds = nil
+	item.version += 1
+	self.pendingCageCollide[id] = nil
+	if location == "Table" then
+		BodyPlacementMarkers.RestoreModel(item.model)
+		item.paintSlot = nil
+		RemoveMutatingBodyFromPaint(self, item)
+		item.visualState = nil
+	end
+	if carrier then
+		local record = self.players[carrier]
+		self:Restack(carrier, record == nil or record.depositQueue == nil)
+	end
+	if IsAutomationLocation(location) then
+		RemoveMutatingBodyFromAutomation(self, id, now)
+		if location == "BruteCarried" then
+			AutomationAgents.ClearBruteCarryAttributes(item.model)
+		end
+	end
+	if poolIndex then self:ReplenishPoolVisible() end
+	if chuteIndex then self:ReplenishChuteVisible() end
+	self:Changed()
+	return item, sourceCage
 end
 
 function Manager.DestroyMutatingBody(self: Manager, itemId: string): ()
@@ -4515,8 +4652,8 @@ function Manager.Init(self: Manager): ()
 		releasePlayer = function(player: Player): ()
 			self:ReleasePlayer(player)
 		end,
-		reserveMutatingBody = function(): Types.Item?
-			return self:ReserveMutatingBody()
+		reserveMutatingBody = function(allowFallbackBody: boolean?): (Types.Item?, ("Pool" | "Chute")?)
+			return self:ReserveMutatingBody(allowFallbackBody)
 		end,
 		destroyMutatingBody = function(itemId: string): ()
 			self:DestroyMutatingBody(itemId)

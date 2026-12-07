@@ -88,6 +88,90 @@ return "Selected Sound templates updated; tuning preserved"
 '''
 
 
+def build_audio_baseline_code(place_id=None):
+    """Emit read-only Luau to inspect SoundService listener, SoundGroups, BGM, and SFX templates."""
+    place_guard = ""
+    if place_id is not None:
+        if place_id <= 0:
+            raise ValueError("place-id must be positive")
+        place_guard = f'assert(game.PlaceId == {place_id}, "Place mismatch")\n'
+    return f'''{place_guard}local http = game:GetService("HttpService")
+local runService = game:GetService("RunService")
+local soundService = game:GetService("SoundService")
+local storage = game:GetService("ReplicatedStorage")
+
+local okListener, listenerType, listenerTarget = pcall(function()
+    return soundService:GetListener()
+end)
+
+local soundGroups = {{}}
+for _, inst in ipairs(soundService:GetDescendants()) do
+    if inst:IsA("SoundGroup") then
+        table.insert(soundGroups, {{
+            name = inst.Name,
+            volume = inst.Volume,
+            path = inst:GetFullName(),
+        }})
+    end
+end
+table.sort(soundGroups, function(a, b) return a.path < b.path end)
+
+local bgmSounds = {{}}
+for _, inst in ipairs(soundService:GetChildren()) do
+    if inst:IsA("Sound") then
+        table.insert(bgmSounds, {{
+            name = inst.Name,
+            soundId = inst.SoundId,
+            volume = inst.Volume,
+            looped = inst.Looped,
+            playing = inst.IsPlaying,
+            playbackSpeed = inst.PlaybackSpeed,
+            soundGroup = if inst.SoundGroup then inst.SoundGroup.Name else nil,
+        }})
+    end
+end
+table.sort(bgmSounds, function(a, b) return a.name < b.name end)
+
+local sfxTemplates = {{}}
+local soundsFolder = storage:FindFirstChild("Sounds")
+if soundsFolder then
+    for _, inst in ipairs(soundsFolder:GetDescendants()) do
+        if inst:IsA("Sound") then
+            local category = if inst.Parent and inst.Parent ~= soundsFolder then inst.Parent.Name else nil
+            table.insert(sfxTemplates, {{
+                name = inst.Name,
+                category = category,
+                soundId = inst.SoundId,
+                volume = inst.Volume,
+                looped = inst.Looped,
+                playbackSpeed = inst.PlaybackSpeed,
+                rollOffMinDistance = inst.RollOffMinDistance,
+                rollOffMaxDistance = inst.RollOffMaxDistance,
+                rollOffMode = inst.RollOffMode.Name,
+                soundGroup = if inst.SoundGroup then inst.SoundGroup.Name else nil,
+            }})
+        end
+    end
+end
+table.sort(sfxTemplates, function(a, b) return a.name < b.name end)
+
+return http:JSONEncode({{
+    placeId = game.PlaceId,
+    isRunning = runService:IsRunning(),
+    isClient = runService:IsClient(),
+    isServer = runService:IsServer(),
+    listener = {{
+        ok = okListener,
+        listenerType = if okListener and listenerType then listenerType.Name else nil,
+        target = if okListener and typeof(listenerTarget) == "Instance" then listenerTarget:GetFullName() else nil,
+    }},
+    soundGroups = soundGroups,
+    bgmSounds = bgmSounds,
+    sfxTemplates = sfxTemplates,
+}})
+'''
+
+
 def selected_sounds(names, sounds_dir, manifest_path, creator_type, creator_id):
     manifest = load_manifest(manifest_path, creator_type, creator_id)
     result = {}
@@ -105,18 +189,35 @@ def selected_sounds(names, sounds_dir, manifest_path, creator_type, creator_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--names', nargs='+', required=True)
-    parser.add_argument('--sounds-dir', type=Path, required=True)
-    parser.add_argument('--manifest', type=Path, required=True)
-    parser.add_argument('--creator-type', choices=['user', 'group'], required=True)
-    parser.add_argument('--creator-id', required=True, type=int)
+    parser.add_argument('--names', nargs='+')
+    parser.add_argument('--sounds-dir', type=Path)
+    parser.add_argument('--manifest', type=Path)
+    parser.add_argument('--creator-type', choices=['user', 'group'])
+    parser.add_argument('--creator-id', type=int)
     parser.add_argument('--place-id', type=int)
-    parser.add_argument('--emit-code', required=True, action='store_true')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--emit-code', action='store_true')
+    mode.add_argument('--emit-baseline-code', action='store_true')
     args = parser.parse_args()
-    if args.creator_id <= 0:
-        parser.error('creator-id must be positive')
     if args.place_id is not None and args.place_id <= 0:
         parser.error('place-id must be positive')
+    if args.emit_baseline_code:
+        print(build_audio_baseline_code(args.place_id))
+        return
+    missing = [
+        flag for flag, val in (
+            ('--names', args.names),
+            ('--sounds-dir', args.sounds_dir),
+            ('--manifest', args.manifest),
+            ('--creator-type', args.creator_type),
+            ('--creator-id', args.creator_id),
+        )
+        if val is None
+    ]
+    if missing:
+        parser.error('the following arguments are required with --emit-code: ' + ', '.join(missing))
+    if args.creator_id <= 0:
+        parser.error('creator-id must be positive')
     sounds = selected_sounds(args.names, args.sounds_dir, args.manifest, args.creator_type, args.creator_id)
     print(build_setup_code(sounds, args.creator_type, args.creator_id, args.place_id))
 

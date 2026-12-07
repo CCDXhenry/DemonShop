@@ -775,6 +775,13 @@ local entries: { Entry } = {
 	},
 	{
 		Key = "",
+		Source = "LEFT CLICK TO THROW",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "انقر بالزر الأيسر للرمي", ["de"] = "LINKSKLICK ZUM WERFEN", ["es"] = "CLIC IZQUIERDO PARA LANZAR", ["fr"] = "CLIC GAUCHE POUR LANCER", ["id"] = "KLIK KIRI UNTUK LEMPAR", ["it"] = "CLIC SINISTRO PER LANCIARE", ["ja"] = "左クリックで投げる", ["ko"] = "왼쪽 클릭으로 던지세요", ["pl"] = "KLIKNIJ LPM ABY RZUCIĆ", ["pt"] = "CLIQUE ESQUERDO PARA ARREMESSAR", ["ru"] = "НАЖМИТЕ ЛКМ ДЛЯ БРОСКА", ["th"] = "คลิกซ้ายเพื่อโยน", ["tr"] = "ATMAK İÇİN SOL TIKLA", ["vi"] = "NHẤP CHUỘT TRÁI ĐỂ NÉM", ["zh-cn"] = "点击左键投出", ["zh-hans"] = "点击左键投出", ["zh-hant"] = "點擊左鍵投出", ["zh-tw"] = "點擊左鍵投出"},
+	},
+	{
+		Key = "",
 		Source = "UNLOCK FAST CHUTE FIRST",
 		Context = "",
 		Example = "",

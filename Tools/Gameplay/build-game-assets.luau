@@ -478,8 +478,8 @@ local function touchControls()
  stick.AnchorPoint = Vector2.new(0.5, 0.5)
  stick.Position = UDim2.fromScale(0.5, 0.5)
  stick.Size = UDim2.fromScale(1, 1)
- stick.BackgroundColor3 = Color3.fromRGB(23, 16, 36)
- stick.BackgroundTransparency = 0.25
+ stick.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+ stick.BackgroundTransparency = 0.47
  stick.Image = ""
  stick.BorderSizePixel = 0
  stick.AutoButtonColor = false
@@ -497,8 +497,9 @@ local function touchControls()
   local s = Instance.new("UIStroke"); s.Parent = stick; stickStroke = s
  end
  stickStroke.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
- stickStroke.Thickness = 0.02
- stickStroke.Color = Color3.fromRGB(180, 85, 255)
+ stickStroke.Thickness = 0.012
+ stickStroke.Color = pale
+ stickStroke.Transparency = 0.62
  local stickScale = stick:FindFirstChildOfClass("UIScale")
  if not stickScale then
   local s = Instance.new("UIScale"); s.Parent = stick; stickScale = s
@@ -515,14 +516,16 @@ local function touchControls()
  local knob = knobNode :: ImageLabel
  knob.AnchorPoint = Vector2.new(0.5, 0.5)
  knob.Position = UDim2.fromScale(0.5, 0.5)
- knob.Size = UDim2.fromScale(0.42, 0.42)
- knob.BackgroundColor3 = Color3.fromRGB(245, 238, 255)
- knob.BackgroundTransparency = 0.05
- knob.Image = ""
+ knob.Size = UDim2.fromScale(0.70, 0.70)
+ knob.BackgroundTransparency = 1
+ knob.Image = "rbxassetid://123967756351208"
+ knob.ImageColor3 = pale
+ knob.ScaleType = Enum.ScaleType.Fit
  knob.BorderSizePixel = 0
  knob.ZIndex = 11
- if not knob:FindFirstChildOfClass("UICorner") then
-  local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(1, 0); c.Parent = knob
+ local oldKnobCorner = knob:FindFirstChildOfClass("UICorner")
+ if oldKnobCorner then
+  oldKnobCorner:Destroy()
  end
 
  local sprintSlot = ensureSlot("TouchSprintFrame", 1796, 710, 126, true)

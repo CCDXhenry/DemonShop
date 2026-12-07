@@ -167,6 +167,7 @@ local Config = {
 	BatchDepositMaxSeconds = 2.4,
 	-- 手动丢置：固定水平距离与仰角，落点由体积扫掠决定。时长为秒，长度为 studs。
 	ManualThrow = table.freeze({
+		AimPreviewEnabled = false,
 		RangeStuds = 18,
 		AngleDegrees = 35,
 		CooldownSeconds = 0.35,

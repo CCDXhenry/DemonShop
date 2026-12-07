@@ -1,5 +1,6 @@
 -- 加工文案回归：生产规则分支、参数、英文回退、延迟刷新及释放
 local Hints = require('./Hints')
+local Physics = require('./PhysicsConfig')
 local Texts = require('./GameTexts')
 local B = require('./Boundary')
 local Tool = require('./ProcessingTextTool')
@@ -16,8 +17,10 @@ end
 local raw = {kind="Body",stage="Raw"}
 local painted = {kind="Body",stage="Painted"}
 local potion = {kind="Potion"}
+local expectedThrowHint = if Physics.ManualThrow.AimPreviewEnabled then "ThrowAim" else "ThrowDirect"
+Check(expectedThrowHint, "ThrowDirect")
 for _,case in {
-	{nil,nil,"StunNpc"}, {nil,painted,"ThrowAim"}, {nil,raw,"ThrowAim"},
+	{nil,nil,"StunNpc"}, {nil,painted,expectedThrowHint}, {nil,raw,expectedThrowHint},
 	{Snapshot({shelf=1,altarId="a",tableId="t",pool=1}),nil,"PotionReady"},
 	{Snapshot({altarId="a",tableId="t",pool=1}),nil,"AltarWorking"},
 	{Snapshot({tableId="t",pool=1}),nil,"ReturnTable"}, {Snapshot({pool=1}),nil,"FetchPool"},
@@ -25,7 +28,7 @@ for _,case in {
 local equippedPotions = {stored=1, equipped=true}
 local storedPotions = {stored=1, equipped=false}
 Check(Hints.Next(nil, nil, equippedPotions).textId, "TakePotion")
-Check(Hints.Next(nil, raw, equippedPotions).textId, "ThrowAim")
+Check(Hints.Next(nil, raw, equippedPotions).textId, expectedThrowHint)
 Check(Hints.Next(nil, nil, storedPotions).textId, "TakePotion")
 for _,case in {
 	{"Pool",Snapshot({pool=20}),raw,"StoreBody"},
@@ -55,7 +58,7 @@ for _,case in {
 Check(Hints.Next(Snapshot({autoShelfCount=3}),nil).textId,"CollectAutoPotion")
 Check(Hints.Action("Pool",nil,nil,1,nil,{painted,raw}).textId,"StoreBody")
 Check(Hints.Action("Altar",nil,raw,1,nil,{raw,painted}).textId,"InsertRuneBody")
-Check(Hints.Next(nil,nil,nil,{painted,raw}).textId,"ThrowAim")
+Check(Hints.Next(nil,nil,nil,{painted,raw}).textId,expectedThrowHint)
 Check(Hints.Next(nil,nil,nil,{painted,raw},true).textId,"HolsterToThrow")
 Check(Hints.Next(nil,nil,equippedPotions).args[1],"237")
 Check(Hints.Action("Sigil",nil,nil,1,equippedPotions).args[1],"237")

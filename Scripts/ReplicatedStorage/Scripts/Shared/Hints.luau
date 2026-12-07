@@ -5,6 +5,7 @@ local Types = require(script.Parent.GameTypes)
 local Config = require(script.Parent.GameConfig)
 local GameData = require(script.Parent.GameData)
 local GameTexts = require(script.Parent.GameTexts)
+local Physics = require(script.Parent.PhysicsConfig)
 local Hints = {}
 export type Potions = { stored: number, equipped: boolean, reward: number? }
 type CarryLoad = { unfinished: boolean, painted: boolean, body: boolean, other: boolean }
@@ -40,7 +41,10 @@ local function ReadCarry(held: Types.ItemView?, stack: { Types.ItemView }?): Car
 end
 function Hints.Next(snapshot: Types.Snapshot?, held: Types.ItemView?, potions: Potions?, stack: { Types.ItemView }?, weaponEquipped: boolean?): GameTexts.Description
 	local load = ReadCarry(held, stack)
-	if load.body then return Describe(if weaponEquipped then "HolsterToThrow" else "ThrowAim") end
+	if load.body then
+		local throwHint: GameTexts.TextId = if Physics.ManualThrow.AimPreviewEnabled then "ThrowAim" else "ThrowDirect"
+		return Describe(if weaponEquipped then "HolsterToThrow" else throwHint)
+	end
 	if potions and (potions.equipped or potions.stored > 0) then return Describe("TakePotion", { NumberExtension.FormatBigNumberAA(potions.reward or Config.Player.Economy.PotionReward) }) end
 	if snapshot then
 		if snapshot.shelf > 0 then return Describe("PotionReady") end

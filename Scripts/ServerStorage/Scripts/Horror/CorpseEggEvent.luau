@@ -1,4 +1,4 @@
--- 尸体变异与怪物蛋事件模块：抽池/落料区锁死脱笼、蛋耐久与孵化双轨裁决及怪物 C 跨层追杀
+-- 尸体变异与怪物蛋事件模块：地下白膜变异路线、蛋耐久与孵化裁决及怪物 C 跨层追杀
 --!strict
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,6 +16,7 @@ local HorrorZoneService = require(script.Parent.HorrorZoneService)
 local MonsterCore = require(script.Parent.MonsterCore)
 
 local CorpseEggEvent = {}
+export type SourceCage = "Pool" | "Chute"
 CorpseEggEvent.__index = CorpseEggEvent
 
 local ESCAPE_TURN_RATE = 10
@@ -84,7 +85,7 @@ export type Event = typeof(setmetatable({} :: {
 	monsterCore: MonsterCore.Core,
 	getActivePlayers: () -> { Player },
 	isPlayerDead: (player: Player) -> boolean,
-	reserveMutatingBody: () -> Types.Item?,
+	reserveMutatingBody: (allowFallbackBody: boolean?) -> (Types.Item?, SourceCage?),
 	destroyMutatingBody: (itemId: string) -> (),
 	mutating: MutatingBodySession?,
 	activeEgg: ActiveEggSession?,
@@ -96,7 +97,7 @@ function CorpseEggEvent.new(
 	monsterCore: MonsterCore.Core,
 	getActivePlayers: () -> { Player },
 	isPlayerDead: (player: Player) -> boolean,
-	reserveMutatingBody: () -> Types.Item?,
+	reserveMutatingBody: (allowFallbackBody: boolean?) -> (Types.Item?, SourceCage?),
 	destroyMutatingBody: (itemId: string) -> ()
 ): Event
 	return setmetatable({
@@ -204,22 +205,22 @@ local function PrepareEscapingBody(item: Types.Item): (Vector3, Vector3, Kinemat
 	return uprightPos, facing, mover
 end
 
-function CorpseEggEvent.TryStart(self: Event, now: number): boolean
+function CorpseEggEvent.TryStart(self: Event, now: number, allowFallbackBody: boolean?): boolean
 	if self:IsActiveOrMonsterAlive() then
 		return false
 	end
-	local item = self.reserveMutatingBody()
+	local item, sourceCage = self.reserveMutatingBody(allowFallbackBody)
 	if not item then
 		return false
 	end
-	local sourceCage = if item.location == "Chute" or (item.cageState and item.cageState.cage == "Chute") then "Chute" else "Pool"
 	local startPos, startFacing, mover = PrepareEscapingBody(item)
-	local exitNode = HorrorZoneService.GetCageExitNode(sourceCage)
+	local exitNode = if sourceCage then HorrorZoneService.GetCageExitNode(sourceCage) else nil
+	local routeStart = exitNode or startPos
 	local eggPoints = HorrorZoneService.GetEggSpawnPoints()
 	local bestEgg = eggPoints[1]
 	local bestDist = math.huge
 	for _, pt in eggPoints do
-		local d = (pt - exitNode).Magnitude
+		local d = (pt - routeStart).Magnitude
 		if d < bestDist then
 			bestDist = d
 			bestEgg = pt
@@ -236,7 +237,7 @@ function CorpseEggEvent.TryStart(self: Event, now: number): boolean
 		phaseElapsed = 0,
 		logicalPos = startPos,
 		logicalFacing = startFacing,
-		waypoints = { exitNode, bestEgg },
+		waypoints = if exitNode then { exitNode, bestEgg } else { bestEgg },
 		waypointIndex = 1,
 		targetEggPos = bestEgg,
 		startedAt = now,

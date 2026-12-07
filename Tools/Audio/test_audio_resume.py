@@ -127,6 +127,57 @@ class AudioResumeTests(unittest.TestCase):
         self.assertEqual(self.actions()['Click'], 'complete')
         self.assertEqual(json.loads((self.root / 'Sounds/manifest.json').read_text())['sounds']['Click']['assetId'], '123')
 
+    def test_allow_unapproved_provisional_studio_keeps_check_review_and_blocks_rejected(self):
+        self.choose('Click')
+        self.choose('Other')
+        self.batch.configure('group', '42', 'Test_', 'Sounds', 'Sounds/manifest.json')
+        session = Mock()
+        session.post.return_value.status_code = 202
+        session.post.return_value.json.return_value = {'path': 'operations/abc'}
+        session.get.return_value.status_code = 200
+        session.get.return_value.json.return_value = {'done': True, 'response': {'assetId': '123'}}
+        self.batch.advance_cloud('Click', 'key', session)
+        self.batch.advance_cloud('Other', 'key', session)
+        self.assertEqual(self.actions()['Click'], 'check_review')
+
+        with self.assertRaises(ValueError):
+            self.batch.studio_code('Click', apply=True)
+
+        provisional_code = self.batch.studio_code('Click', apply=True, allow_unapproved=True)
+        self.assertIn('assert(game.PlaceId == 101,', provisional_code)
+        self.assertIn('Enum.CreatorType.Group and game.CreatorId == 42', provisional_code)
+        self.assertIn('not game:GetService("RunService"):IsRunning()', provisional_code)
+        self.assertEqual(self.actions()['Click'], 'check_review')
+        self.assertFalse((self.root / 'Sounds/manifest.json').exists())
+
+        saved_batch = json.loads(self.record.read_text(encoding='utf-8'))
+        click_item = next(x for x in saved_batch['items'] if x['name'] == 'Click')
+        self.assertTrue(click_item['provisionalStudioApplied'])
+        self.assertEqual(click_item['provisionalAssetId'], '123')
+        self.assertNotIn('studioRequested', click_item)
+
+        # 审核通过后仍可走标准 read_studio -> apply_studio -> verify_studio -> finalize 闭环
+        session.get.return_value.json.return_value = {'moderationResult': {'moderationState': 'Approved'}}
+        self.batch.advance_cloud('Click', 'key', session)
+        self.assertEqual(self.actions()['Click'], 'read_studio')
+        baseline = {'present': True, 'soundId': 'rbxassetid://123', 'looped': False, 'playbackSpeed': 1}
+        self.batch.record('Click', 'studio_baseline', baseline)
+        self.assertEqual(self.actions()['Click'], 'apply_studio')
+        self.batch.studio_code('Click', apply=True)
+        self.assertEqual(self.actions()['Click'], 'verify_studio')
+        self.batch.record('Click', 'studio_readback', baseline)
+        self.assertEqual(self.actions()['Click'], 'finalize')
+        self.batch.finalize('Click')
+        self.assertEqual(self.actions()['Click'], 'complete')
+        self.assertEqual(json.loads((self.root / 'Sounds/manifest.json').read_text())['sounds']['Click']['assetId'], '123')
+
+        # 审核被拒绝的条目即便传入 allow_unapproved=True 也必须阻止挂载
+        session.get.return_value.json.return_value = {'moderationResult': {'moderationState': 'Rejected'}}
+        self.batch.advance_cloud('Other', 'key', session)
+        self.assertEqual(self.actions()['Other'], 'review_rejected')
+        with self.assertRaises(ValueError):
+            self.batch.studio_code('Other', apply=True, allow_unapproved=True)
+
 
 if __name__ == '__main__':
     unittest.main()

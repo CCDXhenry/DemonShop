@@ -8,6 +8,8 @@ local Config = require('./GameConfig')
 local Physics = require('./PhysicsConfig')
 local Scene = require('./StationScene')
 local Manager = require('./StationProcessingManager')
+local CorpseEggEvent = require('./StationCorpseEggEvent')
+local HorrorZones = require('./StationHorrorZoneService')
 local Movement = require('./PersonalMovement')
 local Replication = require('./StationReplication')
 local SoundTool = require('./StationSoundTool')
@@ -76,6 +78,98 @@ local poseFirst = Scene.ShelfPose(1, 1)
 local poseSixth = Scene.ShelfPose(1, 6)
 local poseHigh = Scene.ShelfPose(1, 99)
 check(poseLow == poseFirst and poseHigh == poseSixth, 'Scene.ShelfPose clamps out-of-range slot indices safely')
+
+-- 尸蛋调试允许在无可用白膜时补生成一具，自动事件仍要求库存。
+do
+	local eggManager = Manager.new()
+	check(eggManager:ReserveMutatingBody() == nil and next(eggManager.items) == nil,
+		'natural corpse egg event does not create a body')
+	local body = eggManager:ReserveMutatingBody(true)
+	check(body ~= nil and body.stage == 'Mutating' and body.location == 'Mutating' and body.mutatedOnce,
+		'debug corpse egg event creates a white body already reserved for mutation')
+	check(eggManager.items[body.id] == body and #eggManager.runtime:GetChildren() == 1,
+		'debug fallback registers exactly one body')
+	check(#eggManager.pool == 0 and #eggManager.chuteVisible == 0,
+		'debug fallback does not leave a body in storage')
+	eggManager:DestroyMutatingBody(body.id)
+
+	local stored = assert(eggManager:SpawnPoolBody())
+	table.insert(eggManager.pool, stored.id)
+	check(eggManager:ReserveMutatingBody(true) == stored and #eggManager.runtime:GetChildren() == 1,
+		'debug event reuses an available pool body without creating another')
+	eggManager.runtime:Destroy()
+end
+
+-- 地下池外白膜受正式事件抽取，地上白膜留在原状态。
+do
+	local eggManager = Manager.new()
+	local surface = assert(eggManager:SpawnPoolBody())
+	surface.location = 'Ground'
+	B.PivotTo(surface.model, CFrame.new(0, 20, 0))
+	check(eggManager:ReserveMutatingBody() == nil, 'natural mutation excludes surface bodies')
+
+	local basement = assert(eggManager:SpawnPoolBody())
+	basement.location = 'AutoSmelter'
+	B.PivotTo(basement.model, CFrame.new(0, 2, 0))
+	eggManager.autoSmelterItemId = basement.id
+	eggManager.autoSmelterEnds = 10
+	local selected, cage = eggManager:ReserveMutatingBody()
+	check(selected == basement and cage == nil and basement.location == 'Mutating',
+		'natural mutation draws a basement furnace body without a cage exit')
+	check(eggManager.autoSmelterItemId == nil and eggManager.autoSmelterEnds == 0,
+		'mutation cancels the furnace job')
+	check(surface.location == 'Ground' and eggManager:ReserveMutatingBody() == nil,
+		'mutation does not disturb surface bodies or draw the same body twice')
+	local pooled = assert(eggManager:SpawnPoolBody())
+	table.insert(eggManager.pool, pooled.id)
+	local loose = assert(eggManager:SpawnPoolBody())
+	loose.location = 'Ground'
+	B.PivotTo(loose.model, CFrame.new(-20, 2, 6))
+	local nextInteger = B.Random.NextInteger
+	B.Random.NextInteger = function(_, first, last)
+		check(first == 1 and last == 2, 'pool and loose body share one uniform draw')
+		return last
+	end
+	local firstDraw = eggManager:ReserveMutatingBody()
+	B.Random.NextInteger = nextInteger
+	local secondDraw = eggManager:ReserveMutatingBody()
+	check((firstDraw == pooled and secondDraw == loose) or (firstDraw == loose and secondDraw == pooled),
+		'both basement candidates can be reserved while surface bodies remain excluded')
+	local thrown = assert(eggManager:SpawnPoolBody())
+	local target = thrown.model.WorldPivot
+	table.insert(eggManager.pool, thrown.id)
+	thrown.poolToss = { kind = 'Pool', kinematic = true, started = B.now, duration = 1,
+		from = CFrame.new(0, 20, 0), target = target }
+	check(eggManager:ReserveMutatingBody() == nil, 'a body still airborne upstairs is excluded even when its reserved slot is underground')
+	local undergroundOrigin = CFrame.new(-5, 2, 6)
+	thrown.poolToss.from = undergroundOrigin
+	local caught, exit = eggManager:ReserveMutatingBody()
+	check(caught == thrown and exit == nil and thrown.model.WorldPivot.Position == undergroundOrigin.Position,
+		'an airborne basement body awakens at its current flight position without a cage detour')
+	eggManager.runtime:Destroy()
+end
+
+-- 池外直接走最近产蛋点，两个储存区分别走自己的出口。
+do
+	local eggManager = Manager.new()
+	for _, case in { { location = 'Ground' }, { cage = 'Pool' }, { cage = 'Chute' } } do
+		local body = assert(eggManager:SpawnPoolBody())
+		body.location = case.location or case.cage
+		B.PivotTo(body.model, CFrame.new(-20, 3.1, 6))
+		local event = CorpseEggEvent.new(eggManager.runtime, {}, function() return {} end, function() return false end,
+			function() return body, case.cage end, function() end)
+		check(event:TryStart(0), 'mutation starts with a reserved body')
+		local route = event.mutating.waypoints
+		if case.cage then
+			check(#route == 2 and route[1] == HorrorZones.GetCageExitNode(case.cage),
+				'caged mutation uses the matching exit')
+		else
+			check(#route == 1 and route[1] == Vector3.new(-20, 0.5, 6),
+				'uncaged mutation takes a direct route to its nearest egg point')
+		end
+	end
+	eggManager.runtime:Destroy()
+end
 
 -- 2. P1-01 & P2-11: 5 大工位与 TakeTable 距离/视线校验，拒绝分支零冗余 Delta 广播
 B.ResetPlayers()
@@ -316,6 +410,45 @@ do
 	carried.model:Destroy()
 	pooled.model:Destroy()
 	rawBody.model:Destroy()
+end
+
+-- 中心白膜变异后，原批次接手进度；同一名玩家继续画符。
+do
+	local eggManager = Manager.new()
+	eggManager:AddPlayer(playerA)
+	eggManager.players[playerA].levels.runeBatch = 3
+	local center = assert(eggManager:SpawnPoolBody())
+	local nextCenter = assert(eggManager:SpawnPoolBody())
+	local follower = assert(eggManager:SpawnPoolBody())
+	table.insert(eggManager.pool, nextCenter.id)
+	table.insert(eggManager.pool, follower.id)
+	center.totemId = 'VenomHex'
+	check(eggManager:BeginPaint(playerA, center), 'starts the batch before mutation')
+	center.progress = 0.55
+	local previousSession = eggManager.paint.token
+	B.PivotTo(center.model, CFrame.new(-20, 2, 6))
+	B.PivotTo(nextCenter.model, CFrame.new(0, 20, 0))
+	B.PivotTo(follower.model, CFrame.new(0, 20, 0))
+	local nextInteger = B.Random.NextInteger
+	B.Random.NextInteger = function(_, first, last)
+		check(first == 1 and last == 1, 'the basement center is the only eligible body')
+		return first
+	end
+	local selected = eggManager:ReserveMutatingBody()
+	check(selected == center, 'the active center can mutate')
+	check(eggManager.tableId == nextCenter.id and eggManager.paint.token ~= previousSession and nextCenter.progress == 0.55,
+		'the next body takes the center and inherits the paint progress')
+	check(eggManager.paint.player == playerA and follower.paintSlot == 2 and center.paintSlot == nil and eggManager:PoolCount() == 0,
+		'mutation keeps the operator and remaining follower on the same batch')
+	nextCenter.progress = 1
+	B.PivotTo(nextCenter.model, CFrame.new(-20, 2, 6))
+	B.PivotTo(follower.model, CFrame.new(0, 20, 0))
+	check(eggManager:ReserveMutatingBody() == nextCenter and eggManager.tableId == follower.id
+		and eggManager.paint.finishing and follower.progress == 1,
+		'a replacement at full progress continues the batch completion flow')
+	B.Random.NextInteger = nextInteger
+	eggManager:EndPaint(playerA)
+	eggManager.runtime:Destroy()
 end
 
 -- 连续画符只消耗地下池白膜，并在最后一批入炉后才解除操作者锁定。

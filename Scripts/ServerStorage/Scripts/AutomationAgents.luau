@@ -644,7 +644,7 @@ local function SyncCarriedBodyPoses(host: Host, agent: BruteAgent): ()
 	end
 end
 
-local function ClearBruteCarryAttributes(model: Model): ()
+function AutomationAgents.ClearBruteCarryAttributes(model: Model): ()
 	model:SetAttribute("BruteCarrier", nil)
 	model:SetAttribute("BruteCarryLevel", nil)
 	model:SetAttribute("BruteCarryLayer", nil)
@@ -939,7 +939,7 @@ local function BruteDepositAllBodies(host: Host, state: State, agent: BruteAgent
 		end
 		local item = host.items[itemId]
 		if item and item.model.Parent ~= nil then
-			ClearBruteCarryAttributes(item.model)
+			AutomationAgents.ClearBruteCarryAttributes(item.model)
 			item.model:SetAttribute("PhysicsMode", nil)
 			item.model:SetAttribute("MotionState", "Static")
 			for _, part in item.model:GetDescendants() do
@@ -1917,7 +1917,7 @@ function AutomationAgents.Destroy(state: State): ()
 		for _, itemId in brute.carryingIds do
 			local item = state.host.items[itemId]
 			if item and item.model.Parent ~= nil then
-				ClearBruteCarryAttributes(item.model)
+				AutomationAgents.ClearBruteCarryAttributes(item.model)
 			end
 		end
 		if brute.carryRigMover then

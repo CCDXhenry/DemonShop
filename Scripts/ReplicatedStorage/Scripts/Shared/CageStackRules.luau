@@ -437,6 +437,15 @@ function Rules.ComputeChuteDropSeconds(
 	return math.clamp(dropSeconds, 0.25, 0.45)
 end
 
+local function TossArcControlPoint(fromPos: Vector3, toPos: Vector3, arcHeight: number): Vector3
+	return Vector3.new((fromPos.X + toPos.X) * 0.5, math.max(fromPos.Y, toPos.Y) + arcHeight, (fromPos.Z + toPos.Z) * 0.5)
+end
+
+function Rules.SampleTossArc(fromPos: Vector3, toPos: Vector3, arcHeight: number, alpha: number): Vector3
+	local mid = TossArcControlPoint(fromPos, toPos, arcHeight)
+	return fromPos:Lerp(mid, alpha):Lerp(mid:Lerp(toPos, alpha), alpha)
+end
+
 function Rules.SampleChuteTwoStagePosition(
 	fromPos: Vector3,
 	openingPos: Vector3,
@@ -452,8 +461,7 @@ function Rules.SampleChuteTwoStagePosition(
 	local dropSpan = math.max(0.05, totalDuration - arcSpan)
 	if elapsed < arcSpan then
 		local u = math.clamp(elapsed / arcSpan, 0, 1)
-		local peakY = math.max(fromPos.Y, openingPos.Y) + arcHeight
-		local mid = Vector3.new((fromPos.X + openingPos.X) * 0.5, peakY, (fromPos.Z + openingPos.Z) * 0.5)
+		local mid = TossArcControlPoint(fromPos, openingPos, arcHeight)
 		local pos = fromPos:Lerp(mid, u):Lerp(mid:Lerp(openingPos, u), u)
 		local vel = ((mid - fromPos) * (2 * (1 - u)) + (openingPos - mid) * (2 * u)) / arcSpan
 		return pos, vel, 1

@@ -335,14 +335,17 @@ class AudioBatch:
             raise ValueError('Invalid SFX category')
         return ['ReplicatedStorage', 'Sounds', category, name]
 
-    def studio_code(self, name, apply=False):
+    def studio_code(self, name, apply=False, allow_unapproved=False):
         with locked(self.path):
             batch = self.load()
             item = self.item(batch, name)
             action = self.action(batch, item)
+            if allow_unapproved and item.get('review', {}).get('status') == 'rejected':
+                raise ValueError('Rejected audio cannot be applied to Studio')
+            provisional = allow_unapproved and action == 'check_review'
             allowed = ('apply_studio',) if apply else (
                 'read_studio', 'apply_studio', 'verify_studio')
-            if action not in allowed:
+            if not provisional and action not in allowed:
                 raise ValueError('Studio action unavailable during ' + action)
             self.checked_candidate(item, item.get('selectedSha256') or item['sha256'])
             if apply:
@@ -382,7 +385,39 @@ if target[1] == "ReplicatedStorage" then
 end
 """
             if apply:
-                code += """if not sound or sound.SoundId ~= args.after then
+                if provisional:
+                    code += """if not sound or sound.SoundId ~= args.after then
+    if not sound then
+        parent = game:GetService(target[1])
+        for i = 2, #target - 1 do
+            local child = parent:FindFirstChild(target[i])
+            if not child then
+                child = Instance.new("Folder")
+                child.Name = target[i]
+                child.Parent = parent
+            end
+            parent = child
+        end
+        sound = Instance.new("Sound")
+        sound.Name = name
+        sound.Looped = args.looped
+        if args.tuning then
+            sound.Volume = args.tuning.volume
+            sound.RollOffMinDistance = args.tuning.rollOffMinDistance
+            sound.RollOffMaxDistance = args.tuning.rollOffMaxDistance
+            sound.RollOffMode = Enum.RollOffMode.InverseTapered
+        end
+        sound.SoundId = args.after
+        sound.Parent = parent
+    end
+    sound.SoundId = args.after
+end
+"""
+                    item['provisionalStudioApplied'] = True
+                    item['provisionalAssetId'] = item['assetId']
+                    self.save(batch)
+                else:
+                    code += """if not sound or sound.SoundId ~= args.after then
     local before = args.before
     assert((sound ~= nil) == before.present, "Sound presence changed")
     if sound then
@@ -419,8 +454,8 @@ end
     sound.SoundId = args.after
 end
 """
-                item['studioRequested'] = True
-                self.save(batch)
+                    item['studioRequested'] = True
+                    self.save(batch)
             code += """if not sound then return http:JSONEncode({present = false}) end
 local receipt = {present = true, soundId = sound.SoundId, looped = sound.Looped,
     playbackSpeed = sound.PlaybackSpeed}
@@ -526,6 +561,7 @@ def main():
     studio = commands.add_parser('studio')
     studio.add_argument('name')
     studio.add_argument('--apply', action='store_true')
+    studio.add_argument('--allow-unapproved', action='store_true')
     args = parser.parse_args()
     batch = AudioBatch(args.batch, args.root)
     if args.command == 'status':
@@ -538,7 +574,7 @@ def main():
     elif args.command == 'authorize':
         batch.configure(args.creator_type, args.creator_id, args.prefix, args.sounds_dir, args.manifest)
     elif args.command == 'studio':
-        print(batch.studio_code(args.name, args.apply), end='')
+        print(batch.studio_code(args.name, args.apply, allow_unapproved=args.allow_unapproved), end='')
     elif args.command == 'resume':
         key = os.environ.get(args.api_key_env)
         errors = {}

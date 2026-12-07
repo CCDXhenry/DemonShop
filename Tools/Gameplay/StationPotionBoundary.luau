@@ -1085,6 +1085,9 @@ B.Carry = {
 }
 
 B.Random = {
+	NextInteger = function(_, first, last)
+		return math.random(first, last)
+	end,
 	NextNumber = function(_, a, b)
 		return (a + b) * 0.5
 	end,

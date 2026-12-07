@@ -16,9 +16,15 @@ for data_name in ("WeaponData", "CarryToolData", "PersonalAbilityData", "Automat
     )
 number_extension = ROOT / "Scripts/ReplicatedStorage/Core/Scripts/Shared/NumberExtension.luau"
 (OUT / number_extension.name).write_bytes(number_extension.read_bytes())
-for name in ("Hints", "GameTexts", "GameData"):
+for name in ("Hints", "GameTexts", "GameData", "PhysicsConfig"):
     source = (SHARED / f"{name}.luau").read_text(encoding="utf-8")
     source = re.sub(r"require\(script.Parent.(\w+)\)", r"require('./\1')", source)
+    if name == "PhysicsConfig":
+        source = (
+            "local roblox=require('@lune/roblox')\n"
+            "local Vector2,Vector3,CFrame,Color3,Enum=roblox.Vector2,roblox.Vector3,roblox.CFrame,roblox.Color3,roblox.Enum\n"
+            + source
+        )
     if name == "Hints":
         source = source.replace(
             'require(game:GetService("ReplicatedStorage").Core.Scripts.Shared.NumberExtension)',

@@ -592,6 +592,7 @@ local mouse = {
 local controller = setmetatable({
 	host = { TopBody = function() return top end, CanAim = function() return not equipped end },
 	preview = { Hide = function() hidden += 1 end },
+	aimPreviewEnabled = true,
 	AimDirection = function() return R.Vector3.zAxis end,
 	nextThrow = 0,
 }, ThrowController)
@@ -610,5 +611,36 @@ equipped = false
 controller:OnMouseBegan(mouse)
 controller:OnInputEnded(mouse)
 Check(B.request and B.request.action == "Throw" and B.request.target == top.id, "new throw aim works after holstering")
+
+-- ManualThrowController direct throw mode (AimPreviewEnabled == false by default)
+B.now = 10
+B.request = nil
+local directController = setmetatable({
+	host = { TopBody = function() return top end, CanAim = function() return not equipped end },
+	preview = nil,
+	AimDirection = function() return R.Vector3.zAxis end,
+	nextThrow = 0,
+}, ThrowController)
+Check(directController:OnMouseBegan(mouse) and directController.input == nil, "direct throw fires on click without entering aim state")
+Check(B.request and B.request.action == "Throw" and B.request.target == top.id and B.request.version == top.version, "direct throw dispatches Throw request immediately")
+B.request = nil
+Check(directController:OnMouseBegan(mouse) == true and B.request == nil, "cooldown blocks repeated direct throw")
+Check(not directController:OnInputEnded(mouse) and B.request == nil, "mouse release does not double-throw in direct mode")
+B.now = 11
+local touch = {
+	UserInputType = R.Enum.UserInputType.Touch,
+	UserInputState = R.Enum.UserInputState.Begin,
+	GetPropertyChangedSignal = function() return inputSignal end,
+}
+directController:OnStickBegan(touch)
+Check(B.request and B.request.action == "Throw" and B.request.target == top.id, "mobile stick tap throws immediately in direct mode")
+Check(directController.stickOrigin == nil and directController.input == nil, "direct throw skips stick drag state")
+B.now = 12
+B.request = nil
+equipped = true
+Check(directController:OnMouseBegan(mouse) == true and B.request == nil, "equipped weapon blocks direct throw")
+equipped = false
+directController:Update(B.now)
+Check(directController.input == nil, "direct throw Update is safe without preview")
 
 print(string.format("PASS: %d melee, gun combat and hit feedback assertions (production methods; network/clock/physics mocked)", checks))

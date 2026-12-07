@@ -2,6 +2,14 @@
 
 ## 先找到错位发生在哪一层
 
+### Play / Edit 音量与 3D 衰减前置基线检查
+
+排查音效偏小、听不见或 3D 空间衰减异常时，先通过单次只读 Studio MCP 执行基线脚本，一次性读取当前 `SoundService:GetListener()`、`SoundGroup` 音量、BGM 及 `ReplicatedStorage.Sounds` 模板调音（兼容 Edit 与 Play 模式），避免多轮试探：
+
+```powershell
+python Tools/Audio/setup_sounds_in_studio.py --emit-baseline-code --place-id <PlaceId>
+```
+
 读取素材、处理记录、资产清单、Studio 模板和所有播放调用方，沿输入、预测、服务端结果、动画到达、文字反馈逐层追踪。
 
 - 素材过长：对比有效起音、脉冲次数和动作间隔，不能只检查文件是否存在或 SoundId 非空。

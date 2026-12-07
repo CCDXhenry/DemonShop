@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 from upload_roblox_audio import upload_selected, upload_single_audio
-from setup_sounds_in_studio import selected_sounds, build_setup_code
+from setup_sounds_in_studio import selected_sounds, build_setup_code, build_audio_baseline_code
 from check_roblox_audio_moderation import check_moderation, check_staged
 
 
@@ -146,6 +146,16 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(session.get.call_args.args[0], 'https://apis.roblox.com/assets/v1/operations/abc')
         payload = json.loads(session.post.call_args.kwargs['files']['request'][1])
         self.assertEqual(payload['creationContext']['creator'], {'userId': '7'})
+
+    def test_build_audio_baseline_code_reads_listener_groups_and_templates(self):
+        code = build_audio_baseline_code(place_id=101)
+        self.assertIn('game.PlaceId == 101', code)
+        self.assertIn('GetListener', code)
+        self.assertIn('SoundGroup', code)
+        self.assertIn('ReplicatedStorage', code)
+        self.assertIn('RollOffMode', code)
+        self.assertNotIn('assert(not game:GetService("RunService"):IsRunning()', code)
+        self.assertNotIn('Instance.new', code)
 
 
 if __name__ == '__main__':

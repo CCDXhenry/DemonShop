@@ -1171,6 +1171,14 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		end
 		local previousItems = self.items
 		self.items = nextItems
+		local paintId = self.paintId
+		if paintId and paintId == snapshot.tableId and self.session == snapshot.session then
+			self.paintBatch = SnapshotBatch(nextItems)
+			local previousCenter, center = previousItems[paintId], nextItems[paintId]
+			if previousCenter and previousCenter.paintSlot and center then
+				SyncLocalProgressFromServer(self, center.progress, false)
+			end
+		end
 		if self.automationView then
 			self.automationView:OnSnapshot(snapshot, previousItems, nextItems, prevAutoShelf, animate, os.clock())
 		end

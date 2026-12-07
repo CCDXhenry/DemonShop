@@ -1636,8 +1636,7 @@ local function StepLocalCage(self: Manager, v: BodyView, now: number, nowClock: 
 			else
 				local fromPos = cage.flightFrom.Position
 				local toPos = cage.slotCFrame.Position
-				local mid = Vector3.new((fromPos.X + toPos.X) * 0.5, math.max(fromPos.Y, toPos.Y) + Physics.PoolTossArcHeight, (fromPos.Z + toPos.Z) * 0.5)
-				local pos = fromPos:Lerp(mid, t):Lerp(mid:Lerp(toPos, t), t)
+				local pos = CageStackRules.SampleTossArc(fromPos, toPos, Physics.PoolTossArcHeight, t)
 				local flatDelta = Vector3.new(toPos.X - fromPos.X, 0, toPos.Z - fromPos.Z)
 				local tumblePitch = t * math.pi * 2
 				local tumbleRoll = math.sin(t * math.pi * 2) * 0.35

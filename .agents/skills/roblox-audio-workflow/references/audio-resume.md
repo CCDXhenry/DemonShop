@@ -44,4 +44,15 @@ python Tools/Audio/resume_audio.py $audioBatch resume --api-key-env SIXCUBE_ROBL
 3. 对 `verify_studio` 项重新运行 `studio 名称` 的只读脚本，登记实际 `studio_readback` JSON。读回旧值时可再走应用步骤，读回指定新 ID 与原调音时进入 `finalize`。读回其他值时暂停该项。
 4. 再次执行 `resume` 合入读回通过的成品和正式清单。工具核对正式条目基线，保留旧映射历史。如果中断时本地成品或清单已经写入，下一轮可以按同一哈希和资产 ID 完成合入。
 
+### 未过审临时挂载（`--allow-unapproved`）
+
+当用户明确授权跳过审核等待、先在 Studio Edit 模式创建或指向模板实例以测试结构/触发时，可对处于 `check_review` 的条目执行：
+
+```powershell
+python Tools/Audio/resume_audio.py $audioBatch studio <名称> --allow-unapproved --apply
+```
+
+- 仅生成安全的临时挂载 Luau（校验 `PlaceId`、`CreatorType`/`CreatorId` 与 Edit 模式，保留已有调音），并仅写入 `provisionalStudioApplied` 标记；条目仍保持 `check_review`。
+- 审核结果为 `rejected` 的条目依然禁止挂载；正式 `audio_manifest.json` 仍严格等到审核 `approved` 并完成标准 `read_studio -> apply_studio -> verify_studio -> finalize` 闭环后才写入。
+
 在缺失目标、凭据或服务不可用时，回报涉及条目和实际状态。可用 Studio 工具只处理 Edit 实例，脚本同步继续走现有 Script Sync。

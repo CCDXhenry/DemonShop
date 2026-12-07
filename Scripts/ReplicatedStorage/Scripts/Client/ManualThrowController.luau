@@ -1,4 +1,4 @@
--- 手动丢置输入：键鼠按住瞄准、移动端摇杆轻点或取消，并提交水平方向
+-- 手动丢置输入：支持直抛（点击即抛）与抛物线瞄准（按住/摇杆），并提交水平方向
 --!strict
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -24,7 +24,8 @@ export type Host = {
 export type Controller = typeof(setmetatable(
 	{} :: {
 		host: Host,
-		preview: Preview.Preview,
+		preview: Preview.Preview?,
+		aimPreviewEnabled: boolean?,
 		stick: Frame?,
 		knob: GuiObject?,
 		input: InputObject?,
@@ -63,6 +64,18 @@ function Controller.Ready(self: Controller): boolean
 	return self.host.CanAim() and workspace:GetServerTimeNow() >= self.nextThrow
 end
 
+function Controller.IsAimPreviewEnabled(self: Controller): boolean
+	if self.aimPreviewEnabled ~= nil then
+		return self.aimPreviewEnabled
+	end
+	return Config.AimPreviewEnabled
+end
+
+function Controller.CommitThrow(self: Controller, target: string, version: number, direction: Vector3): ()
+	self.nextThrow = workspace:GetServerTimeNow() + Config.CooldownSeconds
+	Net.FireRequest({ action = "Throw", target = target, version = version, direction = direction })
+end
+
 function Controller.Cancel(self: Controller): ()
 	if self.inputConnection then
 		self.inputConnection:Disconnect()
@@ -82,7 +95,9 @@ function Controller.Cancel(self: Controller): ()
 	if self.knob then
 		self.knob.Position = UDim2.fromScale(0.5, 0.5)
 	end
-	self.preview:Hide()
+	if self.preview then
+		self.preview:Hide()
+	end
 end
 
 function Controller.Measure(self: Controller, input: InputObject): ()
@@ -141,6 +156,13 @@ function Controller.GestureMatches(self: Controller): boolean
 end
 
 function Controller.Update(self: Controller, now: number): ()
+	local preview = self.preview
+	if not self:IsAimPreviewEnabled() or not preview then
+		if self.input then
+			self:Cancel()
+		end
+		return
+	end
 	if self.input and not self:GestureMatches() then
 		self:Cancel()
 	end
@@ -153,11 +175,11 @@ function Controller.Update(self: Controller, now: number): ()
 		self.direction = direction
 		local origin = Arc.Origin(basis.CFrame, direction)
 		local ignored = self.host.Ignored()
-		table.insert(ignored, self.preview.model)
+		table.insert(ignored, preview.model)
 		local cages = if self.host.CageTargets then self.host.CageTargets() else nil
-		self.preview:Update(origin, direction, workspace.Gravity, self.host.CanStore, ignored, now, self.host.ChuteBaffles(), cages)
+		preview:Update(origin, direction, workspace.Gravity, self.host.CanStore, ignored, now, self.host.ChuteBaffles(), cages)
 	else
-		self.preview:Hide()
+		preview:Hide()
 	end
 end
 
@@ -174,6 +196,14 @@ function Controller.Begin(self: Controller, input: InputObject, useStick: boolea
 	end
 	local character = player.Character
 	if not character then return true end
+	if not self:IsAimPreviewEnabled() then
+		self.stickOrigin = nil
+		local direction = self:AimDirection()
+		if direction then
+			self:CommitThrow(top.id, top.version, direction)
+		end
+		return true
+	end
 	self.input = input
 	self.gestureCharacter = character
 	self.gestureId = top.id
@@ -250,16 +280,17 @@ function Controller.OnInputEnded(self: Controller, input: InputObject): boolean
 	if not commit or not target or not version or not direction then
 		return true
 	end
-	self.nextThrow = workspace:GetServerTimeNow() + Config.CooldownSeconds
-	Net.FireRequest({ action = "Throw", target = target, version = version, direction = direction })
+	self:CommitThrow(target, version, direction)
 	return true
 end
 
 function Controller.new(stick: Frame, host: Host): Controller
 	local knob = stick:WaitForChild("StickButton"):WaitForChild("KnobImage") :: GuiObject
+	local aimPreviewEnabled = Config.AimPreviewEnabled
 	local self = setmetatable({
 		host = host,
-		preview = Preview.new(),
+		preview = if aimPreviewEnabled then Preview.new() else nil,
+		aimPreviewEnabled = aimPreviewEnabled,
 		stick = stick,
 		knob = knob,
 		input = nil,
@@ -290,7 +321,10 @@ function Controller.Destroy(self: Controller): ()
 		self.stickConnection:Disconnect()
 		self.stickConnection = nil
 	end
-	self.preview:Destroy()
+	if self.preview then
+		self.preview:Destroy()
+		self.preview = nil
+	end
 	self.stick = nil
 	self.knob = nil
 end

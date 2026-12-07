@@ -605,6 +605,24 @@ pm_body = pm_body.replace("self.scope:Own(self.runtime)", "self.scope.instances[
 pm_body = pm_body.replace("slash:Stop()", "B.StopSound(slash)")
 pm_body = pm_body.replace("model:PivotTo(", "B.PivotTo(model, ")
 pm_body = re.sub(r"([A-Za-z_][\w.]*):GetPivot\(\)", r"\1.WorldPivot", pm_body)
+zone_src = (server / "Horror/HorrorZoneService.luau").read_text(encoding="utf-8")
+(OUT / "StationHorrorZoneService.luau").write_text(
+    "local R=require('@lune/roblox')\nlocal Vector3,CFrame=R.Vector3,R.CFrame\n"
+    "local workspace=require('./StationPotionBoundary').workspace\n"
+    + zone_src[zone_src.index("local HorrorZoneService ="):],
+    encoding="utf-8",
+)
+egg_src = (server / "Horror/CorpseEggEvent.luau").read_text(encoding="utf-8")
+egg_body = egg_src[egg_src.index("local CorpseEggEvent ="):].replace("model:GetPivot()", "model.WorldPivot")
+(OUT / "StationCorpseEggEvent.luau").write_text(
+    "local R=require('@lune/roblox')\nlocal Vector3,CFrame,Instance=R.Vector3,R.CFrame,R.Instance\n"
+    "local B=require('./StationPotionBoundary')\nlocal HttpService,Ragdoll=B.HttpService,B.Ragdoll\n"
+    "local Config,Physics=require('./GameConfig'),require('./PhysicsConfig')\n"
+    "local HorrorZoneService=require('./StationHorrorZoneService')\n"
+    "local KinematicMover={Attach=function() return nil end}\nlocal HorrorNet={Broadcast=function() end}\n"
+    + egg_body,
+    encoding="utf-8",
+)
 pm_prefix = (
     "local R=require('@lune/roblox')\n"
     "local CFrame,Vector3,Instance,Enum=R.CFrame,R.Vector3,R.Instance,R.Enum\n"
@@ -637,6 +655,7 @@ pm_prefix = (
     "local BodyPlacementMarkers=require('./BodyPlacementMarkers')\n"
     "local Lifecycle=require('./LifecycleTool')\n"
     "local B=require('./StationPotionBoundary')\n"
+    "local HorrorZoneService=require('./StationHorrorZoneService')\n"
     "local RaycastParams=B.RaycastParams\n"
     "local Net,workspace,Scene=B.Net,B.workspace,require('./StationScene')\n"
     "local Players,ReplicatedStorage,HttpService,RunService=B.Players,B.ReplicatedStorage,B.HttpService,B.RunService\n"

@@ -28,7 +28,7 @@ export type Host = {
 	getActivePlayers: () -> { Player },
 	isPlayerPaintingTable: (player: Player) -> boolean,
 	releasePlayer: (player: Player) -> (),
-	reserveMutatingBody: () -> Types.Item?,
+	reserveMutatingBody: (allowFallbackBody: boolean?) -> (Types.Item?, CorpseEggEvent.SourceCage?),
 	destroyMutatingBody: (itemId: string) -> (),
 	resetSession: () -> (),
 	resetSessionCoins: () -> (),
@@ -189,8 +189,8 @@ function HorrorManager.new(host: Host): Manager
 		end,
 		spawnEgg = function(): string
 			self.ritual:ClearAll()
-			local ok = self.egg:TryStart(workspace:GetServerTimeNow())
-			return if ok then "已生成尸蛋（进入变异）" else "池中或滑道无可用尸体，无法生成尸蛋"
+			local ok = self.egg:TryStart(workspace:GetServerTimeNow(), true)
+			return if ok then "已生成尸蛋（进入变异）" else "无法启动尸蛋事件（已有事件或白膜生成失败）"
 		end,
 		setProgress = function(pct01: number): string
 			local ok = self.ritual:SetDebugProgress(pct01, self.clock.dayIndex, #host.getActivePlayers())
