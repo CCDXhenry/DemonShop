@@ -45,13 +45,17 @@ local function SafeGetPlayerPing(player: Player): number
 	return 0
 end
 
-local function BuildEnvironmentRaycastParams(self: Core): RaycastParams
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local excluded: { Instance } = { self.runtime }
-	local district = workspace:FindFirstChild("NeonContractDistrict")
-	local house = if district then district:FindFirstChild("StairEntranceHouse") else nil
-	local autoDoor = if house then house:FindFirstChild("AutoDoor") else nil
+local function GetEnvironmentRaycastParams(self: Core): RaycastParams
+	local excluded = self.envExcluded
+	table.clear(excluded)
+	table.insert(excluded, self.runtime)
+	local autoDoor = self.cachedAutoDoor
+	if not autoDoor or not autoDoor.Parent then
+		local district = workspace:FindFirstChild("NeonContractDistrict")
+		local house = if district then district:FindFirstChild("StairEntranceHouse") else nil
+		autoDoor = if house then house:FindFirstChild("AutoDoor") else nil
+		self.cachedAutoDoor = autoDoor
+	end
 	if autoDoor then
 		table.insert(excluded, autoDoor)
 	end
@@ -60,8 +64,8 @@ local function BuildEnvironmentRaycastParams(self: Core): RaycastParams
 			table.insert(excluded, p.Character)
 		end
 	end
-	params.FilterDescendantsInstances = excluded
-	return params
+	self.envRayParams.FilterDescendantsInstances = excluded
+	return self.envRayParams
 end
 
 local function ResolvePredictedTargetPosition(
@@ -80,7 +84,7 @@ local function ResolvePredictedTargetPosition(
 	local candidate = rawPos + delta
 	local dist = delta.Magnitude
 	local dir = delta / dist
-	local hit = workspace:Raycast(rawPos, delta, BuildEnvironmentRaycastParams(self))
+	local hit = workspace:Raycast(rawPos, delta, GetEnvironmentRaycastParams(self))
 	if hit then
 		local hitDist = (hit.Position - rawPos).Magnitude
 		if hitDist <= 0.5 then
@@ -185,9 +189,13 @@ export type MonsterEntity = {
 	patrolPauseUntil: number,
 	patrolPauseStartedAt: number,
 	patrolPauseBaseDir: Vector3,
+	searchPauseStartedAt: number,
+	searchPauseBaseDir: Vector3,
 	waypoints: { Vector3 },
 	waypointIndex: number,
 	nextPathAt: number,
+	pathComputing: boolean,
+	pathToken: number,
 	lastMoveCheckAt: number,
 	lastMoveCheckPos: Vector3,
 	stuckStage: number,
@@ -213,6 +221,9 @@ export type Core = typeof(setmetatable({} :: {
 	combatTargets: { [string]: CombatTarget },
 	nextSerial: number,
 	lastPoseBroadcastAt: number,
+	envRayParams: RaycastParams,
+	envExcluded: { Instance },
+	cachedAutoDoor: Instance?,
 	unregisterDoor: (() -> ())?,
 	isPlayerAlive: (player: Player) -> boolean,
 	onPlayerKilled: ((player: Player, killerKind: HorrorTypes.MonsterKind) -> ())?,
@@ -224,21 +235,7 @@ local function GetEntityCFrame(entity: MonsterEntity): CFrame
 end
 
 local function ComputeFloorY(self: Core, pos: Vector3): number?
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local excluded: { Instance } = { self.runtime }
-	local district = workspace:FindFirstChild("NeonContractDistrict")
-	local house = if district then district:FindFirstChild("StairEntranceHouse") else nil
-	local autoDoor = if house then house:FindFirstChild("AutoDoor") else nil
-	if autoDoor then
-		table.insert(excluded, autoDoor)
-	end
-	for _, p in Players:GetPlayers() do
-		if p.Character then
-			table.insert(excluded, p.Character)
-		end
-	end
-	params.FilterDescendantsInstances = excluded
+	local params = GetEnvironmentRaycastParams(self)
 	local hit = workspace:Raycast(pos + Vector3.new(0, 1.8, 0), Vector3.new(0, -10, 0), params)
 	if hit and hit.Normal.Y > 0.35 then
 		return hit.Position.Y
@@ -279,7 +276,7 @@ local function ResolveTemplateMetadata(template: Model?): (number, Vector3, numb
 	return rootHeight, centerOffset, eyeHeight
 end
 
-local function BuildHybridWaypoints(fromPos: Vector3, toPos: Vector3, allowedZones: { [string]: boolean }): { Vector3 }
+local function BuildHybridWaypoints(fromPos: Vector3, toPos: Vector3, allowedZones: { [string]: boolean }): { Vector3 }?
 	local fromZone: string = HorrorZoneService.ClassifyPosition(fromPos)
 	local toZone: string = HorrorZoneService.ClassifyPosition(toPos)
 	local bridge = HorrorZoneService.GetStairBridge()
@@ -327,26 +324,67 @@ local function BuildHybridWaypoints(fromPos: Vector3, toPos: Vector3, allowedZon
 		return { toPos }
 	end
 
-	local path = PathfindingService:CreatePath({
-		AgentRadius = 2.0,
-		AgentHeight = 5.5,
-		AgentCanJump = false,
-		WaypointSpacing = 4.0,
-	})
-	local ok = pcall(function(): ()
-		path:ComputeAsync(fromPos, toPos)
-	end)
-	if ok and path.Status == Enum.PathStatus.Success then
-		local raw = path:GetWaypoints()
-		if #raw >= 2 then
-			local out: { Vector3 } = {}
-			for i = 2, #raw do
-				table.insert(out, raw[i].Position)
-			end
-			return out
-		end
+	return nil
+end
+
+local function ResetEntityPath(entity: MonsterEntity): ()
+	entity.pathToken += 1
+	entity.pathComputing = false
+	entity.waypoints = {}
+	entity.waypointIndex = 1
+end
+
+local function RequestWaypoints(self: Core, entity: MonsterEntity, fromPos: Vector3, toPos: Vector3): ()
+	local syncWaypoints = BuildHybridWaypoints(fromPos, toPos, entity.spec.allowedZones)
+	if syncWaypoints then
+		entity.pathToken += 1
+		entity.pathComputing = false
+		entity.waypoints = syncWaypoints
+		entity.waypointIndex = 1
+		return
 	end
-	return { toPos }
+
+	if entity.pathComputing then
+		return
+	end
+
+	entity.pathComputing = true
+	entity.pathToken += 1
+	local token = entity.pathToken
+	local monsterId = entity.id
+
+	task.spawn(function(): ()
+		local path = PathfindingService:CreatePath({
+			AgentRadius = 2.0,
+			AgentHeight = 5.5,
+			AgentCanJump = false,
+			WaypointSpacing = 4.0,
+		})
+		local ok = pcall(function(): ()
+			path:ComputeAsync(fromPos, toPos)
+		end)
+
+		local current = self.monsters[monsterId]
+		if current ~= entity or not entity.alive or entity.pathToken ~= token then
+			return
+		end
+
+		entity.pathComputing = false
+		if ok and path.Status == Enum.PathStatus.Success then
+			local raw = path:GetWaypoints()
+			if #raw >= 2 then
+				local out: { Vector3 } = {}
+				for i = 2, #raw do
+					table.insert(out, raw[i].Position)
+				end
+				entity.waypoints = out
+				entity.waypointIndex = 1
+				return
+			end
+		end
+		entity.waypoints = { toPos }
+		entity.waypointIndex = 1
+	end)
 end
 
 function MonsterCore.new(
@@ -355,12 +393,17 @@ function MonsterCore.new(
 	onPlayerDamaged: ((player: Player, damage: number, killerKind: HorrorTypes.MonsterKind) -> ())?,
 	onPlayerKilled: ((player: Player, killerKind: HorrorTypes.MonsterKind) -> ())?
 ): Core
+	local envRayParams = RaycastParams.new()
+	envRayParams.FilterType = Enum.RaycastFilterType.Exclude
 	local self: Core = setmetatable({
 		runtime = runtime,
 		monsters = {},
 		combatTargets = {},
 		nextSerial = 0,
 		lastPoseBroadcastAt = 0,
+		envRayParams = envRayParams,
+		envExcluded = {},
+		cachedAutoDoor = nil,
 		unregisterDoor = nil,
 		isPlayerAlive = isPlayerAlive,
 		onPlayerDamaged = onPlayerDamaged,
@@ -517,9 +560,13 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		patrolPauseUntil = 0,
 		patrolPauseStartedAt = 0,
 		patrolPauseBaseDir = logicalFacing,
+		searchPauseStartedAt = 0,
+		searchPauseBaseDir = logicalFacing,
 		waypoints = {},
 		waypointIndex = 1,
 		nextPathAt = 0,
+		pathComputing = false,
+		pathToken = 0,
 		lastMoveCheckAt = now,
 		lastMoveCheckPos = logicalPos,
 		stuckStage = 0,
@@ -594,6 +641,8 @@ function MonsterCore.Despawn(self: Core, monsterId: string, reason: string, kill
 		return
 	end
 	entity.alive = false
+	entity.pathToken += 1
+	entity.pathComputing = false
 	self.monsters[monsterId] = nil
 	self:UnregisterCombatTarget(monsterId)
 	HorrorNet.Broadcast({
@@ -696,7 +745,7 @@ local function HasAttackLineOfSight(self: Core, entity: MonsterEntity, anchorPos
 	if delta.Magnitude <= 0.35 then
 		return true
 	end
-	local hit = workspace:Raycast(origin, delta, BuildEnvironmentRaycastParams(self))
+	local hit = workspace:Raycast(origin, delta, GetEnvironmentRaycastParams(self))
 	return hit == nil
 end
 
@@ -834,7 +883,7 @@ local function StepWindupLunge(self: Core, entity: MonsterEntity, tRoot: BasePar
 		return
 	end
 	local rayOrigin = entity.logicalPos + Vector3.new(0, 1.2, 0)
-	local wallHit = workspace:Raycast(rayOrigin, entity.logicalFacing * (stepDist + 1.0), BuildEnvironmentRaycastParams(self))
+	local wallHit = workspace:Raycast(rayOrigin, entity.logicalFacing * (stepDist + 1.0), GetEnvironmentRaycastParams(self))
 	if wallHit then
 		return
 	end
@@ -1023,14 +1072,22 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 				local flatSearch = Vector3.new(entity.searchPoint.X - entity.logicalPos.X, 0, entity.searchPoint.Z - entity.logicalPos.Z)
 				if flatSearch.Magnitude < 3.0 and math.abs(entity.searchPoint.Y - entity.logicalPos.Y) < 6.0 then
 					isPausing = true
-					ApplyLookSweep(entity, now, entity.lastMoveCheckAt, entity.logicalFacing, Config.Horror.FogHunt.PatrolLookSweepDeg)
+					if entity.searchPauseStartedAt <= 0 then
+						entity.searchPauseStartedAt = now
+						entity.searchPauseBaseDir = entity.logicalFacing
+					end
+					ApplyLookSweep(entity, now, entity.searchPauseStartedAt, entity.searchPauseBaseDir, Config.Horror.FogHunt.PatrolLookSweepDeg)
 				else
+					entity.searchPauseStartedAt = 0
 					targetGoal = entity.searchPoint
 					speed = entity.spec.patrolSpeed * 1.25
 				end
 			else
+				entity.searchPauseStartedAt = 0
 				entity.searchPoint = nil
 			end
+		else
+			entity.searchPauseStartedAt = 0
 		end
 
 		if not targetGoal and not isPausing and entity.approachPoint then
@@ -1057,7 +1114,7 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 					if #pts > 0 then
 						entity.patrolIndex = (entity.patrolIndex % #pts) + 1
 						entity.nextPathAt = 0
-						entity.waypoints = {}
+						ResetEntityPath(entity)
 					end
 				end
 			end
@@ -1098,8 +1155,7 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 		if targetGoal and not isPausing then
 			if now >= entity.nextPathAt or #entity.waypoints == 0 then
 				entity.nextPathAt = now + Config.Horror.Monsters.PathRecomputeSeconds
-				entity.waypoints = BuildHybridWaypoints(entity.logicalPos, targetGoal, entity.spec.allowedZones)
-				entity.waypointIndex = 1
+				RequestWaypoints(self, entity, entity.logicalPos, targetGoal)
 			end
 			while entity.waypointIndex <= #entity.waypoints do
 				local wp = entity.waypoints[entity.waypointIndex]
@@ -1127,7 +1183,7 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 					entity.logicalPos = nextPos
 				else
 					-- 严禁跨出允许区域：清空路径并切换巡逻点
-					entity.waypoints = {}
+					ResetEntityPath(entity)
 					entity.targetPlayer = nil
 					entity.searchPoint = nil
 					entity.approachPoint = nil
@@ -1163,7 +1219,7 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 							end
 						end
 						entity.logicalPos = bestPt + Vector3.new(0, entity.rootHeight, 0)
-						entity.waypoints = {}
+						ResetEntityPath(entity)
 					end
 				end
 			else

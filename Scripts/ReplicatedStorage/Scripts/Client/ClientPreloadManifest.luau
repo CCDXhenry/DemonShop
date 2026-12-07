@@ -110,6 +110,7 @@ Manifest.Tiers = {
 		effects = { "ThrowAim", "ExplosionEffect" },
 		ui = {
 			{ name = "PersonalShopFrame", groups = { Manifest.Groups.Shop } },
+			{ name = "BruteShopFrame", groups = { Manifest.Groups.Shop } },
 			{ name = "PaintFaceGui", groups = { Manifest.Groups.Processing } },
 			{ name = "PaintCellFrame", groups = { Manifest.Groups.Processing } },
 			{ name = "PaintRuneImage", groups = { Manifest.Groups.Processing } },

@@ -611,7 +611,8 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 		displayFogState,
 		self.fogActive,
 		self.respawnEndsAt,
-		isSpectatingTarget
+		isSpectatingTarget,
+		self.wallRitual:GetLockedPressure()
 	)
 	local respawnRem = if self.respawnEndsAt ~= nil then math.max(0, self.respawnEndsAt - serverNow) else nil
 	self.spectatorView:Update(isSpectatingTarget, targetName, respawnRem)

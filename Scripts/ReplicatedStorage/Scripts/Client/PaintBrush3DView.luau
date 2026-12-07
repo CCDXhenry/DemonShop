@@ -22,6 +22,7 @@ local MAX_DRAG_RAD = math.rad(22)
 export type Controller = typeof(setmetatable({} :: {
 	name: string,
 	style: Config.RuneTotemBrush,
+	scaleMultiplier: number,
 	remote: boolean,
 	model: Model?,
 	tipLocalOffset: CFrame,
@@ -101,7 +102,7 @@ local function EnsureModel(self: Controller): Model?
 	local clone = template:Clone()
 	clone.Name = self.name
 	clone.Archivable = false
-	local brushScale = math.clamp(ReadNumberAttr(clone, "BrushScale", DEFAULT_BRUSH_SCALE), 0.15, 2.0)
+	local brushScale = math.clamp(ReadNumberAttr(clone, "BrushScale", DEFAULT_BRUSH_SCALE) * self.scaleMultiplier, 0.15, 4.0)
 	if math.abs(brushScale - 1) > 1e-3 then
 		clone:ScaleTo(brushScale)
 	end
@@ -214,10 +215,12 @@ local function SetVisualAttached(self: Controller, attached: boolean): ()
 	end
 end
 
-function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush): Controller
+function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush, scaleMultiplier: number?): Controller
+	local resolvedScale = math.clamp(scaleMultiplier or 1, 0.25, 4.0)
 	local self = setmetatable({
 		name = name,
 		style = style,
+		scaleMultiplier = resolvedScale,
 		remote = false,
 		model = nil,
 		tipLocalOffset = CFrame.identity,
@@ -241,7 +244,7 @@ function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush): Contr
 		smoothedVel = Vector3.zero,
 		viewRight = nil,
 		viewUp = nil,
-		currentLift = DEFAULT_HOVER_LIFT,
+		currentLift = DEFAULT_HOVER_LIFT * resolvedScale,
 		currentTiltDeg = DEFAULT_REST_TILT_DEG,
 		currentTwistRad = 0,
 		swayPhase = 0,
@@ -249,6 +252,30 @@ function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush): Contr
 	}, PaintBrush3DView)
 	EnsureModel(self)
 	return self
+end
+
+function PaintBrush3DView.SetScaleMultiplier(self: Controller, scaleMultiplier: number): ()
+	local nextScale = math.clamp(scaleMultiplier, 0.25, 4.0)
+	if math.abs(self.scaleMultiplier - nextScale) < 1e-3 then
+		return
+	end
+	self.scaleMultiplier = nextScale
+	self.currentLift = DEFAULT_HOVER_LIFT * nextScale
+	if self.model then
+		local wasAttached = self.model.Parent ~= nil
+		self.model:Destroy()
+		self.model = nil
+		self.tipLight = nil
+		self.tipBillboard = nil
+		self.glowCore = nil
+		self.tipSparkles = nil
+		self.flowTrail = nil
+		self.inkDrops = nil
+		EnsureModel(self)
+		if not wasAttached and self.model then
+			self.model.Parent = nil
+		end
+	end
 end
 
 function PaintBrush3DView.SetStyle(self: Controller, style: Config.RuneTotemBrush): ()
@@ -403,8 +430,9 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 	SetVisualAttached(self, true)
 
 	local safeDt = math.clamp(dt, 1 / 240, 0.1)
-	local hoverLift = ReadNumberAttr(model, "HoverLift", DEFAULT_HOVER_LIFT)
-	local pressOffset = ReadNumberAttr(model, "PressOffset", DEFAULT_PRESS_OFFSET)
+	local scaleMult = self.scaleMultiplier
+	local hoverLift = ReadNumberAttr(model, "HoverLift", DEFAULT_HOVER_LIFT) * scaleMult
+	local pressOffset = ReadNumberAttr(model, "PressOffset", DEFAULT_PRESS_OFFSET) * scaleMult
 	local restTiltDeg = ReadNumberAttr(model, "RestTiltDeg", DEFAULT_REST_TILT_DEG)
 	local pressedTiltDeg = ReadNumberAttr(model, "PressedTiltDeg", DEFAULT_PRESSED_TILT_DEG)
 	local swayStrength = math.max(0, ReadNumberAttr(model, "SwayStrength", DEFAULT_SWAY_STRENGTH))
@@ -483,7 +511,7 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 		local sweepAngle = sweepWave * math.rad(smearRollDeg) * moveWeight * swayStrength
 		local swayTangent = -velDir * math.tan(dragAngle) + perpDir * math.tan(sweepAngle)
 		finalAxis = SafeUnit(tiltedAxis + swayTangent, tiltedAxis)
-		pressCadence = -math.abs(math.cos(self.swayPhase)) * 0.025 * moveWeight
+		pressCadence = -math.abs(math.cos(self.swayPhase)) * 0.025 * scaleMult * moveWeight
 		targetTwist = sweepWave * math.rad(smearRollDeg * 0.75) * moveWeight * swayStrength
 	end
 

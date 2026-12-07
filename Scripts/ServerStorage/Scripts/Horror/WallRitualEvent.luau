@@ -50,6 +50,7 @@ export type Event = typeof(setmetatable({} :: {
 	activeRitual: ActiveRitual?,
 	monsterId: string?,
 	lastWallId: string?,
+	lastGroundPos: Vector3?,
 }, WallRitualEvent))
 
 function WallRitualEvent.new(
@@ -58,6 +59,7 @@ function WallRitualEvent.new(
 	isPlayerDead: (player: Player) -> boolean,
 	isPlayerPaintingTable: (player: Player) -> boolean
 ): Event
+	HorrorZoneService.HideGroundRitualTemplate()
 	return setmetatable({
 		monsterCore = monsterCore,
 		getActivePlayers = getActivePlayers,
@@ -66,7 +68,16 @@ function WallRitualEvent.new(
 		activeRitual = nil,
 		monsterId = nil,
 		lastWallId = nil,
+		lastGroundPos = nil,
 	}, WallRitualEvent)
+end
+
+local function GetEffectiveInteractRange(wall: HorrorZoneService.WallMarker): number
+	local base = Config.Horror.WallRitual.InteractRange
+	if wall.size then
+		return math.max(base, math.max(wall.size.X, wall.size.Y) * 0.5 + 8)
+	end
+	return base
 end
 
 local function CollectPainterIds(painters: { [Player]: PainterSession }): { number }
@@ -122,6 +133,8 @@ function WallRitualEvent.GetSnapshot(self: Event): HorrorTypes.WallRitualSnapsho
 		ritualId = ritual.ritualId,
 		wallId = ritual.wall.id,
 		templateId = ritual.template.id,
+		ritualCFrame = ritual.wall.cframe,
+		ritualSize = ritual.wall.size,
 		state = ritual.state,
 		totalCells = ritual.totalCells,
 		litCount = litCount,
@@ -183,34 +196,51 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 	if self:IsActiveOrMonsterAlive() then
 		return false
 	end
-	local walls = HorrorZoneService.GetRitualWalls()
-	if #walls == 0 then
-		return false
-	end
 	local chosen: HorrorZoneService.WallMarker? = nil
-	if wallIdOverride then
-		for _, w in walls do
-			if w.id == wallIdOverride then
-				chosen = w
-				break
-			end
+	if not wallIdOverride or wallIdOverride == "" then
+		local groundSize = HorrorZoneService.ResolveGroundRitualSize(Config.Horror.WallRitual.GroundSize)
+		chosen = HorrorZoneService.SampleGroundRitual(
+			groundSize,
+			Config.Horror.WallRitual.GroundSurfaceOffset,
+			self.lastGroundPos
+		)
+		if chosen then
+			self.lastGroundPos = chosen.position
 		end
 	end
 	if not chosen then
-		local pool: { HorrorZoneService.WallMarker } = {}
-		for _, w in walls do
-			if #walls == 1 or w.id ~= self.lastWallId then
-				table.insert(pool, w)
+		local walls = HorrorZoneService.GetRitualWalls()
+		if #walls == 0 then
+			return false
+		end
+		if wallIdOverride and wallIdOverride ~= "" then
+			for _, w in walls do
+				if w.id == wallIdOverride then
+					chosen = w
+					break
+				end
 			end
 		end
-		chosen = pool[math.random(1, #pool)]
+		if not chosen then
+			local pool: { HorrorZoneService.WallMarker } = {}
+			for _, w in walls do
+				if #walls == 1 or w.id ~= self.lastWallId then
+					table.insert(pool, w)
+				end
+			end
+			chosen = pool[math.random(1, #pool)]
+		end
+		if not chosen then
+			return false
+		end
+		self.lastWallId = chosen.id
 	end
 	if not chosen then
 		return false
 	end
-	self.lastWallId = chosen.id
+	local wallMarker: HorrorZoneService.WallMarker = chosen
 
-	local attrTemplate = chosen.model:GetAttribute(WallRitualPatternData.AttributeName)
+	local attrTemplate = wallMarker.model:GetAttribute(WallRitualPatternData.AttributeName)
 	local template = if typeof(attrTemplate) == "string" and attrTemplate ~= ""
 		then WallRitualPatternData.GetTemplate(attrTemplate)
 		else WallRitualPatternData.PickRandom()
@@ -226,7 +256,7 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 	local ritualId = "WR_" .. HttpService:GenerateGUID(false)
 	self.activeRitual = {
 		ritualId = ritualId,
-		wall = chosen,
+		wall = wallMarker,
 		template = template,
 		sigil = sigil,
 		state = "Active",
@@ -243,8 +273,10 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 	HorrorNet.Broadcast({
 		kind = "WallRitualState",
 		ritualId = ritualId,
-		wallId = chosen.id,
+		wallId = wallMarker.id,
 		templateId = template.id,
+		ritualCFrame = wallMarker.cframe,
+		ritualSize = wallMarker.size,
 		ritualState = "Active",
 		litIndices = {},
 		litBits = HorrorRules.PackLitBits(litCells, total),
@@ -276,7 +308,7 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 		if not character or not humanoid or humanoid.Health <= 0 or not root or not root:IsA("BasePart") then
 			return
 		end
-		if (root.Position - ritual.wall.position).Magnitude > Config.Horror.WallRitual.InteractRange + 3.5 then
+		if (root.Position - ritual.wall.position).Magnitude > GetEffectiveInteractRange(ritual.wall) + 3.5 then
 			return
 		end
 
@@ -310,6 +342,8 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 			locked = true,
 			wallId = ritual.wall.id,
 			templateId = ritual.template.id,
+			ritualCFrame = ritual.wall.cframe,
+			ritualSize = ritual.wall.size,
 			litIndices = {},
 			litBits = litBits,
 			progress = litCount / ritual.totalCells,
@@ -319,6 +353,8 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 			ritualId = ritual.ritualId,
 			wallId = ritual.wall.id,
 			templateId = ritual.template.id,
+			ritualCFrame = ritual.wall.cframe,
+			ritualSize = ritual.wall.size,
 			ritualState = ritual.state,
 			litIndices = {},
 			litBits = litBits,
@@ -380,8 +416,9 @@ end
 
 local function SpawnMonsterB(self: Event, wall: HorrorZoneService.WallMarker, dayIndex: number, playerCount: number): ()
 	local pts = HorrorZoneService.GetPatrolPoints("Basement")
-	local spawnPos = wall.position + wall.normal * 4.5
-	spawnPos = Vector3.new(spawnPos.X, 3.5, spawnPos.Z)
+	local spawnPos = if wall.isGround
+		then Vector3.new(wall.position.X, wall.position.Y + 3.0, wall.position.Z)
+		else Vector3.new(wall.position.X + wall.normal.X * 4.5, 3.5, wall.position.Z + wall.normal.Z * 4.5)
 	local scaledHp = HorrorRules.ComputeScaledHp(
 		Config.Horror.Monsters.MonsterB.BaseHp,
 		playerCount,
@@ -400,6 +437,7 @@ local function SpawnMonsterB(self: Event, wall: HorrorZoneService.WallMarker, da
 		lethal = false,
 		attackRange = Config.Horror.Monsters.MonsterB.AttackRange,
 		attackCooldown = Config.Horror.Monsters.MonsterB.AttackCooldown,
+		emergeStunSeconds = Config.Horror.WallRitual.MonsterBEmergeStunSeconds,
 		durationSeconds = Config.Horror.WallRitual.MonsterDurationSeconds,
 		spawnCFrame = CFrame.new(spawnPos),
 		patrolPoints = pts,
@@ -431,6 +469,8 @@ function WallRitualEvent.SetDebugProgress(self: Event, pct01: number, dayIndex: 
 			kind = "WallRitualState",
 			ritualId = ritual.ritualId,
 			wallId = ritual.wall.id,
+			ritualCFrame = ritual.wall.cframe,
+			ritualSize = ritual.wall.size,
 			ritualState = "Active",
 			litIndices = {},
 			litBits = HorrorRules.PackLitBits(ritual.litCells, ritual.totalCells),
@@ -454,6 +494,8 @@ function WallRitualEvent.ResolveRitual(self: Event, outcome: "Cleared" | "Summon
 		kind = "WallRitualState",
 		ritualId = ritual.ritualId,
 		wallId = ritual.wall.id,
+		ritualCFrame = ritual.wall.cframe,
+		ritualSize = ritual.wall.size,
 		ritualState = outcome,
 		litIndices = {},
 		litBits = if outcome == "Cleared"
@@ -502,7 +544,7 @@ function WallRitualEvent.Step(self: Event, dt: number, now: number, dayIndex: nu
 		for player in ritual.painters do
 			local root = if player.Character then player.Character:FindFirstChild("HumanoidRootPart") else nil
 			if not player.Parent or self.isPlayerDead(player) or not root or not root:IsA("BasePart")
-				or (root.Position - ritual.wall.position).Magnitude > Config.Horror.WallRitual.InteractRange + 5
+				or (root.Position - ritual.wall.position).Magnitude > GetEffectiveInteractRange(ritual.wall) + 5
 			then
 				table.insert(toKick, player)
 			end

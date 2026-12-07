@@ -143,6 +143,7 @@ export type Client = typeof(setmetatable(
 		touchGuiEnabled: boolean?,
 		hiddenPlayerParts: { [Instance]: boolean }?,
 		hidePlayersScope: Lifecycle.Lifecycle?,
+		padTextsBound: { [Model]: boolean },
 		ignoreMouseMove: boolean,
 		catchHardwareOrigin: boolean,
 		completeFlash: { id: string, started: number, batch: { string }?, duration: number, intensity: number }?,
@@ -337,6 +338,7 @@ function Client.new(): Client
 			brushNetPressed = false,
 			pendingBrushGlow = false,
 			hidePlayersScope = nil,
+			padTextsBound = {},
 			ignoreMouseMove = false,
 			catchHardwareOrigin = false,
 			completeFlash = nil,
@@ -457,27 +459,46 @@ local function RestoreHiddenPlayers(self: Client): ()
 		table.clear(hidden)
 	end
 end
-local function SyncHiddenPlayers(self: Client): ()
+local function HideCharacterForPaint(scope: Lifecycle.Lifecycle, character: Model, hidden: { [Instance]: boolean }): ()
+	SetCharacterVisibility(character, 1, hidden)
+	scope:Connect(character.DescendantAdded:Connect(function(descendant: Instance): ()
+		if descendant:IsA("BasePart") or descendant:IsA("Decal") then
+			SetHiddenTransparency(descendant, 1)
+			hidden[descendant] = true
+		end
+	end))
+end
+
+local function HidePlayersForPaint(self: Client): ()
+	RestoreHiddenPlayers(self)
 	if not Players or not Players.GetPlayers then
 		return
 	end
 	local hidden: { [Instance]: boolean } = self.hiddenPlayerParts or {}
 	self.hiddenPlayerParts = hidden
-	for _, targetPlayer in Players:GetPlayers() do
-		local character = targetPlayer.Character
-		if character then
-			SetCharacterVisibility(character, 1, hidden)
+	local hideScope = Lifecycle.new()
+	self.hidePlayersScope = hideScope
+
+	local function WatchPlayer(targetPlayer: Player): ()
+		if targetPlayer.Character then
+			HideCharacterForPaint(hideScope, targetPlayer.Character, hidden)
 		end
+		hideScope:Connect(targetPlayer.CharacterAdded:Connect(function(character: Model): ()
+			HideCharacterForPaint(hideScope, character, hidden)
+		end))
 	end
-end
 
-local function HidePlayerCharactersForPaint(self: Client): ()
-	SyncHiddenPlayers(self)
-end
-
-local function HidePlayersForPaint(self: Client): ()
-	RestoreHiddenPlayers(self)
-	HidePlayerCharactersForPaint(self)
+	for _, targetPlayer in Players:GetPlayers() do
+		WatchPlayer(targetPlayer)
+	end
+	hideScope:Connect(workspace.ChildAdded:Connect(function(child: Instance): ()
+		if child:IsA("Model") then
+			local addedPlayer = Players:GetPlayerFromCharacter(child)
+			if addedPlayer then
+				HideCharacterForPaint(hideScope, child, hidden)
+			end
+		end
+	end))
 end
 
 local function SetBatchFlash(view: PaintView.View, id: string, batch: { string }?, brightness: number?): ()
@@ -2065,8 +2086,18 @@ function Client.Update(self: Client, dt: number): ()
 	end
 	self.lastHint = now
 	self:Text("CoinsText", {textId = "Coins", args = {NumberExtension.FormatBigNumberAA(player:GetAttribute("Coins") or 0)}})
-	if self.UpdateAutomationViews then
-		self:UpdateAutomationViews(snapshot)
+	local serverNow = workspace:GetServerTimeNow()
+	if autoRuneMachine then
+		local working = snapshot ~= nil and (snapshot.autoRuneEnds or 0) > serverNow
+		if autoRuneMachine:GetAttribute("Working") ~= working then
+			autoRuneMachine:SetAttribute("Working", working)
+		end
+	end
+	if autoSmelterMachine then
+		local working = snapshot ~= nil and (snapshot.autoSmelterEnds or 0) > serverNow
+		if autoSmelterMachine:GetAttribute("Working") ~= working then
+			autoSmelterMachine:SetAttribute("Working", working)
+		end
 	end
 	local carried = self:Carried()
 	local held = self:Held()
@@ -2102,7 +2133,6 @@ function Client.Update(self: Client, dt: number): ()
 	})
 	self.ui:Refresh({painting=self.paintId~=nil,hasTarget=false,windowOpen=windowOpen,canAttack=canAttack,canAutoShoot=canAttack and not isMelee,canThrow=canThrow})
 	if self.paintId then
-		SyncHiddenPlayers(self)
 		local assist = self.paintAssist
 		local camera = workspace.CurrentCamera
 		local curvedView = self.view.curved
@@ -2369,30 +2399,33 @@ function Client.UpdateAutomationViews(self: Client, snapshot: Types.Snapshot?): 
 		for _, child in padsFolder:GetChildren() do
 			if child:IsA("Model") then
 				AutomationRules.SyncPad(child, unlocked, coins)
-				local facilityId = child:GetAttribute("FacilityId")
-				if typeof(facilityId) == "number" and facilityId >= 1 and facilityId % 1 == 0 then
-					local guiAnchor = child:FindFirstChild("GuiAnchor")
-					local bb = if guiAnchor then guiAnchor:FindFirstChild("PadGui") else nil
-					if bb and bb:IsA("BillboardGui") then
-						bb.AutoLocalize = false
-					end
-					local card = if bb then bb:FindFirstChild("CardFrame") else nil
-					if card then
-						local titleLabel = card:FindFirstChild("TitleText")
-						local titleSource = AutomationRules.DescribeTitle(facilityId)
-						if titleLabel and titleLabel:IsA("TextLabel") and titleSource then
-							self.padTexts:BindSource(titleLabel, titleSource)
+				if not self.padTextsBound[child] then
+					local facilityId = child:GetAttribute("FacilityId")
+					if typeof(facilityId) == "number" and facilityId >= 1 and facilityId % 1 == 0 then
+						local guiAnchor = child:FindFirstChild("GuiAnchor")
+						local bb = if guiAnchor then guiAnchor:FindFirstChild("PadGui") else nil
+						if bb and bb:IsA("BillboardGui") then
+							bb.AutoLocalize = false
 						end
-						local descLabel = card:FindFirstChild("DescText")
-						local descSource = AutomationRules.DescribeDesc(facilityId)
-						if descLabel and descLabel:IsA("TextLabel") and descSource then
-							self.padTexts:BindSource(descLabel, descSource)
-						end
-						local priceFrame = card:FindFirstChild("PriceFrame")
-						local priceLabel = if priceFrame then priceFrame:FindFirstChild("PriceText") else nil
-						local priceDesc = AutomationRules.DescribePrice(facilityId)
-						if priceLabel and priceLabel:IsA("TextLabel") and priceDesc then
-							self.padTexts:Bind(priceLabel, priceDesc)
+						local card = if bb then bb:FindFirstChild("CardFrame") else nil
+						if card then
+							local titleLabel = card:FindFirstChild("TitleText")
+							local titleSource = AutomationRules.DescribeTitle(facilityId)
+							if titleLabel and titleLabel:IsA("TextLabel") and titleSource then
+								self.padTexts:BindSource(titleLabel, titleSource)
+							end
+							local descLabel = card:FindFirstChild("DescText")
+							local descSource = AutomationRules.DescribeDesc(facilityId)
+							if descLabel and descLabel:IsA("TextLabel") and descSource then
+								self.padTexts:BindSource(descLabel, descSource)
+							end
+							local priceFrame = card:FindFirstChild("PriceFrame")
+							local priceLabel = if priceFrame then priceFrame:FindFirstChild("PriceText") else nil
+							local priceDesc = AutomationRules.DescribePrice(facilityId)
+							if priceLabel and priceLabel:IsA("TextLabel") and priceDesc then
+								self.padTexts:Bind(priceLabel, priceDesc)
+							end
+							self.padTextsBound[child] = true
 						end
 					end
 				end
@@ -2401,10 +2434,16 @@ function Client.UpdateAutomationViews(self: Client, snapshot: Types.Snapshot?): 
 	end
 	local serverNow = workspace:GetServerTimeNow()
 	if autoRuneMachine then
-		autoRuneMachine:SetAttribute("Working", snapshot ~= nil and (snapshot.autoRuneEnds or 0) > serverNow)
+		local working = snapshot ~= nil and (snapshot.autoRuneEnds or 0) > serverNow
+		if autoRuneMachine:GetAttribute("Working") ~= working then
+			autoRuneMachine:SetAttribute("Working", working)
+		end
 	end
 	if autoSmelterMachine then
-		autoSmelterMachine:SetAttribute("Working", snapshot ~= nil and (snapshot.autoSmelterEnds or 0) > serverNow)
+		local working = snapshot ~= nil and (snapshot.autoSmelterEnds or 0) > serverNow
+		if autoSmelterMachine:GetAttribute("Working") ~= working then
+			autoSmelterMachine:SetAttribute("Working", working)
+		end
 	end
 end
 function Client.BindBruteNameplates(self: Client): ()

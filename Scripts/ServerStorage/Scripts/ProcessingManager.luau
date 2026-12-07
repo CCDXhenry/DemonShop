@@ -1771,6 +1771,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 				kinematic = item.poolToss.kinematic,
 				poseSeed = item.poolToss.poseSeed,
 				overflowRecycle = item.poolToss.overflowRecycle,
+				spin = item.poolToss.spin,
 			} else nil,
 			cageState = if item.cageState then {
 				cage = item.cageState.cage,
@@ -2199,6 +2200,18 @@ local function FillPaintBatch(self: Manager, session: PaintSession, center: Type
 				Place(body)
 			end
 		end
+		local record = self.players[session.player]
+		if record and record.carryOverflowCount > 0 then
+			local originPose = if self:Root(session.player)
+				then (self:Root(session.player) :: BasePart).CFrame
+				else Scene.TablePose(#batch + 2)
+			while #batch < limit - 1 and record.carryOverflowCount > 0 do
+				local body = CreateStationBody(self, "Table", "Painting", originPose)
+				if not body then break end
+				record.carryOverflowCount -= 1
+				Place(body)
+			end
+		end
 	end
 	while not existingBatch and #batch < limit - 1 do
 		local body = TakePoolBody(self, true, arrivalStarts ~= nil)
@@ -2216,6 +2229,7 @@ function Manager.EndPaint(self: Manager, player: Player, allowContinuation: bool
 	if not session or session.player ~= player then
 		return
 	end
+	session.lastBrushVisible = false
 	Net.Broadcast({
 		kind = "PaintBrush",
 		id = session.id,
@@ -3627,11 +3641,19 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 		end
 		local visible = request.brushVisible == true
 		local glow = request.brushGlow == true
-		local last = session.lastBrushBroadcast or 0
-		if visible and not glow and now - last < 0.045 then
-			return
+		local wasVisible = session.lastBrushVisible == true
+		if not visible then
+			if not wasVisible then
+				return
+			end
+		else
+			local last = session.lastBrushBroadcast or 0
+			if wasVisible and now - last < 0.045 then
+				return
+			end
 		end
 		session.lastBrushBroadcast = now
+		session.lastBrushVisible = visible
 		local item = self.items[session.id]
 		Net.Broadcast({
 			kind = "PaintBrush",
@@ -4096,13 +4118,25 @@ function Manager.ReleasePlayer(self: Manager, player: Player): ()
 		end
 	end
 	if record then
-		for index = 1, record.carryOverflowCount do
+		local activeBodies = 0
+		for _, item in self.items do
+			if item.kind == "Body" and item.model.Parent ~= nil and item.location ~= "Pool" and not IsAutomationLocation(item.location) then
+				activeBodies += 1
+			end
+		end
+		local remaining = math.max(0, Config.Npc.Street.MaximumBodies - activeBodies)
+		local spawnCount = math.min(record.carryOverflowCount, remaining)
+		local overflowToPool = record.carryOverflowCount - spawnCount
+		for index = 1, spawnCount do
 			local offset = Vector3.new((index - 1) % 5 - 2, 0, math.floor((index - 1) / 5) + 1)
 			local position = origin + offset * Physics.CarryReleaseSpacing
 			local body = CreateStationBody(self, "Ground", "Unpainted", CFrame.new(position))
 			if body then
 				Carry.Drop(body, position, false)
 			end
+		end
+		if overflowToPool > 0 then
+			self.poolOverflowCount += overflowToPool
 		end
 		record.carryOverflowCount = 0
 	end

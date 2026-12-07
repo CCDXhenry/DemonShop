@@ -229,7 +229,8 @@ function HorrorHudView.Update(
 	fogState: HorrorTypes.FogPlayerState,
 	fogActive: boolean,
 	respawnEndsAt: number?,
-	suppressRespawnOverlay: boolean?
+	suppressRespawnOverlay: boolean?,
+	ritualPressure: number?
 ): ()
 	self.pulsePhase += dt * 4.5
 	local remaining = math.max(0, phaseEndsAt - now)
@@ -329,9 +330,8 @@ function HorrorHudView.Update(
 	end
 
 	if self.fogBackdrop then
-		if not fogActive or fogState.dangerSeconds <= 0 then
-			self.fogBackdrop.Visible = false
-		else
+		local ritualAlpha = if ritualPressure ~= nil then math.clamp(ritualPressure, 0, 1) else 0
+		if fogActive and fogState.dangerSeconds > 0 then
 			self.fogBackdrop.Visible = true
 			local ratio = HorrorRules.ComputeFogDangerRatio(fogState.dangerSeconds, Config.Horror.FogHunt.ChaseSeconds)
 			local baseAlpha = 0.85 - ratio * 0.69
@@ -348,6 +348,14 @@ function HorrorHudView.Update(
 				self.fogBackdrop.ImageColor3 = Color3.fromRGB(32, 46, 86)
 				self.fogBackdrop.ImageTransparency = math.clamp(baseAlpha, 0.45, 0.92)
 			end
+		elseif ritualAlpha > 0.15 then
+			local intensity = (ritualAlpha - 0.15) / 0.85
+			local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase * (1.1 + ritualAlpha * 1.3))
+			self.fogBackdrop.Visible = true
+			self.fogBackdrop.ImageColor3 = Color3.fromRGB(165, 16, 28)
+			self.fogBackdrop.ImageTransparency = math.clamp(0.90 - intensity * 0.50 - 0.10 * pulse * intensity, 0.26, 0.94)
+		else
+			self.fogBackdrop.Visible = false
 		end
 	end
 

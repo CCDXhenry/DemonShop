@@ -9,6 +9,7 @@ Groups.Init()
 local arms = Physics.FallGroup
 local scenery = Physics.SceneryGroup
 local body = Physics.BodyGroup
+local release = Physics.ReleaseGroup
 local walking = Physics.WalkingNpcGroup
 local contained = Physics.CageContainedGroup
 local cage = Physics.CageWallGroup
@@ -16,19 +17,22 @@ local baffle = Physics.ChuteBaffleGroup
 local function check(left, right, expected)
 	assert(Service:CollisionGroupsAreCollidable(left, right) == expected, left .. " vs " .. right)
 end
-for _, group in { "Default", "Custom", arms, scenery, body, walking, contained, cage, baffle } do
+for _, group in { "Default", "Custom", arms, scenery, body, release, walking, contained, cage, baffle } do
 	check(cage, group, false)
-	check(baffle, group, group == body or group == contained)
+	check(baffle, group, group == body or group == contained or group == release)
 	check(arms, group, group == scenery)
 	check(walking, group, group == "Default" or group == "Custom" or group == scenery)
 end
+check(release, "Default", false)
+check(release, body, true)
+check(release, scenery, true)
 for _, group in { "Default", "Custom", scenery, body } do
 	check(contained, group, true)
 end
 check(contained, contained, false)
 check(scenery, "Custom", false)
 check(body, body, true)
-assert(Service.registrations == 7, "init registered a group twice")
+assert(Service.registrations == 8, "init registered a group twice")
 
 local frame = R.CFrame.new(3, 2, 7) * R.CFrame.Angles(0, math.pi, 0)
 local size = R.Vector3.new(27.5, 1.6, 18.3)

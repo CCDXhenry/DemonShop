@@ -13,6 +13,7 @@ BUILDERS = {
     "coins": ("build-game-assets.luau", "true"),
     "game": ("build-game-assets.luau", "nil"),
     "shop": ("build-personal-shop-assets.luau", "nil"),
+    "brute": ("build-brute-shop-assets.luau", "nil"),
     "localization": ("update-processing-localization.luau", ""),
 }
 
@@ -42,10 +43,10 @@ def main():
         command += "return build({\n" + "\n".join(shop_rows) + "\n})\n"
     else:
         assets = json.loads(MANIFEST.read_text(encoding="utf-8"))
-        if len(assets) != 36 or any(
+        if len(assets) != 40 or any(
             not re.fullmatch(r"rbxassetid://[1-9][0-9]*", uri) for uri in assets.values()
         ):
-            parser.error("The manifest must contain 36 uploaded image URIs")
+            parser.error("The manifest must contain 40 uploaded image URIs")
         manifest = json.dumps(assets, separators=(",", ":"))
         mask_json = HIT_MASKS.read_text(encoding="utf-8").strip()
         migration = (ROOT / "Tools/Gameplay/migrate-button-visuals.luau").read_text(encoding="utf-8")

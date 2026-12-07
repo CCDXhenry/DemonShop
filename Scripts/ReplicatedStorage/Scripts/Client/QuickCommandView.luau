@@ -345,7 +345,7 @@ function QuickCommandView.SetToggleStates(self: View, soloNoWipe: boolean?, show
 		self.showHitbox = showHitbox
 		changed = true
 	end
-	if changed or self.frame then
+	if changed and self.frame then
 		RefreshToggleButtons(self)
 	end
 end

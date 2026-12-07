@@ -1,5 +1,6 @@
 -- 客户端怪物表现视图：本地缓存动画、受击闪白、事件驱动维护 PlayerGui 本地怪物头顶血条
 --!strict
+local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
@@ -45,6 +46,9 @@ type MonsterRuntime = {
 	lastStepAt: number,
 	flashUntil: number,
 	savedColors: { [BasePart]: Color3 },
+	emergeStartedAt: number?,
+	emergeOrigTrans: { { part: BasePart, orig: number } }?,
+	emergeRoarPlayed: boolean?,
 }
 
 export type View = typeof(setmetatable({} :: {
@@ -53,6 +57,8 @@ export type View = typeof(setmetatable({} :: {
 	bars: { [string]: TargetBar },
 	resolved: { [string]: boolean },
 	localFolder: Folder?,
+	cachedEggId: string?,
+	cachedEggModel: Model?,
 	debugHitboxEnabled: boolean,
 	debugFolder: Folder?,
 	debugVisuals: { [string]: { folder: Folder, triggerRing: Part, closeDisc: Part, sectorWedges: { Part } } },
@@ -399,6 +405,15 @@ local function EnsureMonsterAnim(entry: MonsterRuntime, model: Model, state: str
 		return false
 	end
 
+	if state == "Emerging" and entry.view.kind == "MonsterB" then
+		if not entry.emergeRoarPlayed then
+			entry.emergeRoarPlayed = true
+			PlayAttackTrack(entry, model, animator, 0.72)
+		end
+		PlayLocomotionAnim(entry, model, animator, state)
+		return false
+	end
+
 	PlayLocomotionAnim(entry, model, animator, state)
 	return false
 end
@@ -455,10 +470,17 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 	elseif isEmerging then
 		local target = if hl and hl:IsA("Highlight") then hl else EnsureMonsterHighlight(model)
 		local pulse = 0.5 + 0.5 * math.sin(now * 14)
-		target.FillColor = Color3.fromRGB(205, 70, 255)
-		target.FillTransparency = 0.55 + 0.25 * (1 - pulse)
-		target.OutlineColor = Color3.fromRGB(245, 160, 255)
-		target.OutlineTransparency = 0.1 + 0.35 * (1 - pulse)
+		if entry.view.kind == "MonsterB" then
+			target.FillColor = Color3.fromRGB(220, 24, 34)
+			target.FillTransparency = 0.42 + 0.28 * (1 - pulse)
+			target.OutlineColor = Color3.fromRGB(255, 95, 85)
+			target.OutlineTransparency = 0.05 + 0.30 * (1 - pulse)
+		else
+			target.FillColor = Color3.fromRGB(205, 70, 255)
+			target.FillTransparency = 0.55 + 0.25 * (1 - pulse)
+			target.OutlineColor = Color3.fromRGB(245, 160, 255)
+			target.OutlineTransparency = 0.1 + 0.35 * (1 - pulse)
+		end
 		target.Enabled = true
 	elseif hl and hl:IsA("Highlight") then
 		hl.Enabled = false
@@ -670,6 +692,8 @@ function MonsterClientView.new(): View
 		bars = {},
 		resolved = {},
 		localFolder = nil,
+		cachedEggId = nil,
+		cachedEggModel = nil,
 		debugHitboxEnabled = false,
 		debugFolder = nil,
 		debugVisuals = {},
@@ -748,6 +772,9 @@ function MonsterClientView.ApplyMonsterState(
 			lastStepAt = 0,
 			flashUntil = 0,
 			savedColors = {},
+			emergeStartedAt = nil,
+			emergeOrigTrans = nil,
+			emergeRoarPlayed = nil,
 		}
 		self.monsters[view.monsterId] = entry
 	else
@@ -781,6 +808,16 @@ function MonsterClientView.ApplyMonsterState(
 	end
 end
 
+local function ResolveEggModel(self: View, id: string): Model?
+	if self.cachedEggId == id and self.cachedEggModel and self.cachedEggModel.Parent then
+		return self.cachedEggModel
+	end
+	local model = FindRuntimeModel(id)
+	self.cachedEggId = id
+	self.cachedEggModel = model
+	return model
+end
+
 function MonsterClientView.OnHorrorHit(self: View, targetId: string, hp: number, maxHp: number, hitPos: Vector3?, killed: boolean): ()
 	if killed then
 		RemoveBar(self, targetId)
@@ -791,7 +828,7 @@ function MonsterClientView.OnHorrorHit(self: View, targetId: string, hp: number,
 	end
 	local entry = self.monsters[targetId]
 	local model = if string.sub(targetId, 1, 10) == "Horror:Egg"
-		then FindRuntimeModel(targetId)
+		then ResolveEggModel(self, targetId)
 		elseif entry and entry.model and entry.model.Parent then entry.model
 		else FindRuntimeModel(targetId)
 	if model then
@@ -821,6 +858,8 @@ end
 
 function MonsterClientView.SyncEggBar(self: View, eggSnap: HorrorTypes.CorpseEggSnapshot?): ()
 	if not eggSnap or eggSnap.state ~= "EggActive" then
+		self.cachedEggId = nil
+		self.cachedEggModel = nil
 		for id in self.bars do
 			if string.sub(id, 1, 10) == "Horror:Egg" then
 				RemoveBar(self, id)
@@ -829,7 +868,7 @@ function MonsterClientView.SyncEggBar(self: View, eggSnap: HorrorTypes.CorpseEgg
 		return
 	end
 	local id = "Horror:Egg:" .. eggSnap.eggId
-	local model = FindRuntimeModel(id)
+	local model = ResolveEggModel(self, id)
 	if model then
 		local bar = EnsureBar(self, id, "MonsterEgg", model)
 		if bar then
@@ -876,7 +915,7 @@ function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.Cor
 	end
 	if eggSnap and eggSnap.state == "EggActive" and eggSnap.hp > 0 then
 		local eggCombatId = "Horror:Egg:" .. eggSnap.eggId
-		local model = FindRuntimeModel(eggCombatId)
+		local model = ResolveEggModel(self, eggCombatId)
 		table.insert(out, {
 			id = eggCombatId,
 			position = eggSnap.position,
@@ -912,7 +951,74 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 			local nextRot = entry.renderCFrame.Rotation:Lerp(targetCf.Rotation, rotAlpha)
 			entry.renderCFrame = CFrame.new(nextPos) * nextRot
 		end
-		model:PivotTo(entry.renderCFrame)
+
+		local pivotCf = entry.renderCFrame
+		if entry.view.kind == "MonsterB" and entry.view.state == "Emerging" then
+			if not entry.emergeStartedAt then
+				entry.emergeStartedAt = now
+				local list: { { part: BasePart, orig: number } } = {}
+				for _, desc in model:GetDescendants() do
+					if desc:IsA("BasePart") and desc.Transparency < 0.99 then
+						table.insert(list, { part = desc, orig = desc.Transparency })
+					end
+				end
+				entry.emergeOrigTrans = list
+
+				local vfxTpl = ModelTemplates.FindEffectInstance("WallRitualVfx")
+				local okTerrain, terrain = pcall(function(): Instance?
+					return workspace.Terrain
+				end)
+				if vfxTpl and okTerrain and terrain then
+					local att = Instance.new("Attachment")
+					att.Name = "MonsterBEmergeBurst"
+					att.WorldPosition = entry.renderCFrame.Position - Vector3.new(0, 1.5, 0)
+					att.Parent = terrain
+					local burst = vfxTpl:FindFirstChild("SummonBurst")
+					if burst and burst:IsA("ParticleEmitter") then
+						local c = burst:Clone()
+						c.Parent = att
+						c:Emit(24)
+					end
+					local pulseFx = vfxTpl:FindFirstChild("DangerPulse")
+					if pulseFx and pulseFx:IsA("ParticleEmitter") then
+						local c = pulseFx:Clone()
+						c.Parent = att
+						c:Emit(2)
+					end
+					Debris:AddItem(att, 1.6)
+				end
+			end
+			local emergeDur = math.max(0.1, Config.Horror.WallRitual.MonsterBEmergeStunSeconds)
+			local t = math.clamp((now - (entry.emergeStartedAt :: number)) / emergeDur, 0, 1)
+			local riseT = math.clamp(t / 0.38, 0, 1)
+			local riseEase = 1 - (1 - riseT) ^ 3
+			local yOffset = -1.8 * (1 - riseEase)
+			local tremor = if t < 0.55 then (1 - t / 0.55) * 0.14 else 0
+			local jx = math.sin(now * 42) * tremor
+			local jz = math.cos(now * 47) * tremor
+			pivotCf = entry.renderCFrame * CFrame.new(jx, yOffset, jz)
+
+			local solidT = math.clamp(t / 0.45, 0, 1)
+			local bodyTrans = 0.55 * (1 - solidT)
+			if entry.emergeOrigTrans then
+				for _, item in entry.emergeOrigTrans do
+					if item.part.Parent then
+						item.part.Transparency = math.max(item.orig, bodyTrans)
+					end
+				end
+			end
+		elseif entry.emergeOrigTrans then
+			for _, item in entry.emergeOrigTrans do
+				if item.part.Parent then
+					item.part.Transparency = item.orig
+				end
+			end
+			entry.emergeOrigTrans = nil
+			entry.emergeStartedAt = nil
+			entry.emergeRoarPlayed = nil
+		end
+
+		model:PivotTo(pivotCf)
 		local position = entry.renderCFrame.Position
 		local kind = entry.view.kind
 		entry.breathing = Audio.SyncLoop(entry.breathing, kind .. "Breathing", position)
@@ -959,6 +1065,8 @@ function MonsterClientView.ResetForRound(self: View): ()
 	end
 	table.clear(self.monsters)
 	table.clear(self.resolved)
+	self.cachedEggId = nil
+	self.cachedEggModel = nil
 end
 
 function MonsterClientView.Destroy(self: View): ()

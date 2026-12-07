@@ -75,6 +75,8 @@ export type Controller = typeof(setmetatable({} :: {
 	weaponStates: { [Tool]: WeaponToolState },
 	playerConnections: { [Player]: { RBXScriptConnection } },
 	bulletsFolder: Folder,
+	envRayParams: RaycastParams,
+	envRayExcluded: { Instance },
 	bulletStates: { BulletState },
 	nextBulletId: number,
 	nextFireTime: number,
@@ -273,6 +275,9 @@ local function LoadWeaponSounds(tool: Tool): (Attachment?, Sound?, { Sound }, nu
 end
 
 local function LoadLocalAnimations(state: WeaponToolState): ()
+	if state.idleTrack and state.shootTrack then
+		return
+	end
 	local character = localPlayer.Character
 	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	local animator = if humanoid then humanoid:FindFirstChildOfClass("Animator") else nil
@@ -280,26 +285,30 @@ local function LoadLocalAnimations(state: WeaponToolState): ()
 	if not animator or not animFolder then
 		return
 	end
-	local idle = animFolder:FindFirstChild("Idle")
-	local shoot = animFolder:FindFirstChild("Shoot")
-	if idle and idle:IsA("Animation") and idle.AnimationId ~= "" then
-		local ok, track = pcall(function(): AnimationTrack
-			return animator:LoadAnimation(idle)
-		end)
-		if ok then
-			track.Priority = Enum.AnimationPriority.Action2
-			track.Looped = true
-			state.idleTrack = track
+	if not state.idleTrack then
+		local idle = animFolder:FindFirstChild("Idle")
+		if idle and idle:IsA("Animation") and idle.AnimationId ~= "" then
+			local ok, track = pcall(function(): AnimationTrack
+				return animator:LoadAnimation(idle)
+			end)
+			if ok then
+				track.Priority = Enum.AnimationPriority.Action2
+				track.Looped = true
+				state.idleTrack = track
+			end
 		end
 	end
-	if shoot and shoot:IsA("Animation") and shoot.AnimationId ~= "" then
-		local ok, track = pcall(function(): AnimationTrack
-			return animator:LoadAnimation(shoot)
-		end)
-		if ok then
-			track.Priority = Enum.AnimationPriority.Action3
-			track.Looped = false
-			state.shootTrack = track
+	if not state.shootTrack then
+		local shoot = animFolder:FindFirstChild("Shoot")
+		if shoot and shoot:IsA("Animation") and shoot.AnimationId ~= "" then
+			local ok, track = pcall(function(): AnimationTrack
+				return animator:LoadAnimation(shoot)
+			end)
+			if ok then
+				track.Priority = Enum.AnimationPriority.Action3
+				track.Looped = false
+				state.shootTrack = track
+			end
 		end
 	end
 end
@@ -371,11 +380,10 @@ local function UpdateLoopedSounds(state: WeaponToolState, isShooting: boolean, d
 	end
 end
 
-local function BuildEnvironmentRayParams(bulletsFolder: Folder): RaycastParams
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.RespectCanCollide = true
-	local excluded: { Instance } = { bulletsFolder }
+local function GetEnvironmentRayParams(self: Controller): RaycastParams
+	local excluded = self.envRayExcluded
+	table.clear(excluded)
+	table.insert(excluded, self.bulletsFolder)
 	local runtime = workspace:FindFirstChild("GameRuntime")
 	if runtime then
 		table.insert(excluded, runtime)
@@ -385,14 +393,18 @@ local function BuildEnvironmentRayParams(bulletsFolder: Folder): RaycastParams
 			table.insert(excluded, p.Character)
 		end
 	end
-	params.FilterDescendantsInstances = excluded
-	return params
+	self.envRayParams.FilterDescendantsInstances = excluded
+	return self.envRayParams
 end
 
 function ClientGunController.new(host: Host): Controller
 	local bulletsFolder = Instance.new("Folder")
 	bulletsFolder.Name = "LocalBullets"
 	bulletsFolder.Parent = workspace
+
+	local envRayParams = RaycastParams.new()
+	envRayParams.FilterType = Enum.RaycastFilterType.Exclude
+	envRayParams.RespectCanCollide = true
 
 	local reticleFrame, hitmarkerFrame, centerFrame = host.ui:GetReticleElements()
 	local hitmarkerImage = if hitmarkerFrame then hitmarkerFrame:FindFirstChild("HitmarkerImage") :: ImageLabel? else nil
@@ -412,6 +424,8 @@ function ClientGunController.new(host: Host): Controller
 		weaponStates = {},
 		playerConnections = {},
 		bulletsFolder = bulletsFolder,
+		envRayParams = envRayParams,
+		envRayExcluded = {},
 		bulletStates = {},
 		nextBulletId = 1,
 		nextFireTime = 0,
@@ -515,6 +529,9 @@ function ClientGunController.InitWeaponTool(self: Controller, targetPlayer: Play
 		end
 		if targetPlayer == localPlayer then
 			if parent == targetPlayer.Character then
+				if not state.idleTrack or not state.shootTrack then
+					LoadLocalAnimations(state)
+				end
 				if state.idleTrack and not state.idleTrack.IsPlaying then
 					state.idleTrack:Play()
 				end
@@ -542,6 +559,9 @@ function ClientGunController.InitWeaponTool(self: Controller, targetPlayer: Play
 
 	if tool.Parent == targetPlayer.Character then
 		if targetPlayer == localPlayer then
+			if not state.idleTrack or not state.shootTrack then
+				LoadLocalAnimations(state)
+			end
 			if state.idleTrack and not state.idleTrack.IsPlaying then
 				state.idleTrack:Play()
 			end
@@ -748,6 +768,9 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 
 	local weaponState = self.weaponStates[tool]
 	if weaponState then
+		if not weaponState.idleTrack or not weaponState.shootTrack then
+			LoadLocalAnimations(weaponState)
+		end
 		if weaponState.shootTrack then
 			local speed = math.max(weaponState.shootTrack.Length / tier.fireInterval, 1)
 			weaponState.shootTrack:Play(0, 1, speed)
@@ -808,7 +831,7 @@ function ClientGunController.UpdateBullets(self: Controller, dt: number): ()
 		return
 	end
 	local candidates = self.host.getStreetTargets()
-	local rayParams = BuildEnvironmentRayParams(self.bulletsFolder)
+	local rayParams = GetEnvironmentRayParams(self)
 	local idx = #self.bulletStates
 	while idx > 0 do
 		local bullet = self.bulletStates[idx]

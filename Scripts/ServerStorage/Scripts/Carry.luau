@@ -101,8 +101,11 @@ local function SetOwner(model: Model, owner: Player?): ()
 	end
 end
 local function ClearRelease(item: Types.Item): ()
-	local contacts = item.model:FindFirstChild("ReleaseContacts")
-	if contacts then contacts:Destroy() end
+	for _, part in item.model:GetDescendants() do
+		if part:IsA("BasePart") and part.CollisionGroup == Config.ReleaseGroup then
+			part.CollisionGroup = Config.BodyGroup
+		end
+	end
 	item.releaseUntil, item.releaseCharacter = nil, nil
 end
 function Carry.Detach(item: Types.Item, restoreTool: boolean?): ()
@@ -482,20 +485,13 @@ function Carry.AdvanceTransition(item: Types.Item, now: number): ()
 	end
 end
 local function ReleaseContacts(item: Types.Item, character: Model): ()
-	local folder=Instance.new("Folder")
-	folder.Name,folder.Parent="ReleaseContacts",item.model
 	for _, body in item.model:GetDescendants() do
-		if body:IsA("BasePart") then
-			for _, playerPart in character:GetDescendants() do
-				if playerPart:IsA("BasePart") then
-					local contact=Instance.new("NoCollisionConstraint")
-					contact.Part0,contact.Part1,contact.Parent=body,playerPart,folder
-				end
-			end
+		if body:IsA("BasePart") and body.CollisionGroup == Config.BodyGroup then
+			body.CollisionGroup = Config.ReleaseGroup
 		end
 	end
-	item.releaseCharacter=character
-	item.releaseUntil=workspace:GetServerTimeNow()+Config.ReleaseGraceSeconds
+	item.releaseCharacter = character
+	item.releaseUntil = workspace:GetServerTimeNow() + Config.ReleaseGraceSeconds
 end
 local function SetFlightCollision(model: Model, enabled: boolean): ()
 	for _, part in model:GetDescendants() do
@@ -1066,6 +1062,18 @@ function Carry.AdvancePoolToss(item: Types.Item, now: number): boolean
 	end
 	return AdvanceToss(item, now, ReleasePool)
 end
+local groundProbeCast: RaycastParams? = nil
+
+local function GetGroundProbeCast(): RaycastParams
+	if not groundProbeCast then
+		local cast = RaycastParams.new()
+		cast.FilterType = Enum.RaycastFilterType.Include
+		cast.FilterDescendantsInstances = { Scene.District, workspace.Terrain }
+		cast.RespectCanCollide = true
+		groundProbeCast = cast
+	end
+	return groundProbeCast :: RaycastParams
+end
 function Carry.AdvanceManualToss(item: Types.Item, now: number, onSettled: (Types.Item) -> (), chuteUnlocked: boolean?): boolean
 	local toss = item.poolToss
 	if not toss or toss.kind ~= "Manual" then return false end
@@ -1134,11 +1142,7 @@ function Carry.AdvanceManualToss(item: Types.Item, now: number, onSettled: (Type
 	end
 	-- 普通地面：仅在真正近地贴合且速度匹配地面状态时累计触地计时，重新悬空立即清零。
 	if elapsed >= manual.MinGroundCheckSeconds then
-		local cast = RaycastParams.new()
-		cast.FilterType = Enum.RaycastFilterType.Include
-		cast.FilterDescendantsInstances = { Scene.District, workspace.Terrain }
-		cast.RespectCanCollide = true
-		local hit = workspace:Raycast(pos, -Vector3.yAxis * manual.GroundProbeStuds, cast)
+		local hit = workspace:Raycast(pos, -Vector3.yAxis * manual.GroundProbeStuds, GetGroundProbeCast())
 		local velocity = torso.AssemblyLinearVelocity
 		local speed = velocity.Magnitude
 		local onFloor = hit ~= nil and hit.Normal.Y > 0.5 and velocity.Y <= 2.0 and velocity.Y >= -12.0
@@ -1214,8 +1218,8 @@ function Carry.AdvanceAltarToss(item: Types.Item, now: number): boolean
 		return false
 	end
 	local model = item.model
-	local pivot = model:GetPivot()
 	model:PivotTo(toss.rest)
+	local pivot = model:GetPivot()
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") then
 			part.CFrame = toss.rest * AltarRestOffset(part, model, pivot)

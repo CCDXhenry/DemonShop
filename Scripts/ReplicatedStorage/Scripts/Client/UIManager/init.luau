@@ -115,15 +115,12 @@ end
 
 local function InsideModalContent(window: Frame, config: WindowConfig, gui: ScreenGui, input: InputObject?): boolean
 	if not input then return false end
+	local point = UIManager.GetModalPointerPosition(input)
 	local contains = config.containsModalPoint
 	if contains then
-		local point = UIManager.GetModalPointerPosition(input)
 		return point == nil or contains(window, gui, point)
 	end
-	local point = if input.UserInputType == Enum.UserInputType.MouseButton1
-		then userInputService:GetMouseLocation()
-		else Vector2.new(input.Position.X, input.Position.Y)
-	if not gui.IgnoreGuiInset then point -= guiService:GetGuiInset() end
+	if not point then return false end
 	local regions = config.modalContentRegions
 	if not regions then return false end
 	for _, name in regions do

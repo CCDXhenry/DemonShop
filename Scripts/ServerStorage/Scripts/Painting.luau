@@ -22,6 +22,7 @@ export type Session = {
 	coverageWindow: number?, coveragePackets: number?,
 	readyAt: number?, releaseAt: number?,
 	lastBrushBroadcast: number?,
+	lastBrushVisible: boolean?,
 	assistSamples: { Types.Sample }?, assistCount: number?, assistSweep: boolean?,
 }
 export type Result = { stroke: Types.Stroke?, complete: boolean }

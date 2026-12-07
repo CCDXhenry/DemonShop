@@ -16,6 +16,7 @@ export type Presentation = typeof(Presentation)
 local Config = {
 	Presentation = Presentation,
 	BodyGroup = "RagdollBodies",
+	ReleaseGroup = "RagdollRelease",
 	WalkingNpcGroup = "WalkingStreetBodies",
 	CageContainedGroup = "CageContainedBodies",
 	CageWallGroup = "CageAirWalls",

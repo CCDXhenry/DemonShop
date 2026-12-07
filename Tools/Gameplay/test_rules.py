@@ -819,7 +819,7 @@ carry_source = (server / "Carry.luau").read_text(encoding="utf-8")
     "local SetOwner,BodyTorso=B.SetOwner,B.BodyTorso\n"
     "local workspace,RaycastParams=B.workspace,B.RaycastParams\n"
     + carry_source[carry_source.index("function Carry.Contain("):carry_source.index("function Carry.ReleaseIntoChute(")]
-    + carry_source[carry_source.index("function Carry.AdvanceManualToss("):carry_source.index("local function AltarRestOffset(")]
+    + carry_source[carry_source.index("local groundProbeCast"):carry_source.index("local function AltarRestOffset(")]
     + "\nreturn Carry\n",
     encoding="utf-8",
 )
@@ -909,3 +909,65 @@ for baker_name in ("TotemBaker", "RitualBaker"):
     (OUT / ("RuneStudio_" + baker_name + ".luau")).write_text(b_src, encoding="utf-8")
 (OUT / "test_rune_studio.luau").write_bytes((ROOT / "Tools/Gameplay/test_rune_studio.luau").read_bytes())
 subprocess.run(["lune", "run", str(OUT / "test_rune_studio.luau")], cwd=ROOT, check=True)
+
+
+def check_w50_regressions() -> None:
+    monster_core = (ROOT / "Scripts/ServerStorage/Scripts/Horror/MonsterCore.luau").read_text(encoding="utf-8")
+    assert "pathComputing" in monster_core and "pathToken" in monster_core, "MonsterCore must use async path guard"
+    assert "searchPauseStartedAt" in monster_core and "searchPauseBaseDir" in monster_core, (
+        "MonsterCore Search pause must keep fixed start time and base direction"
+    )
+    assert "ApplyLookSweep(entity, now, entity.lastMoveCheckAt, entity.logicalFacing" not in monster_core, (
+        "MonsterCore Search pause must not pass mutable lastMoveCheckAt/logicalFacing"
+    )
+
+    wbpm = (client / "WhiteBodyPresentationManager.luau").read_text(encoding="utf-8")
+    assert "overlay.LocalTransparencyModifier = baseDecal.LocalTransparencyModifier" in wbpm, (
+        "EnsureOverlayDecal must inherit LocalTransparencyModifier"
+    )
+    assert "if not active or preservePose or overflowRecycle then os.clock() else nil" in wbpm, (
+        "SetupLocalCageState must use os.clock() and activate overflowRecycle"
+    )
+
+    ui_mgr = (client / "UIManager/init.luau").read_text(encoding="utf-8")
+    assert "if not gui.IgnoreGuiInset then point -= guiService:GetGuiInset() end" not in ui_mgr, (
+        "InsideModalContent must unify on GetModalPointerPosition"
+    )
+
+    gun_ctrl = (client / "ClientGunController.luau").read_text(encoding="utf-8")
+    assert gun_ctrl.count("LoadLocalAnimations(") >= 4, (
+        "ClientGunController must retry LoadLocalAnimations on equip and TryFire"
+    )
+
+    proc_mgr = (ROOT / "Scripts/ServerStorage/Scripts/ProcessingManager.luau").read_text(encoding="utf-8")
+    assert "lastBrushVisible" in proc_mgr and "if visible and not glow and now - last < 0.045" not in proc_mgr, (
+        "PaintBrush throttle must apply uniformly regardless of brushGlow and deduplicate visible=false"
+    )
+    assert "spin = item.poolToss.spin" in proc_mgr, "Snapshot().toss must forward poolToss.spin"
+    assert "overflowToPool = record.carryOverflowCount - spawnCount" in proc_mgr, (
+        "ReleasePlayer must cap spawned overflow bodies by MaximumBodies and move excess to poolOverflowCount"
+    )
+
+    carry = (ROOT / "Scripts/ServerStorage/Scripts/Carry.luau").read_text(encoding="utf-8")
+    assert 'ReleaseContacts' in carry and 'Instance.new("NoCollisionConstraint")' not in carry, (
+        "Carry.ReleaseContacts must use ReleaseGroup instead of creating NoCollisionConstraint instances"
+    )
+    assert "model:PivotTo(toss.rest)\n\tlocal pivot = model:GetPivot()" in carry, (
+        "AdvanceAltarToss must read pivot after PivotTo(toss.rest)"
+    )
+
+    client_proc = (client / "ClientProcessingManager.luau").read_text(encoding="utf-8")
+    assert "SyncHiddenPlayers(self)" not in client_proc, (
+        "ClientProcessingManager must hide players via events rather than 10Hz polling"
+    )
+
+    monster_view = (client / "Horror/MonsterClientView.luau").read_text(encoding="utf-8")
+    assert "ResolveEggModel(" in monster_view, "MonsterClientView must cache active egg model reference"
+
+    quick_view = (client / "QuickCommandView.luau").read_text(encoding="utf-8")
+    assert "if changed and self.frame then" in quick_view, (
+        "QuickCommandView.SetToggleStates must require changed and self.frame"
+    )
+
+
+check_w50_regressions()

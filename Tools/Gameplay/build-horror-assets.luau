@@ -204,6 +204,76 @@ local markers = ReplaceChild(district, "HorrorMarkers", function(): Instance
 		wallModel.Parent = wallsFolder
 	end
 
+	local spawnZones = Instance.new("Folder")
+	spawnZones.Name = "RitualSpawnZones"
+	spawnZones.Parent = events
+	local groundZone = Instance.new("Part")
+	groundZone.Name = "BasementGroundZone_1"
+	groundZone.Anchored = true
+	groundZone.CanCollide = false
+	groundZone.CanTouch = false
+	groundZone.CanQuery = false
+	groundZone.CastShadow = false
+	groundZone.Transparency = 1
+	groundZone.Color = Color3.fromRGB(255, 85, 85)
+	groundZone.Size = Vector3.new(120.4, 1.0, 31.2)
+	groundZone.CFrame = CFrame.new(-9.8, 0.594896, 2.4)
+	groundZone.Parent = spawnZones
+
+	local groundTpl = Instance.new("Part")
+	groundTpl.Name = "GroundRitualTemplate"
+	groundTpl.Anchored = true
+	groundTpl.CanCollide = false
+	groundTpl.CanTouch = false
+	groundTpl.CanQuery = true
+	groundTpl.CastShadow = false
+	groundTpl.Material = Enum.Material.SmoothPlastic
+	groundTpl.Color = Color3.fromRGB(115, 18, 24)
+	groundTpl.Transparency = 0.88
+	groundTpl.Size = Vector3.new(15.0, 15.0, 0.3)
+	groundTpl.CFrame = CFrame.lookAlong(Vector3.new(-9.8, -0.02, 2.4), Vector3.yAxis, Vector3.new(0, 0, -1))
+	groundTpl.Parent = events
+
+	local previewSg = Instance.new("SurfaceGui")
+	previewSg.Name = "TemplatePreviewGui"
+	previewSg.Face = Enum.NormalId.Front
+	previewSg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	previewSg.PixelsPerStud = 32
+	previewSg.LightInfluence = 0
+	previewSg.Brightness = 1.4
+	previewSg.AlwaysOnTop = false
+	previewSg.ResetOnSpawn = false
+	previewSg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	previewSg.Parent = groundTpl
+
+	local tplRoot = Instance.new("Frame")
+	tplRoot.Name = "RootFrame"
+	tplRoot.Size = UDim2.fromScale(1, 1)
+	tplRoot.BackgroundTransparency = 1
+	tplRoot.Parent = previewSg
+
+	local tplStroke = Instance.new("UIStroke")
+	tplStroke.Color = Color3.fromRGB(255, 70, 70)
+	tplStroke.Thickness = 6
+	tplStroke.Transparency = 0.2
+	tplStroke.Parent = tplRoot
+
+	local tplImg = Instance.new("ImageLabel")
+	tplImg.Name = "SigilImage"
+	tplImg.AnchorPoint = Vector2.new(0.5, 0.5)
+	tplImg.Position = UDim2.fromScale(0.5, 0.5)
+	tplImg.Size = UDim2.fromScale(1, 1)
+	tplImg.BackgroundTransparency = 1
+	tplImg.Image = "rbxassetid://123294940176001"
+	tplImg.ScaleType = Enum.ScaleType.Stretch
+	tplImg.Parent = tplRoot
+
+	local tplAspect = Instance.new("UIAspectRatioConstraint")
+	tplAspect.AspectRatio = 1
+	tplAspect.AspectType = Enum.AspectType.FitWithinMaxSize
+	tplAspect.DominantAxis = Enum.DominantAxis.Height
+	tplAspect.Parent = tplImg
+
 	local exitNodes = Instance.new("Folder")
 	exitNodes.Name = "CageExitNodes"
 	exitNodes.Parent = events

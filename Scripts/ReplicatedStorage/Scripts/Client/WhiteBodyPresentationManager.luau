@@ -246,12 +246,14 @@ end
 local function EnsureOverlayDecal(shell: BasePart, baseDecal: Decal): Decal
 	local existing = shell:FindFirstChild("FaceDecalOverlay")
 	if existing and existing:IsA("Decal") then
+		existing.LocalTransparencyModifier = baseDecal.LocalTransparencyModifier
 		return existing
 	end
 	local overlay = baseDecal:Clone()
 	overlay.Name = "FaceDecalOverlay"
 	overlay.ZIndex = baseDecal.ZIndex + 1
 	overlay.Transparency = 1
+	overlay.LocalTransparencyModifier = baseDecal.LocalTransparencyModifier
 	overlay.Parent = shell
 	return overlay
 end
@@ -1444,6 +1446,9 @@ local function SetupLocalCageState(v: BodyView, item: Types.ItemView, now: numbe
 			active = true
 		end
 	else
+		if overflowRecycle then
+			active = true
+		end
 		visual:PivotTo(slotCFrame)
 		CageLimbSpring.SnapToRest(spring, slotCFrame, floorTopY, false)
 	end
@@ -1468,7 +1473,7 @@ local function SetupLocalCageState(v: BodyView, item: Types.ItemView, now: numbe
 		dropDuration = if drop then drop.duration else 0,
 		dropSeed = if drop then drop.seed else poseSeed,
 		impactFired = not active,
-		impactAt = if not active or preservePose then now else nil,
+		impactAt = if not active or preservePose or overflowRecycle then os.clock() else nil,
 		overflowRecycle = overflowRecycle,
 		recycleStarted = nil,
 		lastTossStarted = if toss then toss.started else nil,
@@ -1485,6 +1490,7 @@ local function SyncLocalCageState(v: BodyView, item: Types.ItemView, now: number
 	end
 	local cageState = item.cageState
 	local toss = item.toss
+	local hadOverflowRecycle = cage.overflowRecycle
 	if cageState then
 		cage.cage = cageState.cage
 		cage.slotCFrame = cageState.slotCFrame
@@ -1498,6 +1504,10 @@ local function SyncLocalCageState(v: BodyView, item: Types.ItemView, now: number
 		cage.slotCFrame = toss.target
 		cage.arriveAt = toss.arriveAt or (toss.started + (toss.duration or 0))
 		cage.overflowRecycle = toss.overflowRecycle == true
+	end
+	if cage.overflowRecycle and not hadOverflowRecycle and cage.phase == "Rest" then
+		cage.impactAt = cage.impactAt or os.clock()
+		cage.active = true
 	end
 	if toss and toss.kinematic and toss.started ~= cage.lastTossStarted then
 		cage.lastTossStarted = toss.started

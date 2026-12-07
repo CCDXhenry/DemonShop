@@ -50,7 +50,23 @@ type ActivePixelCache = {
 	scorchCount: number,
 	scorchOffsets: { number },
 	scorchAlphas: { number },
+	scorchCenterWeights: { number },
 	isRealTexture: boolean,
+}
+
+type CachedSceneEffect = {
+	inst: Instance,
+	pos: Vector3,
+}
+
+type PreviewPartEntry = {
+	part: BasePart,
+	origTrans: number,
+}
+
+type PreviewDecalEntry = {
+	inst: Decal | Texture,
+	origTrans: number,
 }
 
 export type View = typeof(setmetatable({} :: {
@@ -62,6 +78,10 @@ export type View = typeof(setmetatable({} :: {
 	wallId: string?,
 	wallModel: Model?,
 	wallSurface: BasePart?,
+	dynamicSurface: BasePart?,
+	isGroundRitual: boolean,
+	ritualCFrame: CFrame?,
+	ritualSize: Vector3?,
 	surfaceGui: SurfaceGui?,
 	sigilImageLabel: ImageLabel?,
 	editableImage: EditableImage?,
@@ -101,6 +121,22 @@ export type View = typeof(setmetatable({} :: {
 	hiddenTextures: { [Texture]: number },
 	hiddenGuis: { [LayerCollector]: boolean },
 	hidePlayerConns: { RBXScriptConnection },
+	occludedParts: { [BasePart]: number },
+	occludedDecals: { [Decal]: number },
+	occludedTextures: { [Texture]: number },
+	occludedEffects: { [Instance]: boolean },
+	sceneEffectsCache: { CachedSceneEffect }?,
+	lastLocalPointerUV: Vector2?,
+	monsterPreviewModel: Model?,
+	monsterPreviewTrack: AnimationTrack?,
+	monsterPreviewHighlight: Highlight?,
+	monsterPreviewParts: { PreviewPartEntry },
+	monsterPreviewDecals: { PreviewDecalEntry },
+	monsterPreviewPivotToBottom: number,
+	monsterPreviewHeight: number,
+	monsterPreviewBaseFacing: Vector3,
+	displayEmergeProgress: number,
+	displayPreviewAlpha: number,
 	pulseTime: number,
 	outcome: ("Cleared" | "Summoned")?,
 	outcomeTime: number,
@@ -173,6 +209,14 @@ local function GetBrushRadiusUV(self: View): number
 	return Config.Horror.WallRitual.BrushRadiusUV
 end
 
+local function GetGroundVisualScale(self: View): number
+	if self.isGroundRitual and self.wallSurface then
+		local span = math.min(self.wallSurface.Size.X, self.wallSurface.Size.Y)
+		return math.clamp(span / math.max(0.1, Config.Horror.WallRitual.BaseSigilSpan), 0.4, 6.0)
+	end
+	return 1
+end
+
 local function FindWallModel(wallId: string): Model?
 	local district = workspace:FindFirstChild("NeonContractDistrict")
 	local markers = if district then district:FindFirstChild("HorrorMarkers") else nil
@@ -202,6 +246,7 @@ local function BuildPixelCacheFromBuffer(
 
 	local scorchOffsets: { number } = {}
 	local scorchAlphas: { number } = {}
+	local scorchCenterWeights: { number } = {}
 	local scorchCount = 0
 
 	for y = 0, SIGIL_RES - 1 do
@@ -265,6 +310,12 @@ local function BuildPixelCacheFromBuffer(
 					scorchCount += 1
 					scorchOffsets[scorchCount] = off
 					scorchAlphas[scorchCount] = sAlpha
+					if radial <= 0.38 then
+						local swirl = 0.72 + 0.28 * math.sin(ang * 4 - radial * 18)
+						scorchCenterWeights[scorchCount] = math.clamp((0.38 - radial) / 0.38, 0, 1) * swirl
+					else
+						scorchCenterWeights[scorchCount] = 0
+					end
 				end
 			end
 		end
@@ -281,6 +332,7 @@ local function BuildPixelCacheFromBuffer(
 		scorchCount = scorchCount,
 		scorchOffsets = scorchOffsets,
 		scorchAlphas = scorchAlphas,
+		scorchCenterWeights = scorchCenterWeights,
 		isRealTexture = isRealTexture,
 	}
 end
@@ -612,9 +664,10 @@ local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?
 	if not wt then
 		return
 	end
+	local scale = GetGroundVisualScale(self)
 	local now = os.clock()
 	local needClear = not wt.lastPos
-		or (worldPos - (wt.lastPos :: Vector3)).Magnitude > WORLD_TRAIL_MAX_JUMP
+		or (worldPos - (wt.lastPos :: Vector3)).Magnitude > WORLD_TRAIL_MAX_JUMP * scale
 		or now - wt.lastTime > WORLD_TRAIL_FADE_SECONDS
 	if needClear then
 		pcall(function(): ()
@@ -622,9 +675,9 @@ local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?
 		end)
 	end
 	local n = if normal and normal.Magnitude > 1e-4 then normal.Unit else Vector3.zAxis
-	local lifted = worldPos + n * 0.06
+	local lifted = worldPos + n * (0.06 * scale)
 	local ref = if math.abs(n.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
-	local side = n:Cross(ref).Unit * 0.075
+	local side = n:Cross(ref).Unit * (0.075 * scale)
 	wt.att0.WorldPosition = lifted + side
 	wt.att1.WorldPosition = lifted - side
 	wt.trail.Enabled = true
@@ -749,13 +802,14 @@ local function SyncWorldSpaceVfx(self: View): ()
 	local highThreshold = Config.Horror.WallRitual.HighDangerThreshold
 	local introScale = math.clamp(self.introTime / INTRO_DURATION, 0, 1)
 	local heart = SampleHeartbeat(self.heartbeatPhase)
+	local rangeScale = if self.isGroundRitual then math.max(1, GetGroundVisualScale(self) * 0.72) else 1
 
 	if p >= highThreshold then
 		local alpha = math.clamp((p - highThreshold) / math.max(0.01, 1 - highThreshold), 0, 1)
 		if light then
 			light.Color = LIGHT_MID_COLOR:Lerp(LIGHT_HIGH_COLOR, heart * 0.65)
 			light.Brightness = (1.75 + alpha * 0.45 + heart * 0.55) * introScale
-			light.Range = 13 + alpha * 2 + heart * 1.2
+			light.Range = (13 + alpha * 2 + heart * 1.2) * rangeScale
 		end
 		if mist then mist.Rate = 28 + alpha * 14 end
 		if ember then ember.Rate = 28 + alpha * 20 end
@@ -768,7 +822,7 @@ local function SyncWorldSpaceVfx(self: View): ()
 		if light then
 			light.Color = LIGHT_LOW_COLOR:Lerp(LIGHT_MID_COLOR, alpha * 0.65 + heart * 0.25)
 			light.Brightness = (1.15 + alpha * 0.60 + heart * 0.30) * introScale
-			light.Range = 10.5 + alpha * 2.5 + heart * 0.6
+			light.Range = (10.5 + alpha * 2.5 + heart * 0.6) * rangeScale
 		end
 		if mist then mist.Rate = 18 + alpha * 10 end
 		if ember then ember.Rate = 16 + alpha * 12 end
@@ -781,7 +835,7 @@ local function SyncWorldSpaceVfx(self: View): ()
 		if light then
 			light.Color = LIGHT_LOW_COLOR
 			light.Brightness = (0.70 + alpha * 0.45 + heart * 0.12) * introScale
-			light.Range = 8 + alpha * 2.5
+			light.Range = (8 + alpha * 2.5) * rangeScale
 		end
 		if mist then mist.Rate = (10 + alpha * 8) * introScale end
 		if ember then ember.Rate = (8 + alpha * 8) * introScale end
@@ -807,6 +861,7 @@ local function RenderSigilPixels(self: View): ()
 	local scorchCount = cache.scorchCount
 	local scorchOffsets = cache.scorchOffsets
 	local scorchAlphas = cache.scorchAlphas
+	local scorchCenterWeights = cache.scorchCenterWeights
 
 	local introProgress = math.clamp(self.introTime / INTRO_DURATION, 0, 1)
 	local p = self.progress
@@ -890,17 +945,30 @@ local function RenderSigilPixels(self: View): ()
 			buffer.writeu8(buf, off + 3, math.clamp(math.floor(a + 0.5), 0, 255))
 		end
 	else
-		-- 1. 暗黑烧灼焦痕底衬：压暗背后红砖与反光纸片，让法阵轮廓清晰立体
+		-- 1. 暗黑烧灼焦痕底衬 + 中心随进度脉动的暗红深渊光晕（强化怪物正从中心破阵而出的焦点）
 		local scorchHeatR = math.clamp(math.floor(scorchR + 10 * p + 12 * highStage * heart + 0.5), 0, 255)
 		local scorchHeatG = math.clamp(math.floor(scorchG + 0.5), 0, 255)
 		local scorchHeatB = math.clamp(math.floor(scorchB + 0.5), 0, 255)
 		local scorchAlphaMul = introProgress * (0.86 + 0.14 * p) * 255
+		local centerAbyssBoost = if p > 0.08 then math.clamp((p - 0.08) / 0.92, 0, 1) * (0.55 + 0.45 * heart) else 0
 		for i = 1, scorchCount do
 			local off = scorchOffsets[i]
-			buffer.writeu8(buf, off, scorchHeatR)
-			buffer.writeu8(buf, off + 1, scorchHeatG)
-			buffer.writeu8(buf, off + 2, scorchHeatB)
-			buffer.writeu8(buf, off + 3, math.clamp(math.floor(scorchAlphas[i] * scorchAlphaMul + 0.5), 0, 255))
+			local cwCenter = scorchCenterWeights[i] or 0
+			local rOut = scorchHeatR
+			local gOut = scorchHeatG
+			local bOut = scorchHeatB
+			local aOut = scorchAlphas[i] * scorchAlphaMul
+			if centerAbyssBoost > 0.01 and cwCenter > 0.01 then
+				local glow = cwCenter * centerAbyssBoost
+				rOut = math.min(255, rOut + 145 * glow)
+				gOut = math.min(255, gOut + 12 * glow)
+				bOut = math.min(255, bOut + 16 * glow)
+				aOut = math.min(255, aOut + 85 * glow * introProgress)
+			end
+			buffer.writeu8(buf, off, math.clamp(math.floor(rOut + 0.5), 0, 255))
+			buffer.writeu8(buf, off + 1, math.clamp(math.floor(gOut + 0.5), 0, 255))
+			buffer.writeu8(buf, off + 2, math.clamp(math.floor(bOut + 0.5), 0, 255))
+			buffer.writeu8(buf, off + 3, math.clamp(math.floor(aOut + 0.5), 0, 255))
 		end
 
 		-- 2. 主纹路：血黑高对比 + 多裂隙平滑充能 + 中央恶魔之眼心跳脉动
@@ -990,13 +1058,523 @@ local function RenderSigilPixels(self: View): ()
 	end)
 end
 
+local function ReadEffectEnabled(inst: Instance): boolean?
+	if inst:IsA("ParticleEmitter") then
+		return inst.Enabled
+	elseif inst:IsA("Fire") then
+		return inst.Enabled
+	elseif inst:IsA("Sparkles") then
+		return inst.Enabled
+	elseif inst:IsA("Beam") then
+		return inst.Enabled
+	elseif inst:IsA("Trail") then
+		return inst.Enabled
+	end
+	return nil
+end
+
+local function SetEffectEnabled(inst: Instance, enabled: boolean, clearParticles: boolean): ()
+	if inst:IsA("ParticleEmitter") then
+		inst.Enabled = enabled
+		if clearParticles then
+			inst:Clear()
+		end
+	elseif inst:IsA("Fire") then
+		inst.Enabled = enabled
+	elseif inst:IsA("Sparkles") then
+		inst.Enabled = enabled
+	elseif inst:IsA("Beam") then
+		inst.Enabled = enabled
+	elseif inst:IsA("Trail") then
+		inst.Enabled = enabled
+	end
+end
+
+local function EnsureSceneEffectsCache(self: View): { CachedSceneEffect }
+	if self.sceneEffectsCache then
+		return self.sceneEffectsCache
+	end
+	local list: { CachedSceneEffect } = {}
+	local district = workspace:FindFirstChild("NeonContractDistrict")
+	local basement = if district then district:FindFirstChild("BasementScene") else nil
+	if basement then
+		for _, desc in basement:GetDescendants() do
+			if ReadEffectEnabled(desc) ~= nil then
+				local pos: Vector3? = nil
+				local parent = desc.Parent
+				if parent and parent:IsA("Attachment") then
+					pos = parent.WorldPosition
+				else
+					local host = desc:FindFirstAncestorWhichIsA("BasePart")
+					if host then
+						pos = host.Position
+					end
+				end
+				if pos then
+					table.insert(list, { inst = desc, pos = pos })
+				end
+			end
+		end
+	end
+	self.sceneEffectsCache = list
+	return list
+end
+
+local function RestoreCameraOcclusion(self: View): ()
+	for part, old in self.occludedParts do
+		if part.Parent then
+			part.LocalTransparencyModifier = old
+		end
+	end
+	table.clear(self.occludedParts)
+
+	for decal, old in self.occludedDecals do
+		if decal.Parent then
+			decal.Transparency = old
+		end
+	end
+	table.clear(self.occludedDecals)
+
+	for tex, old in self.occludedTextures do
+		if tex.Parent then
+			tex.Transparency = old
+		end
+	end
+	table.clear(self.occludedTextures)
+
+	for fx, oldEnabled in self.occludedEffects do
+		if fx.Parent then
+			SetEffectEnabled(fx, oldEnabled, false)
+		end
+	end
+	table.clear(self.occludedEffects)
+end
+
+local function UpdateCameraOcclusion(self: View): ()
+	if not self.locked or not self.isGroundRitual or not self.wallSurface or not self.wallSurface.Parent then
+		RestoreCameraOcclusion(self)
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+
+	local surface = self.wallSurface
+	local halfX = surface.Size.X * 0.46
+	local halfY = surface.Size.Y * 0.46
+	local localZ = -surface.Size.Z * 0.5
+	local surfaceTopY = surface.Position.Y + surface.Size.Z * 0.5
+
+	local targetPoints: { Vector3 } = {}
+	for iy = -1, 1 do
+		for ix = -1, 1 do
+			local pt = surface.CFrame:PointToWorldSpace(Vector3.new(ix * halfX, iy * halfY, localZ))
+			table.insert(targetPoints, pt)
+		end
+	end
+
+	local ignoreList: { Instance } = { surface }
+	if self.vfxPart then
+		table.insert(ignoreList, self.vfxPart)
+	end
+	if self.monsterPreviewModel then
+		table.insert(ignoreList, self.monsterPreviewModel)
+	end
+	local brushFolder = workspace:FindFirstChild("PaintBrushVisuals")
+	if brushFolder then
+		table.insert(ignoreList, brushFolder)
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(ignoreList, player.Character)
+		end
+	end
+
+	local nextOccluded: { [BasePart]: boolean } = {}
+	local obscureHits = cam:GetPartsObscuringTarget(targetPoints, ignoreList)
+	for _, inst in obscureHits do
+		if inst:IsA("BasePart") and inst.Transparency < 0.99 then
+			local topExtentY = inst.Position.Y + inst.Size.Y * 0.5
+			if topExtentY > surfaceTopY + 0.35 then
+				nextOccluded[inst] = true
+			end
+		end
+	end
+
+	-- 穿透射线补充捕获多层天花板与斜梁（仅遮蔽高出阵法表面 0.35 studs 以上的实体）
+	local camPos = cam.CFrame.Position
+	local rayFilter: { Instance } = {}
+	table.move(ignoreList, 1, #ignoreList, 1, rayFilter)
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.IgnoreWater = true
+
+	for _, pt in targetPoints do
+		local dir = pt - camPos
+		local dist = dir.Magnitude
+		if dist > 0.2 then
+			local perRayExclude: { Instance } = {}
+			table.move(rayFilter, 1, #rayFilter, 1, perRayExclude)
+			for _ = 1, 6 do
+				rayParams.FilterDescendantsInstances = perRayExclude
+				local hit = workspace:Raycast(camPos, dir, rayParams)
+				if not hit then
+					break
+				end
+				local hitPart = hit.Instance
+				table.insert(perRayExclude, hitPart)
+				if hitPart:IsA("BasePart") and hit.Position.Y > surfaceTopY + 0.35 and hitPart.Transparency < 0.99 then
+					nextOccluded[hitPart] = true
+				end
+			end
+		end
+	end
+
+	-- 空间盒体覆盖整个上方相机视锥，清除吊灯(SM_Chandelier_02w 等)与高层挂件
+	local boxMinY = surfaceTopY + 7.5
+	local boxMaxY = math.max(boxMinY + 2.0, camPos.Y + 4.0)
+	local boxSize = Vector3.new(surface.Size.X * 2.6, boxMaxY - boxMinY, surface.Size.Y * 1.7)
+	local boxCenter = Vector3.new(surface.Position.X, (boxMinY + boxMaxY) * 0.5, surface.Position.Z)
+	local overlapParams = OverlapParams.new()
+	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	overlapParams.FilterDescendantsInstances = ignoreList
+	for _, boxPart in workspace:GetPartBoundsInBox(CFrame.new(boxCenter), boxSize, overlapParams) do
+		if boxPart:IsA("BasePart") and boxPart.Transparency < 0.99 then
+			nextOccluded[boxPart] = true
+		end
+	end
+
+	-- 收集上方视锥内(含 CanQuery=false 的 BasementScene.fire 火源)粒子与特效并临时关停
+	local nextEffects: { [Instance]: boolean } = {}
+	local halfBoxX = boxSize.X * 0.5
+	local halfBoxZ = boxSize.Z * 0.5
+	for _, cached in EnsureSceneEffectsCache(self) do
+		if cached.inst.Parent then
+			local p = cached.pos
+			if p.Y >= boxMinY and p.Y <= boxMaxY
+				and math.abs(p.X - boxCenter.X) <= halfBoxX
+				and math.abs(p.Z - boxCenter.Z) <= halfBoxZ
+			then
+				nextEffects[cached.inst] = true
+			end
+		end
+	end
+	for part in nextOccluded do
+		for _, desc in part:GetDescendants() do
+			if ReadEffectEnabled(desc) ~= nil then
+				nextEffects[desc] = true
+			end
+		end
+	end
+
+	for part, old in self.occludedParts do
+		if not nextOccluded[part] or not part.Parent then
+			if part.Parent then
+				part.LocalTransparencyModifier = old
+				for _, desc in part:GetDescendants() do
+					if desc:IsA("Decal") and self.occludedDecals[desc] ~= nil then
+						desc.Transparency = self.occludedDecals[desc]
+						self.occludedDecals[desc] = nil
+					elseif desc:IsA("Texture") and self.occludedTextures[desc] ~= nil then
+						desc.Transparency = self.occludedTextures[desc]
+						self.occludedTextures[desc] = nil
+					end
+				end
+			end
+			self.occludedParts[part] = nil
+		end
+	end
+
+	for decal in self.occludedDecals do
+		if not decal.Parent then
+			self.occludedDecals[decal] = nil
+		end
+	end
+	for tex in self.occludedTextures do
+		if not tex.Parent then
+			self.occludedTextures[tex] = nil
+		end
+	end
+
+	for part in nextOccluded do
+		if self.occludedParts[part] == nil then
+			self.occludedParts[part] = part.LocalTransparencyModifier
+		end
+		part.LocalTransparencyModifier = 1
+		for _, desc in part:GetDescendants() do
+			if desc:IsA("Decal") then
+				if self.occludedDecals[desc] == nil then
+					self.occludedDecals[desc] = desc.Transparency
+				end
+				desc.Transparency = 1
+			elseif desc:IsA("Texture") then
+				if self.occludedTextures[desc] == nil then
+					self.occludedTextures[desc] = desc.Transparency
+				end
+				desc.Transparency = 1
+			end
+		end
+	end
+
+	for fx, oldEnabled in self.occludedEffects do
+		if not nextEffects[fx] or not fx.Parent then
+			if fx.Parent then
+				SetEffectEnabled(fx, oldEnabled, false)
+			end
+			self.occludedEffects[fx] = nil
+		end
+	end
+	for fx in nextEffects do
+		if self.occludedEffects[fx] == nil then
+			local prev = ReadEffectEnabled(fx)
+			if prev ~= nil then
+				self.occludedEffects[fx] = prev
+			end
+		end
+		SetEffectEnabled(fx, false, true)
+	end
+end
+
+local function DestroyMonsterPreview(self: View): ()
+	if self.monsterPreviewTrack then
+		if self.monsterPreviewTrack.IsPlaying then
+			self.monsterPreviewTrack:Stop(0)
+		end
+		self.monsterPreviewTrack = nil
+	end
+	if self.monsterPreviewHighlight then
+		self.monsterPreviewHighlight:Destroy()
+		self.monsterPreviewHighlight = nil
+	end
+	if self.monsterPreviewModel then
+		self.monsterPreviewModel:Destroy()
+		self.monsterPreviewModel = nil
+	end
+	table.clear(self.monsterPreviewParts)
+	table.clear(self.monsterPreviewDecals)
+	self.monsterPreviewPivotToBottom = 0
+	self.monsterPreviewHeight = 5.3
+	self.displayEmergeProgress = 0
+end
+
+local function ResolvePreviewAnimator(model: Model): Animator?
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if hum then
+		local anim = hum:FindFirstChildOfClass("Animator")
+		if anim then
+			return anim
+		end
+	end
+	local ac = model:FindFirstChildOfClass("AnimationController")
+	if ac then
+		local anim = ac:FindFirstChildOfClass("Animator")
+		if anim then
+			return anim
+		end
+	end
+	return model:FindFirstChildWhichIsA("Animator", true)
+end
+
+local function ApplyMonsterPreviewVisual(
+	self: View,
+	trans: number,
+	showHighlight: boolean,
+	hlFillTrans: number,
+	hlOutlineTrans: number
+): ()
+	for _, entry in self.monsterPreviewParts do
+		if entry.part.Parent then
+			entry.part.Transparency = math.clamp(math.max(entry.origTrans, trans), 0, 1)
+		end
+	end
+	for _, entry in self.monsterPreviewDecals do
+		local inst: Instance = entry.inst
+		if inst.Parent then
+			local nextTrans = math.clamp(math.max(entry.origTrans, trans), 0, 1)
+			if inst:IsA("Decal") then
+				inst.Transparency = nextTrans
+			elseif inst:IsA("Texture") then
+				inst.Transparency = nextTrans
+			end
+		end
+	end
+	local hl = self.monsterPreviewHighlight
+	if hl and hl.Parent then
+		hl.Enabled = showHighlight
+		if showHighlight then
+			hl.FillTransparency = hlFillTrans
+			hl.OutlineTransparency = hlOutlineTrans
+		end
+	end
+end
+
+local function UpdateMonsterPreview(self: View, dt: number): ()
+	local model = self.monsterPreviewModel
+	local surface = self.wallSurface
+	if not model or not model.Parent or not surface or not surface.Parent then
+		return
+	end
+	if self.outcome == "Summoned" then
+		DestroyMonsterPreview(self)
+		return
+	end
+
+	local targetProg = if self.outcome == "Cleared" then 0 else math.clamp(self.progress, 0, 1)
+	local lerpAlpha = math.clamp(dt * 5.5, 0, 1)
+	self.displayEmergeProgress += (targetProg - self.displayEmergeProgress) * lerpAlpha
+
+	local emergeCurve = math.clamp(self.displayEmergeProgress ^ 0.85, 0, 1)
+	local heart = SampleHeartbeat(self.heartbeatPhase)
+	local groundY = surface.Position.Y + surface.Size.Z * 0.5 - Config.Horror.WallRitual.GroundSurfaceOffset
+	local buryOffset = self.monsterPreviewHeight + 0.15
+	local basePivotY = (groundY + self.monsterPreviewPivotToBottom - buryOffset) + buryOffset * self.displayEmergeProgress
+
+	-- 随进度增强挣扎颤抖、心跳上蹿与仰头面朝俯拍镜头的破阵攀升姿态
+	local surgeY = if self.outcome == "Cleared" then 0 else heart * (0.08 + 0.34 * emergeCurve)
+	local jitterAmp = if self.outcome == "Cleared" then 0 else (0.02 + 0.15 * emergeCurve * emergeCurve)
+	local jx = math.sin(self.pulseTime * 29.0) * jitterAmp
+	local jz = math.cos(self.pulseTime * 33.7) * jitterAmp
+	local swayYaw = math.sin(self.pulseTime * (2.6 + 5.2 * emergeCurve)) * math.rad(5 + 11 * emergeCurve)
+	local tiltBackRad = math.rad((if self.locked then 18 else 8) + 32 * emergeCurve)
+	local pos = Vector3.new(surface.Position.X + jx, basePivotY + surgeY, surface.Position.Z + jz)
+	model:PivotTo(
+		CFrame.lookAlong(pos, self.monsterPreviewBaseFacing, Vector3.yAxis)
+			* CFrame.Angles(tiltBackRad, swayYaw, 0)
+	)
+
+	local brushAvoid = 0
+	if self.locked and self.lastLocalPointerUV then
+		local centerDist = (self.lastLocalPointerUV - Vector2.new(0.5, 0.5)).Magnitude
+		if centerDist < 0.24 then
+			brushAvoid = math.clamp((0.24 - centerDist) / 0.16, 0, 1)
+		end
+	end
+
+	local targetTrans: number
+	if self.locked then
+		local startT = Config.Horror.WallRitual.MonsterPreviewLockedStartTransparency
+		local peakT = Config.Horror.WallRitual.MonsterPreviewLockedPeakTransparency
+		targetTrans = startT + (peakT - startT) * emergeCurve
+		if brushAvoid > 0 then
+			local avoidT = Config.Horror.WallRitual.MonsterPreviewBrushAvoidTransparency
+			targetTrans = targetTrans + (avoidT - targetTrans) * brushAvoid
+		end
+	else
+		targetTrans = Config.Horror.WallRitual.MonsterPreviewExteriorTransparency
+	end
+	if self.displayEmergeProgress < 0.06 then
+		local emergeFade = math.clamp(self.displayEmergeProgress / 0.06, 0, 1)
+		targetTrans = 1 - (1 - targetTrans) * emergeFade
+	end
+	self.displayPreviewAlpha += (targetTrans - self.displayPreviewAlpha) * math.clamp(dt * 12, 0, 1)
+
+	local showHighlight = (self.displayEmergeProgress > 0.06) and (self.outcome ~= "Cleared")
+	local hlFill = if self.locked
+		then math.clamp(0.92 - 0.18 * emergeCurve + 0.10 * brushAvoid, 0.72, 0.96)
+		else 0.65
+	local hlOutline = if self.locked
+		then math.clamp(0.75 - 0.55 * emergeCurve - 0.15 * heart + 0.50 * brushAvoid, 0.08, 0.94)
+		else math.clamp(0.32 - 0.18 * heart, 0.08, 0.40)
+	ApplyMonsterPreviewVisual(self, self.displayPreviewAlpha, showHighlight, hlFill, hlOutline)
+end
+
+local function CreateMonsterPreview(self: View, surface: BasePart): ()
+	DestroyMonsterPreview(self)
+	local template = ModelTemplates.FindCharacter("MonsterB_Ritual")
+	if not template then
+		return
+	end
+	local model = template:Clone()
+	model.Name = "GroundRitualMonsterPreview"
+	model.Archivable = false
+
+	local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("RootPart") or model:FindFirstChildWhichIsA("BasePart")
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = (desc == root)
+			desc.Massless = (desc ~= root)
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.CastShadow = false
+			if desc.Transparency < 0.99 then
+				table.insert(self.monsterPreviewParts, {
+					part = desc,
+					origTrans = desc.Transparency,
+				})
+			end
+		elseif desc:IsA("Decal") or desc:IsA("Texture") then
+			if desc.Transparency < 0.99 then
+				table.insert(self.monsterPreviewDecals, {
+					inst = desc,
+					origTrans = desc.Transparency,
+				})
+			end
+		end
+	end
+
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.EvaluateStateMachine = false
+		hum.PlatformStand = true
+		hum.AutoRotate = false
+		hum.WalkSpeed = 0
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	end
+
+	local origPivot = model:GetPivot()
+	local bboxCF, bboxSize = model:GetBoundingBox()
+	local bottomY = bboxCF.Position.Y - bboxSize.Y * 0.5
+	self.monsterPreviewPivotToBottom = origPivot.Position.Y - bottomY
+	self.monsterPreviewHeight = math.max(1.5, bboxSize.Y)
+	self.monsterPreviewBaseFacing = Vector3.new(0, 0, 1)
+	self.displayEmergeProgress = math.clamp(self.progress, 0, 1)
+	self.displayPreviewAlpha = if self.locked
+		then Config.Horror.WallRitual.MonsterPreviewLockedTransparency
+		else Config.Horror.WallRitual.MonsterPreviewExteriorTransparency
+
+	local hl = Instance.new("Highlight")
+	hl.Name = "RitualEmergeHighlight"
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.FillColor = Color3.fromRGB(175, 18, 28)
+	hl.OutlineColor = Color3.fromRGB(255, 65, 65)
+	hl.FillTransparency = 0.68
+	hl.OutlineTransparency = 0.30
+	hl.Enabled = false
+	hl.Adornee = model
+	hl.Parent = model
+	self.monsterPreviewHighlight = hl
+
+	self.monsterPreviewModel = model
+	model.Parent = workspace
+	UpdateMonsterPreview(self, 1)
+
+	local animator = ResolvePreviewAnimator(model)
+	local animFolder = model:FindFirstChild("Animations")
+	local idleAnim = if animFolder then animFolder:FindFirstChild("Idle") else nil
+	if animator and idleAnim and idleAnim:IsA("Animation") and idleAnim.AnimationId ~= "" then
+		local ok, track = pcall(function(): AnimationTrack
+			return animator:LoadAnimation(idleAnim)
+		end)
+		if ok and track then
+			track.Looped = true
+			track.Priority = Enum.AnimationPriority.Idle
+			track:Play(0.1)
+			self.monsterPreviewTrack = track
+		end
+	end
+end
+
 local function ClearWallVisual(self: View): ()
 	self.audioLoop = Audio.SyncLoop(self.audioLoop, nil)
 	HideWorldTrail(self)
 	self.shakeIntensity = 0
 	self.summonShakeUntil = 0
 	RestoreCameraShake(self)
+	RestoreCameraOcclusion(self)
 	RestoreAllPlayers(self)
+	DestroyMonsterPreview(self)
 	if self.prompt then
 		TranslationTool.RemoveCustomAutoLocalizeGui(self.prompt)
 		self.prompt:Destroy()
@@ -1013,6 +1591,10 @@ local function ClearWallVisual(self: View): ()
 	if self.vfxPart then
 		self.vfxPart:Destroy()
 		self.vfxPart = nil
+	end
+	if self.dynamicSurface then
+		self.dynamicSurface:Destroy()
+		self.dynamicSurface = nil
 	end
 	self.sigilImageLabel = nil
 	self.pixelBuffer = nil
@@ -1044,6 +1626,11 @@ local function ClearWallVisual(self: View): ()
 	self.wallId = nil
 	self.wallModel = nil
 	self.wallSurface = nil
+	self.isGroundRitual = false
+	self.ritualCFrame = nil
+	self.ritualSize = nil
+	self.lastLocalPointerUV = nil
+	self.sceneEffectsCache = nil
 	self.progress = 0
 	self.textureNeedsRedraw = false
 end
@@ -1065,6 +1652,10 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		wallId = nil,
 		wallModel = nil,
 		wallSurface = nil,
+		dynamicSurface = nil,
+		isGroundRitual = false,
+		ritualCFrame = nil,
+		ritualSize = nil,
 		surfaceGui = nil,
 		sigilImageLabel = nil,
 		editableImage = nil,
@@ -1102,6 +1693,22 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		hiddenTextures = {},
 		hiddenGuis = {},
 		hidePlayerConns = {},
+		occludedParts = {},
+		occludedDecals = {},
+		occludedTextures = {},
+		occludedEffects = {},
+		sceneEffectsCache = nil,
+		lastLocalPointerUV = nil,
+		monsterPreviewModel = nil,
+		monsterPreviewTrack = nil,
+		monsterPreviewHighlight = nil,
+		monsterPreviewParts = {},
+		monsterPreviewDecals = {},
+		monsterPreviewPivotToBottom = 0,
+		monsterPreviewHeight = 5.3,
+		monsterPreviewBaseFacing = Vector3.new(0, 0, 1),
+		displayEmergeProgress = 0,
+		displayPreviewAlpha = Config.Horror.WallRitual.MonsterPreviewExteriorTransparency,
 		pulseTime = 0,
 		outcomeTime = 0,
 		shakeRenderKeyRestore = "DemonShopWallRitualCamRestore_" .. tostring(serial),
@@ -1122,25 +1729,64 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 	return self
 end
 
-local function EnsureWallSurface(self: View, ritualId: string, wallId: string, templateId: string?): ()
+local function EnsureWallSurface(
+	self: View,
+	ritualId: string,
+	wallId: string,
+	templateId: string?,
+	ritualCFrame: CFrame?,
+	ritualSize: Vector3?
+): ()
 	if self.ritualId == ritualId and self.wallId == wallId and self.surfaceGui then
 		return
 	end
 	ClearWallVisual(self)
 
-	local wallModel = FindWallModel(wallId)
-	if not wallModel then
+	local wallModel: Model? = nil
+	local surface: BasePart? = nil
+	local isGround = false
+	if ritualCFrame then
+		local dyn = Instance.new("Part")
+		dyn.Name = "GroundRitualSurface"
+		dyn.Anchored = true
+		dyn.CanCollide = false
+		dyn.CanTouch = false
+		dyn.CanQuery = false
+		dyn.CastShadow = false
+		dyn.Transparency = 1
+		dyn.Archivable = false
+		dyn.Size = ritualSize or Config.Horror.WallRitual.GroundSize
+		dyn.CFrame = ritualCFrame
+		dyn.Parent = workspace
+		self.dynamicSurface = dyn
+		surface = dyn
+		isGround = true
+	else
+		wallModel = FindWallModel(wallId)
+		if not wallModel then
+			return
+		end
+		local foundSurf = wallModel:FindFirstChild("WallSurface")
+		if not foundSurf or not foundSurf:IsA("BasePart") then
+			return
+		end
+		surface = foundSurf
+	end
+	if not surface then
 		return
 	end
-	local surface = wallModel:FindFirstChild("WallSurface")
-	if not surface or not surface:IsA("BasePart") then
-		return
-	end
+
 	self.ritualId = ritualId
 	self.wallId = wallId
 	self.wallModel = wallModel
 	self.wallSurface = surface
-	local template = WallRitualPatternData.GetTemplate(templateId or wallModel:GetAttribute(WallRitualPatternData.AttributeName))
+	self.isGroundRitual = isGround
+	self.ritualCFrame = ritualCFrame
+	self.ritualSize = ritualSize
+	self.localBrush:SetScaleMultiplier(GetGroundVisualScale(self))
+
+	local attrTemplate = if wallModel then wallModel:GetAttribute(WallRitualPatternData.AttributeName) else nil
+	local template = WallRitualPatternData.GetTemplate(templateId or attrTemplate)
 	self.template = template
 	local sigil = GetActiveSigil(self)
 	local cacheKey = MakeTemplateCacheKey(template, sigil)
@@ -1210,7 +1856,9 @@ local function EnsureWallSurface(self: View, ritualId: string, wallId: string, t
 		{}
 	)
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = Config.Horror.WallRitual.InteractRange
+	prompt.MaxActivationDistance = if isGround
+		then math.max(Config.Horror.WallRitual.InteractRange, math.max(surface.Size.X, surface.Size.Y) * 0.5 + 8)
+		else Config.Horror.WallRitual.InteractRange
 	prompt.RequiresLineOfSight = false
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.Enabled = not self.locked
@@ -1245,6 +1893,9 @@ local function EnsureWallSurface(self: View, ritualId: string, wallId: string, t
 
 	self.introTime = 0
 	self.textureNeedsRedraw = true
+	if isGround then
+		CreateMonsterPreview(self, surface)
+	end
 end
 
 function WallRitualClient.ApplySnapshot(self: View, snap: HorrorTypes.WallRitualSnapshot?): ()
@@ -1256,7 +1907,7 @@ function WallRitualClient.ApplySnapshot(self: View, snap: HorrorTypes.WallRitual
 		return
 	end
 	local isNew = self.ritualId ~= snap.ritualId
-	EnsureWallSurface(self, snap.ritualId, snap.wallId, snap.templateId)
+	EnsureWallSurface(self, snap.ritualId, snap.wallId, snap.templateId, snap.ritualCFrame, snap.ritualSize)
 	table.clear(self.litCells)
 	local sigil = GetActiveSigil(self)
 	local total = sigil.MicroTotal
@@ -1313,6 +1964,7 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 		end
 		if state == "Summoned" then
 			self.summonShakeUntil = os.clock() + 0.42
+			DestroyMonsterPreview(self)
 		end
 		if self.vfxPart then
 			local burst = self.vfxPart:FindFirstChild("SummonBurst")
@@ -1331,7 +1983,7 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 		return
 	end
 	if notice.ritualId and notice.wallId then
-		EnsureWallSurface(self, notice.ritualId, notice.wallId, notice.templateId)
+		EnsureWallSurface(self, notice.ritualId, notice.wallId, notice.templateId, notice.ritualCFrame, notice.ritualSize)
 	end
 	if notice.litBits then
 		table.clear(self.litCells)
@@ -1429,8 +2081,9 @@ function WallRitualClient.ApplyRemoteBrush(self: View, notice: HorrorTypes.Horro
 	end
 	local entry = self.remoteBrushes[uid]
 	if not entry then
+		local brushScale = GetGroundVisualScale(self)
 		entry = {
-			controller = PaintBrush3DView.new("RemoteWallBrush_" .. tostring(uid), BRUSH_STYLE_REMOTE),
+			controller = PaintBrush3DView.new("RemoteWallBrush_" .. tostring(uid), BRUSH_STYLE_REMOTE, brushScale),
 			lastSeenAt = os.clock(),
 		}
 		self.remoteBrushes[uid] = entry
@@ -1460,7 +2113,15 @@ function WallRitualClient.SetLocked(self: View, locked: boolean): ()
 
 	if locked then
 		HideAllPlayers(self)
-		if self.wallModel then
+		if self.isGroundRitual and self.wallSurface then
+			local surf = self.wallSurface
+			local camHeight = Config.Horror.WallRitual.BaseCameraDistance * GetGroundVisualScale(self)
+			local topCenter = surf.Position + surf.CFrame.LookVector * (surf.Size.Z * 0.5)
+			local camPos = topCenter + surf.CFrame.LookVector * camHeight
+			local camPose = CFrame.lookAt(camPos, topCenter, surf.CFrame.UpVector)
+			self.camera:Enter(camPose, Config.Horror.WallRitual.GroundCameraFov)
+			UpdateCameraOcclusion(self)
+		elseif self.wallModel then
 			self.camera:EnterMarker(self.wallModel, nil, 54)
 		end
 		local activeRitualId = self.ritualId
@@ -1474,6 +2135,7 @@ function WallRitualClient.SetLocked(self: View, locked: boolean): ()
 		end)
 	else
 		HideWorldTrail(self)
+		RestoreCameraOcclusion(self)
 		self.ui:SetHorrorState(false, false, nil)
 		self.camera:Exit(false)
 		RestoreAllPlayers(self)
@@ -1572,6 +2234,13 @@ function WallRitualClient.GetSoundPosition(self: View): Vector3?
 	return if surface and surface.Parent then surface.Position else nil
 end
 
+function WallRitualClient.GetLockedPressure(self: View): number
+	if self.locked and self.ritualId and not self.outcome then
+		return math.clamp(self.progress, 0, 1)
+	end
+	return 0
+end
+
 local function ComputeDesiredShake(self: View): number
 	local surface = self.wallSurface
 	if not surface or not surface.Parent then
@@ -1643,15 +2312,19 @@ function WallRitualClient.Update(self: View, dt: number): ()
 			end
 		end
 		SyncWorldSpaceVfx(self)
+		UpdateMonsterPreview(self, dt)
 		RenderSigilPixels(self)
 		self.shakeIntensity = ComputeDesiredShake(self)
 		return
 	end
 
 	if not self.ritualId then
+		RestoreCameraOcclusion(self)
 		self.shakeIntensity = 0
 		return
 	end
+
+	UpdateCameraOcclusion(self)
 
 	-- 1. 推进连续入场与格子充能/净化闪光动画
 	local animating = true -- 心跳脉动与暗黑呼吸持续进行
@@ -1731,6 +2404,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 			u, v, worldHit = ScreenToSurfaceUV(surface, activeScreenPt)
 		end
 		if u and v and worldHit then
+			self.lastLocalPointerUV = Vector2.new(u, v)
 			local cam = workspace.CurrentCamera
 			local camRight = if cam then cam.CFrame.RightVector else Vector3.xAxis
 			local camUp = if cam then cam.CFrame.UpVector else Vector3.yAxis
@@ -1754,6 +2428,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 				})
 			end
 		else
+			self.lastLocalPointerUV = nil
 			self.localBrush:Hide()
 			HideWorldTrail(self)
 		end
@@ -1776,6 +2451,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 			end
 		end
 	else
+		self.lastLocalPointerUV = nil
 		self.localBrush:Hide()
 	end
 
@@ -1786,6 +2462,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	end
 	RefreshPercentText(self)
 	SyncWorldSpaceVfx(self)
+	UpdateMonsterPreview(self, dt)
 	self.shakeIntensity = ComputeDesiredShake(self)
 
 	self.localBrush:Step(dt)
