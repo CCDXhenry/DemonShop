@@ -125,6 +125,39 @@ end
 return B
 """, encoding="utf-8")
 module("HitFeedbackRules", SHARED, "local Rules =", "")
+combat_src=(CLIENT/"Processing/ClientCombatController.luau").read_text(encoding="utf-8")
+(OUT/"ClientCombatController.luau").write_text("""
+local R=require('@lune/roblox')
+local CFrame,Vector3=R.CFrame,R.Vector3
+local task={delay=function() end}
+local player={UserId=1}
+local Players={LocalPlayer=player,GetPlayerByUserId=function() return nil end}
+local GuiService={MenuIsOpen=false}
+local HitRules=require('./HitFeedbackRules')
+local Config={Npc={Street={StunHits=3}},Combat={Melee={SwingTrailSeconds=0.1,Windup=0.1,MaxTargets=2},HitFeedback={SecondPoseSeconds=0.45,HealthSeconds=1.5,EffectSeconds=0.12,FinalEffectSeconds=0.18,PredictionLifetime=2,Window=1}},Paint={Flip={PhysicsEnabled=false,RotationEnabled=false}},System={DebugAttackLog=false},Assets={Animations={R15={WeaponSlash=""}}}}
+local UIManager={GetTargetGuiManager=function() return {ShowHit=function() end} end,HasShowingWindow=function() return false end}
+local workspace={GetServerTimeNow=function() return 0.04 end}
+local Sound={Play=function() end}
+local Net={FireRequest=function() end}
+local MeleeHitbox,PersonalRules={},{FindWeapon=function() return nil end}
+local Types={}
+"""+combat_src[combat_src.index("export type Callbacks ="):],encoding="utf-8")
+hud_src=(CLIENT/"Processing/ClientHudAndNoticeController.luau").read_text(encoding="utf-8")
+(OUT/"ClientHudAndNoticeController.luau").write_text("""
+local R=require('@lune/roblox')
+local CFrame,Vector3=R.CFrame,R.Vector3
+local player={UserId=1}
+local Players={LocalPlayer=player}
+local UserInputService={TouchEnabled=false}
+local NumberExtension={FormatBigNumberAA=function(v) return tostring(v) end}
+local Config={Npc={Street={StunHits=3}},Combat={HitFeedback={SecondPoseSeconds=0.45,HealthSeconds=1.5,EffectSeconds=0.12,FinalEffectSeconds=0.18}},Paint={Flip={PhysicsEnabled=false,RotationEnabled=false}},Processing={Altar={ConversionSeconds=5}},Player={Interaction={Range=10},Economy={PotionReward=10}}}
+local Types,GameTexts,Hints,WorldInteractionRules,PersonalRules,TotemConfig,Physics={},{},{},{},{},{Get=function() return {brush={}} end},{AltarToss={LandSeconds=1}}
+local Net={FireRequest=function() end}
+local Sound={Play=function() end,Stop=function() end}
+local HitRules=require('./HitFeedbackRules')
+local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}
+local workspace={GetServerTimeNow=function() return 0.04 end}
+"""+hud_src[hud_src.index("export type Callbacks ="):],encoding="utf-8")
 source=(CLIENT/"ClientProcessingManager.luau").read_text(encoding="utf-8")
 methods=source[source.index("function Client.OnHit("):source.index("function Client.RequestPaintEnd(")]
 (OUT/"FeedbackClient.luau").write_text("""
@@ -137,6 +170,42 @@ local UIManager={GetTargetGuiManager=function() return {ShowHit=function() end} 
 local workspace={GetServerTimeNow=function() return 0.04 end}
 local CFrame=require('@lune/roblox').CFrame
 local Rotation={IsFlipped=function() return false end}
+local ClientCombatController=require('./ClientCombatController')
+local ClientHudAndNoticeController=require('./ClientHudAndNoticeController')
+local function AsCombatState(self) return self end
+local function AsHudState(self) return self end
+local positions={}
+local function CombatCallbacks(self)
+	return {
+		shoulderOccupied=function() return self.ShoulderOccupied and self:ShoulderOccupied() or false end,
+		isCombatInputAllowed=function() return self.IsCombatInputAllowed and self:IsCombatInputAllowed() or true end,
+		cancelHitFeedback=function() if self.CancelHitFeedback then self:CancelHitFeedback() end end,
+		hitFeedback=function(now,final,upgrade) if self.HitFeedback then self:HitFeedback(now,final,upgrade) end end,
+		attack=function(now,tool,level) if self.Attack then self:Attack(now,tool,level) end end,
+		updateMelee=function(now) if self.UpdateMelee then self:UpdateMelee(now) end end,
+	}
+end
+local function HudCallbacks(self)
+	return {
+		text=function(name,desc) if self.Text then self:Text(name,desc) end end,
+		notice=function(n) if self.Notice then self:Notice(n) end end,
+		carried=function() return self.Carried and self:Carried() or {} end,
+		held=function() return self.Held and self:Held() or nil end,
+		shoulderOccupied=function() return self.ShoulderOccupied and self:ShoulderOccupied() or false end,
+		potions=function() return self.Potions and self:Potions() or {stored=0,equipped=false,reward=0} end,
+		onHit=function(n) self:OnHit(n) end,
+		playAltarOutput=function(o,s) if self.PlayAltarOutput then self:PlayAltarOutput(o,s) end end,
+		updateAutomationViews=function(s) if self.UpdateAutomationViews then self:UpdateAutomationViews(s) end end,
+		enterView=function(...) if self.EnterView then self:EnterView(...) end end,
+		exitView=function(...) if self.ExitView then self:ExitView(...) end end,
+		requestPaintEnd=function() if self.RequestPaintEnd then self:RequestPaintEnd() end end,
+		syncMachineWorking=function() end,
+		snapshotBatch=function() return {} end,
+		syncLocalProgressFromServer=function() end,
+		triggerCompletionRitual=function() end,
+		followAltarBatch=function() end,
+	}
+end
 """+methods+"\nreturn Client",encoding="utf-8")
 test = (ROOT / "Tools/Gameplay/test_white_presentation.luau").read_text(encoding="utf-8")
 (OUT / "test.luau").write_text(test, encoding="utf-8")
@@ -209,6 +278,10 @@ local workspace=B.world
 local Carry=require('./Carry')
 local Config={Processing={Altar={ConversionSeconds=5},Storage={KinematicCageEnabled=true}},Npc={Street={MaximumBodies=60,Population=18,SpawnInterval=2,StunHits=3},Rvo={CrowdStepInterval=0.05,DynamicObstacleRadius=2.0}},Automation={Brute={WalkSpeed=8}}}
 local function FlushAutoRuneVisuals(_self) end
+local StorageCageController={}
+local CarryThrowController={}
+local function CarryCtx() return {} end
+local AutomationController={IsAutomationLocation=function() return false end,FlushAutoRuneVisuals=function() end}
 local Manager={}
 """ + update.replace("workspace:GetServerTimeNow()", "B.now") + "\nreturn Manager", encoding="utf-8")
 for name in ("test_carry_stack", "test_altar_toss"):

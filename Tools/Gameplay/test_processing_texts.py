@@ -69,8 +69,12 @@ for name in ("ProcessingTextBoundary", "test_processing_texts"):
 
 # All emitted notification identifiers must exist; recovery commands embed the exact Edit migration.
 catalog = (SHARED / "GameTexts.luau").read_text(encoding="utf-8")
-manager = (ROOT / "Scripts/ServerStorage/Scripts/ProcessingManager.luau").read_text(encoding="utf-8")
-for identifier in re.findall(r'self:Tell\(player, "([^"]+)"', manager):
+manager_sources = [(ROOT / "Scripts/ServerStorage/Scripts/ProcessingManager.luau").read_text(encoding="utf-8")]
+manager_sources.extend(
+    path.read_text(encoding="utf-8")
+    for path in sorted((ROOT / "Scripts/ServerStorage/Scripts/Processing").glob("*.luau"))
+)
+for identifier in re.findall(r'(?:self:Tell|ctx\.tell)\(player, "([^"]+)"', "\n".join(manager_sources)):
     assert f"\t{identifier} = {{ source" in catalog, identifier
 migration_source = (ROOT / "Tools/Gameplay/update-processing-localization.luau").read_text(encoding="utf-8")
 migration = migration_source[migration_source.index('local ui = game:GetService("ReplicatedStorage").UI'):]

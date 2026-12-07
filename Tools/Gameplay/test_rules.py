@@ -120,25 +120,54 @@ def run_hit_feedback_tests():
         (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
     subprocess.run(["lune","run",str(OUT/"test_hit_feedback.luau")],cwd=ROOT,check=True)
 
+    combat_src = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/Processing/ClientCombatController.luau").read_text(encoding="utf-8")
+    combat_prefix = (
+        "local R=require('@lune/roblox')\n"
+        "local Vector3,CFrame,Enum=R.Vector3,R.CFrame,R.Enum\n"
+        "local B=require('./AttackFeedbackBoundary')\n"
+        "local Players,task,GuiService={LocalPlayer=B.player,GetPlayers=B.Players.GetPlayers,GetPlayerByUserId=B.Players.GetPlayerByUserId},B.task,B.GuiService\n"
+        "local workspace,player,Net,Config,HitRules,Sound=B.workspace,B.player,B.Net,require('./GameConfig'),require('./HitFeedbackRules'),B.Sound or {Play=function()end}\n"
+        "local UIManager=B.UIManager\n"
+        "local Types=require('./GameTypes')\n"
+        "local PersonalRules=require('./PersonalUpgradeRules')\n"
+        "local MeleeHitbox=require('./MeleeHitbox')\n"
+    )
+    (OUT / "ClientCombatController.luau").write_text(
+        combat_prefix + combat_src[combat_src.index("export type Callbacks ="):],
+        encoding="utf-8",
+    )
     source=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text(encoding="utf-8")
-    start=source.index("local function PulseSwingTrail(")
+    start=source.index("function Client.IsCombatInputAllowed(")
     end=source.index("function Client.RequestPaintEnd(",start)
     input_start=source.index("function Client.OnInput(")
     input_end=source.index("function Client.ResetPaintView(",input_start)
+    combat_cb_start=source.index("CombatCallbacks = function(")
+    combat_cb_end=source.index("HudCallbacks = function(",combat_cb_start)
     prefix=(
         "local R=require('@lune/roblox')\n"
         "local Vector2,Vector3,CFrame,Enum=R.Vector2,R.Vector3,R.CFrame,R.Enum\n"
         "local B=require('./AttackFeedbackBoundary')\n"
-        "local Players,task,GuiService=B.Players,B.task,B.GuiService\n"
+        "local Players,task,GuiService={LocalPlayer=B.player,GetPlayers=B.Players.GetPlayers,GetPlayerByUserId=B.Players.GetPlayerByUserId},B.task,B.GuiService\n"
         "local workspace,player,Net,Config,HitRules,Sound=B.workspace,B.player,B.Net,require('./GameConfig'),require('./HitFeedbackRules'),B.Sound or {Play=function()end}\n"
         "local UIManager=B.UIManager\n"
         "local GameData=require('./GameData')\n"
         "local Types=require('./GameTypes')\n"
         "local PersonalRules=require('./PersonalUpgradeRules')\n"
         "local MeleeHitbox=require('./MeleeHitbox')\n"
+        "local ClientPaintController={SnapshotBatch=function() return {} end,SyncLocalProgressFromServer=function() end,TriggerCompletionRitual=function() end,FollowAltarBatch=function() end,HandleInputBegan=function() return false end,HandleInputMoved=function() end,HandleInputEnded=function() end}\n"
+        "local ClientCombatController=require('./ClientCombatController')\n"
+        "local ClientHudAndNoticeController={}\n"
+        "local paintEnv={}\n"
+        "local positions={}\n"
+        "local function AsPaintState(self) return self end\n"
+        "local function AsCombatState(self) return self end\n"
+        "local function AsHudState(self) return self end\n"
+        "local function PaintCallbacks() return {} end\n"
+        "local function HudCallbacks() return {} end\n"
+        "local CombatCallbacks\n"
         "local Client={}\n"
     )
-    (OUT/"AttackFeedbackClient.luau").write_text(prefix+source[start:end]+source[input_start:input_end]+"\nreturn Client\n",encoding="utf-8")
+    (OUT/"AttackFeedbackClient.luau").write_text(prefix+source[start:end]+source[input_start:input_end]+source[combat_cb_start:combat_cb_end]+"\nreturn Client\n",encoding="utf-8")
     gun_combat_src = (server / "ServerGunCombat.luau").read_text(encoding="utf-8")
     gun_combat_prefix = """local R = require('@lune/roblox')
 local Vector3, CFrame, Enum = R.Vector3, R.CFrame, R.Enum
@@ -155,13 +184,36 @@ local NPC = B.NPC
         gun_combat_prefix + gun_combat_src[gun_combat_src.index("local ServerGunCombat = {}"):],
         encoding="utf-8",
     )
+    carry_ctrl_src = (server / "Processing/CarryThrowController.luau").read_text(encoding="utf-8")
+    carry_ctrl_prefix = """local B = require('./AttackFeedbackBoundary')
+local R = require('@lune/roblox')
+local Vector3, CFrame = R.Vector3, R.CFrame
+local workspace, RaycastParams = B.workspace, B.RaycastParams
+local Carry, Ground = B.Carry, B.Ground
+local Config = require('./GameConfig')
+local GameData = require('./GameData')
+local GameTexts = require('./GameTexts')
+local Types = require('./GameTypes')
+local Physics = require('./PhysicsConfig')
+local Surface = require('./PaintSurface')
+local ThrowArc = require('./ThrowArc')
+local PersonalRules = require('./PersonalUpgradeRules')
+local HttpService, ModelTemplates, BodyPlacementMarkers, Scene, NPC, Ragdoll = {}, {}, {}, {}, {}, {}
+local Random = { new = function() return {} end }
+"""
+    (OUT / "CarryThrowController.luau").write_text(
+        carry_ctrl_prefix + carry_ctrl_src[carry_ctrl_src.index("export type DepositBatch ="):],
+        encoding="utf-8",
+    )
     source=(server/"ProcessingManager.luau").read_text(encoding="utf-8")
     start=source.index("local function EnsureGunCombat(")
     end=source.index("function Manager.Paint(",start)
     throw_start = source.index("function Manager.Throw(")
-    throw_end = source.index("local function SyncCarryRig(", throw_start)
+    throw_end = source.index("function Manager.SyncPersonal(", throw_start)
     request_start = source.index("function Manager.OnRequest(")
     request_end = source.index("function Manager.ReleasePlayer(", request_start)
+    carry_ctx_start = source.index("CarryCtx = function(")
+    carry_ctx_end = source.index("\nreturn Manager", carry_ctx_start)
     server_prefix = """local B = require('./AttackFeedbackBoundary')
 local R = require('@lune/roblox')
 local Vector3, CFrame = R.Vector3, R.CFrame
@@ -172,12 +224,21 @@ local Physics = require('./PhysicsConfig')
 local ThrowArc = require('./ThrowArc')
 local PersonalRules = require('./PersonalUpgradeRules')
 local GameData = require('./GameData')
+local GameTexts = require('./GameTexts')
+local Types = require('./GameTypes')
 local NumberExtension = require('./NumberExtension')
 local ServerGunCombat = require('./ServerGunCombat')
+local StorageCageController, AutomationController, PaintSessionController = {}, {}, {}
+local CarryThrowController = require('./CarryThrowController')
+type DepositBatch = CarryThrowController.DepositBatch
+local function CageCtx() return {} end
+local function AutomationCtx() return {} end
+local function PaintCtx() return {} end
+local CarryCtx
 local Manager = {}
 """
     (OUT / "AttackFeedbackServer.luau").write_text(
-        server_prefix + source[start:end] + source[throw_start:throw_end] + source[request_start:request_end] + "\nreturn Manager\n",
+        server_prefix + source[start:end] + source[throw_start:throw_end] + source[request_start:request_end] + source[carry_ctx_start:carry_ctx_end] + "\nreturn Manager\n",
         encoding="utf-8",
     )
     gun = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/ClientGunController.luau").read_text(encoding="utf-8")
@@ -287,8 +348,32 @@ subprocess.run(["lune","run",str(OUT/"test_client_preload.luau")],cwd=ROOT,check
 subprocess.run(["lune","run",str(OUT/"test_painting.luau")],cwd=ROOT,check=True)
 
 # Exercise the complete production request dispatcher with real painting rules.
+paint_session_src=(server/"Processing/PaintSessionController.luau").read_text(encoding="utf-8")
+paint_session_prefix=(
+    "local R=require('@lune/roblox')\n"
+    "local CFrame,Vector3,Enum=R.CFrame,R.Vector3,R.Enum\n"
+    "local B=require('./PaintRequestBoundary')\n"
+    "local Net,workspace,Scene=B.Net,B.workspace,B.Scene\n"
+    "local Players,HttpService={GetPlayers=function() return {} end},{GenerateGUID=function() return 'guid' end}\n"
+    "local Config=require('./GameConfig')\n"
+    "local GameTexts=require('./GameTexts')\n"
+    "local Types=require('./GameTypes')\n"
+    "local Physics=require('./PhysicsConfig')\n"
+    "local VisualRules=require('./VisualRules')\n"
+    "local Surface=require('./PaintSurface')\n"
+    "local BodyPose=require('./PaintBodyPose')\n"
+    "local PaintRotation=require('./PaintRotation')\n"
+    "local CurvedSurface=require('./CurvedSurface')\n"
+    "local RuneTotemConfig=require('./RuneTotemConfig')\n"
+    "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local BodyPlacementMarkers=require('./BodyPlacementMarkers')\n"
+    "local Carry,PersonalMovement={},{}\n"
+    "local Painting=require('./Painting')\n"
+    "local Random={new=function() return {} end}\n"
+)
+(OUT/"PaintSessionController.luau").write_text(paint_session_prefix+paint_session_src[paint_session_src.index("export type Context ="):],encoding="utf-8")
 source=(server/"ProcessingManager.luau").read_text(encoding="utf-8")
-prefix="local CFrame=require('@lune/roblox').CFrame\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal Painting=require('./Painting')\nlocal PaintRotation=require('./PaintRotation')\nlocal Surface=require('./PaintSurface')\nlocal NumberExtension=require('./NumberExtension')\nlocal AutomationAgents={New=function() return nil end,SyncUnlocked=function() end,Step=function() return false end,Destroy=function() end}\nlocal ServerGunCombat={new=function() return {BindWeaponTool=function() end,OnFireBullets=function() end,OnBulletHit=function() end,SetShootingState=function() end,OnPlayerRemoving=function() end} end}\nlocal HorrorManager={new=function() return {AddPlayer=function() end,RemovePlayer=function() end,OnCharacterAdded=function() end,OnPlayerDied=function() end,GetSpawnCFrame=function(_,_,d) return d end,IsPlayerDead=function() return false end,IsPlayerWallLocked=function() return false end,GetCombatTarget=function() return nil end,DamageCombatTarget=function() return false end,GetCombatTargetsInRadius=function() return {} end,ApplyMeleeHit=function() return false end,Step=function() end,Destroy=function() end} end}\nlocal B=require('./PaintRequestBoundary')\nlocal Net,workspace,Scene=B.Net,B.workspace,B.Scene\nlocal Random={new=function() return {} end}\n"
+prefix="local CFrame=require('@lune/roblox').CFrame\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal Painting=require('./Painting')\nlocal PaintRotation=require('./PaintRotation')\nlocal Surface=require('./PaintSurface')\nlocal NumberExtension=require('./NumberExtension')\nlocal PersonalRules=require('./PersonalUpgradeRules')\nlocal AutomationAgents={New=function() return nil end,SyncUnlocked=function() end,Step=function() return false end,Destroy=function() end}\nlocal ServerGunCombat={new=function() return {BindWeaponTool=function() end,OnFireBullets=function() end,OnBulletHit=function() end,SetShootingState=function() end,OnPlayerRemoving=function() end} end}\nlocal HorrorManager={new=function() return {AddPlayer=function() end,RemovePlayer=function() end,OnCharacterAdded=function() end,OnPlayerDied=function() end,GetSpawnCFrame=function(_,_,d) return d end,IsPlayerDead=function() return false end,IsPlayerWallLocked=function() return false end,GetCombatTarget=function() return nil end,DamageCombatTarget=function() return false end,GetCombatTargetsInRadius=function() return {} end,ApplyMeleeHit=function() return false end,Step=function() end,Destroy=function() end} end}\nlocal StorageCageController={}\nlocal AutomationController={}\nlocal PotionEconomyController={}\nlocal CarryThrowController={}\nlocal PaintSessionController=require('./PaintSessionController')\nlocal B=require('./PaintRequestBoundary')\nlocal Net,workspace,Scene=B.Net,B.workspace,B.Scene\nlocal Random={new=function() return {} end}\n"
 (OUT/"PaintRequestManager.luau").write_text(prefix+source[source.index('type PlayerData ='):],encoding="utf-8")
 for name in ("PaintRequestBoundary","test_paint_requests"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
@@ -367,48 +452,96 @@ for fps in (30, 60):
         subprocess.run(["lune","run",str(OUT/"test_curved_raster_stream.luau"),str(fps),str(pixels)],cwd=ROOT,check=True)
 
 # Exercise production client lifecycle methods with input/camera/network boundaries.
+(OUT/"LifecycleTool.luau").write_text("local task=require('@lune/task')\n"+(shared/"LifecycleTool.luau").read_text(encoding="utf-8"),encoding="utf-8")
+paint_ctrl_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/Processing/ClientPaintController.luau").read_text(encoding="utf-8")
+paint_ctrl_prefix=(
+    "local R=require('@lune/roblox')\n"
+    "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
+    "local B=require('./PaintClientBoundary')\n"
+    "local Players,workspace,os,UserInputService={LocalPlayer=B.player},B.workspace,B.os,B.UserInputService\n"
+    "local GuiService={GetGuiInset=function() return Vector2.zero end}\n"
+    "local RaycastParams={new=function() return {} end}\n"
+    "local Config=require('./GameConfig')\n"
+    "local Types=require('./GameTypes')\n"
+    "local GameTexts={}\n"
+    "local Sound=B.Sound\n"
+    "local Rotation=require('./PaintRotation')\n"
+    "local Surface=require('./PaintSurface')\n"
+    "local Curve=require('./CurvedSurface')\n"
+    "local MaskData=require('./RuneTotemMaskData')\n"
+    "local TotemConfig=require('./RuneTotemConfig')\n"
+    "local Net=require('./VisualNet')\n"
+    "local Lifecycle=require('./LifecycleTool')\n"
+    "local Physics=require('./PhysicsConfig')\n"
+    "local PaintBrush=require('./PaintBrushContact')\n"
+    "PaintBrush.Resolver=function() return B.resolve end\n"
+    "local ClientPreloadManager={Promote=function() end}\n"
+)
+(OUT/"ClientPaintController.luau").write_text(paint_ctrl_prefix+paint_ctrl_src[paint_ctrl_src.index("export type Env ="):],encoding="utf-8")
+hud_ctrl_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/Processing/ClientHudAndNoticeController.luau").read_text(encoding="utf-8")
+hud_ctrl_prefix=(
+    "local R=require('@lune/roblox')\n"
+    "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
+    "local B=require('./PaintClientBoundary')\n"
+    "local Players,workspace,os,UserInputService={LocalPlayer=B.player},B.workspace,B.os,B.UserInputService\n"
+    "local NumberExtension=require('./NumberExtension')\n"
+    "local Config=require('./GameConfig')\n"
+    "local Types=require('./GameTypes')\n"
+    "local GameTexts=require('./GameTexts')\n"
+    "local Hints=require('./Hints')\n"
+    "local WorldInteractionRules=require('./WorldInteractionRules')\n"
+    "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local TotemConfig=require('./RuneTotemConfig')\n"
+    "local Physics=require('./PhysicsConfig')\n"
+    "local Net=require('./VisualNet')\n"
+    "local Sound=B.Sound\n"
+    "local HitRules=require('./HitFeedbackRules')\n"
+    "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}\n"
+)
+(OUT/"ClientHudAndNoticeController.luau").write_text(hud_ctrl_prefix+hud_ctrl_src[hud_ctrl_src.index("export type Callbacks ="):],encoding="utf-8")
 source=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text(encoding="utf-8")
 methods=[
-    source[source.index("local function ActivePaintTarget("):source.index("function Client.new(")],
-    source[source.index("function Client.Notice("):source.index("function Client.ExitView(")],
-    source[source.index("local function PaintControl("):source.index("function Client.Paint(")],
+    source[source.index("function Client.Text("):source.index("local function AutomationHost(")],
+    source[source.index("PaintCallbacks = function("):source.index("\nreturn Client")],
 ]
-for name in ("ExitView","EnterView","SetAttackHeld","OnNotice","RequestPaintEnd","Paint","StepPaintRotation","Update","OnInput","OnMove","OnRelease","ResetPaintView","UpdateAltar"):
-    start=source.index("function Client."+name+"(")
-    end=source.find("\nfunction Client.",start+1)
-    methods.append(source[start:end])
 prefix=(
     "local R=require('@lune/roblox')\n"
     "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
     "local B=require('./PaintClientBoundary')\n"
     "local player,workspace,os,UserInputService=B.player,B.workspace,B.os,B.UserInputService\n"
     "local Config=require('./GameConfig')\n"
+    "local GameData=require('./GameData')\n"
     "local PersonalRules=require('./PersonalUpgradeRules')\n"
     "local BruteRules=require('./BruteUpgradeRules')\n"
     "local NumberExtension=require('./NumberExtension')\n"
     "local Physics=require('./PhysicsConfig')\n"
     "local Hints=require('./Hints')\n"
+    "local WorldInteractionRules=require('./WorldInteractionRules')\n"
+    "local HitRules=require('./HitFeedbackRules')\n"
+    "local MeleeHitbox=require('./MeleeHitbox')\n"
     "local Net=require('./VisualNet')\n"
     "local Rotation=require('./PaintRotation')\n"
-    "local Surface=require('./PaintSurface')\n"
-    "local Curve=require('./CurvedSurface')\n"
-    "local MaskData=require('./RuneTotemMaskData')\n"
     "local TotemConfig=require('./RuneTotemConfig')\n"
-    "local PaintBrush=require('./PaintBrushContact')\n"
-    "PaintBrush.Resolver=function() return B.resolve end\n"
     "local TablePose=function() return CFrame.identity end\n"
     "local tableModel=nil\n"
-    "local ClientPreloadManager={Promote=function() end}\n"
     "local tablePlacement={Position=Vector3.zero}\n"
     "local furnaceMouth={WorldPosition=Vector3.zero}\n"
     "local GuiService={GetGuiInset=function() return Vector2.zero end}\n"
     "local PaintCamera={}\n"
-    "local function RestoreHiddenPlayers(self) if self.hiddenPlayerParts then for p in self.hiddenPlayerParts do p.LocalTransparencyModifier=0 end; table.clear(self.hiddenPlayerParts) end end\n"
-    "local function SyncHiddenPlayers() end\n"
-    "local function HidePlayersForPaint() end\n"
     "local positions={Pool=Vector3.new(100,0,0),Table=Vector3.new(100,0,0),Altar=Vector3.new(100,0,0),Shelf=Vector3.new(100,0,0),Sigil=Vector3.new(100,0,0)}\n"
     "local Sound=B.Sound\n"
     "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}\n"
+    "local ClientAutomationController={SyncMachineWorking=function() end}\n"
+    "local ClientCombatController={IsCombatInputAllowed=function() return true end,CancelHitFeedback=function() end,HitFeedback=function() end,Attack=function() end,SetAttackHeld=function() end,UpdateMelee=function() end,OnHit=function() end,HandleAttackResult=function() end,HandleSwing=function() end}\n"
+    "local ClientPaintController=require('./ClientPaintController')\n"
+    "local ClientHudAndNoticeController=require('./ClientHudAndNoticeController')\n"
+    "local paintEnv={tableModel=tableModel,tablePlacement=tablePlacement,furnaceMouth=furnaceMouth,tablePose=TablePose}\n"
+    "local function AsPaintState(self) return self end\n"
+    "local function AsCombatState(self) return self end\n"
+    "local function AsHudState(self) return self end\n"
+    "local PaintCallbacks\n"
+    "local CombatCallbacks\n"
+    "local HudCallbacks\n"
     "local Client={}\n"
     "Client.__index=Client\n"
 )
@@ -420,7 +553,6 @@ subprocess.run(["lune","run",str(OUT/"test_paint_client_lifecycle.luau")],cwd=RO
 # Restore framework behavior under offline service boundaries; production methods are retained.
 for name in ("FoundationBoundary", "test_foundation"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-(OUT/"LifecycleTool.luau").write_text("local task=require('@lune/task')\n"+(shared/"LifecycleTool.luau").read_text(encoding="utf-8"),encoding="utf-8")
 def foundation_module(name, source_path, marker, prefix):
     source=(ROOT/source_path).read_text(encoding="utf-8")
     (OUT/(name+".luau")).write_text(prefix+source[source.index(marker):],encoding="utf-8")
@@ -591,6 +723,118 @@ rules_src = (shared / "CageStackRules.luau").read_text(encoding="utf-8")
     + rules_src[rules_src.index("local Rules = {}"):],
     encoding="utf-8",
 )
+cage_src = (server / "Processing/StorageCageController.luau").read_text(encoding="utf-8")
+cage_body = cage_src[cage_src.index("export type Context ="):]
+cage_body = cage_body.replace("model:PivotTo(", "B.PivotTo(model, ")
+cage_body = re.sub(r"([A-Za-z_][\w.]*):GetPivot\(\)", r"\1.WorldPivot", cage_body)
+cage_prefix = (
+    "local R=require('@lune/roblox')\n"
+    "local CFrame,Vector3,Instance,Enum=R.CFrame,R.Vector3,R.Instance,R.Enum\n"
+    "local B=require('./StationPotionBoundary')\n"
+    "local workspace,Random=B.workspace,{new=function() return B.Random end}\n"
+    "local Config=require('./GameConfig')\n"
+    "local Types=require('./GameTypes')\n"
+    "local Physics=require('./PhysicsConfig')\n"
+    "local CageStackRules=require('./CageStackRules')\n"
+    "local AutoRunePattern=require('./AutoRunePattern')\n"
+    "local RuneTotemConfig=require('./RuneTotemConfig')\n"
+    "local Scene=require('./StationScene')\n"
+    "local NPC,Carry,Ragdoll=B.NPC,B.Carry,B.Ragdoll\n"
+)
+(OUT / "StorageCageController.luau").write_text(cage_prefix + cage_body, encoding="utf-8")
+auto_src = (server / "Processing/AutomationController.luau").read_text(encoding="utf-8")
+auto_body = auto_src[auto_src.index("export type PlayerCoinData ="):]
+auto_body = auto_body.replace("model:PivotTo(", "B.PivotTo(model, ")
+auto_body = re.sub(r"([A-Za-z_][\w.]*):GetPivot\(\)", r"\1.WorldPivot", auto_body)
+auto_prefix = (
+    "local R=require('@lune/roblox')\n"
+    "local CFrame,Vector3,Color3,Instance,Enum=R.CFrame,R.Vector3,R.Color3,R.Instance,R.Enum\n"
+    "local B=require('./StationPotionBoundary')\n"
+    "local workspace,HttpService=B.workspace,B.HttpService\n"
+    "local Config=require('./GameConfig')\n"
+    "local GameData=require('./GameData')\n"
+    "local Types=require('./GameTypes')\n"
+    "local Net=B.Net\n"
+    "local Lifecycle=require('./LifecycleTool')\n"
+    "local Physics=require('./PhysicsConfig')\n"
+    "local VisualRules=require('./VisualRules')\n"
+    "local AutomationRules=require('./AutomationRules')\n"
+    "local AutoRunePattern=require('./AutoRunePattern')\n"
+    "local RuneTotemConfig=require('./RuneTotemConfig')\n"
+    "local BruteRules=require('./BruteUpgradeRules')\n"
+    "local Info,Scene,NPC,Carry=B.Info,require('./StationScene'),B.NPC,B.Carry\n"
+    "local AutomationAgents=require('./AutomationAgents')\n"
+)
+(OUT / "AutomationController.luau").write_text(auto_prefix + auto_body, encoding="utf-8")
+paint_sess_src = (server / "Processing/PaintSessionController.luau").read_text(encoding="utf-8")
+paint_sess_body = paint_sess_src[paint_sess_src.index("export type Context ="):]
+paint_sess_body = re.sub(r"\b([A-Za-z_]\w*):EquipTool\(", r"B.EquipTool(\1, ", paint_sess_body)
+paint_sess_body = re.sub(r"\b([A-Za-z_]\w*):UnequipTools\(\)", r"B.UnequipTools(\1)", paint_sess_body)
+paint_sess_body = re.sub(r"([A-Za-z_][\w.]*):GetPivot\(\)", r"\1.WorldPivot", paint_sess_body)
+paint_sess_prefix = (
+    "local R=require('@lune/roblox')\n"
+    "local CFrame,Vector3,Enum=R.CFrame,R.Vector3,R.Enum\n"
+    "local B=require('./StationPotionBoundary')\n"
+    "local workspace,HttpService,Players,Random=B.workspace,B.HttpService,B.Players,{new=function() return B.Random end}\n"
+    "local Config=require('./GameConfig')\n"
+    "local GameTexts=require('./GameTexts')\n"
+    "local Types=require('./GameTypes')\n"
+    "local Net=B.Net\n"
+    "local Physics=require('./PhysicsConfig')\n"
+    "local VisualRules=require('./VisualRules')\n"
+    "local Surface=require('./PaintSurface')\n"
+    "local BodyPose=require('./PaintBodyPose')\n"
+    "local PaintRotation=setmetatable({Create=function() return {center=Vector3.zero,radius=1} end},{__index=require('./PaintRotation')})\n"
+    "local CurvedSurface=require('./CurvedSurface')\n"
+    "local RuneTotemConfig=require('./RuneTotemConfig')\n"
+    "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local BodyPlacementMarkers=require('./BodyPlacementMarkers')\n"
+    "local Scene,Carry,Painting,PersonalMovement=require('./StationScene'),B.Carry,require('./Painting'),require('./PersonalMovement')\n"
+)
+(OUT / "PaintSessionController.luau").write_text(paint_sess_prefix + paint_sess_body, encoding="utf-8")
+econ_src = (server / "Processing/PotionEconomyController.luau").read_text(encoding="utf-8")
+econ_body = econ_src[econ_src.index("export type PlayerEconomyData ="):]
+econ_body = re.sub(r"\b([A-Za-z_]\w*):EquipTool\(", r"B.EquipTool(\1, ", econ_body)
+econ_body = re.sub(r"([A-Za-z_][\w.]*):PivotTo\(", r"B.PivotTo(\1, ", econ_body)
+econ_prefix = (
+    "local R=require('@lune/roblox')\n"
+    "local CFrame,Vector3,Instance,Enum=R.CFrame,R.Vector3,R.Instance,R.Enum\n"
+    "local B=require('./StationPotionBoundary')\n"
+    "local workspace,HttpService,Players=B.workspace,B.HttpService,B.Players\n"
+    "local NumberExtension=require('./NumberExtension')\n"
+    "local Config=require('./GameConfig')\n"
+    "local GameData=require('./GameData')\n"
+    "local GameTexts=require('./GameTexts')\n"
+    "local Types=require('./GameTypes')\n"
+    "local Net=B.Net\n"
+    "local Physics=require('./PhysicsConfig')\n"
+    "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local BruteRules=require('./BruteUpgradeRules')\n"
+    "local ModelTemplates=require('./StationModelTemplates')\n"
+)
+(OUT / "PotionEconomyController.luau").write_text(econ_prefix + econ_body, encoding="utf-8")
+carry_src = (server / "Processing/CarryThrowController.luau").read_text(encoding="utf-8")
+carry_body = carry_src[carry_src.index("export type DepositBatch ="):]
+carry_body = carry_body.replace("model:PivotTo(", "B.PivotTo(model, ")
+carry_body = re.sub(r"([A-Za-z_][\w.]*):GetPivot\(\)", r"\1.WorldPivot", carry_body)
+carry_prefix = (
+    "local R=require('@lune/roblox')\n"
+    "local CFrame,Vector3,Instance,Enum=R.CFrame,R.Vector3,R.Instance,R.Enum\n"
+    "local B=require('./StationPotionBoundary')\n"
+    "local workspace,HttpService,RaycastParams,Random=B.workspace,B.HttpService,B.RaycastParams,{new=function() return B.Random end}\n"
+    "local Config=require('./GameConfig')\n"
+    "local GameData=require('./GameData')\n"
+    "local GameTexts=require('./GameTexts')\n"
+    "local Types=require('./GameTypes')\n"
+    "local Physics=require('./PhysicsConfig')\n"
+    "local Surface=require('./PaintSurface')\n"
+    "local ThrowArc=require('./ThrowArc')\n"
+    "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local ModelTemplates=require('./StationModelTemplates')\n"
+    "local BodyPlacementMarkers=require('./BodyPlacementMarkers')\n"
+    "local Scene,Carry,NPC,Ragdoll,Ground=require('./StationScene'),B.Carry,B.NPC,B.Ragdoll,B.Ground\n"
+)
+(OUT / "CarryThrowController.luau").write_text(carry_prefix + carry_body, encoding="utf-8")
 pm_src = (server / "ProcessingManager.luau").read_text(encoding="utf-8")
 pm_body = pm_src[pm_src.index("type PlayerData ="):]
 pm_body = re.sub(r"\b([A-Za-z_]\w*):WaitForChild\(", r"B.WaitForChild(\1, ", pm_body)
@@ -662,6 +906,11 @@ pm_prefix = (
     "local NPC,Carry,Ragdoll,Ground,Door,Info=B.NPC,B.Carry,B.Ragdoll,B.Ground,B.Door,B.Info\n"
     "local CollisionGroups={Init=function() end}\n"
     "local Replication=require('./StationReplication')\n"
+    "local StorageCageController=require('./StorageCageController')\n"
+    "local AutomationController=require('./AutomationController')\n"
+    "local PaintSessionController=require('./PaintSessionController')\n"
+    "local PotionEconomyController=require('./PotionEconomyController')\n"
+    "local CarryThrowController=require('./CarryThrowController')\n"
     "local Random={new=function() return B.Random end}\n"
 )
 (OUT / "StationProcessingManager.luau").write_text(pm_prefix + pm_body, encoding="utf-8")
@@ -683,17 +932,40 @@ sound_prefix = (
 )
 (OUT / "StationSoundTool.luau").write_text(sound_prefix + sound_body, encoding="utf-8")
 
+hud_station_src = (client / "Processing/ClientHudAndNoticeController.luau").read_text(encoding="utf-8")
+hud_station_prefix = (
+    "local R=require('@lune/roblox')\n"
+    "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
+    "local B=require('./StationPotionBoundary')\n"
+    "local Players,workspace,os=B.Players,B.workspace,B.os\n"
+    "local UserInputService={TouchEnabled=false}\n"
+    "local NumberExtension=require('./NumberExtension')\n"
+    "local Config=require('./GameConfig')\n"
+    "local Types=require('./GameTypes')\n"
+    "local GameTexts=require('./GameTexts')\n"
+    "local Hints=require('./Hints')\n"
+    "local WorldInteractionRules=require('./WorldInteractionRules')\n"
+    "local PersonalRules=require('./PersonalUpgradeRules')\n"
+    "local TotemConfig=require('./RuneTotemConfig')\n"
+    "local Physics=require('./PhysicsConfig')\n"
+    "local Net=B.Net\n"
+    "local Sound=B.SoundMock\n"
+    "local HitRules=require('./HitFeedbackRules')\n"
+    "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}\n"
+)
+(OUT / "ClientHudAndNoticeController.luau").write_text(
+    hud_station_prefix + hud_station_src[hud_station_src.index("export type Callbacks ="):],
+    encoding="utf-8",
+)
 client_src = (client / "ClientProcessingManager.luau").read_text(encoding="utf-8")
-potions_start = client_src.index("local function StackCount(")
-potions_fn = client_src.index("function Client.Potions(", potions_start)
-next_local = client_src.find("\nlocal function ", potions_fn + 1)
-next_method = client_src.find("\nfunction Client.", potions_fn + 1)
-potions_end = min(x for x in (next_local, next_method) if x != -1)
-client_parts = [client_src[potions_start:potions_end]]
-for cname in ("Carried", "Held", "Update", "PlayAltarOutput", "UpdateAltar"):
+client_parts = []
+for cname in ("Carried", "Held", "ShoulderOccupied", "Potions", "Update", "PlayAltarOutput", "UpdateAltar"):
     cstart = client_src.index("function Client." + cname + "(")
     cend = client_src.find("\nfunction Client.", cstart + 1)
     client_parts.append(client_src[cstart:cend])
+hud_cb_start = client_src.index("HudCallbacks = function(")
+hud_cb_end = client_src.index("\nreturn Client", hud_cb_start)
+client_parts.append(client_src[hud_cb_start:hud_cb_end])
 furnace_source = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/AltarFurnaceView.luau").read_text(encoding="utf-8")
 (OUT / "AltarFurnaceView.luau").write_text(
     "local R=require('@lune/roblox')\n"
@@ -721,6 +993,14 @@ client_prefix = (
     "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}\n"
     "local function RestoreHiddenPlayers() end\n"
     "local function SyncHiddenPlayers() end\n"
+    "local ClientAutomationController={SyncMachineWorking=function() end}\n"
+    "local ClientPaintController={StepPaintRender=function(self) if self.view then self.view:Update(self.paintId) end end,StepPaintAssistHint=function() end}\n"
+    "local ClientHudAndNoticeController=require('./ClientHudAndNoticeController')\n"
+    "local paintEnv={}\n"
+    "local function AsPaintState(self) return self end\n"
+    "local function AsHudState(self) return self end\n"
+    "local function PaintCallbacks() return {} end\n"
+    "local HudCallbacks\n"
     "local Client={}\n"
     "Client.__index=Client\n"
 )
@@ -940,11 +1220,13 @@ def check_w50_regressions() -> None:
     )
 
     proc_mgr = (ROOT / "Scripts/ServerStorage/Scripts/ProcessingManager.luau").read_text(encoding="utf-8")
-    assert "lastBrushVisible" in proc_mgr and "if visible and not glow and now - last < 0.045" not in proc_mgr, (
+    paint_ctrl = (ROOT / "Scripts/ServerStorage/Scripts/Processing/PaintSessionController.luau").read_text(encoding="utf-8")
+    carry_ctrl = (ROOT / "Scripts/ServerStorage/Scripts/Processing/CarryThrowController.luau").read_text(encoding="utf-8")
+    assert "lastBrushVisible" in paint_ctrl and "if visible and not glow and now - last < 0.045" not in paint_ctrl, (
         "PaintBrush throttle must apply uniformly regardless of brushGlow and deduplicate visible=false"
     )
     assert "spin = item.poolToss.spin" in proc_mgr, "Snapshot().toss must forward poolToss.spin"
-    assert "overflowToPool = record.carryOverflowCount - spawnCount" in proc_mgr, (
+    assert "overflowToPool = carryOverflowCount - spawnCount" in carry_ctrl, (
         "ReleasePlayer must cap spawned overflow bodies by MaximumBodies and move excess to poolOverflowCount"
     )
 

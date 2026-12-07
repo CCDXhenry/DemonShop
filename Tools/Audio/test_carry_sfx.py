@@ -9,9 +9,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class CarrySoundTest(unittest.TestCase):
     def test_stack_and_landing_feedback(self):
-        client = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text("utf-8")
-        start = client.index("local currentHeld = self:Held()")
-        end = client.index("local waiting=self.waitingHits", start)
+        client = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/Processing/ClientHudAndNoticeController.luau").read_text("utf-8")
+        start = client.index("local currentHeld = callbacks.held()")
+        end = client.index("local waiting = state.waitingHits", start)
         harness = """
 local player = {UserId = 1}
 local calls = {}
@@ -20,6 +20,8 @@ local positions = {}
 local self = {bodies = {}}
 function self:Held() return self.top end
 function self.bodies:HasManualImpactPlayed() return self.played == true end
+local state = self
+local callbacks = { held = function() return self:Held() end }
 local function step(previousItems, nextItems, top, animate, expected)
     calls = {}
     self.top = top
