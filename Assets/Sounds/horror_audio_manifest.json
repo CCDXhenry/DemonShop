@@ -1227,7 +1227,37 @@
       "sha256": "aed6cf380d9adca2714d355e7fef1f7cf7734d720dd0515f3ddae7288bae2ce3",
       "uploadedAt": "2026-12-09T03:40:47.617117+00:00",
       "history": []
+    },
+    "MonsterBRitualGrowl": {
+      "name": "MonsterBRitualGrowl",
+      "assetId": "106476983817071",
+      "rbxassetid": "rbxassetid://106476983817071",
+      "file": "MonsterBRitualGrowl.wav",
+      "fileSize": 141164,
+      "sha256": "c5f70f61c1be22c82fc4cb2ed1566b80d01c789d65c507505c6bbbc927d77d16",
+      "uploadedAt": "2026-12-09T06:33:34.082477+00:00",
+      "history": []
+    },
+    "MonsterBRitualStruggle": {
+      "name": "MonsterBRitualStruggle",
+      "assetId": "135102207996784",
+      "rbxassetid": "rbxassetid://135102207996784",
+      "file": "MonsterBRitualStruggle.wav",
+      "fileSize": 132344,
+      "sha256": "2672b3dbe10469f45560fc6be2c1ea5adc25a0babb5437e5353447faca923d6e",
+      "uploadedAt": "2026-12-09T06:33:37.716737+00:00",
+      "history": []
+    },
+    "MonsterBRitualHiss": {
+      "name": "MonsterBRitualHiss",
+      "assetId": "136940313511367",
+      "rbxassetid": "rbxassetid://136940313511367",
+      "file": "MonsterBRitualHiss.wav",
+      "fileSize": 119114,
+      "sha256": "8b59d6f887f7b4316e448d2031629c6cea65dc21c8987a2f058e27fd97142b13",
+      "uploadedAt": "2026-12-09T06:33:41.361879+00:00",
+      "history": []
     }
   },
-  "updatedAt": "2026-12-09T03:40:47.617197+00:00"
+  "updatedAt": "2026-12-09T06:33:41.361950+00:00"
 }

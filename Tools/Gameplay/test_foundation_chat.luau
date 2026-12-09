@@ -107,6 +107,18 @@ do
 	check(lastNotice().ok and lastNotice().healthLocked == false, 'typed panel command can switch off')
 	C.quickCommandRequest:Fire(C.player, {command='lockhp',args={'on'}})
 	check(not lastNotice().ok and not QuickCommand.IsHealthLocked(C.player), 'non-GM request cannot enable lock')
+	local carries = 0
+	QuickCommand.RegisterHandler('carrybody', function(target, args)
+		check(target == player and #args == 0, 'carry command targets the invoker with no arguments')
+		carries += 1
+		return true, 'carried'
+	end)
+	C.quickCommandRequest:Fire(player, {command='carrybody',args={}})
+	C.quickCommandRequest:Fire(player, {rawText='/CARRYBODY'})
+	check(lastNotice().ok and carries == 2, 'button and typed carry command route one request each')
+	C.quickCommandRequest:Fire(C.player, {command='carrybody',args={}})
+	check(not lastNotice().ok and carries == 2, 'non-GM request cannot give a carried body')
+	QuickCommand.UnregisterHandler('carrybody')
 	C.quickCommandRequest:Fire(player, {command='lockhp',args={'on'}})
 	C.playerRemoving:Fire(player)
 	check(not QuickCommand.IsHealthLocked(player), 'leaving clears lock')

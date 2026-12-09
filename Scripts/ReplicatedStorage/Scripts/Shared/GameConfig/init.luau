@@ -188,15 +188,24 @@ type TotemEntryOverrides = {
 	pulseSeconds: number?,
 }
 
+-- 依据笔刷主题色派生压暗去饱和的未激活暗纹引导色，兼顾主题辨识度与白膜底图对比度。
+local function DeriveRuneGuideColor(brushColor: Color3): Color3
+	local h, s, v = brushColor:ToHSV()
+	local guideS = math.clamp(s * 0.55, 0.28, 0.52)
+	local maxV = if h >= 0.08 and h <= 0.55 then 0.44 else 0.50
+	local guideV = math.clamp(v * 0.48, 0.34, maxV)
+	return Color3.fromHSV(h, guideS, guideV)
+end
+
 -- 覆盖某项时传入完整效果配置，如 MakeRuneTotemEffects({ strokeSound = { enabled = false, name = "PaintStroke" } })。
 -- 透明度及强度为 0～1，时长单位为秒，音效名对应 ReplicatedStorage.Sounds 下的模板。
-local function MakeRuneTotemEffects(overrides: EffectOverrides?): RuneTotemEffects
+local function MakeRuneTotemEffects(overrides: EffectOverrides?, defaultGuideColor: Color3?): RuneTotemEffects
 	local custom: EffectOverrides = overrides or {}
 	return {
 		guide = custom.guide or { -- 未激活图腾的绘制引导
 			enabled = true, -- 是否显示未激活图腾的引导
-			color = Color3.fromRGB(226, 192, 243), -- 未激活图腾引导的颜色
-			opacity = 0.40, -- 未激活引导的不透明度，0～1
+			color = defaultGuideColor or Color3.fromRGB(96, 72, 128), -- 未激活图腾引导的颜色
+			opacity = 0.58, -- 未激活引导的不透明度，0～1
 		},
 		strokeFlash = custom.strokeFlash or { -- 玩家落笔时的闪烁效果
 			enabled = true, -- 是否启用落笔闪烁
@@ -243,7 +252,7 @@ local function MakeRuneTotemEntry(
 		sourceType = custom.sourceType or "UVMask", -- 纹理源类型：UVMask（已烘焙 UV）或 FrontProjection（正面投影直出）
 		completeThreshold = custom.completeThreshold or 0.9, -- 自动补满所需的总覆盖率，0～1
 		partMinCoverage = custom.partMinCoverage or 0.85, -- 自动补满所需的每个有效部位最低覆盖率，0～1
-		effects = custom.effects or MakeRuneTotemEffects(), -- 该图腾的引导、闪烁和音效配置
+		effects = custom.effects or MakeRuneTotemEffects(nil, DeriveRuneGuideColor(brushColor)), -- 该图腾的引导、闪烁和音效配置
 		brush = MakeRuneTotemBrush(brushColor, custom.pulseIntensity, custom.pulseSeconds), -- 笔尖主题色和落笔脉冲配置
 	}
 end
@@ -513,6 +522,7 @@ GameConfig.Paint = {
 	},
 	Camera = {
 		Seconds = 0.22, -- 绘画镜头进入与离开机位的过渡时长，秒
+		ExposureOffset = -0.5, -- 进入绘画机位时叠加到 Lighting.ExposureCompensation 的曝光偏移，离开时恢复
 		LiePitch = math.pi / 2, -- 仰卧绕 X 轴的转角，面朝上、头朝世界 +Z
 		Height = 10.5, -- 绘制镜头到台面锚点的距离，studs
 		MediumBatchHeight = 13.5, -- 同时绘制 2～3 具白膜时相机到台面锚点的距离，studs
@@ -844,6 +854,23 @@ GameConfig.Horror = {
 			Stage3Threshold = 0.80, -- 阶段三（高危抽搐+失真预兆）进度阈值
 			ScreenVignetteDuration = 1.20, -- 破阵瞬间深渊暗角与轻微去饱和恢复时长，秒
 			KickedPainterImpactMultiplier = 1.35, -- 被强制震退画符玩家的冲击反馈倍率
+			RitualVocals = {
+				Stage1IntervalMin = 7.0, -- 阶段一（0~45%）发声最小随机间隔，秒
+				Stage1IntervalMax = 11.0, -- 阶段一（0~45%）发声最大随机间隔，秒
+				Stage1Volume = 0.65, -- 阶段一闷吼基础音量倍率
+				Stage2IntervalMin = 4.5, -- 阶段二（45~80%）发声最小随机间隔，秒
+				Stage2IntervalMax = 7.5, -- 阶段二（45~80%）发声最大随机间隔，秒
+				Stage2Volume = 0.85, -- 阶段二挣扎/低吼基础音量倍率
+				Stage3IntervalMin = 2.2, -- 阶段三（80~100%）发声最小随机间隔，秒
+				Stage3IntervalMax = 4.0, -- 阶段三（80~100%）发声最大随机间隔，秒
+				Stage3Volume = 1.05, -- 阶段三焦躁嘶鸣基础音量倍率
+				EraseRollbackThreshold = 0.08, -- 玩家连续擦回累计进度达到该值时触发受阻嘶声
+				EraseResistCooldown = 5.0, -- 擦除反抗触发独立冷却，秒
+				LockedVolumeMultiplier = 1.15, -- 锁定俯拍擦除时贴身压迫音量加成倍率
+				PitchJitter = 0.07, -- 每次发声的 ±7% 音高随机微扰
+				MutualExclusionSeconds = 1.8, -- 与入场/阶段跃迁及上次发声之间的最小互斥间隔，秒
+				VisualPulseSeconds = 0.35, -- 发声同步驱动虚影描边瞬闪与触须抽搐的持续时长，秒
+			},
 		},
 		GroundScale = 2.0, -- 地面阵法与俯拍锁定镜头的默认放大倍率
 		GroundSize = Vector3.new(15.0, 15.0, 0.3), -- 地面阵法承载面默认尺寸（正方形贴合阵法边缘，若场景存在 GroundRitualTemplate 则以其 Size 为准），studs

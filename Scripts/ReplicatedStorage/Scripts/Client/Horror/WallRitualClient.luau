@@ -149,6 +149,13 @@ export type View = typeof(setmetatable({} :: {
 	previewHandoffDeadline: number,
 	abyssBurstStartedAt: number,
 	abyssBurstStrength: number,
+	nextVocalAt: number,
+	lastVocalCue: string?,
+	lastRitualAudioAt: number,
+	lastProgressForVocal: number,
+	erasedRollbackAccum: number,
+	lastEraseResistAt: number,
+	vocalPulseUntil: number,
 	audioLoop: Audio.Loop?,
 	shakeRenderKeyRestore: string,
 	shakeRenderKeyApply: string,
@@ -1490,7 +1497,89 @@ local function UpdateAbyssColorCorrection(self: View, now: number): ()
 	end
 end
 
-local function UpdateMonsterPreview(self: View, dt: number): ()
+local function ComputeNextVocalDelay(progress: number): number
+	local summonCfg = Config.Horror.WallRitual.MonsterBSummon
+	local vocals = summonCfg.RitualVocals
+	local t2 = summonCfg.Stage2Threshold or 0.45
+	local t3 = summonCfg.Stage3Threshold or 0.80
+	local minD: number
+	local maxD: number
+	if progress >= t3 then
+		minD = vocals.Stage3IntervalMin
+		maxD = vocals.Stage3IntervalMax
+	elseif progress >= t2 then
+		minD = vocals.Stage2IntervalMin
+		maxD = vocals.Stage2IntervalMax
+	else
+		minD = vocals.Stage1IntervalMin
+		maxD = vocals.Stage1IntervalMax
+	end
+	return minD + math.random() * math.max(0.1, maxD - minD)
+end
+
+local function PickRitualVocalCue(progress: number, isEraseResist: boolean, lastCue: string?): (string, number)
+	local summonCfg = Config.Horror.WallRitual.MonsterBSummon
+	local vocals = summonCfg.RitualVocals
+	local t2 = summonCfg.Stage2Threshold or 0.45
+	local t3 = summonCfg.Stage3Threshold or 0.80
+	local pool: { string }
+	local baseVol: number
+	if isEraseResist then
+		if progress >= t3 then
+			pool = { "RitualHiss", "RitualStruggle" }
+			baseVol = vocals.Stage3Volume
+		else
+			pool = { "RitualStruggle", "RitualHiss" }
+			baseVol = math.max(vocals.Stage2Volume, if progress >= t2 then vocals.Stage2Volume else vocals.Stage1Volume + 0.15)
+		end
+	elseif progress >= t3 then
+		pool = { "RitualHiss", "RitualStruggle", "RitualGrowl" }
+		baseVol = vocals.Stage3Volume
+	elseif progress >= t2 then
+		pool = { "RitualStruggle", "RitualGrowl", "RitualHiss" }
+		baseVol = vocals.Stage2Volume
+	else
+		pool = { "RitualGrowl", "RitualStruggle" }
+		baseVol = vocals.Stage1Volume
+	end
+	local filtered: { string } = {}
+	for _, cue in pool do
+		if cue ~= lastCue then
+			table.insert(filtered, cue)
+		end
+	end
+	local choices = if #filtered > 0 then filtered else pool
+	return choices[math.random(1, #choices)], baseVol
+end
+
+local function TryPlayRitualMonsterVocal(self: View, now: number, position: Vector3?, isEraseResist: boolean): boolean
+	local vocals = Config.Horror.WallRitual.MonsterBSummon.RitualVocals
+	local mutexSec = vocals.MutualExclusionSeconds or 1.8
+	if now - self.lastRitualAudioAt < mutexSec then
+		if not isEraseResist then
+			self.nextVocalAt = self.lastRitualAudioAt + mutexSec + 0.35
+		end
+		return false
+	end
+	local tpl = ModelTemplates.FindCharacter("MonsterB_Ritual")
+	if not tpl then
+		return false
+	end
+	local cue, baseVol = PickRitualVocalCue(self.progress, isEraseResist, self.lastVocalCue)
+	local resolvedCue = if Audio.ResolveModelSound(tpl, cue) then cue else "Roar"
+	local volMul = baseVol * (if self.locked then (vocals.LockedVolumeMultiplier or 1.15) else 1.0)
+	local sound = Audio.PlayModelCue(tpl, resolvedCue, position, volMul)
+	if sound then
+		local jitter = vocals.PitchJitter or 0.07
+		sound.PlaybackSpeed = sound.PlaybackSpeed * (1 + (math.random() * 2 - 1) * jitter)
+	end
+	self.lastVocalCue = cue
+	self.lastRitualAudioAt = now
+	self.vocalPulseUntil = now + (vocals.VisualPulseSeconds or 0.35)
+	return true
+end
+
+local function UpdateMonsterPreview(self: View, dt: number, vocalPulse: number): ()
 	local model = self.monsterPreviewModel
 	local surface = self.wallSurface
 	if not model or not model.Parent or not surface or not surface.Parent then
@@ -1544,12 +1633,12 @@ local function UpdateMonsterPreview(self: View, dt: number): ()
 	self.displayPreviewAlpha += (targetTrans - self.displayPreviewAlpha) * math.clamp(dt * 12, 0, 1)
 
 	local showHighlight = (self.displayEmergeProgress > 0.06) and (self.outcome ~= "Cleared")
-	local hlFill = if self.locked
-		then math.clamp(0.92 - 0.18 * emergeCurve + 0.10 * brushAvoid, 0.72, 0.96)
-		else 0.65
 	local hlOutline = if self.locked
-		then math.clamp(0.75 - 0.55 * emergeCurve - 0.15 * heart + 0.50 * brushAvoid, 0.08, 0.94)
-		else math.clamp(0.32 - 0.18 * heart, 0.08, 0.40)
+		then math.clamp(0.75 - 0.55 * emergeCurve - 0.15 * heart + 0.50 * brushAvoid - 0.25 * vocalPulse * (1 - brushAvoid), 0.06, 0.94)
+		else math.clamp(0.32 - 0.18 * heart - 0.22 * vocalPulse, 0.04, 0.40)
+	local hlFill = if self.locked
+		then math.clamp(0.92 - 0.18 * emergeCurve + 0.10 * brushAvoid - 0.12 * vocalPulse * (1 - brushAvoid), 0.64, 0.96)
+		else math.clamp(0.65 - 0.20 * vocalPulse, 0.42, 0.72)
 	ApplyMonsterPreviewVisual(self, self.displayPreviewAlpha, showHighlight, hlFill, hlOutline)
 end
 
@@ -1681,6 +1770,13 @@ local function ClearWallVisual(self: View): ()
 	self.previewHandoffDeadline = 0
 	self.abyssBurstStartedAt = 0
 	self.abyssBurstStrength = 0
+	self.nextVocalAt = 0
+	self.lastVocalCue = nil
+	self.lastRitualAudioAt = 0
+	self.lastProgressForVocal = 0
+	self.erasedRollbackAccum = 0
+	self.lastEraseResistAt = 0
+	self.vocalPulseUntil = 0
 	if self.prompt then
 		TranslationTool.RemoveCustomAutoLocalizeGui(self.prompt)
 		self.prompt:Destroy()
@@ -1823,6 +1919,13 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		previewHandoffDeadline = 0,
 		abyssBurstStartedAt = 0,
 		abyssBurstStrength = 0,
+		nextVocalAt = 0,
+		lastVocalCue = nil,
+		lastRitualAudioAt = 0,
+		lastProgressForVocal = 0,
+		erasedRollbackAccum = 0,
+		lastEraseResistAt = 0,
+		vocalPulseUntil = 0,
 		shakeRenderKeyRestore = "DemonShopWallRitualCamRestore_" .. tostring(serial),
 		shakeRenderKeyApply = "DemonShopWallRitualCamApply_" .. tostring(serial),
 		lastAppliedShake = nil,
@@ -2012,6 +2115,14 @@ local function EnsureWallSurface(
 	self.previewHandoffDeadline = 0
 	self.abyssBurstStartedAt = 0
 	self.abyssBurstStrength = 0
+	local initNow = os.clock()
+	self.lastRitualAudioAt = initNow
+	self.nextVocalAt = initNow + ComputeNextVocalDelay(self.progress)
+	self.lastProgressForVocal = self.progress
+	self.erasedRollbackAccum = 0
+	self.lastEraseResistAt = 0
+	self.vocalPulseUntil = 0
+	self.lastVocalCue = nil
 	if isGround then
 		self.abyssVfx = AbyssalRiftVfx.new(surface)
 		CreateMonsterPreview(self, surface)
@@ -2490,7 +2601,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 			end
 		end
 		SyncWorldSpaceVfx(self)
-		UpdateMonsterPreview(self, dt)
+		UpdateMonsterPreview(self, dt, 0)
 		RenderSigilPixels(self)
 		self.shakeIntensity = ComputeDesiredShake(self)
 		return
@@ -2633,26 +2744,56 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		self.localBrush:Hide()
 	end
 
-	-- 3. 刷入纹理、世界空间 VFX、深渊立体裂隙与危险提示
+	-- 3. 刷入纹理、世界空间 VFX、深渊立体裂隙、召唤期怪物压迫发声与危险提示
 	if animating or self.textureNeedsRedraw then
 		self.textureNeedsRedraw = false
 		RenderSigilPixels(self)
 	end
 	RefreshPercentText(self)
 	SyncWorldSpaceVfx(self)
-	UpdateMonsterPreview(self, dt)
+
+	local summonCfg = Config.Horror.WallRitual.MonsterBSummon
+	local vocalsCfg = summonCfg.RitualVocals
+	if self.isGroundRitual then
+		if self.progress < self.lastProgressForVocal then
+			self.erasedRollbackAccum += (self.lastProgressForVocal - self.progress)
+		else
+			self.erasedRollbackAccum = math.max(0, self.erasedRollbackAccum - dt * 0.02)
+		end
+		self.lastProgressForVocal = self.progress
+
+		if self.erasedRollbackAccum >= (vocalsCfg.EraseRollbackThreshold or 0.08)
+			and now - self.lastEraseResistAt >= (vocalsCfg.EraseResistCooldown or 5.0)
+		then
+			if TryPlayRitualMonsterVocal(self, now, position, true) then
+				self.erasedRollbackAccum = 0
+				self.lastEraseResistAt = now
+			end
+		elseif now >= self.nextVocalAt then
+			if TryPlayRitualMonsterVocal(self, now, position, false) then
+				self.nextVocalAt = now + ComputeNextVocalDelay(self.progress)
+			end
+		end
+	end
+
+	local pulseDur = math.max(0.05, vocalsCfg.VisualPulseSeconds or 0.35)
+	local vocalPulse = if now < self.vocalPulseUntil
+		then math.clamp((self.vocalPulseUntil - now) / pulseDur, 0, 1)
+		else 0
+
+	UpdateMonsterPreview(self, dt, vocalPulse)
 	if self.abyssVfx then
-		local summonCfg = Config.Horror.WallRitual.MonsterBSummon
 		local t2 = summonCfg.Stage2Threshold or 0.45
 		local t3 = summonCfg.Stage3Threshold or 0.80
 		local stage = if self.progress >= t3 then 3 elseif self.progress >= t2 then 2 else 1
 		if stage > self.lastAudioStage then
 			self.lastAudioStage = stage
+			self.lastRitualAudioAt = now
 			Audio.Play("RitualTentacleCreep", position, Config.Horror.Sounds.RitualTentacleCreep)
 		elseif stage < self.lastAudioStage then
 			self.lastAudioStage = stage
 		end
-		self.abyssVfx:UpdateActive(dt, self.progress, SampleHeartbeat(self.heartbeatPhase), self.locked, GetBrushAvoidFactor(self))
+		self.abyssVfx:UpdateActive(dt, self.progress, SampleHeartbeat(self.heartbeatPhase), self.locked, GetBrushAvoidFactor(self), vocalPulse)
 	end
 	self.shakeIntensity = ComputeDesiredShake(self)
 

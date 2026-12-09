@@ -95,7 +95,7 @@ function QuickCommandService.ParseRawLine(rawText: string): (string?, { string }
 	if head == "cleardatastore" or head == "clear" then
 		return nil, nil, "安全限制：公共快捷命令面板不支持清档传送"
 	end
-	if head == "addcoins" or head == "horror" or head == "lockhp" then
+	if head == "addcoins" or head == "carrybody" or head == "horror" or head == "lockhp" then
 		local args: { string } = {}
 		for i = 2, #tokens do
 			table.insert(args, tokens[i])

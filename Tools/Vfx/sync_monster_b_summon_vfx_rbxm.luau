@@ -309,6 +309,25 @@ if monsterB then
 		roar.Parent = mSounds
 	end
 	roar.SoundId = "rbxassetid://94198862616096"
+
+	local ritualCues = {
+		{ name = "RitualGrowl", assetId = "106476983817071" },
+		{ name = "RitualStruggle", assetId = "135102207996784" },
+		{ name = "RitualHiss", assetId = "136940313511367" },
+	}
+	for _, item in ritualCues do
+		local cueSound = mSounds:FindFirstChild(item.name)
+		if not cueSound then
+			cueSound = Instance.new("Sound")
+			cueSound.Name = item.name
+			cueSound.Looped = false
+			cueSound.Volume = 0.62
+			cueSound.RollOffMinDistance = 6
+			cueSound.RollOffMaxDistance = 68
+			cueSound.Parent = mSounds
+		end
+		cueSound.SoundId = "rbxassetid://" .. item.assetId
+	end
 end
 
 fs.writeFile(path, roblox.serializeModel(roots))

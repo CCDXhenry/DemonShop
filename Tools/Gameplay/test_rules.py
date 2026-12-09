@@ -904,6 +904,7 @@ pm_prefix = (
     "local Net,workspace,Scene=B.Net,B.workspace,require('./StationScene')\n"
     "local Players,ReplicatedStorage,HttpService,RunService=B.Players,B.ReplicatedStorage,B.HttpService,B.RunService\n"
     "local NPC,Carry,Ragdoll,Ground,Door,Info=B.NPC,B.Carry,B.Ragdoll,B.Ground,B.Door,B.Info\n"
+    "local QuickCommandService=require('./QuickCommandService')\n"
     "local CollisionGroups={Init=function() end}\n"
     "local Replication=require('./StationReplication')\n"
     "local StorageCageController=require('./StorageCageController')\n"

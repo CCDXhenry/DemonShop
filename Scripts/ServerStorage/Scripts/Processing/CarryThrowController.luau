@@ -177,14 +177,18 @@ function CarryThrowController.CarryCount(ctx: Context, player: Player, overflowO
 	return count
 end
 
+function CarryThrowController.HasCarrySpace(ctx: Context, player: Player, count: number): boolean
+	local capacity = PersonalRules.GetCarryTier(ctx.getPlayerCarryToolLevel(player)).capacity
+	return count < capacity and not ctx.shoulderOccupied(player)
+end
+
 function CarryThrowController.TakeBody(ctx: Context, player: Player, item: Types.Item): boolean
 	local hasRecord = ctx.hasPlayerRecord(player)
 	local carryOverflowCount = ctx.getPlayerCarryOverflowCount(player)
 	local stack = ctx.carried(player)
 	local count = #stack + carryOverflowCount
 	local carryLevel = ctx.getPlayerCarryToolLevel(player)
-	local capacity = PersonalRules.GetCarryTier(carryLevel).capacity
-	if count >= capacity or ctx.shoulderOccupied(player) then
+	if not CarryThrowController.HasCarrySpace(ctx, player, count) then
 		ctx.tell(player, "HandsFull")
 		return false
 	end

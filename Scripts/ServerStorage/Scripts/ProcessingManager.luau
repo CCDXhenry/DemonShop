@@ -13,6 +13,7 @@ local Types = require(Shared.GameTypes)
 local Net = require(Shared.ProcessingNet)
 local Lifecycle = require(Shared.LifecycleTool)
 local Info = require(script.Parent.ServerGameInfo)
+local QuickCommandService = require(script.Parent.QuickCommandService)
 local Scene = require(script.Parent.Scene)
 local NPC = require(script.Parent.NPC)
 local Carry = require(script.Parent.Carry)
@@ -489,6 +490,29 @@ function Manager.CarryCount(self: Manager, player: Player, record: PlayerRecord?
 end
 function Manager.TakeBody(self: Manager, player: Player, item: Types.Item): boolean
 	return CarryThrowController.TakeBody(CarryCtx(self), player, item)
+end
+function Manager.GiveDebugBody(self: Manager, player: Player): (boolean, string)
+	local record = self.players[player]
+	local root = self:Root(player)
+	if self.closing or not record or record.closing or not root
+		or (self.horror and (self.horror:IsPlayerDead(player) or self.horror:IsPlayerWallLocked(player)))
+	then
+		return false, "当前角色无法携带白膜"
+	end
+	if not CarryThrowController.HasCarrySpace(CarryCtx(self), player, self:CarryCount(player, record)) then
+		return false, "搬运已满，无法再携带白膜"
+	end
+	local item = CarryThrowController.CreateStationBody(self.runtime, self.items, "Ground", "Unpainted", root.CFrame)
+	if not item then
+		return false, "白膜模板不可用"
+	end
+	if not self:TakeBody(player, item) then
+		self.items[item.id] = nil
+		item.model:Destroy()
+		return false, "当前角色无法携带白膜"
+	end
+	self:Changed()
+	return true, "已携带 1 具白膜"
 end
 function Manager.Held(self: Manager, player: Player): Types.Item?
 	return CarryThrowController.Held(CarryCtx(self), player)
@@ -1662,12 +1686,19 @@ function Manager.Init(self: Manager): ()
 		end
 	end
 	self:Changed()
+	QuickCommandService.RegisterHandler("carrybody", function(player: Player, args: { string }): (boolean, string)
+		if #args ~= 0 then
+			return false, "用法：/carrybody"
+		end
+		return self:GiveDebugBody(player)
+	end)
 end
 function Manager.Destroy(self: Manager): ()
 	if not self.initialized then
 		return
 	end
 	self.initialized = false
+	QuickCommandService.UnregisterHandler("carrybody")
 	self:Close()
 	if self.horror then
 		self.horror:Destroy()

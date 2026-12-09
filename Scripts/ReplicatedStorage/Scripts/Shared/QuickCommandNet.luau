@@ -25,6 +25,7 @@ local notifyEvent: RemoteEvent? = nil
 
 local ALLOWED_COMMANDS: { [string]: boolean } = {
 	addcoins = true,
+	carrybody = true,
 	horror = true,
 	lockhp = true,
 }

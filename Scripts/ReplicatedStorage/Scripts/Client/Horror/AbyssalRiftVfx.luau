@@ -194,13 +194,15 @@ function AbyssalRiftVfx.UpdateActive(
 	progress: number,
 	heartbeat: number,
 	locked: boolean,
-	brushAvoid: number
+	brushAvoid: number,
+	vocalPulse: number?
 ): ()
 	if self.destroyed or not self.model.Parent then
 		return
 	end
 	self.timeAccum += dt
 	local p = math.clamp(progress, 0, 1)
+	local vPulse = if vocalPulse then math.clamp(vocalPulse, 0, 1) else 0
 	local summonCfg = Config.Horror.WallRitual.MonsterBSummon
 	local t2 = summonCfg.Stage2Threshold or 0.45
 	local t3 = summonCfg.Stage3Threshold or 0.80
@@ -235,11 +237,11 @@ function AbyssalRiftVfx.UpdateActive(
 		rr.part.Size = rr.baseSize * Vector3.new(rimSpan * ws, ws * (0.8 + 0.4 * p), rimSpan * ws)
 		rr.part.CFrame = self.rootCf * CFrame.new(0, rr.part.Size.Y * 0.50 + 0.03, 0)
 		if p >= t3 then
-			rr.part.Color = RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, 0.45 + 0.55 * heartbeat)
-			rr.part.Transparency = math.clamp(0.08 + 0.18 * (1 - heartbeat) + (if locked then 0.20 * brushAvoid else 0), 0.05, 0.65)
+			rr.part.Color = RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, math.min(1, 0.45 + 0.55 * heartbeat + 0.25 * vPulse))
+			rr.part.Transparency = math.clamp(0.08 + 0.18 * (1 - heartbeat) - 0.06 * vPulse + (if locked then 0.20 * brushAvoid else 0), 0.04, 0.65)
 		else
-			rr.part.Color = RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, p * 0.45)
-			rr.part.Transparency = math.clamp(0.32 - 0.16 * p + (if locked then 0.18 * brushAvoid else 0), 0.08, 0.70)
+			rr.part.Color = RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, math.min(1, p * 0.45 + 0.32 * vPulse))
+			rr.part.Transparency = math.clamp(0.32 - 0.16 * p - 0.08 * vPulse + (if locked then 0.18 * brushAvoid else 0), 0.06, 0.70)
 		end
 	end
 
@@ -252,8 +254,10 @@ function AbyssalRiftVfx.UpdateActive(
 		else
 			local swayFreq = 2.4 + dangerFactor * 5.2
 			local swayAmp = math.rad(6 + dangerFactor * 9)
-			local sway = math.sin(self.timeAccum * swayFreq + entry.seed) * swayAmp
-			local rollSway = math.cos(self.timeAccum * (swayFreq * 0.8) + entry.seed) * swayAmp * 0.6
+			local twitchAmp = math.rad(7.5 * vPulse * (if locked then 0.5 else 1.0))
+			local twitch = if vPulse > 0.01 then math.sin(self.timeAccum * 28 + entry.seed) * twitchAmp else 0
+			local sway = math.sin(self.timeAccum * swayFreq + entry.seed) * swayAmp + twitch
+			local rollSway = math.cos(self.timeAccum * (swayFreq * 0.8) + entry.seed) * swayAmp * 0.6 + twitch * 0.6
 			-- 锁定视角向外俯压，防止立起挡住俯拍画符线
 			local lockLeanDeg = if locked then 34 else 12
 			local scaleXZ = (0.35 + 0.65 * tentGrowth) * ws

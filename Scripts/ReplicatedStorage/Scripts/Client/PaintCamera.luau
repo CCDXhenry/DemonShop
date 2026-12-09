@@ -1,7 +1,9 @@
--- 工作台镜头：基于公共 FixedCamera 的可取消进出过渡、重入保护、运行期热调和角色复活后的相机归还
+-- 工作台镜头：基于公共 FixedCamera 的可取消进出过渡、重入保护、运行期热调、绘画曝光收敛与角色复活后的相机归还
 --!strict
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local FixedCamera = require(ReplicatedStorage.Scripts.Shared.FixedCamera)
 
@@ -14,7 +16,64 @@ export type Controller = typeof(setmetatable({} :: {
 	saved: Saved?,
 	ready: boolean,
 	follow: TossFollow?,
+	savedExposure: number?,
+	exposureTween: Tween?,
 }, Controller))
+
+local function CancelExposureTween(self: Controller): ()
+	if self.exposureTween then
+		self.exposureTween:Cancel()
+		self.exposureTween = nil
+	end
+end
+
+local function ApplyPaintExposure(self: Controller): ()
+	if not Lighting then
+		return
+	end
+	if self.savedExposure == nil then
+		self.savedExposure = Lighting.ExposureCompensation
+	end
+	local offset = Config.Paint.Camera.ExposureOffset or -0.5
+	local target = (self.savedExposure :: number) + offset
+	CancelExposureTween(self)
+	local duration = math.max(Config.Paint.Camera.Seconds, 0)
+	if duration <= 0 or not TweenService or not TweenInfo or not Enum then
+		Lighting.ExposureCompensation = target
+		return
+	end
+	local tween = TweenService:Create(
+		Lighting,
+		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ ExposureCompensation = target }
+	)
+	self.exposureTween = tween
+	tween:Play()
+end
+
+local function RestorePaintExposure(self: Controller, immediate: boolean): ()
+	local saved = self.savedExposure
+	if saved == nil then
+		return
+	end
+	self.savedExposure = nil
+	CancelExposureTween(self)
+	if not Lighting then
+		return
+	end
+	local duration = math.max(Config.Paint.Camera.Seconds, 0)
+	if immediate or duration <= 0 or not TweenService or not TweenInfo or not Enum then
+		Lighting.ExposureCompensation = saved
+		return
+	end
+	local tween = TweenService:Create(
+		Lighting,
+		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ ExposureCompensation = saved }
+	)
+	self.exposureTween = tween
+	tween:Play()
+end
 
 function Controller.new(): Controller
 	local holder: { owner: Controller? } = { owner = nil }
@@ -31,6 +90,7 @@ function Controller.new(): Controller
 			if holder.owner then
 				holder.owner.saved = nil
 				holder.owner.ready = false
+				RestorePaintExposure(holder.owner, true)
 			end
 		end,
 	})
@@ -39,6 +99,8 @@ function Controller.new(): Controller
 		saved = nil :: Saved?,
 		ready = false,
 		follow = nil :: TossFollow?,
+		savedExposure = nil :: number?,
+		exposureTween = nil :: Tween?,
 	}, Controller)
 	holder.owner = self
 	return self
@@ -52,6 +114,7 @@ end
 function Controller.Restore(self: Controller): ()
 	self.follow = nil
 	self.core:Restore()
+	RestorePaintExposure(self, true)
 	self.saved = self.core.saved
 	self.ready = self.core.ready
 end
@@ -59,6 +122,7 @@ end
 function Controller.Enter(self: Controller, pose: CFrame, fov: number?): ()
 	self.follow = nil
 	self.core:EnterPose(pose, fov or 45, Config.Paint.Camera.Seconds)
+	ApplyPaintExposure(self)
 	self.saved = self.core.saved
 	self.ready = self.core.ready
 end
@@ -66,6 +130,7 @@ end
 function Controller.EnterMarker(self: Controller, target: Instance?, fallbackPose: CFrame?, fallbackFov: number?): ()
 	self.follow = nil
 	self.core:Enter(target, fallbackPose, fallbackFov or 45, Config.Paint.Camera.Seconds)
+	ApplyPaintExposure(self)
 	self.saved = self.core.saved
 	self.ready = self.core.ready
 end
@@ -73,6 +138,7 @@ end
 function Controller.Exit(self: Controller, immediate: boolean?): ()
 	self.follow = nil
 	self.core:Exit(immediate)
+	RestorePaintExposure(self, immediate == true)
 	self.saved = self.core.saved
 	self.ready = self.core.ready
 end

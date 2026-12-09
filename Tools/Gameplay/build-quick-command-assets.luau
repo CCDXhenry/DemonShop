@@ -235,6 +235,7 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 			{ id = "status", text = "刷新状态摘要", cmd = "horror", args = "status" },
 			{ id = "wipe", text = "强制团灭重置", cmd = "horror", args = "wipe", dangerStyle = true },
 			{ id = "lockhp", text = "锁血：关", cmd = "lockhp", args = "", toggleKey = "HealthLock" },
+			{ id = "carrybody", text = "携带白膜 +1", cmd = "carrybody", args = "" },
 		},
 		Horror = {
 			{ id = "day", text = "切换白天", cmd = "horror", args = "day" },

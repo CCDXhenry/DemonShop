@@ -477,6 +477,39 @@
     "seed": 22906
   },
   {
+    "name": "MonsterBRitualGrowl",
+    "duration": 1.6,
+    "loop": false,
+    "category": "monster_b",
+    "channels": 1,
+    "sourceMode": "ai_sfx",
+    "prompt": "muffled deep guttural eldritch monster growl echoing from beneath a stone crack, dark subterranean creature rumble, clean horror foley",
+    "negativePrompt": "music, human speech, electric buzz, static, crackle, hiss, harsh white noise, clipping, heavy reverb",
+    "seed": 22911
+  },
+  {
+    "name": "MonsterBRitualStruggle",
+    "duration": 1.5,
+    "loop": false,
+    "category": "monster_b",
+    "channels": 1,
+    "sourceMode": "ai_sfx",
+    "prompt": "wet eldritch claws scraping dark stone rift with strained raspy creature breathing and low threatening grunt, tense horror creature foley",
+    "negativePrompt": "music, human speech, electric buzz, static, crackle, hiss, harsh white noise, clipping, heavy reverb",
+    "seed": 22912
+  },
+  {
+    "name": "MonsterBRitualHiss",
+    "duration": 1.35,
+    "loop": false,
+    "category": "monster_b",
+    "channels": 1,
+    "sourceMode": "ai_sfx",
+    "prompt": "agitated sharp eldritch creature hiss and frustrated guttural snarl from dark void, fierce monster warning sound, clean horror foley",
+    "negativePrompt": "music, human speech, electric buzz, static, crackle, hiss, harsh white noise, clipping, heavy reverb",
+    "seed": 22913
+  },
+  {
     "name": "MonsterCFootstep",
     "duration": 0.55,
     "loop": false,

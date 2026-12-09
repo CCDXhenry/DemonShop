@@ -172,6 +172,30 @@ do
 end
 
 -- 2. P1-01 & P2-11: 5 大工位与 TakeTable 距离/视线校验，拒绝分支零冗余 Delta 广播
+do
+	local debugManager = Manager.new()
+	local player = B.CreatePlayer(303, Vector3.zero)
+	debugManager:AddPlayer(player)
+	local record = debugManager.players[player]
+	local capacity = require('./PersonalUpgradeRules').GetCarryTier(record.levels.carryTool).capacity
+	for expected = 1, capacity do
+		local ok = debugManager:GiveDebugBody(player)
+		local body = debugManager:Held(player)
+		check(ok and debugManager:CarryCount(player, record) == expected and body ~= nil
+			and body.holder == player and body.location == 'Carried' and body.stage == 'Unpainted',
+			'debug command adds exactly one fresh body to the invoking player')
+	end
+	local visible = #debugManager.runtime:GetChildren()
+	local revision = debugManager.revision
+	local ok, message = debugManager:GiveDebugBody(player)
+	check(not ok and string.find(message, '搬运已满', 1, true) ~= nil
+		and debugManager:CarryCount(player, record) == capacity
+		and #debugManager.runtime:GetChildren() == visible and debugManager.revision == revision,
+		'full carry blocks creation and state replication')
+	debugManager:RemovePlayer(player)
+	debugManager.runtime:Destroy()
+end
+
 B.ResetPlayers()
 table.clear(B.broadcasts)
 table.clear(B.notices)
