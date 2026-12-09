@@ -1,4 +1,4 @@
--- 客户端基础入口：资料握手、音效设置、UI 框架与加工子系统的幂等装配
+-- 客户端共享基础总控：资料握手、音效设置、主 UI 框架创建并按场景动态加载大厅或游戏客户端总控
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
@@ -6,16 +6,23 @@ local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Net = require(Shared.NetMsg)
-local QuickCommandNet = require(Shared.QuickCommandNet)
 local Config = require(Shared.GameConfig)
 local Sound = require(Shared.GameSoundTool)
 local Lifecycle = require(Shared.LifecycleTool)
 local Info = require(script.Parent.ClientGameInfo)
 local UIManager = require(script.Parent.UIManager)
-local Processing = require(script.Parent.ClientProcessingManager)
-local Toolbar = require(script.Parent.ClientToolbar)
-local QuickCommandView = require(script.Parent.QuickCommandView)
-local PlayerHealthBarView = require(script.Parent.PlayerHealthBarView)
+
+export type ClientSceneManager = {
+	Init: ((self: ClientSceneManager) -> ())?,
+	Start: (self: ClientSceneManager, gui: ScreenGui) -> (),
+	Destroy: (self: ClientSceneManager) -> (),
+}
+
+type ClientSceneModule = {
+	new: () -> ClientSceneManager,
+}
+
+local LoadModule: (ModuleScript) -> any = require :: any
 local Manager = {}
 Manager.__index = Manager
 export type Manager = typeof(setmetatable(
@@ -24,29 +31,57 @@ export type Manager = typeof(setmetatable(
 		started: boolean,
 		scope: Lifecycle.Lifecycle,
 		gui: ScreenGui?,
-		processing: Processing.Client?,
-		toolbar: Toolbar.Controller?,
-		quickCommand: QuickCommandView.View,
-		healthBars: PlayerHealthBarView.View?,
-		quickCommandAllowed: boolean,
+		scene: ClientSceneManager?,
 		lastSync: number,
 	},
 	Manager
 ))
+
+local function ResolveSceneModuleScript(): ModuleScript?
+	local clientScripts = script.Parent
+	if not clientScripts then
+		return nil
+	end
+	local sceneType = Config.GetCurrentSceneType()
+	if sceneType == Config.SceneType.Lobby then
+		local lobbyFolder = clientScripts:FindFirstChild("Lobby")
+		local lobbyScene = if lobbyFolder then lobbyFolder:FindFirstChild("ClientLobbySceneManager") else nil
+		return if lobbyScene and lobbyScene:IsA("ModuleScript") then lobbyScene else nil
+	elseif sceneType == Config.SceneType.Game then
+		local gameScene = clientScripts:FindFirstChild("ClientGameSceneManager")
+		return if gameScene and gameScene:IsA("ModuleScript") then gameScene else nil
+	end
+	-- 本地离线测试或未配置 PlaceId 的 .rbxl 文件按存在性回退探测
+	local fallbackGame = clientScripts:FindFirstChild("ClientGameSceneManager")
+	if fallbackGame and fallbackGame:IsA("ModuleScript") then
+		return fallbackGame
+	end
+	local fallbackLobbyFolder = clientScripts:FindFirstChild("Lobby")
+	local fallbackLobby = if fallbackLobbyFolder then fallbackLobbyFolder:FindFirstChild("ClientLobbySceneManager") else nil
+	if fallbackLobby and fallbackLobby:IsA("ModuleScript") then
+		return fallbackLobby
+	end
+	warn(string.format("[ClientGameManager] No client scene module found for placeId=%d", game.PlaceId))
+	return nil
+end
+
 function Manager.new(): Manager
+	local scene: ClientSceneManager? = nil
+	local sceneModuleScript = ResolveSceneModuleScript()
+	if sceneModuleScript then
+		local sceneModule = LoadModule(sceneModuleScript) :: ClientSceneModule
+		scene = sceneModule.new()
+	end
 	return setmetatable({
 		initialized = false,
 		started = false,
 		scope = Lifecycle.new(),
 		gui = nil,
-		processing = nil,
-		toolbar = nil,
-		quickCommand = QuickCommandView.new(),
-		healthBars = nil,
-		quickCommandAllowed = false,
+		scene = scene,
 		lastSync = -math.huge,
 	}, Manager)
 end
+
 function Manager.OnPlayerInfo(
 	self: Manager,
 	value: Config.ClientLocalPlayerSaveInfo,
@@ -62,32 +97,13 @@ function Manager.OnPlayerInfo(
 	end
 	local gui = UIManager.CreateGameScreenGui()
 	self.gui = gui
-	local toolbar = Toolbar.new()
-	self.toolbar = toolbar
-	toolbar:Init(gui)
-	if self.quickCommandAllowed then
-		self.quickCommand:SetEnabled(gui, true)
+	if self.scene then
+		self.scene:Start(gui)
 	end
-	local processing = Processing.new()
-	self.processing = processing
-	processing:Init(gui, self.quickCommand)
-	local healthBars = PlayerHealthBarView.new()
-	self.healthBars = healthBars
-	self.scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
-		local activeBars = self.healthBars
-		if not activeBars then
-			return
-		end
-		local activeProcessing = self.processing
-		local isLocalPainting = activeProcessing ~= nil and activeProcessing.paintId ~= nil
-		local isWallRitualActive = activeProcessing ~= nil
-			and activeProcessing.horror ~= nil
-			and activeProcessing.horror.wallRitual.locked
-		activeBars:Update(dt, isLocalPainting or isWallRitualActive)
-	end))
 	self.started = true
 	Sound.PlayBGM()
 end
+
 function Manager.Init(self: Manager): ()
 	if self.initialized then
 		return
@@ -106,21 +122,10 @@ function Manager.Init(self: Manager): ()
 	end))
 	self.scope:Connect(Net.ConnectNotifyPlayerAcquiredGamePass(Info.SetLocalPlayerGamePassAcquired))
 	self.scope:Connect(Net.ConnectNotifyPlayerLeft(Info.RemoveOtherPlayerInfo))
-	local quickConn = QuickCommandNet.ConnectNotify(function(notice: QuickCommandNet.QuickCommandNotify): ()
-		if notice.healthLocked ~= nil then
-			self.quickCommand:SetHealthLocked(notice.healthLocked)
-		end
-		if notice.kind == "Permission" then
-			self.quickCommandAllowed = notice.enabled == true
-			if self.gui then
-				self.quickCommand:SetEnabled(self.gui, self.quickCommandAllowed)
-			end
-		elseif notice.kind == "Result" and notice.message then
-			self.quickCommand:ShowFeedback(notice.message, notice.ok == true)
-		end
-	end)
-	if quickConn then
-		self.scope:Connect(quickConn)
+	local scene = self.scene
+	if scene and scene.Init then
+		local initFn = scene.Init
+		initFn(scene)
 	end
 	self.scope:Connect(RunService.Heartbeat:Connect(function(): ()
 		if not self.started and os.clock() - self.lastSync >= 3 then
@@ -131,31 +136,22 @@ function Manager.Init(self: Manager): ()
 	Net.FireRequestPlayerInfoInit()
 	self.lastSync = os.clock()
 end
+
 function Manager.Destroy(self: Manager): ()
 	if not self.initialized then
 		return
 	end
 	self.scope:Destroy()
-	if self.processing then
-		self.processing:Destroy()
-		self.processing = nil
+	if self.scene then
+		self.scene:Destroy()
 	end
-	if self.toolbar then
-		self.toolbar:Destroy()
-		self.toolbar = nil
-	end
-	if self.healthBars then
-		self.healthBars:Destroy()
-		self.healthBars = nil
-	end
-	self.quickCommand:Destroy()
 	self.gui = nil
-	self.quickCommandAllowed = false
 	UIManager.Destroy()
 	Sound.Destroy()
 	Info.Destroy()
 	self.initialized = false
 	self.started = false
 end
+
 export type ClientGameManager = Manager
 return Manager

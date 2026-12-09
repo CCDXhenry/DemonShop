@@ -36,6 +36,9 @@ for name,kind in {NotifyPlayerInfoInit='PlayerInfoInit',NotifyPlayersOtherPlayer
   return B.notify:Connect(function(received,...) if received==kind then callback(...) end end)
  end
 end
+B.Net.ConnectRequestReturnToLobby=function(cb) return B.request:Connect(function(p,r) if r.action=='RequestReturnToLobby' then cb(p) end end) end
+B.Net.FireRequestReturnToLobby=function() B.request:Fire(B.player,{action='RequestReturnToLobby'}) end
+B.workspace={attributes={},SetAttribute=function(self,k,v) self.attributes[k]=v end,GetAttribute=function(self,k) return self.attributes[k] end,GetAttributeChangedSignal=function() return B.Signal() end}
 B.Context={Get=function()return 'unknown',{} end,ResolveConfig=function()return {} end}
 B.Players={PlayerAdded=B.Signal(),PlayerRemoving=B.Signal(),GetPlayers=function() return {} end}
 B.RunService={Heartbeat=B.Signal(),IsStudio=function() return true end}
@@ -43,11 +46,11 @@ B.DataStoreService={GetDataStore=function() return B.db end}
 B.game={BindToClose=function() B.binds+=1 end}
 B.Processing={new=function() return {
  Init=function() B.processingStarts+=1 end,AddPlayer=function() B.processingAdds+=1 end,
- RemovePlayer=function() B.processingRemoves+=1 end,Destroy=function() end,
+ RemovePlayer=function() B.processingRemoves+=1 end,StartMatchClock=function() end,Destroy=function() end,
 } end}
 B.ClientToolbar={new=function() return {Init=function() end,Destroy=function() end} end}
 B.ClientProcessing={new=function() return {gui={},Init=function() B.clientStarts+=1 end,Destroy=function() end} end}
-B.UI={CreateGameScreenGui=function() B.uiStarts+=1;return {} end,Destroy=function() end}
+B.UI={CreateGameScreenGui=function() B.uiStarts+=1;return {FindFirstChild=function() return nil end} end,Destroy=function() end}
 B.Sound={Init=function() B.soundStarts+=1 end,PlayBGM=function() end,SetBGMVolume=function(v) B.bgm=v end,
  SetSoundEffectVolume=function(v) B.sfx=v end,SetVibrationsOnOffState=function(v) B.vibration=v end,Destroy=function() end}
 B.MarketplaceService={PromptGamePassPurchaseFinished=B.Signal(),UserOwnsGamePassAsync=function() return false end}
@@ -59,6 +62,7 @@ B.ClientMsg={FireOtherPlayerInfoInit=function(id) B.lastOther=id end,FireLocalPl
 function B.Player(id)
  local p={UserId=id,Parent=true,attributes={}}
  function p:SetAttribute(key,value) self.attributes[key]=value end
+ function p:GetAttribute(key) return self.attributes[key] end
  function p:Kick(message) self.kicked=message;self.Parent=nil end
  function p:IsA(name) return name=='Player' end
  return p

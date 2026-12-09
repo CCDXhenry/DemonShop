@@ -1,9 +1,11 @@
--- 客户端基础资料视图：本地与其他玩家缓存、通行证查询映射及离场清理
+-- 客户端基础资料视图：本地与其他玩家缓存、通行证查询映射、组队状态及离场清理
 --!strict
 local Config = require(script.Parent.Parent.Shared.GameConfig)
 local ClientMsg = require(script.Parent.ClientMsg)
 local profile: Config.ClientLocalPlayerInfo? = nil
 local others: { [number]: Config.ClientOtherPlayerInfo } = {}
+local creatingTeamIndex: number? = nil
+local joinedTeamIndex: number? = nil
 local Info = {}
 function Info.InitPlayerInfo(
 	value: Config.ClientLocalPlayerSaveInfo,
@@ -53,8 +55,26 @@ function Info.SetLocalPlayerGamePassAcquired(id: number): ()
 	current.ownedGamePassMap[id] = true
 	ClientMsg.FireLocalPlayerAcquiredGamePass(id)
 end
+function Info.SetCreatingTeamIndex(teamAreaIndex: number?): ()
+	creatingTeamIndex = teamAreaIndex
+end
+
+function Info.GetCreatingTeamIndex(): number?
+	return creatingTeamIndex
+end
+
+function Info.SetJoinedTeamIndex(teamAreaIndex: number?): ()
+	joinedTeamIndex = teamAreaIndex
+end
+
+function Info.GetJoinedTeamIndex(): number?
+	return joinedTeamIndex
+end
+
 function Info.Destroy(): ()
 	profile = nil
+	creatingTeamIndex = nil
+	joinedTeamIndex = nil
 	table.clear(others)
 end
 return Info

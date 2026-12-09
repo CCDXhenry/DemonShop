@@ -2,7 +2,8 @@
 local B=require('./FoundationBoundary')
 local C={Config=table.clone(require('./GameConfig')),calls={},options={},addedCoins={},studio=false,gm=true,fail=false,game={GameId=0}}
 C.Config.ClearDataStorePlaceId=123
-C.Config.GamePlaceId=456
+C.Config.LobbyPlaceId=456
+C.Config.GamePlaceId=789
 C.command=B.Signal()
 C.addCoinsCommand=B.Signal()
 C.lockHealthCommand=B.Signal()

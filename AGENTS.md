@@ -2,6 +2,8 @@
 
 处理代码、配置、Studio 或资源前读取 [.agents/skills/demonshop-project/SKILL.md](.agents/skills/demonshop-project/SKILL.md)。
 
+- 多场景工作流与场景切换确认：[.agents/skills/demonshop-project/references/multi-place-workflow.md](.agents/skills/demonshop-project/references/multi-place-workflow.md)（大厅 `110812537538556` ↔ `Scripts/`；游戏 `91202462830255` ↔ `Scripts-Game/`）。
+- 共享包与非包脚本映射：[.agents/skills/demonshop-project/references/studio-package-map.md](.agents/skills/demonshop-project/references/studio-package-map.md)（修改公共逻辑前必查；交付附「包同步说明」；严禁 AI 跨目录复制代码）。
 - 通用 Roblox/Luau：`.agents/skills/roblox-game-dev/SKILL.md`（SVN External，只读）。
 - 工程、配置、网络、模型、配表：`.agents/skills/roblox-project-conventions/SKILL.md`。
 - UI 设计、模板、文本拟合与适配：`.agents/skills/roblox-ui-system/SKILL.md`。
@@ -11,7 +13,8 @@
 - 分析报告速览与核对：全局 Skill `review-report-digest`（`~/.agents/skills/review-report-digest/SKILL.md`）。手动总结并实证核对 `每日代码分析报告/` 与 `每周架构分析报告/`，支持本地 `.cache/` 忽略/暂缓记忆。
 - 公共资产库：`.agents/skills/rdk-reuse/SKILL.md` / `.agents/skills/rdk-capture/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit`）。新建通用模块（UI 动效、物理、网络、角色、VFX、音频、交互等）前，先读取 `../Roblox-Development-Kit/CATALOG.json`；命中时使用 `rdk-reuse` 评估并适配接入。
 
-脚本只编辑本地文件，经现有 Script Sync 同步，不通过 MCP 覆写源码，不引入 Rojo。持久实例只在 Edit 模式修改。未明确要求不启动 Play。
+脚本只编辑本地文件（写前先确认目标为大厅 `Scripts/` 或游戏 `Scripts-Game/`，单次只改一处），经现有 Script Sync 同步，不通过 MCP 覆写源码，不引入 Rojo。持久实例只在 Edit 模式修改。未明确要求不启动 Play。
+除注释（`--`）与日志（`print`/`warn`/`error`）外代码中严禁出现中文，面向玩家文案统一进 `GameTexts`；`GameConfig/` 目录仅限 `*Data.luau` 与 `init.luau`，且每个配置字段必须附带详尽中文注释。
 
 静态常驻场景（`Workspace.NeonContractDistrict` 及其街道、建筑、工位、锚点与已摆放的 `AutomationLine` / `UnlockPads`）直接常驻 `Workspace`，不得放入 `ReplicatedStorage.Models`，也不在服务端启动时克隆。
 

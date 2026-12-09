@@ -10,7 +10,13 @@ local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local Lifecycle = require(ReplicatedStorage.Scripts.Shared.LifecycleTool)
 local GMConfig = require(ServerStorage.Core.Scripts.GMConfig)
 local Info = require(script.Parent.Parent.ServerGameInfo)
-local QuickCommandService = require(script.Parent.Parent.QuickCommandService)
+type QuickCommandHandler = {
+	HandleLockHealthChat: (Player, string) -> (),
+}
+local quickCommandModule = script.Parent.Parent:FindFirstChild("QuickCommandService")
+local QuickCommandService: QuickCommandHandler? = if quickCommandModule and quickCommandModule:IsA("ModuleScript")
+	then (require :: (ModuleScript) -> QuickCommandHandler)(quickCommandModule)
+	else nil
 local Manager = {}
 Manager.__index = Manager
 export type Manager = typeof(setmetatable({} :: { scope: Lifecycle.Lifecycle? }, Manager))
@@ -69,7 +75,7 @@ function Manager.Init(self: Manager): ()
 					return
 				end
 				local options = Instance.new("TeleportOptions")
-				options:SetTeleportData({ gameStartPlaceId = Config.GamePlaceId, defaultPlayerSaveInfo = Config.CreateDefaultPlayerSaveInfo() })
+				options:SetTeleportData({ gameStartPlaceId = Config.LobbyPlaceId, defaultPlayerSaveInfo = Config.CreateDefaultPlayerSaveInfo() })
 				local ok, reason = pcall(function(): boolean
 					TeleportService:TeleportAsync(Config.ClearDataStorePlaceId, { player }, options)
 					return true
@@ -82,16 +88,18 @@ function Manager.Init(self: Manager): ()
 		end
 	end
 	if not IsProductionEnvironment() then
-		local lockHealthCommand = folder and folder:FindFirstChild("LockHealthCommand")
-		if lockHealthCommand and lockHealthCommand:IsA("TextChatCommand") then
-			scope:Connect(lockHealthCommand.Triggered:Connect(function(source: TextSource, unfilteredText: string): ()
-				local player = Players:GetPlayerByUserId(source.UserId)
-				if player then
-					QuickCommandService.HandleLockHealthChat(player, unfilteredText)
-				end
-			end))
-		else
-			warn("[Chat] Missing LockHealthCommand under TextChatService.CustomTextChatCommands")
+		if QuickCommandService ~= nil then
+			local lockHealthCommand = folder and folder:FindFirstChild("LockHealthCommand")
+			if lockHealthCommand and lockHealthCommand:IsA("TextChatCommand") then
+				scope:Connect(lockHealthCommand.Triggered:Connect(function(source: TextSource, unfilteredText: string): ()
+					local player = Players:GetPlayerByUserId(source.UserId)
+					if player then
+						QuickCommandService.HandleLockHealthChat(player, unfilteredText)
+					end
+				end))
+			else
+				warn("[Chat] Missing LockHealthCommand under TextChatService.CustomTextChatCommands")
+			end
 		end
 		local addCommand = folder and folder:FindFirstChild("AddCoinsCommand")
 		if addCommand and addCommand:IsA("TextChatCommand") then

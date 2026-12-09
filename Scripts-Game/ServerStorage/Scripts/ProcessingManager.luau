@@ -1693,6 +1693,12 @@ function Manager.Init(self: Manager): ()
 		return self:GiveDebugBody(player)
 	end)
 end
+function Manager.StartMatchClock(self: Manager): ()
+	if self.horror then
+		self.horror:StartClock()
+	end
+end
+
 function Manager.Destroy(self: Manager): ()
 	if not self.initialized then
 		return

@@ -6,15 +6,15 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / ".cache" / "processing-texts"
 OUT.mkdir(parents=True, exist_ok=True)
-SHARED = ROOT / "Scripts/ReplicatedStorage/Scripts/Shared"
-CLIENT = ROOT / "Scripts/ReplicatedStorage/Scripts/Client"
+SHARED = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Shared"
+CLIENT = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client"
 
 (OUT / "GameConfig").mkdir(parents=True, exist_ok=True)
 for data_name in ("WeaponData", "CarryToolData", "PersonalAbilityData", "AutomationFacilityData"):
     (OUT / "GameConfig" / f"{data_name}.luau").write_text(
         (SHARED / "GameConfig" / f"{data_name}.luau").read_text(encoding="utf-8"), encoding="utf-8"
     )
-number_extension = ROOT / "Scripts/ReplicatedStorage/Core/Scripts/Shared/NumberExtension.luau"
+number_extension = ROOT / "Scripts-Game/ReplicatedStorage/Core/Scripts/Shared/NumberExtension.luau"
 (OUT / number_extension.name).write_bytes(number_extension.read_bytes())
 for name in ("Hints", "GameTexts", "GameData", "PhysicsConfig"):
     source = (SHARED / f"{name}.luau").read_text(encoding="utf-8")
@@ -46,7 +46,7 @@ local TranslationTool = require('./TranslationTool')
 local TextFitting = require('./Boundary').TextFitting
 """ + source[end:]
 (OUT / "ProcessingTextTool.luau").write_text(source, encoding="utf-8")
-source = (ROOT / "Scripts/ReplicatedStorage/Core/Scripts/Client/TranslationTool.luau").read_text(encoding="utf-8")
+source = (ROOT / "Scripts-Game/ReplicatedStorage/Core/Scripts/Client/TranslationTool.luau").read_text(encoding="utf-8")
 start, end = source.index("local replicatedStorage:"), source.index("local AttemptLimit:")
 source = source[:start] + """local B = require('./Boundary')
 local players, localizationService = B.players, B.localizationService
@@ -69,10 +69,10 @@ for name in ("ProcessingTextBoundary", "test_processing_texts"):
 
 # All emitted notification identifiers must exist; recovery commands embed the exact Edit migration.
 catalog = (SHARED / "GameTexts.luau").read_text(encoding="utf-8")
-manager_sources = [(ROOT / "Scripts/ServerStorage/Scripts/ProcessingManager.luau").read_text(encoding="utf-8")]
+manager_sources = [(ROOT / "Scripts-Game/ServerStorage/Scripts/ProcessingManager.luau").read_text(encoding="utf-8")]
 manager_sources.extend(
     path.read_text(encoding="utf-8")
-    for path in sorted((ROOT / "Scripts/ServerStorage/Scripts/Processing").glob("*.luau"))
+    for path in sorted((ROOT / "Scripts-Game/ServerStorage/Scripts/Processing").glob("*.luau"))
 )
 for identifier in re.findall(r'(?:self:Tell|ctx\.tell)\(player, "([^"]+)"', "\n".join(manager_sources)):
     assert f"\t{identifier} = {{ source" in catalog, identifier

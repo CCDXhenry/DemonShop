@@ -4,7 +4,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / ".cache" / "white-presentation-tests"
-CLIENT = ROOT / "Scripts/ReplicatedStorage/Scripts/Client"
+CLIENT = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client"
 SHARED = CLIENT.parent / "Shared"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -211,7 +211,7 @@ test = (ROOT / "Tools/Gameplay/test_white_presentation.luau").read_text(encoding
 (OUT / "test.luau").write_text(test, encoding="utf-8")
 subprocess.run(["lune", "run", str(OUT / "test.luau")], cwd=ROOT, check=True)
 
-server = ROOT / "Scripts/ServerStorage/Scripts"
+server = ROOT / "Scripts-Game/ServerStorage/Scripts"
 module("Carry", server, "local Carry = {}", roblox + """
 local B=require('./Boundary')
 local workspace={GetServerTimeNow=function() return B.now end}

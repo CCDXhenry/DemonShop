@@ -13,6 +13,7 @@ type Session = { revision: number, closing: boolean, saving: boolean, releasing:
 local records: { [Player]: PlayerInfo } = {}
 local sessions: { [Player]: Session } = {}
 local store: Store.ServerPlayerSaveStore? = nil
+local startPlayerCount = Config.MatchStart.StudioDefaultPlayerCount
 local Info = {}
 local function NewSession(): Session
 	return { revision = 0, closing = false, saving = false, releasing = false }
@@ -282,8 +283,18 @@ function Info.ResetSessionCoins(): ()
 		end
 	end
 end
+function Info.SetStartPlayerCount(count: number): ()
+	if type(count) ~= "number" or count ~= count or count % 1 ~= 0 then
+		return
+	end
+	startPlayerCount = math.clamp(count, 1, Config.LobbyTeam.PlayerCountLimit)
+end
+function Info.GetStartPlayerCount(): number
+	return startPlayerCount
+end
 function Info.Reset(): ()
 	assert(next(records) == nil and next(sessions) == nil, "Player data must be released before reset")
 	store = nil
+	startPlayerCount = Config.MatchStart.StudioDefaultPlayerCount
 end
 return Info

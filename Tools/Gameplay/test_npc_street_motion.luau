@@ -17,7 +17,7 @@ function scene.StreetRoute(from, target)
 	end
 end
 function scene.StreetPoint() return V.new(-10, 0, 0) end
-local configSource = FS.readFile("Scripts/ReplicatedStorage/Scripts/Shared/GameConfig/init.luau")
+local configSource = FS.readFile("Scripts-Game/ReplicatedStorage/Scripts/Shared/GameConfig/init.luau")
 local cfgStart = assert(configSource:find("--游戏版本", 1, true))
 local config = Luau.load("local GameConfig = {}\n" .. configSource:sub(cfgStart), {
 	environment = {
@@ -62,7 +62,7 @@ local spawnModel = {PrimaryPart = spawnRoot, SetAttribute = function() end}
 function spawnModel:PivotTo(pose) spawnRoot.Position = pose.Position end
 function spawnModel:FindFirstChildOfClass() return humanoid end
 local fakeRandom = {NextNumber = function(_, a, b) return if a then (a + b)/2 else 0.2 end}
-local source = FS.readFile("Scripts/ServerStorage/Scripts/NPC.luau")
+local source = FS.readFile("Scripts-Game/ServerStorage/Scripts/NPC.luau")
 local bodyStart = assert(source:find("local NPC = {}", 1, true))
 local NPC = Luau.load(source:sub(bodyStart), {environment = {
 	Vector3 = V, CFrame = C, Enum = R.Enum, Instance = R.Instance, Scene = scene, Config = config,

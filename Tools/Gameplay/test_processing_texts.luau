@@ -110,7 +110,7 @@ index = 0
 for _, entry in Texts do index += 1; Check(entry,expected[ordered[index]]) end
 Check(index,#ordered)
 -- Execute the unmodified production source as the plugin does, outside Roblox's module loader.
-local source = require('@lune/fs').readFile('Scripts/ReplicatedStorage/Scripts/Shared/GameTexts.luau')
+local source = require('@lune/fs').readFile('Scripts-Game/ReplicatedStorage/Scripts/Shared/GameTexts.luau')
 local captureTexts = require('@lune/luau').load(source)()
 local capturedCount = 0
 for key, keySource in captureTexts do

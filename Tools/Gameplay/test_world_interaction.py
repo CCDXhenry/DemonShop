@@ -6,7 +6,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / '.cache' / 'world-interaction'
 OUT.mkdir(parents=True, exist_ok=True)
-SHARED = ROOT / 'Scripts/ReplicatedStorage/Scripts/Shared'
+SHARED = ROOT / 'Scripts-Game/ReplicatedStorage/Scripts/Shared'
 (OUT / 'GameConfig').mkdir(parents=True, exist_ok=True)
 for data_name in ('WeaponData', 'CarryToolData', 'BruteWeaponData', 'BruteCarryToolData', 'PersonalAbilityData', 'AutomationFacilityData'):
     (OUT / 'GameConfig' / f'{data_name}.luau').write_text((SHARED / 'GameConfig' / f'{data_name}.luau').read_text(encoding='utf-8'), encoding='utf-8')
@@ -19,7 +19,7 @@ for name in ('GameTexts', 'GameData', 'WorldInteractionRules', 'LifecycleTool'):
     (OUT / f'{name}.luau').write_text(source, encoding='utf-8')
 (OUT / 'GameTypes.luau').write_text('return {}', encoding='utf-8')
 (OUT / 'GameConfig.luau').write_text('return {Player={Interaction={Range=8}},Npc={Street={StunHits=3}},Processing={Storage={PoolCapacity=6}},Assets={Animations={R15={WeaponSlash=""}},Sounds={WeaponSlash=""}}}', encoding='utf-8')
-source = (ROOT / 'Scripts/ReplicatedStorage/Scripts/Client/WorldInteractionManager.luau').read_text(encoding='utf-8')
+source = (ROOT / 'Scripts-Game/ReplicatedStorage/Scripts/Client/WorldInteractionManager.luau').read_text(encoding='utf-8')
 start, end = source.index('local ReplicatedStorage ='), source.index('local InputReleaseGraceSeconds =')
 prefix = """local B=require('./WorldInteractionBoundary')
 local ReplicatedStorage,Net,TranslationTool,task,os=B.ReplicatedStorage,B.Net,B.TranslationTool,B.task,B.os

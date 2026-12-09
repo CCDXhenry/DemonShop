@@ -5,7 +5,7 @@ local Luau = require("@lune/luau")
 local V, C = R.Vector3, R.CFrame
 
 local function loadCoreRvo()
-	local dir = "Scripts/ReplicatedStorage/Core/Scripts/Shared/RVO/"
+	local dir = "Scripts-Game/ReplicatedStorage/Core/Scripts/Shared/RVO/"
 	local astarMath = Luau.load(FS.readFile(dir .. "AstarMath.luau"), { environment = { Vector3 = V } })()
 	local rvoObstacle = Luau.load(FS.readFile(dir .. "RVOObstacle.luau"), {
 		environment = {
@@ -60,7 +60,7 @@ local function loadCoreRvo()
 end
 
 local RealRVO = loadCoreRvo()
-local Zones = Luau.load(FS.readFile("Scripts/ServerStorage/Scripts/StreetWalkZones.luau"), { environment = { Vector3 = V } })()
+local Zones = Luau.load(FS.readFile("Scripts-Game/ServerStorage/Scripts/StreetWalkZones.luau"), { environment = { Vector3 = V } })()
 local streetZones = {
 	Zones.New(C.new(-74, 20.08, -67), V.new(12, 0.25, 14)),
 	Zones.New(C.new(6, 20.08, -67.4), V.new(148, 0.25, 35.2)),
@@ -90,7 +90,7 @@ end
 function Scene.StreetBoundaryPush(pos, margin) return Zones.BoundaryPush(streetZones, pos, margin or 1.4) end
 function Scene.GetStreetInterestPoints() return pois end
 
-local configSource = FS.readFile("Scripts/ReplicatedStorage/Scripts/Shared/GameConfig/init.luau")
+local configSource = FS.readFile("Scripts-Game/ReplicatedStorage/Scripts/Shared/GameConfig/init.luau")
 local cfgStart = assert(configSource:find("--游戏版本", 1, true))
 local Config = Luau.load("local GameConfig = {}\n" .. configSource:sub(cfgStart), {
 	environment = {
@@ -132,7 +132,7 @@ local FakeRandom = {
 	end,
 }
 
-local crowdSrc = FS.readFile("Scripts/ServerStorage/Scripts/StreetCrowd.luau")
+local crowdSrc = FS.readFile("Scripts-Game/ServerStorage/Scripts/StreetCrowd.luau")
 local crowdStart = assert(crowdSrc:find("local StreetCrowd = {}", 1, true))
 local StreetCrowd = Luau.load(crowdSrc:sub(crowdStart), {
 	environment = {
@@ -169,7 +169,7 @@ local function createBodyModel()
 	return model
 end
 
-local npcSrc = FS.readFile("Scripts/ServerStorage/Scripts/NPC.luau")
+local npcSrc = FS.readFile("Scripts-Game/ServerStorage/Scripts/NPC.luau")
 local npcStart = assert(npcSrc:find("local NPC = {}", 1, true))
 local NPC = Luau.load(npcSrc:sub(npcStart), {
 	environment = {

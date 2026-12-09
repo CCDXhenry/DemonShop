@@ -1,10 +1,11 @@
--- 基础网络契约：恢复参考框架具名事件，加工旧接口仅转发到独立协议
+-- 基础网络契约：承载基础资料、设置、大厅组队及游戏返回大厅具名事件
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(script.Parent.GameConfig)
-local Processing = require(script.Parent.ProcessingNet)
+local LobbyRules = require(script.Parent.LobbyTeamRules)
 local folder = ReplicatedStorage:WaitForChild("RemoteEvents")
 local Net = {}
+
 local RequestSetBGMVolume = folder:WaitForChild("RequestSetBGMVolume") :: RemoteEvent
 function Net.FireRequestSetBGMVolume(volume: number): ()
 	RequestSetBGMVolume:FireServer(volume)
@@ -16,6 +17,7 @@ function Net.ConnectRequestSetBGMVolume(callback: (Player, number) -> ()): RBXSc
 		end
 	end)
 end
+
 local RequestSetSoundEffectVolume = folder:WaitForChild("RequestSetSoundEffectVolume") :: RemoteEvent
 function Net.FireRequestSetSoundEffectVolume(volume: number): ()
 	RequestSetSoundEffectVolume:FireServer(volume)
@@ -27,6 +29,7 @@ function Net.ConnectRequestSetSoundEffectVolume(callback: (Player, number) -> ()
 		end
 	end)
 end
+
 local RequestSetVibrationsOnOffState = folder:WaitForChild("RequestSetVibrationsOnOffState") :: RemoteEvent
 function Net.FireRequestSetVibrationsOnOffState(vibrationsOn: boolean): ()
 	RequestSetVibrationsOnOffState:FireServer(vibrationsOn)
@@ -38,6 +41,7 @@ function Net.ConnectRequestSetVibrationsOnOffState(callback: (Player, boolean) -
 		end
 	end)
 end
+
 local NotifyPlayerInfoInit = folder:WaitForChild("NotifyPlayerInfoInit") :: RemoteEvent
 function Net.FireNotifyPlayerInfoInit(
 	player: Player,
@@ -52,6 +56,7 @@ function Net.ConnectNotifyPlayerInfoInit(
 ): RBXScriptConnection
 	return NotifyPlayerInfoInit.OnClientEvent:Connect(callback)
 end
+
 local NotifyPlayersOtherPlayerInfoInit = folder:WaitForChild("NotifyPlayersOtherPlayerInfoInit") :: RemoteEvent
 function Net.FireNotifyPlayersOtherPlayerInfoInit(playerId: number, otherPlayerSaveInfo: Config.ClientOtherPlayerSyncInfo): ()
 	NotifyPlayersOtherPlayerInfoInit:FireAllClients(playerId, otherPlayerSaveInfo)
@@ -59,6 +64,7 @@ end
 function Net.ConnectNotifyPlayersOtherPlayerInfoInit(callback: (number, Config.ClientOtherPlayerSyncInfo) -> ()): RBXScriptConnection
 	return NotifyPlayersOtherPlayerInfoInit.OnClientEvent:Connect(callback)
 end
+
 local NotifyPlayerAcquiredGamePass = folder:WaitForChild("NotifyPlayerAcquiredGamePass") :: RemoteEvent
 function Net.FireNotifyPlayerAcquiredGamePass(player: Player, gamePassId: number): ()
 	NotifyPlayerAcquiredGamePass:FireClient(player, gamePassId)
@@ -66,6 +72,7 @@ end
 function Net.ConnectNotifyPlayerAcquiredGamePass(callback: (number) -> ()): RBXScriptConnection
 	return NotifyPlayerAcquiredGamePass.OnClientEvent:Connect(callback)
 end
+
 local NotifyPlayerLeft = folder:WaitForChild("NotifyPlayerLeft") :: RemoteEvent
 function Net.FireNotifyPlayerLeft(playerId: number): ()
 	NotifyPlayerLeft:FireAllClients(playerId)
@@ -73,6 +80,7 @@ end
 function Net.ConnectNotifyPlayerLeft(callback: (number) -> ()): RBXScriptConnection
 	return NotifyPlayerLeft.OnClientEvent:Connect(callback)
 end
+
 local handshake = folder:WaitForChild("FoundationRequest") :: RemoteEvent
 function Net.FireRequestPlayerInfoInit(): ()
 	handshake:FireServer({ action = "RequestPlayerInfoInit" })
@@ -88,10 +96,97 @@ function Net.ConnectRequestPlayerInfoInit(callback: (Player) -> ()): RBXScriptCo
 		end
 	end)
 end
-Net.Validate = Processing.Validate
-Net.FireRequest = Processing.FireRequest
-Net.ConnectRequest = Processing.ConnectRequest
-Net.FireNotify = Processing.FireNotify
-Net.Broadcast = Processing.Broadcast
-Net.ConnectNotify = Processing.ConnectNotify
+
+-- 大厅组队与跨服传送事件（两侧 RemoteEvents 共享包同步）
+local RequestCreateTeam = folder:WaitForChild("RequestCreateTeam") :: RemoteEvent
+function Net.FireRequestCreateTeam(teamAreaIndex: number, playerCountLimit: number, isFriendsOnly: boolean): ()
+	RequestCreateTeam:FireServer(teamAreaIndex, playerCountLimit, isFriendsOnly)
+end
+function Net.ConnectRequestCreateTeam(callback: (Player, number, number, boolean) -> ()): RBXScriptConnection
+	return RequestCreateTeam.OnServerEvent:Connect(
+		function(player: Player, teamAreaIndex: unknown, playerCountLimit: unknown, isFriendsOnly: unknown): ()
+			if not LobbyRules.IsValidTeamAreaIndex(teamAreaIndex) then
+				return
+			end
+			local clampedLimit = LobbyRules.ClampPlayerCountLimit(playerCountLimit)
+			if clampedLimit == nil or type(isFriendsOnly) ~= "boolean" then
+				return
+			end
+			callback(player, teamAreaIndex :: number, clampedLimit, isFriendsOnly)
+		end
+	)
+end
+
+local RequestCancelTeamCreation = folder:WaitForChild("RequestCancelTeamCreation") :: RemoteEvent
+function Net.FireRequestCancelTeamCreation(teamAreaIndex: number): ()
+	RequestCancelTeamCreation:FireServer(teamAreaIndex)
+end
+function Net.ConnectRequestCancelTeamCreation(callback: (Player, number) -> ()): RBXScriptConnection
+	return RequestCancelTeamCreation.OnServerEvent:Connect(function(player: Player, teamAreaIndex: unknown): ()
+		if LobbyRules.IsValidTeamAreaIndex(teamAreaIndex) then
+			callback(player, teamAreaIndex :: number)
+		end
+	end)
+end
+
+local RequestLeaveTeam = folder:WaitForChild("RequestLeaveTeam") :: RemoteEvent
+function Net.FireRequestLeaveTeam(): ()
+	RequestLeaveTeam:FireServer()
+end
+function Net.ConnectRequestLeaveTeam(callback: (Player) -> ()): RBXScriptConnection
+	return RequestLeaveTeam.OnServerEvent:Connect(function(player: Player): ()
+		callback(player)
+	end)
+end
+
+local NotifyPlayerAllowTeamCreation = folder:WaitForChild("NotifyPlayerAllowTeamCreation") :: RemoteEvent
+function Net.FireNotifyPlayerAllowTeamCreation(player: Player, teamAreaIndex: number): ()
+	NotifyPlayerAllowTeamCreation:FireClient(player, teamAreaIndex)
+end
+function Net.ConnectNotifyPlayerAllowTeamCreation(callback: (number) -> ()): RBXScriptConnection
+	return NotifyPlayerAllowTeamCreation.OnClientEvent:Connect(callback)
+end
+
+local NotifyPlayerCancelTeamCreation = folder:WaitForChild("NotifyPlayerCancelTeamCreation") :: RemoteEvent
+function Net.FireNotifyPlayerCancelTeamCreation(player: Player): ()
+	NotifyPlayerCancelTeamCreation:FireClient(player)
+end
+function Net.ConnectNotifyPlayerCancelTeamCreation(callback: () -> ()): RBXScriptConnection
+	return NotifyPlayerCancelTeamCreation.OnClientEvent:Connect(callback)
+end
+
+local NotifyPlayerJoinedTeam = folder:WaitForChild("NotifyPlayerJoinedTeam") :: RemoteEvent
+function Net.FireNotifyPlayerJoinedTeam(player: Player, teamAreaIndex: number): ()
+	NotifyPlayerJoinedTeam:FireClient(player, teamAreaIndex)
+end
+function Net.ConnectNotifyPlayerJoinedTeam(callback: (number) -> ()): RBXScriptConnection
+	return NotifyPlayerJoinedTeam.OnClientEvent:Connect(callback)
+end
+
+local NotifyPlayerLeavedTeam = folder:WaitForChild("NotifyPlayerLeavedTeam") :: RemoteEvent
+function Net.FireNotifyPlayerLeavedTeam(player: Player, isTeleporting: boolean): ()
+	NotifyPlayerLeavedTeam:FireClient(player, isTeleporting)
+end
+function Net.ConnectNotifyPlayerLeavedTeam(callback: (boolean) -> ()): RBXScriptConnection
+	return NotifyPlayerLeavedTeam.OnClientEvent:Connect(callback)
+end
+
+local NotifyPlayerTeamJoinFailed = folder:WaitForChild("NotifyPlayerTeamJoinFailed") :: RemoteEvent
+function Net.FireNotifyPlayerTeamJoinFailed(player: Player, reason: number): ()
+	NotifyPlayerTeamJoinFailed:FireClient(player, reason)
+end
+function Net.ConnectNotifyPlayerTeamJoinFailed(callback: (number) -> ()): RBXScriptConnection
+	return NotifyPlayerTeamJoinFailed.OnClientEvent:Connect(callback)
+end
+
+local RequestReturnToLobby = folder:WaitForChild("RequestReturnToLobby") :: RemoteEvent
+function Net.FireRequestReturnToLobby(): ()
+	RequestReturnToLobby:FireServer()
+end
+function Net.ConnectRequestReturnToLobby(callback: (Player) -> ()): RBXScriptConnection
+	return RequestReturnToLobby.OnServerEvent:Connect(function(player: Player): ()
+		callback(player)
+	end)
+end
+
 return Net

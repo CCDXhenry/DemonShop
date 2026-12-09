@@ -29,6 +29,7 @@ export type Callbacks = {
 }
 
 export type Clock = typeof(setmetatable({} :: {
+	started: boolean,
 	dayIndex: number,
 	phase: HorrorTypes.PhaseKind,
 	phaseEndsAt: number,
@@ -53,6 +54,7 @@ function DayNightClock.new(callbacks: Callbacks): Clock
 	local initialPhase: HorrorTypes.PhaseKind = if Config.Horror.Cycle.InitialPhase == "Night" then "Night" else "Day"
 	local duration = if initialPhase == "Night" then Config.Horror.Cycle.NightDuration else Config.Horror.Cycle.DayDuration
 	return setmetatable({
+		started = false,
 		dayIndex = 1,
 		phase = initialPhase,
 		phaseEndsAt = now + duration,
@@ -62,6 +64,23 @@ function DayNightClock.new(callbacks: Callbacks): Clock
 		playerLife = {},
 		callbacks = callbacks,
 	}, DayNightClock)
+end
+
+function DayNightClock.Start(self: Clock, now: number): ()
+	if self.started then
+		return
+	end
+	self.started = true
+	self.dayIndex = 1
+	local initialPhase: HorrorTypes.PhaseKind = if Config.Horror.Cycle.InitialPhase == "Night" then "Night" else "Day"
+	local duration = if initialPhase == "Night" then Config.Horror.Cycle.NightDuration else Config.Horror.Cycle.DayDuration
+	self.phase = initialPhase
+	self.phaseEndsAt = now + duration
+	self.lastBlockedSignature = ""
+	if initialPhase == "Night" then
+		self.callbacks.onEnterNight(self.dayIndex, now)
+	end
+	self:BroadcastPhase(now, "MatchStarted")
 end
 
 function DayNightClock.GetRemainingSeconds(self: Clock, now: number): number
@@ -242,6 +261,12 @@ function DayNightClock.SetRemainingSeconds(self: Clock, seconds: number, now: nu
 end
 
 function DayNightClock.Step(self: Clock, now: number): ()
+	if not self.started then
+		local initialPhase: HorrorTypes.PhaseKind = if Config.Horror.Cycle.InitialPhase == "Night" then "Night" else "Day"
+		local duration = if initialPhase == "Night" then Config.Horror.Cycle.NightDuration else Config.Horror.Cycle.DayDuration
+		self.phaseEndsAt = now + duration
+		return
+	end
 	-- 1. 团灭结算窗口结束 -> 执行彻底重开本局
 	local phaseBeforeStep: string = self.phase
 	if phaseBeforeStep == "WipeResetting" then

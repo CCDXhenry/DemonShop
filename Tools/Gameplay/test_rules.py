@@ -46,8 +46,10 @@ def verify_data_tables_primary_key():
             )
             assert val not in seen, f"{json_path.name}[{idx}]: duplicate id {val}"
             seen.add(val)
-        luau_path = ROOT / "Scripts/ReplicatedStorage/Scripts/Shared/GameConfig" / (json_path.stem + ".luau")
-        assert luau_path.exists(), f"Missing Luau module for {json_path.name}: {luau_path}"
+        for cfg_root in ("Scripts", "Scripts-Game"):
+            lobby_luau_path = ROOT / cfg_root / "ReplicatedStorage/Scripts/Shared/GameConfig" / (json_path.stem + ".luau")
+            assert lobby_luau_path.exists(), f"Missing Luau module for {json_path.name}: {lobby_luau_path}"
+        luau_path = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Shared/GameConfig" / (json_path.stem + ".luau")
         luau_text = luau_path.read_text(encoding="utf-8")
         first_fields = re.findall(r"\[\d+\]\s*=\s*\{\s*\[\"([^\"]+)\"\]\s*=\s*([^,\n]+)", luau_text)
         assert len(first_fields) == len(rows), f"{luau_path.name}: row count mismatch ({len(first_fields)} vs {len(rows)})"
@@ -61,9 +63,9 @@ def verify_data_tables_primary_key():
 verify_data_tables_primary_key()
 OUT=ROOT/".cache"/"ragdoll-rules"
 OUT.mkdir(parents=True,exist_ok=True)
-(OUT/"NumberExtension.luau").write_text((ROOT/"Scripts/ReplicatedStorage/Core/Scripts/Shared/NumberExtension.luau").read_text(encoding="utf-8"),encoding="utf-8")
-shared=ROOT/"Scripts/ReplicatedStorage/Scripts/Shared"
-server=ROOT/"Scripts/ServerStorage/Scripts"
+(OUT/"NumberExtension.luau").write_text((ROOT/"Scripts-Game/ReplicatedStorage/Core/Scripts/Shared/NumberExtension.luau").read_text(encoding="utf-8"),encoding="utf-8")
+shared=ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Shared"
+server=ROOT/"Scripts-Game/ServerStorage/Scripts"
 (OUT/"FoundationDateBoundary.luau").write_text((ROOT/"Tools/Gameplay/FoundationDateBoundary.luau").read_text(encoding="utf-8"),encoding="utf-8")
 (OUT/"GameConfig").mkdir(parents=True,exist_ok=True)
 for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData"):
@@ -82,7 +84,7 @@ for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules"
         start=text.index('local replicatedStorage:')
         end=text.index('--游戏版本')
         text=text[:start]+"local D=require('./FoundationDateBoundary')\nlocal DateTimeExtension,DateTime=D.DateTimeExtension,D.DateTime\n"+text[end:]
-        text="local Color3=require('@lune/roblox').Color3\nlocal Vector3=require('@lune/roblox').Vector3\nlocal game={GameId=0}\n"+text
+        text="local Color3=require('@lune/roblox').Color3\nlocal Vector3=require('@lune/roblox').Vector3\nlocal game={GameId=0,PlaceId=0}\n"+text
     if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","GunStrafeRules"):
         text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame,Color3,Enum=roblox.Vector2,roblox.Vector3,roblox.CFrame,roblox.Color3,roblox.Enum\n"+text
     (OUT/(name+".luau")).write_text(text,encoding="utf-8")
@@ -110,7 +112,7 @@ subprocess.run(["lune","run",str(OUT/"test_throw_arc.luau")],cwd=ROOT,check=True
 def run_hit_feedback_tests():
     # Execute production hit rules and rendering against real Lune instances; only services are replaced.
     (OUT/"HitFeedbackRules.luau").write_text((shared/"HitFeedbackRules.luau").read_text(encoding="utf-8"),encoding="utf-8")
-    text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/HitPresentation.luau").read_text(encoding="utf-8")
+    text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/HitPresentation.luau").read_text(encoding="utf-8")
     start=text.index('local ReplicatedStorage =')
     end=text.index('local Presentation =')
     text=text[:start]+"local R=require('@lune/roblox')\nlocal Instance,Enum,CFrame,Vector3=R.Instance,R.Enum,R.CFrame,R.Vector3\nlocal workspace=require('./HitPresentationBoundary')\nlocal Config=require('./GameConfig')\nlocal Rules=require('./HitFeedbackRules')\n"+text[end:]
@@ -120,7 +122,7 @@ def run_hit_feedback_tests():
         (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
     subprocess.run(["lune","run",str(OUT/"test_hit_feedback.luau")],cwd=ROOT,check=True)
 
-    combat_src = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/Processing/ClientCombatController.luau").read_text(encoding="utf-8")
+    combat_src = (ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client/Processing/ClientCombatController.luau").read_text(encoding="utf-8")
     combat_prefix = (
         "local R=require('@lune/roblox')\n"
         "local Vector3,CFrame,Enum=R.Vector3,R.CFrame,R.Enum\n"
@@ -136,7 +138,7 @@ def run_hit_feedback_tests():
         combat_prefix + combat_src[combat_src.index("export type Callbacks ="):],
         encoding="utf-8",
     )
-    source=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text(encoding="utf-8")
+    source=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text(encoding="utf-8")
     start=source.index("function Client.IsCombatInputAllowed(")
     end=source.index("function Client.RequestPaintEnd(",start)
     input_start=source.index("function Client.OnInput(")
@@ -241,7 +243,7 @@ local Manager = {}
         server_prefix + source[start:end] + source[throw_start:throw_end] + source[request_start:request_end] + source[carry_ctx_start:carry_ctx_end] + "\nreturn Manager\n",
         encoding="utf-8",
     )
-    gun = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/ClientGunController.luau").read_text(encoding="utf-8")
+    gun = (ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGunController.luau").read_text(encoding="utf-8")
     reticle_start = gun.index("function ClientGunController.UpdateReticle(")
     reticle_end = gun.index("function ClientGunController.UpdateBullets(", reticle_start)
     update_start = gun.index("function ClientGunController.Update(")
@@ -260,7 +262,7 @@ local ClientGunController = {}
         gun_view_prefix + gun[reticle_start:reticle_end] + gun[update_start:update_end] + "\nreturn ClientGunController\n",
         encoding="utf-8",
     )
-    source = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/ManualThrowController.luau").read_text(encoding="utf-8")
+    source = (ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client/ManualThrowController.luau").read_text(encoding="utf-8")
     controller_prefix = """local B = require('./AttackFeedbackBoundary')
 local R = require('@lune/roblox')
 local Vector2, UDim2, Enum = R.Vector2, R.UDim2, R.Enum
@@ -299,7 +301,7 @@ text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame=roblox.
 (OUT/"Painting.luau").write_text(text,encoding="utf-8")
 for name in ("PaintingWorld","test_painting","test_paint_rotation"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-client=ROOT/"Scripts/ReplicatedStorage/Scripts/Client"
+client=ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client"
 text=(client/"BodyPresentation.luau").read_text(encoding="utf-8")
 prefix="local R=require('@lune/roblox')\nlocal CFrame,Vector3,Instance,Enum=R.CFrame,R.Vector3,R.Instance,R.Enum\nlocal workspace={Gravity=196.2}\nlocal GameConfig=require('./GameConfig')\nlocal Config=require('./PhysicsConfig')\nlocal Rotation=require('./PaintRotation')\nlocal Pose=require('./PaintBodyPose')\n"
 (OUT/"BodyPresentation.luau").write_text(prefix+text[text.index("local Presentation={}"):],encoding="utf-8")
@@ -311,7 +313,7 @@ for name in ("Mock","test_rules"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
 subprocess.run(["lune","run",str(OUT/"test_rules.luau")],cwd=ROOT,check=True)
 
-text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/CharacterPresentation.luau").read_text(encoding="utf-8")
+text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/CharacterPresentation.luau").read_text(encoding="utf-8")
 start=text.index("local Players =")
 end=text.index("local Presentation =")
 text=text[:start]+"local Boundary=require('./WeaponPresentationBoundary')\nlocal Players=Boundary.Players\nlocal Instance,Enum,CFrame=Boundary.Instance,Boundary.Enum,Boundary.CFrame\nlocal Config=require('./GameConfig')\nlocal PersonalRules=require('./PersonalUpgradeRules')\n"+text[end:]
@@ -325,20 +327,20 @@ def write_model_templates(out_name, rs_expr):
     (OUT / out_name).write_text(f"local ReplicatedStorage = {rs_expr}\n" + body, encoding="utf-8")
 
 write_model_templates("ClientPreloadModelTemplates.luau", "require('./ClientPreloadBoundary').ReplicatedStorage")
-preloader_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/AssetPreloader.luau").read_text(encoding="utf-8")
+preloader_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/AssetPreloader.luau").read_text(encoding="utf-8")
 preloader_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloadBoundary')\nlocal ContentProvider,RunService=B.ContentProvider,B.RunService\nlocal Instance,Enum,UDim2,warn=B.Instance,B.Enum,B.UDim2,B.warn\n"
 (OUT/"AssetPreloader.luau").write_text(preloader_prefix+preloader_src[preloader_src.index("local AssetPreloader = {}"):],encoding="utf-8")
 
-warmup_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/AssetWarmup.luau").read_text(encoding="utf-8")
+warmup_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/AssetWarmup.luau").read_text(encoding="utf-8")
 warmup_src=warmup_src.replace("workspace.CurrentCamera", "B.GetCurrentCamera()").replace("clone:PivotTo(EffectWarmupPose)", "B.PivotTo(clone, EffectWarmupPose)")
 warmup_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloadBoundary')\nlocal Players,RunService,workspace=B.Players,B.RunService,B.workspace\nlocal Instance,Vector3,CFrame,Enum,UDim2=B.Instance,B.Vector3,B.CFrame,B.Enum,B.UDim2\n"
 (OUT/"AssetWarmup.luau").write_text(warmup_prefix+warmup_src[warmup_src.index("local AssetWarmup = {}"):],encoding="utf-8")
 
-manifest_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientPreloadManifest.luau").read_text(encoding="utf-8")
+manifest_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientPreloadManifest.luau").read_text(encoding="utf-8")
 manifest_prefix="local B=require('./ClientPreloadBoundary')\nlocal ReplicatedStorage,Lighting,SoundService=B.ReplicatedStorage,B.Lighting,B.SoundService\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal ModelTemplates=require('./ClientPreloadModelTemplates')\nlocal TotemConfig=require('./RuneTotemConfig')\n"
 (OUT/"ClientPreloadManifest.luau").write_text(manifest_prefix+manifest_src[manifest_src.index("local Manifest = {}"):],encoding="utf-8")
 
-text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientPreloadManager.luau").read_text(encoding="utf-8")
+text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientPreloadManager.luau").read_text(encoding="utf-8")
 prefix="local B=require('./ClientPreloadBoundary')\nlocal Players=B.Players\nlocal AssetPreloader=require('./AssetPreloader')\nlocal AssetWarmup=require('./AssetWarmup')\nlocal Manifest=require('./ClientPreloadManifest')\n"
 (OUT/"ClientPreloadManager.luau").write_text(prefix+text[text.index("local Manager = {}"):],encoding="utf-8")
 for name in ("ClientPreloadBoundary","test_client_preload"):
@@ -388,7 +390,7 @@ text="local Types=require('./GameTypes')\nlocal Net=require('./ReplicationNet')\
 for name in ("ReplicationNet","test_replication"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
 subprocess.run(["lune","run",str(OUT/"test_replication.luau")],cwd=ROOT,check=True)
-text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/PotionShelfView.luau").read_text(encoding="utf-8")
+text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/PotionShelfView.luau").read_text(encoding="utf-8")
 write_model_templates("PotionShelfModelTemplates.luau", "require('./test_potion_shelf').Boundary.ReplicatedStorage")
 prefix="""local R=require('@lune/roblox')
 local Instance,Vector3=R.Instance,R.Vector3
@@ -407,11 +409,11 @@ subprocess.run(["lune","run",str(OUT/"run_potion_shelf.luau")],cwd=ROOT,check=Tr
 subprocess.run(["lune","run",str(OUT/"test_stroke_path.luau")],cwd=ROOT,check=True)
 # Execute extracted UI managers with real Lune GUI instances; each simulated client owns a pair.
 for name in ("PaintFaceGuiManager", "PaintCellFrameManager"):
-    source=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/UIManager"/(name+".luau")).read_text(encoding="utf-8")
+    source=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/UIManager"/(name+".luau")).read_text(encoding="utf-8")
     prefix="local R=require('@lune/roblox')\nlocal Vector2,UDim2,Color3=R.Vector2,R.UDim2,R.Color3\nlocal B=require('./StrokeViewBoundary')\nlocal Players,ReplicatedStorage,AssetService,Content=B.Players,B.ReplicatedStorage,B.AssetService,B.Content\nlocal Config=require('./GameConfig')\nlocal RuneGlyphs=require('./RuneGlyphData')\n"
     (OUT/(name+".luau")).write_text(prefix+source[source.index('local Manager ='):],encoding="utf-8")
 (OUT/"PaintUIBoundary.luau").write_text("local F=require('./PaintFaceGuiManager')\nlocal C=require('./PaintCellFrameManager')\nreturn {GetPaintFaceGuiManager=function() return F.new() end,GetPaintCellFrameManager=function() return C.new() end}\n",encoding="utf-8")
-text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/PaintView.luau").read_text(encoding="utf-8")
+text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/PaintView.luau").read_text(encoding="utf-8")
 start=text.index('local View =')
 text="local Roblox=require('@lune/roblox')\nlocal Vector2,Vector3,UDim2,ColorSequence,ColorSequenceKeypoint,NumberSequence,NumberSequenceKeypoint,NumberRange=Roblox.Vector2,Roblox.Vector3,Roblox.UDim2,Roblox.ColorSequence,Roblox.ColorSequenceKeypoint,Roblox.NumberSequence,Roblox.NumberSequenceKeypoint,Roblox.NumberRange\nlocal Boundary=require('./StrokeViewBoundary')\nlocal Players,ReplicatedStorage=Boundary.Players,Boundary.ReplicatedStorage\nlocal Config=require('./GameConfig')\nlocal Types=require('./GameTypes')\nlocal Surface=require('./PaintSurface')\nlocal Curve=require('./CurvedSurface')\nlocal RuneRules=require('./RuneStampRules')\nlocal MaskData=require('./RuneTotemMaskData')\nlocal ModelTemplates={GetCategory=function() return nil end}\nlocal CurvedView={}\nlocal UIManager=require('./PaintUIBoundary')\n"+text[start:]
 (OUT/"PaintView.luau").write_text(text,encoding="utf-8")
@@ -419,7 +421,7 @@ for name in ("StrokeViewBoundary","test_stroke_view"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
 subprocess.run(["lune","run",str(OUT/"test_stroke_view.luau")],cwd=ROOT,check=True)
 
-text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/VisualUpload.luau").read_text(encoding="utf-8")
+text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/VisualUpload.luau").read_text(encoding="utf-8")
 start=text.index('local Upload=')
 text="local Config=require('./GameConfig')\nlocal Types=require('./GameTypes')\nlocal Net=require('./VisualNet')\nlocal BodyPose=require('./PaintBodyPose')\n"+text[start:]
 (OUT/"VisualUpload.luau").write_text(text,encoding="utf-8")
@@ -438,7 +440,7 @@ subprocess.run(["lune","run",str(OUT/"test_table_body_pose.luau")],cwd=ROOT,chec
 subprocess.run(["lune","run",str(OUT/"test_visual_scale.luau")],cwd=ROOT,check=True)
 
 # Execute the actual curved rasterizer. Only engine image binding and clock are mocked.
-text=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/CurvedPaintView.luau").read_text(encoding="utf-8")
+text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/CurvedPaintView.luau").read_text(encoding="utf-8")
 start=text.index('local View =')
 text="local R=require('@lune/roblox')\nlocal task=require('@lune/task')\nlocal Vector2,Vector3,Color3=R.Vector2,R.Vector3,R.Color3\nlocal B=require('./CurvedRasterBoundary')\nlocal AssetService,Content,workspace,os=B.AssetService,B.Content,B.workspace,B.os\nlocal Curve=require('./CurvedSurface')\nlocal Data=require('./BodySurfaceData')\nlocal Config=require('./GameConfig')\nlocal Types=require('./GameTypes')\nlocal TotemConfig=require('./RuneTotemConfig')\nlocal MaskData=require('./RuneTotemMaskData')\n"+text[start:]
 (OUT/"CurvedPaintView.luau").write_text(text,encoding="utf-8")
@@ -453,7 +455,7 @@ for fps in (30, 60):
 
 # Exercise production client lifecycle methods with input/camera/network boundaries.
 (OUT/"LifecycleTool.luau").write_text("local task=require('@lune/task')\n"+(shared/"LifecycleTool.luau").read_text(encoding="utf-8"),encoding="utf-8")
-paint_ctrl_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/Processing/ClientPaintController.luau").read_text(encoding="utf-8")
+paint_ctrl_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/Processing/ClientPaintController.luau").read_text(encoding="utf-8")
 paint_ctrl_prefix=(
     "local R=require('@lune/roblox')\n"
     "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
@@ -478,7 +480,7 @@ paint_ctrl_prefix=(
     "local ClientPreloadManager={Promote=function() end}\n"
 )
 (OUT/"ClientPaintController.luau").write_text(paint_ctrl_prefix+paint_ctrl_src[paint_ctrl_src.index("export type Env ="):],encoding="utf-8")
-hud_ctrl_src=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/Processing/ClientHudAndNoticeController.luau").read_text(encoding="utf-8")
+hud_ctrl_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/Processing/ClientHudAndNoticeController.luau").read_text(encoding="utf-8")
 hud_ctrl_prefix=(
     "local R=require('@lune/roblox')\n"
     "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
@@ -499,7 +501,7 @@ hud_ctrl_prefix=(
     "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}\n"
 )
 (OUT/"ClientHudAndNoticeController.luau").write_text(hud_ctrl_prefix+hud_ctrl_src[hud_ctrl_src.index("export type Callbacks ="):],encoding="utf-8")
-source=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text(encoding="utf-8")
+source=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text(encoding="utf-8")
 methods=[
     source[source.index("function Client.Text("):source.index("local function AutomationHost(")],
     source[source.index("PaintCallbacks = function("):source.index("\nreturn Client")],
@@ -551,29 +553,43 @@ for name in ("PaintClientBoundary","test_paint_client_lifecycle"):
 subprocess.run(["lune","run",str(OUT/"test_paint_client_lifecycle.luau")],cwd=ROOT,check=True)
 
 # Restore framework behavior under offline service boundaries; production methods are retained.
+lobby_rules_src = (shared / "LobbyTeamRules.luau").read_text(encoding="utf-8")
+(OUT / "LobbyTeamRules.luau").write_text(lobby_rules_src.replace("require(script.Parent.GameConfig)", "require('./GameConfig')"), encoding="utf-8")
 for name in ("FoundationBoundary", "test_foundation"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
 def foundation_module(name, source_path, marker, prefix):
     source=(ROOT/source_path).read_text(encoding="utf-8")
     (OUT/(name+".luau")).write_text(prefix+source[source.index(marker):],encoding="utf-8")
-foundation_module("FoundationProtocol", "Scripts/ReplicatedStorage/Scripts/Shared/FoundationNet.luau", "local Net =", "local requestEvent,notifyEvent={},{}\nlocal NetMsg={}\n")
-foundation_module("ServerGameInfo", "Scripts/ServerStorage/Scripts/ServerGameInfo.luau", "export type PlayerInfo", "local Config=require('./GameConfig')\nlocal B=require('./FoundationBoundary')\nlocal SaveRules=require('./SaveRules')\nlocal ProfileRules=require('./PlayerProfileRules')\nlocal Config=require('./GameConfig')\nlocal Net=B.Net\nlocal Store=require('./ServerPlayerSaveStore')\nlocal ServerMsg=B.ServerMsg\nlocal task=require('@lune/task')\n")
-foundation_module("ClientGameInfo", "Scripts/ReplicatedStorage/Scripts/Client/ClientGameInfo.luau", "local profile:", "local Config=require('./GameConfig')\nlocal SaveRules=require('./SaveRules')\nlocal ClientMsg=require('./FoundationBoundary').ClientMsg\n")
-foundation_module("ServerMarketplaceManager", "Scripts/ServerStorage/Scripts/ServerGameManager/ServerMarketplaceManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal MarketplaceService,Enum=B.MarketplaceService,B.Enum\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Info=require('./ServerGameInfo')\nlocal Analytics=B.Analytics\n")
-foundation_module("ServerPlayerSettingManager", "Scripts/ServerStorage/Scripts/ServerGameManager/ServerPlayerSettingManager.luau", "local Manager =", "local Net=require('./FoundationBoundary').Net\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Info=require('./ServerGameInfo')\n")
-foundation_module("ServerGameManager", "Scripts/ServerStorage/Scripts/ServerGameManager/init.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players,RunService,DataStoreService,game=B.Players,B.RunService,B.DataStoreService,B.game\nlocal task=require('@lune/task')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal Info=require('./ServerGameInfo')\nlocal Store=require('./ServerPlayerSaveStore')\nlocal Processing,Analytics,Chat=B.Processing,B.Analytics,B.Chat\nlocal Settings=require('./ServerPlayerSettingManager')\nlocal Marketplace=require('./ServerMarketplaceManager')\nlocal QuickCommand={new=function() return {Init=function()end,AddPlayer=function()end,Destroy=function()end} end}\nlocal Context=B.Context\n")
-foundation_module("ClientGameManager", "Scripts/ReplicatedStorage/Scripts/Client/ClientGameManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players=B.Players\nlocal StarterGui,Enum=B.StarterGui,B.Enum\nlocal Config=require('./GameConfig')\nlocal RunService,Net,Sound,UIManager,Processing=B.RunService,B.Net,B.Sound,B.UI,B.ClientProcessing\nlocal Toolbar=B.ClientToolbar\nlocal QuickCommandNet={ConnectNotify=function() return nil end}\nlocal QuickCommandView={new=function() return {SetEnabled=function()end,ShowFeedback=function()end,Destroy=function()end} end}\nlocal PlayerHealthBarView={new=function() return {Update=function()end,Destroy=function()end} end}\nlocal Lifecycle=require('./LifecycleTool')\nlocal SaveRules=require('./SaveRules')\nlocal Info=require('./ClientGameInfo')\n")
-foundation_module("PlayerSaveInfoVersionUpdateTool", "Scripts/ServerStorage/Scripts/PlayerSaveInfoVersionUpdateTool/init.luau", "local Tool =", "local Config=require('./GameConfig')\nlocal Rules=require('./SaveRules')\n")
+foundation_module("FoundationProtocol", "Scripts-Game/ReplicatedStorage/Scripts/Shared/FoundationNet.luau", "local Net =", "local requestEvent,notifyEvent={},{}\nlocal NetMsg={}\n")
+foundation_module("ServerGameInfo", "Scripts-Game/ServerStorage/Scripts/ServerGameInfo.luau", "export type PlayerInfo", "local Config=require('./GameConfig')\nlocal B=require('./FoundationBoundary')\nlocal SaveRules=require('./SaveRules')\nlocal ProfileRules=require('./PlayerProfileRules')\nlocal Config=require('./GameConfig')\nlocal Net=B.Net\nlocal Store=require('./ServerPlayerSaveStore')\nlocal ServerMsg=B.ServerMsg\nlocal task=require('@lune/task')\n")
+foundation_module("ClientGameInfo", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameInfo.luau", "local profile:", "local Config=require('./GameConfig')\nlocal SaveRules=require('./SaveRules')\nlocal ClientMsg=require('./FoundationBoundary').ClientMsg\n")
+foundation_module("ServerMarketplaceManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/ServerMarketplaceManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal MarketplaceService,Enum=B.MarketplaceService,B.Enum\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Info=require('./ServerGameInfo')\nlocal Analytics=B.Analytics\n")
+foundation_module("ServerPlayerSettingManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/ServerPlayerSettingManager.luau", "local Manager =", "local Net=require('./FoundationBoundary').Net\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Info=require('./ServerGameInfo')\n")
+foundation_module("ServerGameSceneManager", "Scripts-Game/ServerStorage/Scripts/ServerGameSceneManager.luau", "export type ServerSceneHost", "local B=require('./FoundationBoundary')\nlocal Players,RunService,workspace=B.Players,B.RunService,B.workspace\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal NetMsg,LobbyTeamRules=B.Net,require('./LobbyTeamRules')\nlocal TeleportTool={IsPlayerTeleporting=function() return false end,SafeTeleport=function() return true end}\nlocal Info=require('./ServerGameInfo')\nlocal Processing=B.Processing\nlocal QuickCommand={new=function() return {Init=function()end,AddPlayer=function()end,Destroy=function()end} end}\n")
+foundation_module("ServerGameManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/init.luau", "export type ServerSceneHost", "local B=require('./FoundationBoundary')\nlocal Players,RunService,DataStoreService,game,workspace=B.Players,B.RunService,B.DataStoreService,B.game,B.workspace\nlocal task=require('@lune/task')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal Info=require('./ServerGameInfo')\nlocal Store=require('./ServerPlayerSaveStore')\nlocal Analytics,Chat=B.Analytics,B.Chat\nlocal Settings=require('./ServerPlayerSettingManager')\nlocal Marketplace=require('./ServerMarketplaceManager')\nlocal Context=B.Context\nlocal script={Parent={FindFirstChild=function(_,name) if name=='ServerGameSceneManager' then return 'ServerGameSceneManager' end return nil end}}\nlocal function requireDynamic(mod) if mod=='ServerGameSceneManager' then return require('./ServerGameSceneManager') end return nil end\n")
+foundation_module("ClientGameSceneManager", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameSceneManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players,RunService=B.Players,B.RunService\nlocal TranslationTool={CustomAutoLocalizeTextLabel=function() end}\nlocal Net,Config,UIManager,Processing=B.Net,require('./GameConfig'),B.UI,B.ClientProcessing\nlocal GameTexts=require('./GameTexts')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Toolbar=B.ClientToolbar\nlocal QuickCommandNet={ConnectNotify=function() return nil end}\nlocal QuickCommandView={new=function() return {SetEnabled=function()end,ShowFeedback=function()end,Destroy=function()end} end}\nlocal PlayerHealthBarView={new=function() return {Update=function()end,Destroy=function()end} end}\n")
+foundation_module("ClientGameManager", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameManager.luau", "export type ClientSceneManager", "local B=require('./FoundationBoundary')\nlocal Players=B.Players\nlocal StarterGui,Enum=B.StarterGui,B.Enum\nlocal Config=require('./GameConfig')\nlocal RunService,Net,Sound,UIManager=B.RunService,B.Net,B.Sound,B.UI\nlocal Lifecycle=require('./LifecycleTool')\nlocal SaveRules=require('./SaveRules')\nlocal Info=require('./ClientGameInfo')\nlocal script={Parent={FindFirstChild=function(_,name) if name=='ClientGameSceneManager' then return 'ClientGameSceneManager' end return nil end}}\nlocal function requireDynamic(mod) if mod=='ClientGameSceneManager' then return require('./ClientGameSceneManager') end return nil end\n")
+foundation_module("PlayerSaveInfoVersionUpdateTool", "Scripts-Game/ServerStorage/Scripts/PlayerSaveInfoVersionUpdateTool/init.luau", "local Tool =", "local Config=require('./GameConfig')\nlocal Rules=require('./SaveRules')\n")
+# ServerGameSceneManager & ClientGameSceneManager 需在 Lune 测试中替换 LoadModule 与 IsA
+for mod_name in ("ServerGameManager", "ClientGameManager"):
+    p = OUT / (mod_name + ".luau")
+    txt = p.read_text(encoding="utf-8")
+    txt = txt.replace("local LoadModule: (ModuleScript) -> any = require :: any", "local LoadModule = requireDynamic")
+    txt = txt.replace("and lobbyScene:IsA(\"ModuleScript\")", "")
+    txt = txt.replace("and gameScene:IsA(\"ModuleScript\")", "")
+    txt = txt.replace("and fallbackGame:IsA(\"ModuleScript\")", "")
+    txt = txt.replace("and fallbackLobby:IsA(\"ModuleScript\")", "")
+    p.write_text(txt, encoding="utf-8")
 subprocess.run(["lune","run",str(OUT/"test_foundation.luau")],cwd=ROOT,check=True)
 
-foundation_module("GuiWrapperBase", "Scripts/ReplicatedStorage/Scripts/Client/UIManager/GuiWrapperBase.luau", "local GuiWrapperBase =", "local LifecycleTool=require('./LifecycleTool')\n")
-foundation_module("GameFrameWrapper", "Scripts/ReplicatedStorage/Scripts/Client/UIManager/GameFrameWrapper.luau", "local Wrapper =", "local U=require('./FoundationUIBoundary')\nlocal workspace=U.workspace\nlocal GuiWrapperBase=require('./GuiWrapperBase')\nlocal Lifecycle=require('./LifecycleTool')\n")
+foundation_module("GuiWrapperBase", "Scripts-Game/ReplicatedStorage/Scripts/Client/UIManager/GuiWrapperBase.luau", "local GuiWrapperBase =", "local LifecycleTool=require('./LifecycleTool')\n")
+foundation_module("GameFrameWrapper", "Scripts-Game/ReplicatedStorage/Scripts/Client/UIManager/GameFrameWrapper.luau", "local Wrapper =", "local U=require('./FoundationUIBoundary')\nlocal workspace=U.workspace\nlocal GuiWrapperBase=require('./GuiWrapperBase')\nlocal Lifecycle=require('./LifecycleTool')\n")
 for name in ("FoundationUIBoundary", "test_foundation_ui"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-foundation_module("ProcessingTextTool", "Scripts/ReplicatedStorage/Scripts/Client/ProcessingTextTool.luau", "local Tool =", "local U=require('./FoundationUIBoundary')\nlocal GameTexts=require('./GameTexts')\nlocal TranslationTool,TextFitting=U.TranslationTool,U.TextFitting\n")
+foundation_module("ProcessingTextTool", "Scripts-Game/ReplicatedStorage/Scripts/Client/ProcessingTextTool.luau", "local Tool =", "local U=require('./FoundationUIBoundary')\nlocal GameTexts=require('./GameTexts')\nlocal TranslationTool,TextFitting=U.TranslationTool,U.TextFitting\n")
 for name in ("GameScreenGuiManager", "TargetGuiManager", "ScreenLayoutGuideFrameManager"):
-    foundation_module(name, "Scripts/ReplicatedStorage/Scripts/Client/UIManager/"+name+".luau", "local Manager =", "local R=require('@lune/roblox')\nlocal UDim2,Vector2,Enum=R.UDim2,R.Vector2,R.Enum\nlocal U=require('./FoundationUIBoundary')\nlocal Players,ReplicatedStorage,workspace,UserInputService,GuiService=U.Players,{UI=U.templates},U.workspace,U.UserInputService,U.GuiService\nlocal TweenService,TweenInfo=U.TweenService,U.TweenInfo\nlocal ProcessingText=require('./ProcessingTextTool')\nlocal Lifecycle=require('./LifecycleTool')\nlocal NumberExtension=require('./NumberExtension')\nlocal Config=require('./GameConfig')\nlocal PaintPointer=U.PaintPointer\n")
-source=(ROOT/"Scripts/ReplicatedStorage/Scripts/Client/UIManager/init.luau").read_text(encoding="utf-8")
+    foundation_module(name, "Scripts-Game/ReplicatedStorage/Scripts/Client/UIManager/"+name+".luau", "local Manager =", "local R=require('@lune/roblox')\nlocal UDim2,Vector2,Enum=R.UDim2,R.Vector2,R.Enum\nlocal U=require('./FoundationUIBoundary')\nlocal Players,ReplicatedStorage,workspace,UserInputService,GuiService=U.Players,{UI=U.templates},U.workspace,U.UserInputService,U.GuiService\nlocal TweenService,TweenInfo=U.TweenService,U.TweenInfo\nlocal ProcessingText=require('./ProcessingTextTool')\nlocal Lifecycle=require('./LifecycleTool')\nlocal NumberExtension=require('./NumberExtension')\nlocal Config=require('./GameConfig')\nlocal PaintPointer=U.PaintPointer\n")
+source=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/UIManager/init.luau").read_text(encoding="utf-8")
 start=source.index("local ModalTransparency:")
 prefix="local U=require('./FoundationUIBoundary')\nlocal UIManager={}\nlocal LifecycleTool=require('./LifecycleTool')\nlocal scope=LifecycleTool.new()\nlocal initialized=false\nlocal buttonEffects={}\nlocal uiTemplatesFolder=U.templates\nlocal ClientMsg,TextFitting,GameSoundTool=U.ClientMsg,U.TextFitting,U.Sound\nlocal tweenService,workspace,Enum,TweenInfo=U.TweenService,U.workspace,U.Enum,U.TweenInfo\nlocal userInputService=U.UserInputService\nlocal guiService=U.GuiService\nlocal Vector2=require('@lune/roblox').Vector2\nlocal windowOrder={}\nlocal viewportScope=nil\nlocal ownedGui=nil\nlocal hudWrapper=nil\nlocal Players=U.Players\nlocal GameFrameWrapper=require('./GameFrameWrapper')\n"
 prefix+="local screenManager=require('./GameScreenGuiManager').new()\nlocal targetManager=require('./TargetGuiManager').new()\nlocal faceManager=require('./PaintFaceGuiManager').new()\nlocal cellManager=require('./PaintCellFrameManager').new()\nlocal guideManager=require('./ScreenLayoutGuideFrameManager').new()\n"
@@ -581,7 +597,7 @@ prefix+="local screenManager=require('./GameScreenGuiManager').new()\nlocal targ
 subprocess.run(["lune","run",str(OUT/"test_foundation_ui.luau")],cwd=ROOT,check=True)
 (OUT/"test_ui_template_managers.luau").write_text((ROOT/"Tools/Gameplay/test_ui_template_managers.luau").read_text(encoding="utf-8"),encoding="utf-8")
 subprocess.run(["lune","run",str(OUT/"test_ui_template_managers.luau")],cwd=ROOT,check=True)
-foundation_module("TouchJumpController", "Scripts/ReplicatedStorage/Scripts/Client/TouchJumpController.luau", "local Controller =", "local R=require('@lune/roblox')\nlocal UDim2,Enum=R.UDim2,R.Enum\nlocal U=require('./FoundationUIBoundary')\nlocal Players,GuiService,RunService,UserInputService=U.Players,U.GuiService,U.RunService,U.UserInputService\nlocal Lifecycle=require('./LifecycleTool')\n")
+foundation_module("TouchJumpController", "Scripts-Game/ReplicatedStorage/Scripts/Client/TouchJumpController.luau", "local Controller =", "local R=require('@lune/roblox')\nlocal UDim2,Enum=R.UDim2,R.Enum\nlocal U=require('./FoundationUIBoundary')\nlocal Players,GuiService,RunService,UserInputService=U.Players,U.GuiService,U.RunService,U.UserInputService\nlocal Lifecycle=require('./LifecycleTool')\n")
 (OUT/"test_touch_jump.luau").write_text((ROOT/"Tools/Gameplay/test_touch_jump.luau").read_text(encoding="utf-8"),encoding="utf-8")
 subprocess.run(["lune","run",str(OUT/"test_touch_jump.luau")],cwd=ROOT,check=True)
 
@@ -589,9 +605,9 @@ subprocess.run(["lune","run",str(OUT/"test_touch_jump.luau")],cwd=ROOT,check=Tru
 # Execute named wire and compatibility adapter against shared remote signals.
 for name in ("FoundationWireBoundary", "test_foundation_wire"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-foundation_module("FoundationWire", "Scripts/ReplicatedStorage/Scripts/Shared/NetMsg.luau", "local Net =", "local W=require('./FoundationWireBoundary')\nlocal folder,Processing=W.folder,W.Processing\nlocal Config=require('./GameConfig')\n")
-foundation_module("FoundationAdapter", "Scripts/ReplicatedStorage/Scripts/Shared/FoundationNet.luau", "local Net =", "local NetMsg=require('./FoundationWire')\n")
-foundation_module("PlayerContextTool", "Scripts/ServerStorage/Scripts/PlayerContextTool.luau", "local Tool =", "local Config=require('./GameConfig')\nlocal LocalizationService={GetCountryRegionForPlayerAsync=function()error('test unavailable region')end}\nlocal ConfigService={}\n")
+foundation_module("FoundationWire", "Scripts-Game/ReplicatedStorage/Scripts/Shared/NetMsg.luau", "local Net =", "local W=require('./FoundationWireBoundary')\nlocal folder=W.folder\nlocal Config=require('./GameConfig')\nlocal LobbyRules=require('./LobbyTeamRules')\n")
+foundation_module("FoundationAdapter", "Scripts-Game/ReplicatedStorage/Scripts/Shared/FoundationNet.luau", "local Net =", "local NetMsg=require('./FoundationWire')\n")
+foundation_module("PlayerContextTool", "Scripts-Game/ServerStorage/Scripts/PlayerContextTool.luau", "local Tool =", "local Config=require('./GameConfig')\nlocal LocalizationService={GetCountryRegionForPlayerAsync=function()error('test unavailable region')end}\nlocal ConfigService={}\n")
 subprocess.run(["lune","run",str(OUT/"test_foundation_wire.luau")],cwd=ROOT,check=True)
 subprocess.run(["python",str(ROOT/"Tools/Gameplay/check_foundation_contracts.py")],cwd=ROOT,check=True)
 
@@ -600,13 +616,13 @@ subprocess.run(["lune","run",str(ROOT/"Tools/Gameplay/test_foundation_assets.lua
 # Execute actual analytics queue and deadline code with memory HTTP and deterministic clocks.
 for name in ("AnalyticsBoundary", "test_analytics"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-foundation_module("AnalyticsTool", "Scripts/ServerStorage/Scripts/AnalyticsTool.luau", "local Analytics =", "local A=require('./AnalyticsBoundary')\nlocal HttpService,RunService,Config,Info,GameAnalytics,ServerConfig=A.HttpService,A.RunService,A.Config,A.Info,A.GameAnalytics,A.ServerConfig\nlocal Lifecycle=require('./LifecycleTool')\nlocal os,task,warn=A.os,A.task,A.warn\n")
+foundation_module("AnalyticsTool", "Scripts-Game/ServerStorage/Scripts/AnalyticsTool.luau", "local Analytics =", "local A=require('./AnalyticsBoundary')\nlocal HttpService,RunService,Config,Info,GameAnalytics,ServerConfig=A.HttpService,A.RunService,A.Config,A.Info,A.GameAnalytics,A.ServerConfig\nlocal Lifecycle=require('./LifecycleTool')\nlocal os,task,warn=A.os,A.task,A.warn\n")
 subprocess.run(["lune","run",str(OUT/"test_analytics.luau")],cwd=ROOT,check=True)
 
 for name in ("ChatBoundary", "test_foundation_chat"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-foundation_module("QuickCommandService", "Scripts/ServerStorage/Scripts/QuickCommandService.luau", "export type CommandHandler", "local C=require('./ChatBoundary')\nlocal Players,RunService,Config,GMConfig,Info,game,QuickCommandNet=C.Players,C.RunService,C.Config,C.GMConfig,C.Info,C.game,C.QuickCommandNet\nlocal Lifecycle=require('./LifecycleTool')\n")
-foundation_module("ServerPlayerChatCommandManager", "Scripts/ServerStorage/Scripts/ServerGameManager/ServerPlayerChatCommandManager.luau", "local Manager =", "local C=require('./ChatBoundary')\nlocal Players,RunService,TextChatService,TeleportService,Config,GMConfig,Instance,Info,game=C.Players,C.RunService,C.TextChatService,C.TeleportService,C.Config,C.GMConfig,C.Instance,C.Info,C.game\nlocal Lifecycle=require('./LifecycleTool')\nlocal QuickCommandService=require('./QuickCommandService')\n")
+foundation_module("QuickCommandService", "Scripts-Game/ServerStorage/Scripts/QuickCommandService.luau", "export type CommandHandler", "local C=require('./ChatBoundary')\nlocal Players,RunService,Config,GMConfig,Info,game,QuickCommandNet=C.Players,C.RunService,C.Config,C.GMConfig,C.Info,C.game,C.QuickCommandNet\nlocal Lifecycle=require('./LifecycleTool')\n")
+foundation_module("ServerPlayerChatCommandManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/ServerPlayerChatCommandManager.luau", "local Manager =", "local C=require('./ChatBoundary')\nlocal Players,RunService,TextChatService,TeleportService,Config,GMConfig,Instance,Info,game=C.Players,C.RunService,C.TextChatService,C.TeleportService,C.Config,C.GMConfig,C.Instance,C.Info,C.game\nlocal Lifecycle=require('./LifecycleTool')\nlocal QuickCommandService=require('./QuickCommandService')\n")
 monster_core_source = (server / "Horror" / "MonsterCore.luau").read_text(encoding="utf-8")
 protected_hit = monster_core_source.split("local function ApplyProtectedPlayerHit", 1)[1].split("local function ResolveActiveAttackHits", 1)[0]
 locked_health_minimum = re.search(r"local LOCKED_HEALTH_MINIMUM = \d+", monster_core_source).group()
@@ -967,7 +983,7 @@ for cname in ("Carried", "Held", "ShoulderOccupied", "Potions", "Update", "PlayA
 hud_cb_start = client_src.index("HudCallbacks = function(")
 hud_cb_end = client_src.index("\nreturn Client", hud_cb_start)
 client_parts.append(client_src[hud_cb_start:hud_cb_end])
-furnace_source = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/AltarFurnaceView.luau").read_text(encoding="utf-8")
+furnace_source = (ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client/AltarFurnaceView.luau").read_text(encoding="utf-8")
 (OUT / "AltarFurnaceView.luau").write_text(
     "local R=require('@lune/roblox')\n"
     "local Instance,Color3,Vector3,CFrame,Enum=R.Instance,R.Color3,R.Vector3,R.CFrame,R.Enum\n"
@@ -1195,7 +1211,7 @@ subprocess.run(["lune", "run", str(OUT / "test_rune_studio.luau")], cwd=ROOT, ch
 
 
 def check_w50_regressions() -> None:
-    monster_core = (ROOT / "Scripts/ServerStorage/Scripts/Horror/MonsterCore.luau").read_text(encoding="utf-8")
+    monster_core = (ROOT / "Scripts-Game/ServerStorage/Scripts/Horror/MonsterCore.luau").read_text(encoding="utf-8")
     assert "pathComputing" in monster_core and "pathToken" in monster_core, "MonsterCore must use async path guard"
     assert "searchPauseStartedAt" in monster_core and "searchPauseBaseDir" in monster_core, (
         "MonsterCore Search pause must keep fixed start time and base direction"
@@ -1222,9 +1238,9 @@ def check_w50_regressions() -> None:
         "ClientGunController must retry LoadLocalAnimations on equip and TryFire"
     )
 
-    proc_mgr = (ROOT / "Scripts/ServerStorage/Scripts/ProcessingManager.luau").read_text(encoding="utf-8")
-    paint_ctrl = (ROOT / "Scripts/ServerStorage/Scripts/Processing/PaintSessionController.luau").read_text(encoding="utf-8")
-    carry_ctrl = (ROOT / "Scripts/ServerStorage/Scripts/Processing/CarryThrowController.luau").read_text(encoding="utf-8")
+    proc_mgr = (ROOT / "Scripts-Game/ServerStorage/Scripts/ProcessingManager.luau").read_text(encoding="utf-8")
+    paint_ctrl = (ROOT / "Scripts-Game/ServerStorage/Scripts/Processing/PaintSessionController.luau").read_text(encoding="utf-8")
+    carry_ctrl = (ROOT / "Scripts-Game/ServerStorage/Scripts/Processing/CarryThrowController.luau").read_text(encoding="utf-8")
     assert "lastBrushVisible" in paint_ctrl and "if visible and not glow and now - last < 0.045" not in paint_ctrl, (
         "PaintBrush throttle must apply uniformly regardless of brushGlow and deduplicate visible=false"
     )
@@ -1233,7 +1249,7 @@ def check_w50_regressions() -> None:
         "ReleasePlayer must cap spawned overflow bodies by MaximumBodies and move excess to poolOverflowCount"
     )
 
-    carry = (ROOT / "Scripts/ServerStorage/Scripts/Carry.luau").read_text(encoding="utf-8")
+    carry = (ROOT / "Scripts-Game/ServerStorage/Scripts/Carry.luau").read_text(encoding="utf-8")
     assert 'ReleaseContacts' in carry and 'Instance.new("NoCollisionConstraint")' not in carry, (
         "Carry.ReleaseContacts must use ReleaseGroup instead of creating NoCollisionConstraint instances"
     )
@@ -1256,3 +1272,6 @@ def check_w50_regressions() -> None:
 
 
 check_w50_regressions()
+
+(OUT / "test_lobby_team_rules.luau").write_bytes((ROOT / "Tools/Gameplay/test_lobby_team_rules.luau").read_bytes())
+subprocess.run(["lune", "run", str(OUT / "test_lobby_team_rules.luau")], cwd=ROOT, check=True)

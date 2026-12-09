@@ -3,7 +3,7 @@ local Roblox = require("@lune/roblox")
 local FS = require("@lune/fs")
 local Luau = require("@lune/luau")
 local V, C = Roblox.Vector3, Roblox.CFrame
-local Zones = Luau.load(FS.readFile("Scripts/ServerStorage/Scripts/StreetWalkZones.luau"), {environment = {Vector3 = V}})()
+local Zones = Luau.load(FS.readFile("Scripts-Game/ServerStorage/Scripts/StreetWalkZones.luau"), {environment = {Vector3 = V}})()
 local function zone(x, z, width, depth, yaw)
 	return Zones.New(C.new(x, 20, z) * C.Angles(0, yaw or 0, 0), V.new(width, 1, depth))
 end
@@ -33,7 +33,7 @@ assert(not Zones.Sample({}, {}))
 local Scene = {Deck = {CFrame = C.new(0, 19, 0), Size = V.new(40, 2, 30)}}
 local folder = nil
 local gap = false
-local source = FS.readFile("Scripts/ServerStorage/Scripts/Scene.luau")
+local source = FS.readFile("Scripts-Game/ServerStorage/Scripts/Scene.luau")
 local sceneStart = assert(source:find("local function ReadStreetWalkZones", 1, true))
 local sceneEnd = assert(source:find("Scene.PoolDrop =", sceneStart, true))
 local initScene = Luau.load(source:sub(sceneStart, sceneEnd - 1), {environment = {

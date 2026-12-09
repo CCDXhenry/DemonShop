@@ -17,13 +17,17 @@ GameConfig.PlayerSaveInfoDataVersion = 0 -- 首次上线，沿用基础框架初
 --正式版游戏id
 GameConfig.GameId = 0000 -- 正式 Roblox 体验的 Universe ID，0 为未配置占位
 if game.GameId == GameConfig.GameId then
+	--大厅场景
+	GameConfig.LobbyPlaceId = 0 -- 正式大厅场景的 Place ID，0 为未配置占位
 	--游戏场景
-	GameConfig.GamePlaceId = 0 -- 正式启动场景的 Place ID，0 为未配置占位
+	GameConfig.GamePlaceId = 0 -- 正式游戏场景的 Place ID，0 为未配置占位
 	--清除玩家数据场景
 	GameConfig.ClearDataStorePlaceId = 0 -- 清档传送目标的 Place ID，0 时不发起清档传送
 else
+	--大厅场景
+	GameConfig.LobbyPlaceId = 110812537538556 -- 非正式环境使用的大厅场景 Place ID
 	--游戏场景
-	GameConfig.GamePlaceId = 110812537538556 -- 非正式环境使用的启动场景 Place ID
+	GameConfig.GamePlaceId = 91202462830255 -- 非正式环境使用的游戏场景 Place ID
 	--清除玩家数据场景
 	GameConfig.ClearDataStorePlaceId = 83125403445803 -- 清档传送目标的 Place ID，0 时不发起清档传送
 end
@@ -1061,6 +1065,97 @@ GameConfig.PlayerHealthBar = {
 	TrailLerpSpeed = 6.5, -- 拖尾宽度收缩至当前血条的指数插值速率，s⁻¹
 	LowPulseHz = 5.0, -- 血量大于 0 且不超过 MediumRatio 时血条变色的频率，Hz
 	LowPulseTint = Color3.fromRGB(255, 160, 160), -- 低血量脉冲最强时的血条染色，与白色往复插值
+}
+
+-- ============================================================================
+-- 12. LobbyTeam & MatchStart（大厅匹配组队入场与游戏等待开局）
+-- ============================================================================
+-- 场景类型枚举（用于共享入口区分大厅场景与游戏场景）
+GameConfig.SceneType = {
+	Unknown = 0, -- 未知场景（未匹配到已配置的大厅或游戏 PlaceId）
+	Lobby = 1, -- 大厅等待与组队匹配场景
+	Game = 2, -- 局内加工与恐怖昼夜主玩法场景
+}
+
+-- 场景类型值类型定义
+export type SceneType = number
+
+-- 根据当前 PlaceId 解析所属场景类型（支持可选 placeId 参数以便离线测试注入）
+function GameConfig.GetCurrentSceneType(placeId: number?): SceneType
+	local currentPlaceId: unknown = if placeId ~= nil then placeId else game.PlaceId
+	if type(currentPlaceId) ~= "number" or currentPlaceId <= 0 then
+		return GameConfig.SceneType.Unknown
+	end
+	if GameConfig.LobbyPlaceId > 0 and currentPlaceId == GameConfig.LobbyPlaceId then
+		return GameConfig.SceneType.Lobby
+	end
+	if GameConfig.GamePlaceId > 0 and currentPlaceId == GameConfig.GamePlaceId then
+		return GameConfig.SceneType.Game
+	end
+	return GameConfig.SceneType.Unknown
+end
+
+-- 窗口标识表（由 UIManager 注册与打开）
+GameConfig.WindowId = {
+	CreateTeam = "CreateTeam", -- 大厅建队参数配置弹窗标识
+}
+
+-- 大厅组队区域状态枚举（通过 TeamArea Model 的 State 属性同步给客户端）
+GameConfig.LobbyTeamAreaState = {
+	WaitingToCreateTeam = 0, -- 空闲等待建队状态（绿灯）
+	CreatingTeam = 1, -- 某位玩家正在弹窗配置队伍中（红灯）
+	WaitingToStart = 2, -- 队伍已建立，等待队员加入及发车倒计时（未满黄灯，满员红灯）
+}
+
+-- 大厅组队区域 Model 挂载的 Attribute 键名常量
+GameConfig.LobbyTeamAreaAttribute = {
+	State = "State", -- 当前区域状态值，对应 LobbyTeamAreaState
+	PlayerCount = "PlayerCount", -- 当前队伍内已加入玩家数量，整数
+	PlayerCountLimit = "PlayerCountLimit", -- 当前队伍允许人数上限，1～4 人
+	Countdown = "Countdown", -- 当前阶段剩余倒计时，秒
+	IsFriendsOnly = "IsFriendsOnly", -- 是否仅允许队长好友加入，布尔值
+}
+
+-- 客户端尝试加入队伍失败的原因枚举
+GameConfig.TeamJoinFailedReason = {
+	TeamFull = 1, -- 目标队伍人数已达上限
+	NotFriend = 2, -- 目标队伍开启仅好友加入且当前玩家与队长非好友
+}
+
+-- 大厅组队规则与计时配置
+GameConfig.LobbyTeam = {
+	AreaCount = 4, -- 大厅中放置的组队区域数量（TeamArea1 ~ TeamArea4），个
+	PlayerCountMin = 1, -- 创建队伍时允许设置的最小人数上限，人
+	PlayerCountLimit = 4, -- 创建队伍时允许设置的最大人数上限，人
+	CreateTeamTimeMax = 20, -- 玩家打开建队弹窗后的配置操作限时，秒（超时自动取消并进入冷却）
+	CreateTeamCooldown = 5, -- 主动取消或超时取消建队后，该玩家再次触发建队的冷却时长，秒
+	TeleportWaitTime = 20, -- 队伍创建成功后等待其他玩家加入并传送发车的总倒计时，秒
+	FullCountdownTime = 5, -- 队伍人数达到上限后自动缩短至的发车倒计时，秒
+	JoinFailNotifyInterval = 0.5, -- 同一玩家重复触碰不可入队伍时的失败提示最小节流间隔，秒
+}
+
+-- 游戏场景全局对局状态枚举（通过 workspace 的 GamePlayState 属性同步给客户端）
+GameConfig.GamePlayState = {
+	WaitingForPlayers = 0, -- 游戏服开局前等待组队玩家到齐与加载完成的冻结状态
+	Playing = 1, -- 对局已正式开启，昼夜时钟与玩法系统正常运行
+}
+
+-- 游戏场景 workspace 全局属性键名常量
+GameConfig.GameAttribute = {
+	GamePlayState = "GamePlayState", -- 当前游戏服对局状态，对应 GamePlayState
+}
+
+-- 游戏服开局等待与到齐判定配置
+GameConfig.MatchStart = {
+	WaitTimeout = 20, -- 等待组队玩家全部就绪的最长超时时间，秒（超时后自动解锁开局，防止个别玩家掉线卡死全队）
+	StudioDefaultPlayerCount = 1, -- Studio 单独 Play 启动游戏场景时默认预期人数，人
+}
+
+-- 从大厅传送进私有游戏服时携带的 TeleportData 类型契约
+export type GameTeleportData = {
+	startPlayerCount: number, -- 本次发车队伍预期进入游戏服的玩家总人数，人
+	teamLeaderUserId: number?, -- 队长 UserId（仅用于追踪与扩展）
+	teamMemberUserIds: { number }?, -- 队员 UserId 列表（仅用于追踪与扩展）
 }
 
 return GameConfig

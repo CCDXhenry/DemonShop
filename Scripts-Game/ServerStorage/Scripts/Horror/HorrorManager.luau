@@ -398,8 +398,15 @@ function HorrorManager.ApplyMeleeHit(self: Manager, player: Player, id: string, 
 	return self.monsterCore:ApplyMeleeHit(player, id, damage, maxRange, origin)
 end
 
+function HorrorManager.StartClock(self: Manager): ()
+	self.clock:Start(workspace:GetServerTimeNow())
+end
+
 function HorrorManager.Step(self: Manager, dt: number, now: number): ()
 	self.clock:Step(now)
+	if not self.clock.started then
+		return
+	end
 	if self.clock.phase == "WipeResetting" then
 		return
 	end

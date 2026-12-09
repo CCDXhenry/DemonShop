@@ -21,6 +21,8 @@ __pycache__/
 Temp/
 scratch/
 sourcemap.json
+sourcemap-lobby.json
+sourcemap-game.json
 **/bin/
 **/obj/
 **/packages/

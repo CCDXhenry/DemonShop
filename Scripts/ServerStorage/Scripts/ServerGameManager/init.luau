@@ -1,4 +1,4 @@
--- 服务端基础入口：唯一装配玩家生命周期、资料保存、商城、设置和加工业务
+-- 服务端共享基础总控：统一装配玩家存档生命周期、商城、设置、聊天、统计并按场景动态加载业务总控
 --!strict
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -8,13 +8,34 @@ local Lifecycle = require(Shared.LifecycleTool)
 local Config = require(Shared.GameConfig)
 local Info = require(script.Parent.ServerGameInfo)
 local Store = require(script.Parent.ServerPlayerSaveStore)
-local Processing = require(script.Parent.ProcessingManager)
 local Analytics = require(script.Parent.AnalyticsTool)
 local Settings = require(script.ServerPlayerSettingManager)
 local Marketplace = require(script.ServerMarketplaceManager)
 local Chat = require(script.ServerPlayerChatCommandManager)
-local QuickCommand = require(script.Parent.QuickCommandService)
 local Context = require(script.Parent.PlayerContextTool)
+
+export type ServerSceneHost = {
+	IsClosing: () -> boolean,
+	IsPlayerRemoving: (player: Player) -> boolean,
+	CountReadyPlayers: () -> number,
+	SavePlayer: (player: Player) -> (),
+}
+
+export type SceneManager = {
+	Init: (self: SceneManager) -> (),
+	OnPlayerJoinStart: ((self: SceneManager, player: Player) -> ())?,
+	AddPlayer: (self: SceneManager, player: Player) -> (),
+	RemovePlayer: (self: SceneManager, player: Player) -> (),
+	OnSessionExpired: ((self: SceneManager, player: Player) -> ())?,
+	Update: (self: SceneManager, seconds: number) -> (),
+	Destroy: (self: SceneManager) -> (),
+}
+
+type SceneModule = {
+	new: (host: ServerSceneHost) -> SceneManager,
+}
+
+local LoadModule: (ModuleScript) -> any = require :: any
 local Manager = {}
 Manager.__index = Manager
 export type Manager = typeof(setmetatable(
@@ -23,14 +44,13 @@ export type Manager = typeof(setmetatable(
 		closing: boolean,
 		scope: Lifecycle.Lifecycle,
 		store: Store.ServerPlayerSaveStore,
-		processing: Processing.Manager,
+		scene: SceneManager?,
 		marketplaceManager: Marketplace.Manager,
 		playerSettingManager: Settings.Manager,
 		playerChatCommandManager: Chat.Manager,
 		settings: Settings.Manager,
 		marketplace: Marketplace.Manager,
 		chat: Chat.Manager,
-		quickCommand: QuickCommand.Service,
 		players: { [Player]: boolean },
 		loading: { [Player]: boolean },
 		removing: { [Player]: boolean },
@@ -42,17 +62,45 @@ export type ServerGameManager = Manager
 
 local activeManager: Manager? = nil
 local closeBound = false
+
+local function ResolveSceneModuleScript(): ModuleScript?
+	local serverScripts = script.Parent
+	if not serverScripts then
+		return nil
+	end
+	local sceneType = Config.GetCurrentSceneType()
+	if sceneType == Config.SceneType.Lobby then
+		local lobbyFolder = serverScripts:FindFirstChild("Lobby")
+		local lobbyScene = if lobbyFolder then lobbyFolder:FindFirstChild("ServerLobbySceneManager") else nil
+		return if lobbyScene and lobbyScene:IsA("ModuleScript") then lobbyScene else nil
+	elseif sceneType == Config.SceneType.Game then
+		local gameScene = serverScripts:FindFirstChild("ServerGameSceneManager")
+		return if gameScene and gameScene:IsA("ModuleScript") then gameScene else nil
+	end
+	-- 本地离线测试或未配置 PlaceId 的 .rbxl 文件按存在性回退探测
+	local fallbackGame = serverScripts:FindFirstChild("ServerGameSceneManager")
+	if fallbackGame and fallbackGame:IsA("ModuleScript") then
+		return fallbackGame
+	end
+	local fallbackLobbyFolder = serverScripts:FindFirstChild("Lobby")
+	local fallbackLobby = if fallbackLobbyFolder then fallbackLobbyFolder:FindFirstChild("ServerLobbySceneManager") else nil
+	if fallbackLobby and fallbackLobby:IsA("ModuleScript") then
+		return fallbackLobby
+	end
+	warn(string.format("[ServerGameManager] No scene module found for placeId=%d", game.PlaceId))
+	return nil
+end
+
 function Manager.new(): Manager
 	local self = setmetatable({
 		initialized = false,
 		closing = false,
 		scope = Lifecycle.new(),
 		store = Store.new(DataStoreService:GetDataStore("PlayerInfo")),
-		processing = Processing.new(),
+		scene = nil :: SceneManager?,
 		settings = Settings.new(),
 		marketplace = Marketplace.new(),
 		chat = Chat.new(),
-		quickCommand = QuickCommand.new(),
 		players = {},
 		loading = {},
 		removing = {},
@@ -61,11 +109,43 @@ function Manager.new(): Manager
 	self.marketplaceManager = self.marketplace
 	self.playerSettingManager = self.settings
 	self.playerChatCommandManager = self.chat
+	local host: ServerSceneHost = {
+		IsClosing = function(): boolean
+			return self.closing
+		end,
+		IsPlayerRemoving = function(player: Player): boolean
+			return self.removing[player] == true
+		end,
+		CountReadyPlayers = function(): number
+			local count = 0
+			for playerKey in self.players do
+				local player = playerKey :: Player
+				if player.Parent and not self.removing[player] and player:GetAttribute("GameReady") == true then
+					count += 1
+				end
+			end
+			return count
+		end,
+		SavePlayer = function(player: Player): ()
+			self:SavePlayer(player)
+		end,
+	}
+	local sceneModuleScript = ResolveSceneModuleScript()
+	if sceneModuleScript then
+		local sceneModule = LoadModule(sceneModuleScript) :: SceneModule
+		self.scene = sceneModule.new(host)
+	end
 	return self
 end
+
 function Manager.AddPlayer(self: Manager, player: Player): ()
 	if self.closing or self.loading[player] or self.players[player] then
 		return
+	end
+	local scene = self.scene
+	if scene and scene.OnPlayerJoinStart then
+		local onJoinStart = scene.OnPlayerJoinStart
+		onJoinStart(scene, player)
 	end
 	self.loading[player] = true
 	player:SetAttribute("GameReady", false)
@@ -98,18 +178,21 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	Info.InitPlayerInfo(player, playerSaveInfo, region, config)
 	self.loading[player] = nil
 	self.players[player] = true
-	self.processing:AddPlayer(player)
-	self.quickCommand:AddPlayer(player)
+	if self.scene then
+		self.scene:AddPlayer(player)
+	end
 	player:SetAttribute("GameReady", true)
 	self.marketplace:CheckOwnedGamePasses(player)
 	Analytics.AddPlayer(player)
 end
+
 function Manager.SavePlayer(self: Manager, player: Player): ()
 	local ok, reason = Info.Save(player)
 	if not ok then
 		warn("[ServerGameManager] Save failed", player.UserId, reason)
 	end
 end
+
 function Manager.RemovePlayer(self: Manager, player: Player): ()
 	if self.removing[player] then
 		return
@@ -124,7 +207,9 @@ function Manager.RemovePlayer(self: Manager, player: Player): ()
 	end
 	self.removing[player] = true
 	Info.Freeze(player)
-	self.processing:RemovePlayer(player)
+	if self.scene then
+		self.scene:RemovePlayer(player)
+	end
 	self.settings:RemovePlayer(player)
 	Analytics.RemovePlayer(player)
 	self:SavePlayer(player)
@@ -132,9 +217,13 @@ function Manager.RemovePlayer(self: Manager, player: Player): ()
 	self.players[player] = nil
 	self.removing[player] = nil
 end
+
 function Manager.Update(self: Manager, seconds: number): ()
 	if self.closing then
 		return
+	end
+	if self.scene then
+		self.scene:Update(seconds)
 	end
 	for player in self.players do
 		if self.removing[player] then
@@ -142,7 +231,11 @@ function Manager.Update(self: Manager, seconds: number): ()
 		end
 		if not Info.IsActive(player) then
 			Info.Freeze(player)
-			self.processing:RemovePlayer(player)
+			local scene = self.scene
+			if scene and scene.OnSessionExpired then
+				local onSessionExpired = scene.OnSessionExpired
+				onSessionExpired(scene, player)
+			end
 			player:Kick("Your data session expired. Please rejoin.")
 			continue
 		end
@@ -161,6 +254,7 @@ function Manager.Update(self: Manager, seconds: number): ()
 		end
 	end
 end
+
 function Manager.Close(self: Manager): ()
 	if self.closing then
 		return
@@ -187,6 +281,7 @@ function Manager.Close(self: Manager): ()
 	end
 	Analytics.Close(deadline)
 end
+
 function Manager.Init(self: Manager): ()
 	if self.initialized then
 		return
@@ -199,8 +294,9 @@ function Manager.Init(self: Manager): ()
 	self.settings:Init()
 	self.marketplace:Init()
 	self.chat:Init()
-	self.quickCommand:Init()
-	self.processing:Init()
+	if self.scene then
+		self.scene:Init()
+	end
 	self.nextSave = os.clock() + Config.System.Save.Interval
 	self.scope:Connect(Players.PlayerAdded:Connect(function(player: Player): ()
 		self.scope:Spawn(function(): ()
@@ -228,16 +324,18 @@ function Manager.Init(self: Manager): ()
 		end)
 	end
 end
+
 function Manager.Destroy(self: Manager): ()
 	if not self.initialized then
 		return
 	end
 	self:Close()
-	self.processing:Destroy()
+	if self.scene then
+		self.scene:Destroy()
+	end
 	self.settings:Destroy()
 	self.marketplace:Destroy()
 	self.chat:Destroy()
-	self.quickCommand:Destroy()
 	Analytics.Destroy()
 	self.scope:Destroy()
 	if not next(self.players) and not next(self.loading) then
@@ -246,4 +344,5 @@ function Manager.Destroy(self: Manager): ()
 	activeManager = nil
 	self.initialized = false
 end
+
 return Manager

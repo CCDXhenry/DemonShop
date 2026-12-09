@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Files,
 
@@ -10,7 +10,8 @@ param(
 
 $RootDir = (Resolve-Path "$PSScriptRoot\..").Path
 $DefsPath = "$RootDir\Tools\globalTypes.d.luau"
-$SourcemapPath = "$RootDir\sourcemap.json"
+$LobbySourcemapPath = "$RootDir\sourcemap-lobby.json"
+$GameSourcemapPath = "$RootDir\sourcemap-game.json"
 
 # 1. 查找全局类型定义文件
 if (-not (Test-Path $DefsPath)) {
@@ -26,7 +27,7 @@ if (-not (Test-Path $DefsPath)) {
     }
 }
 
-# 2. 收集目标检测文件
+# 2. 收集目标检测文件（同时覆盖大厅 Scripts/ 与游戏 Scripts-Game/）
 $TargetFiles = @()
 
 if ($Files -and $Files.Count -gt 0) {
@@ -35,16 +36,15 @@ if ($Files -and $Files.Count -gt 0) {
         if (-not $fullPath -or -not (Test-Path -LiteralPath $fullPath.Path -PathType Leaf)) {
             throw "指定的脚本不存在或不是文件: $f"
         }
-        if ($fullPath -and (Test-Path $fullPath.Path)) {
-            $TargetFiles += $fullPath.Path
-        }
+        $TargetFiles += $fullPath.Path
     }
 } elseif ($All) {
-    # 全量扫描 Scripts 目录下所有 .luau 文件
-    $scriptsDir = "$RootDir\Scripts"
-    if (Test-Path $scriptsDir) {
-        Get-ChildItem -Path $scriptsDir -Filter "*.luau" -Recurse -File | ForEach-Object {
-            $TargetFiles += $_.FullName
+    foreach ($dirName in @("Scripts", "Scripts-Game")) {
+        $scriptsDir = Join-Path $RootDir $dirName
+        if (Test-Path $scriptsDir) {
+            Get-ChildItem -Path $scriptsDir -Filter "*.luau" -Recurse -File | ForEach-Object {
+                $TargetFiles += $_.FullName
+            }
         }
     }
 } else {
@@ -61,8 +61,7 @@ if ($Files -and $Files.Count -gt 0) {
             }
         }
         foreach ($rel in $gitOutput) {
-            # Skill assets are uninstantiated templates, outside the DataModel sourcemap.
-            if ($rel -and $rel.EndsWith(".luau") -and $rel -match '^Scripts[\\/]') {
+            if ($rel -and $rel.EndsWith(".luau") -and $rel -match '^(Scripts|Scripts-Game)[\\/]') {
                 $full = Join-Path $RootDir $rel
                 if (Test-Path $full) {
                     $TargetFiles += $full
@@ -83,8 +82,7 @@ if ($TargetFiles.Count -eq 0) {
 $StrictFiles = @()
 foreach ($file in $TargetFiles) {
     $normalized = $file.Replace("\", "/")
-    # 豁免第三方库，以及配表插件生成的 GameConfig/*Data.luau；init.luau 仍检查
-    if ($normalized -match "GameAnalytics" -or $normalized -match "/GameConfig/[^/]+Data\.luau$") {
+    if ($normalized -match "/Core/" -or $normalized -match "GameAnalytics" -or $normalized -match "/GameConfig/[^/]+Data\.luau$") {
         continue
     }
 
@@ -110,7 +108,7 @@ if ($StrictFiles.Count -eq 0) {
     exit 0
 }
 
-# 4. 自动生成或更新 sourcemap.json
+# 4. 为大厅与游戏目录分别构建 sourcemap
 function Get-ProjectSourcemapNode($dirPath, $nodeName, $defaultClassName) {
     $initFile = Get-ChildItem -Path $dirPath -Filter "init*.luau" -File -ErrorAction SilentlyContinue | Select-Object -First 1
     $isModule = ($null -ne $initFile)
@@ -149,42 +147,81 @@ function Get-ProjectSourcemapNode($dirPath, $nodeName, $defaultClassName) {
     return $node
 }
 
-$scriptsDir = "$RootDir\Scripts"
-$sm = [PSCustomObject]@{
-    name = "game"
-    className = "DataModel"
-    children = @()
+function Build-SourcemapFile([string]$scriptsRoot, [string]$outputPath) {
+    if (-not (Test-Path $scriptsRoot)) {
+        return
+    }
+    $sm = [PSCustomObject]@{
+        name = "game"
+        className = "DataModel"
+        children = @()
+    }
+    $services = @("ReplicatedFirst", "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterPlayer")
+    foreach ($srv in $services) {
+        $srvDir = Join-Path $scriptsRoot $srv
+        if (Test-Path $srvDir) {
+            $sm.children += Get-ProjectSourcemapNode $srvDir $srv $srv
+        }
+    }
+    $smJson = $sm | ConvertTo-Json -Depth 25
+    Set-Content -Path $outputPath -Value $smJson -Encoding UTF8
 }
 
-$services = @("ReplicatedFirst", "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterPlayer")
-foreach ($srv in $services) {
-    $srvDir = Join-Path $scriptsDir $srv
-    if (Test-Path $srvDir) {
-        $sm.children += Get-ProjectSourcemapNode $srvDir $srv $srv
+$lobbyFiles = @()
+$gameFiles = @()
+foreach ($sf in $StrictFiles) {
+    if ($sf.Replace("\", "/") -match "/Scripts-Game/") {
+        $gameFiles += $sf
+    } else {
+        $lobbyFiles += $sf
     }
 }
 
-$smJson = $sm | ConvertTo-Json -Depth 25
-Set-Content -Path $SourcemapPath -Value $smJson -Encoding UTF8
+$batches = @()
+if ($lobbyFiles.Count -gt 0) {
+    Build-SourcemapFile "$RootDir\Scripts" $LobbySourcemapPath
+    $batches += [PSCustomObject]@{
+        Name = "大厅场景 (Scripts)"
+        Files = $lobbyFiles
+        Sourcemap = $LobbySourcemapPath
+    }
+}
+if ($gameFiles.Count -gt 0) {
+    Build-SourcemapFile "$RootDir\Scripts-Game" $GameSourcemapPath
+    $batches += [PSCustomObject]@{
+        Name = "游戏场景 (Scripts-Game)"
+        Files = $gameFiles
+        Sourcemap = $GameSourcemapPath
+    }
+}
+
+if (-not (Get-Command luau-lsp -ErrorAction SilentlyContinue)) { throw "luau-lsp 未安装" }
 
 Write-Host "正在使用 luau-lsp analyze 检测 $($StrictFiles.Count) 个 --!strict 文件..." -ForegroundColor Cyan
 
-# 5. 执行分析
-$analyzeArgs = @("analyze")
-if (Test-Path $DefsPath) {
-    $analyzeArgs += "--defs=$DefsPath"
-}
-if (Test-Path $SourcemapPath) {
-    $analyzeArgs += "--sourcemap=$SourcemapPath"
-}
-$analyzeArgs += $StrictFiles
-
-if (-not (Get-Command luau-lsp -ErrorAction SilentlyContinue)) { throw "luau-lsp 未安装" }
-$rawOutput = & luau-lsp @analyzeArgs 2>&1
-$analyzerExitCode = $LASTEXITCODE
-if ($null -eq $analyzerExitCode -or $analyzerExitCode -gt 1 -or $analyzerExitCode -lt 0) {
-    $rawOutput | Write-Host
-    throw "luau-lsp 执行异常: $analyzerExitCode"
+# 5. 分场景执行分析并汇总输出
+$rawOutput = @()
+$anyUnexpectedFailure = $false
+foreach ($batch in $batches) {
+    Write-Host "  [$($batch.Name)] $($batch.Files.Count) 个文件" -ForegroundColor DarkCyan
+    $analyzeArgs = @("analyze")
+    if (Test-Path $DefsPath) {
+        $analyzeArgs += "--defs=$DefsPath"
+    }
+    if ($batch.Sourcemap -and (Test-Path $batch.Sourcemap)) {
+        $analyzeArgs += "--sourcemap=$($batch.Sourcemap)"
+    }
+    $analyzeArgs += $batch.Files
+    $batchOutput = & luau-lsp @analyzeArgs 2>&1
+    $analyzerExitCode = $LASTEXITCODE
+    if ($null -eq $analyzerExitCode -or $analyzerExitCode -gt 1 -or $analyzerExitCode -lt 0) {
+        $batchOutput | Write-Host
+        throw "luau-lsp 执行异常: $analyzerExitCode"
+    }
+    if ($analyzerExitCode -ne 0) {
+        $anyUnexpectedFailure = $true
+    }
+    $rawOutput += $batchOutput
 }
 
 # 6. 精准过滤报错（仅阻断目标文件错误，外部存量依赖警告做提示）
@@ -218,7 +255,7 @@ foreach ($line in ($rawOutput | Select-Object -Unique)) {
     }
 }
 
-if ($analyzerExitCode -ne 0 -and $targetErrors.Count -eq 0 -and $otherErrorCount -eq 0) {
+if ($anyUnexpectedFailure -and $targetErrors.Count -eq 0 -and $otherErrorCount -eq 0) {
     $rawOutput | Write-Host
     throw "分析器失败且无可识别诊断"
 }

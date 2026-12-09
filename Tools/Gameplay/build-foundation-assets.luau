@@ -8,7 +8,25 @@ local function Ensure(parent, name, class)
  return value
 end
 local remotes = Ensure(rs, "RemoteEvents", "Folder")
-for _, name in { "FoundationRequest", "NotifyPlayerInfoInit", "NotifyPlayersOtherPlayerInfoInit", "NotifyPlayerAcquiredGamePass", "NotifyPlayerLeft", "RequestSetBGMVolume", "RequestSetSoundEffectVolume", "RequestSetVibrationsOnOffState" } do Ensure(remotes, name, "RemoteEvent") end
+for _, name in {
+	"FoundationRequest",
+	"NotifyPlayerInfoInit",
+	"NotifyPlayersOtherPlayerInfoInit",
+	"NotifyPlayerAcquiredGamePass",
+	"NotifyPlayerLeft",
+	"RequestSetBGMVolume",
+	"RequestSetSoundEffectVolume",
+	"RequestSetVibrationsOnOffState",
+	"RequestCreateTeam",
+	"RequestCancelTeamCreation",
+	"RequestLeaveTeam",
+	"NotifyPlayerAllowTeamCreation",
+	"NotifyPlayerCancelTeamCreation",
+	"NotifyPlayerJoinedTeam",
+	"NotifyPlayerLeavedTeam",
+	"NotifyPlayerTeamJoinFailed",
+	"RequestReturnToLobby",
+} do Ensure(remotes, name, "RemoteEvent") end
 local messages = Ensure(rs, "BindableEvents", "Folder")
 for _, name in { "CloseWindow", "OpenWindow", "LocalPlayerInfoInit", "OtherPlayerInfoInit", "LocalPlayerAcquiredGamePass" } do Ensure(messages, name, "BindableEvent") end
 Ensure(Ensure(ss, "BindableEvents", "Folder"), "PlayerInfoInit", "BindableEvent")
