@@ -3,6 +3,7 @@
 local AssetService = game:GetService("AssetService")
 local Debris = game:GetService("Debris")
 local GuiService = game:GetService("GuiService")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -12,6 +13,8 @@ local Config = require(Shared.GameConfig)
 local GameTexts = require(Shared.GameTexts)
 local ModelTemplates = require(Shared.ModelTemplates)
 local Audio = require(script.Parent.HorrorAudio)
+local AbyssalRiftVfx = require(script.Parent.AbyssalRiftVfx)
+local MonsterBRitualPose = require(script.Parent.MonsterBRitualPose)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
@@ -132,14 +135,20 @@ export type View = typeof(setmetatable({} :: {
 	monsterPreviewHighlight: Highlight?,
 	monsterPreviewParts: { PreviewPartEntry },
 	monsterPreviewDecals: { PreviewDecalEntry },
-	monsterPreviewPivotToBottom: number,
-	monsterPreviewHeight: number,
-	monsterPreviewBaseFacing: Vector3,
 	displayEmergeProgress: number,
 	displayPreviewAlpha: number,
 	pulseTime: number,
 	outcome: ("Cleared" | "Summoned")?,
 	outcomeTime: number,
+	abyssVfx: AbyssalRiftVfx.Controller?,
+	abyssCC: ColorCorrectionEffect?,
+	lastAudioStage: number,
+	wasLockedAtSummon: boolean,
+	summonBurstFired: boolean,
+	previewWaitingEntity: boolean,
+	previewHandoffDeadline: number,
+	abyssBurstStartedAt: number,
+	abyssBurstStrength: number,
 	audioLoop: Audio.Loop?,
 	shakeRenderKeyRestore: string,
 	shakeRenderKeyApply: string,
@@ -154,7 +163,7 @@ local SIGIL_BYTES = SIGIL_RES * SIGIL_RES * 4
 local INTRO_DURATION = 0.85
 local CLEARED_HOLD_SECONDS = 1.25
 local SUMMONED_FLASH_SECONDS = 0.28
-local SUMMONED_TOTAL_SECONDS = 1.25
+local SUMMONED_TOTAL_SECONDS = Config.Horror.WallRitual.MonsterBSummon.TotalVisualSeconds or 2.15
 local SPARK_CELLS_PER_DELTA = 4
 local WORLD_TRAIL_FADE_SECONDS = 0.14
 local WORLD_TRAIL_MAX_JUMP = 1.05
@@ -1341,6 +1350,7 @@ local function DestroyMonsterPreview(self: View): ()
 		if self.monsterPreviewTrack.IsPlaying then
 			self.monsterPreviewTrack:Stop(0)
 		end
+		self.monsterPreviewTrack:Destroy()
 		self.monsterPreviewTrack = nil
 	end
 	if self.monsterPreviewHighlight then
@@ -1353,8 +1363,6 @@ local function DestroyMonsterPreview(self: View): ()
 	end
 	table.clear(self.monsterPreviewParts)
 	table.clear(self.monsterPreviewDecals)
-	self.monsterPreviewPivotToBottom = 0
-	self.monsterPreviewHeight = 5.3
 	self.displayEmergeProgress = 0
 end
 
@@ -1409,6 +1417,79 @@ local function ApplyMonsterPreviewVisual(
 	end
 end
 
+local function GetBrushAvoidFactor(self: View): number
+	if self.locked and self.lastLocalPointerUV then
+		local centerDist = (self.lastLocalPointerUV - Vector2.new(0.5, 0.5)).Magnitude
+		if centerDist < 0.24 then
+			return math.clamp((0.24 - centerDist) / 0.16, 0, 1)
+		end
+	end
+	return 0
+end
+
+local function ComputeDistanceImpactFactor(self: View): number
+	local surface = self.wallSurface
+	if not surface or not surface.Parent then
+		return 0
+	end
+	local cam = workspace.CurrentCamera
+	local lp = Players.LocalPlayer
+	local char = if lp then lp.Character else nil
+	local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	local refPos = if root and root:IsA("BasePart")
+		then root.Position
+		elseif cam then cam.CFrame.Position
+		else nil
+	if not refPos then
+		return 0
+	end
+	local dist = (refPos - surface.Position).Magnitude
+	if dist > HIGH_DANGER_SHAKE_RANGE then
+		return 0
+	end
+	local factor = math.clamp(1 - (dist / HIGH_DANGER_SHAKE_RANGE) ^ 1.5, 0.15, 1)
+	if self.wasLockedAtSummon then
+		factor *= (Config.Horror.WallRitual.MonsterBSummon.KickedPainterImpactMultiplier or 1.35)
+	end
+	return factor
+end
+
+local function UpdateAbyssColorCorrection(self: View, now: number): ()
+	local dur = math.max(0.1, Config.Horror.WallRitual.MonsterBSummon.ScreenVignetteDuration or 1.20)
+	local active = self.abyssBurstStartedAt > 0 and self.abyssBurstStrength > 0 and (now - self.abyssBurstStartedAt) < dur
+	if not active then
+		if self.abyssCC and self.abyssCC.Enabled then
+			self.abyssCC.Enabled = false
+			self.abyssCC.Saturation = 0
+			self.abyssCC.TintColor = Color3.new(1, 1, 1)
+		end
+		return
+	end
+	local cc = self.abyssCC
+	if not cc or not cc.Parent then
+		local existing = Lighting:FindFirstChild("AbyssalSummonCC")
+		if existing and existing:IsA("ColorCorrectionEffect") then
+			cc = existing
+		else
+			local created = Instance.new("ColorCorrectionEffect")
+			created.Name = "AbyssalSummonCC"
+			created.Parent = Lighting
+			cc = created
+		end
+		self.abyssCC = cc
+	end
+	if cc then
+		local u = math.clamp((now - self.abyssBurstStartedAt) / dur, 0, 1)
+		local fade = (1 - u) ^ 1.5
+		local strength = math.clamp(self.abyssBurstStrength, 0, 1.4) * fade
+		cc.Enabled = true
+		cc.Saturation = -0.38 * math.min(1.1, strength)
+		local gb = math.clamp(1 - 0.16 * strength, 0.72, 1)
+		cc.TintColor = Color3.new(1, gb, gb)
+		cc.Contrast = 0.08 * strength
+	end
+end
+
 local function UpdateMonsterPreview(self: View, dt: number): ()
 	local model = self.monsterPreviewModel
 	local surface = self.wallSurface
@@ -1416,40 +1497,33 @@ local function UpdateMonsterPreview(self: View, dt: number): ()
 		return
 	end
 	if self.outcome == "Summoned" then
-		DestroyMonsterPreview(self)
+		if not self.previewWaitingEntity or os.clock() >= self.previewHandoffDeadline then
+			self.previewWaitingEntity = false
+			DestroyMonsterPreview(self)
+			return
+		end
+		local track = self.monsterPreviewTrack
+		if track then
+			MonsterBRitualPose.Seek(track, 1)
+		end
+		local collapseSec = Config.Horror.WallRitual.MonsterBSummon.CollapseSeconds or 0.25
+		local u = math.clamp(self.outcomeTime / math.max(0.05, collapseSec), 0, 1)
+		local targetTrans = math.clamp(0.45 - 0.30 * u, 0.12, 0.55)
+		ApplyMonsterPreviewVisual(self, targetTrans, true, 0.65 - 0.20 * u, 0.10)
 		return
 	end
 
-	local targetProg = if self.outcome == "Cleared" then 0 else math.clamp(self.progress, 0, 1)
-	local lerpAlpha = math.clamp(dt * 5.5, 0, 1)
-	self.displayEmergeProgress += (targetProg - self.displayEmergeProgress) * lerpAlpha
+	self.displayEmergeProgress = HorrorRules.StepRitualSummonProgress(
+		self.displayEmergeProgress, self.progress, dt, self.outcome
+	)
+	local track = self.monsterPreviewTrack
+	if not track or not MonsterBRitualPose.Seek(track, self.displayEmergeProgress) then
+		return
+	end
 
 	local emergeCurve = math.clamp(self.displayEmergeProgress ^ 0.85, 0, 1)
 	local heart = SampleHeartbeat(self.heartbeatPhase)
-	local groundY = surface.Position.Y + surface.Size.Z * 0.5 - Config.Horror.WallRitual.GroundSurfaceOffset
-	local buryOffset = self.monsterPreviewHeight + 0.15
-	local basePivotY = (groundY + self.monsterPreviewPivotToBottom - buryOffset) + buryOffset * self.displayEmergeProgress
-
-	-- 随进度增强挣扎颤抖、心跳上蹿与仰头面朝俯拍镜头的破阵攀升姿态
-	local surgeY = if self.outcome == "Cleared" then 0 else heart * (0.08 + 0.34 * emergeCurve)
-	local jitterAmp = if self.outcome == "Cleared" then 0 else (0.02 + 0.15 * emergeCurve * emergeCurve)
-	local jx = math.sin(self.pulseTime * 29.0) * jitterAmp
-	local jz = math.cos(self.pulseTime * 33.7) * jitterAmp
-	local swayYaw = math.sin(self.pulseTime * (2.6 + 5.2 * emergeCurve)) * math.rad(5 + 11 * emergeCurve)
-	local tiltBackRad = math.rad((if self.locked then 18 else 8) + 32 * emergeCurve)
-	local pos = Vector3.new(surface.Position.X + jx, basePivotY + surgeY, surface.Position.Z + jz)
-	model:PivotTo(
-		CFrame.lookAlong(pos, self.monsterPreviewBaseFacing, Vector3.yAxis)
-			* CFrame.Angles(tiltBackRad, swayYaw, 0)
-	)
-
-	local brushAvoid = 0
-	if self.locked and self.lastLocalPointerUV then
-		local centerDist = (self.lastLocalPointerUV - Vector2.new(0.5, 0.5)).Magnitude
-		if centerDist < 0.24 then
-			brushAvoid = math.clamp((0.24 - centerDist) / 0.16, 0, 1)
-		end
-	end
+	local brushAvoid = GetBrushAvoidFactor(self)
 
 	local targetTrans: number
 	if self.locked then
@@ -1555,16 +1629,7 @@ local function CreateMonsterPreview(self: View, surface: BasePart): ()
 		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	end
 
-	local origPivot = model:GetPivot()
-	local bboxCF, bboxSize = model:GetBoundingBox()
-	local bottomY = bboxCF.Position.Y - bboxSize.Y * 0.5
-	self.monsterPreviewPivotToBottom = origPivot.Position.Y - bottomY
-	self.monsterPreviewHeight = math.max(1.5, bboxSize.Y)
-	self.monsterPreviewBaseFacing = Vector3.new(0, 0, 1)
-	self.displayEmergeProgress = math.clamp(self.progress, 0, 1)
-	self.displayPreviewAlpha = if self.locked
-		then Config.Horror.WallRitual.MonsterPreviewLockedTransparency
-		else Config.Horror.WallRitual.MonsterPreviewExteriorTransparency
+	self.displayPreviewAlpha = 1
 
 	local hl = Instance.new("Highlight")
 	hl.Name = "RitualEmergeHighlight"
@@ -1579,22 +1644,14 @@ local function CreateMonsterPreview(self: View, surface: BasePart): ()
 	self.monsterPreviewHighlight = hl
 
 	self.monsterPreviewModel = model
+	model:ScaleTo(MonsterBRitualPose.ResolveScale(model:GetScale(), surface.Size))
+	model:PivotTo(MonsterBRitualPose.GetGroundPivot(model, surface.CFrame, surface.Size))
+	ApplyMonsterPreviewVisual(self, 1, false, 1, 1)
 	model.Parent = workspace
-	UpdateMonsterPreview(self, 1)
 
 	local animator = ResolvePreviewAnimator(model)
-	local animFolder = model:FindFirstChild("Animations")
-	local idleAnim = if animFolder then animFolder:FindFirstChild("Idle") else nil
-	if animator and idleAnim and idleAnim:IsA("Animation") and idleAnim.AnimationId ~= "" then
-		local ok, track = pcall(function(): AnimationTrack
-			return animator:LoadAnimation(idleAnim)
-		end)
-		if ok and track then
-			track.Looped = true
-			track.Priority = Enum.AnimationPriority.Idle
-			track:Play(0.1)
-			self.monsterPreviewTrack = track
-		end
+	if animator then
+		self.monsterPreviewTrack = MonsterBRitualPose.Load(animator)
 	end
 end
 
@@ -1607,6 +1664,23 @@ local function ClearWallVisual(self: View): ()
 	RestoreCameraOcclusion(self)
 	RestoreAllPlayers(self)
 	DestroyMonsterPreview(self)
+	if self.abyssVfx then
+		self.abyssVfx:Destroy()
+		self.abyssVfx = nil
+	end
+	if self.abyssCC then
+		self.abyssCC.Enabled = false
+		self.abyssCC.Saturation = 0
+		self.abyssCC.TintColor = Color3.new(1, 1, 1)
+		self.abyssCC.Contrast = 0
+	end
+	self.lastAudioStage = 1
+	self.wasLockedAtSummon = false
+	self.summonBurstFired = false
+	self.previewWaitingEntity = false
+	self.previewHandoffDeadline = 0
+	self.abyssBurstStartedAt = 0
+	self.abyssBurstStrength = 0
 	if self.prompt then
 		TranslationTool.RemoveCustomAutoLocalizeGui(self.prompt)
 		self.prompt:Destroy()
@@ -1736,13 +1810,19 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		monsterPreviewHighlight = nil,
 		monsterPreviewParts = {},
 		monsterPreviewDecals = {},
-		monsterPreviewPivotToBottom = 0,
-		monsterPreviewHeight = 5.3,
-		monsterPreviewBaseFacing = Vector3.new(0, 0, 1),
 		displayEmergeProgress = 0,
 		displayPreviewAlpha = Config.Horror.WallRitual.MonsterPreviewExteriorTransparency,
 		pulseTime = 0,
 		outcomeTime = 0,
+		abyssVfx = nil,
+		abyssCC = nil,
+		lastAudioStage = 1,
+		wasLockedAtSummon = false,
+		summonBurstFired = false,
+		previewWaitingEntity = false,
+		previewHandoffDeadline = 0,
+		abyssBurstStartedAt = 0,
+		abyssBurstStrength = 0,
 		shakeRenderKeyRestore = "DemonShopWallRitualCamRestore_" .. tostring(serial),
 		shakeRenderKeyApply = "DemonShopWallRitualCamApply_" .. tostring(serial),
 		lastAppliedShake = nil,
@@ -1925,7 +2005,15 @@ local function EnsureWallSurface(
 
 	self.introTime = 0
 	self.textureNeedsRedraw = true
+	self.lastAudioStage = 1
+	self.wasLockedAtSummon = false
+	self.summonBurstFired = false
+	self.previewWaitingEntity = false
+	self.previewHandoffDeadline = 0
+	self.abyssBurstStartedAt = 0
+	self.abyssBurstStrength = 0
 	if isGround then
+		self.abyssVfx = AbyssalRiftVfx.new(surface)
 		CreateMonsterPreview(self, surface)
 	end
 end
@@ -1969,8 +2057,18 @@ function WallRitualClient.ApplySnapshot(self: View, snap: HorrorTypes.WallRitual
 		end
 	end
 	self.progress = snap.progress
+	if isNew then
+		self.displayEmergeProgress = math.clamp(snap.progress, 0, 1)
+	end
 	self.textureNeedsRedraw = true
 	RefreshPercentText(self)
+end
+
+function WallRitualClient.NotifyMonsterBReady(self: View): ()
+	if self.previewWaitingEntity or self.monsterPreviewModel then
+		self.previewWaitingEntity = false
+		DestroyMonsterPreview(self)
+	end
 end
 
 function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotify): ()
@@ -1979,6 +2077,7 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 		if not self.ritualId or notice.ritualId ~= self.ritualId or self.outcome then
 			return
 		end
+		local wasLocked = self.locked
 		self:SetLocked(false)
 		if notice.reason == "Reset" then
 			ClearWallVisual(self)
@@ -1995,17 +2094,23 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 			self.remoteBrushes[uid] = nil
 		end
 		if state == "Summoned" then
-			self.summonShakeUntil = os.clock() + 0.42
-			DestroyMonsterPreview(self)
-		end
-		if self.vfxPart then
-			local burst = self.vfxPart:FindFirstChild("SummonBurst")
-			if burst and burst:IsA("ParticleEmitter") and state == "Summoned" then
-				burst:Emit(28)
+			self.progress = 1
+			self.wasLockedAtSummon = wasLocked
+			self.summonBurstFired = false
+			local summonCfg = Config.Horror.WallRitual.MonsterBSummon
+			local handoffTimeout = summonCfg.PreviewHandoffTimeoutSeconds or 0.85
+			local collapseSec = summonCfg.CollapseSeconds or 0.25
+			local burstSec = summonCfg.BurstSeconds or 0.45
+			self.summonShakeUntil = os.clock() + collapseSec + burstSec + 0.15
+			if self.monsterPreviewModel then
+				self.previewWaitingEntity = true
+				self.previewHandoffDeadline = os.clock() + handoffTimeout
+			else
+				self.previewWaitingEntity = false
 			end
-			local pulse = self.dangerPulse
-			if pulse and state == "Summoned" then
-				pulse:Emit(2)
+			Audio.Play("RitualCollapse", self:GetSoundPosition(), Config.Horror.Sounds.RitualCollapse)
+			if self.abyssVfx then
+				self.abyssVfx:TriggerCollapse()
 			end
 		end
 		RefreshPercentText(self)
@@ -2014,6 +2119,7 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 	elseif state ~= "Active" then
 		return
 	end
+	local isNew = self.ritualId ~= notice.ritualId
 	if notice.ritualId and notice.wallId then
 		EnsureWallSurface(self, notice.ritualId, notice.wallId, notice.templateId, notice.ritualCFrame, notice.ritualSize)
 	end
@@ -2031,6 +2137,9 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 	end
 	if notice.progress then
 		self.progress = notice.progress
+		if isNew then
+			self.displayEmergeProgress = math.clamp(notice.progress, 0, 1)
+		end
 	end
 	RefreshPercentText(self)
 	self.textureNeedsRedraw = true
@@ -2267,10 +2376,17 @@ function WallRitualClient.GetSoundPosition(self: View): Vector3?
 end
 
 function WallRitualClient.GetLockedPressure(self: View): number
-	if self.locked and self.ritualId and not self.outcome then
-		return math.clamp(self.progress, 0, 1)
+	local lockedP = if self.locked and self.ritualId and not self.outcome then math.clamp(self.progress, 0, 1) else 0
+	local burstP = 0
+	if self.abyssBurstStartedAt > 0 and self.abyssBurstStrength > 0 then
+		local dur = math.max(0.1, Config.Horror.WallRitual.MonsterBSummon.ScreenVignetteDuration or 1.20)
+		local elapsed = os.clock() - self.abyssBurstStartedAt
+		if elapsed >= 0 and elapsed < dur then
+			local fade = (1 - elapsed / dur) ^ 1.4
+			burstP = math.clamp(0.25 + 0.75 * self.abyssBurstStrength * fade, 0, 1)
+		end
 	end
-	return 0
+	return math.max(lockedP, burstP)
 end
 
 local function ComputeDesiredShake(self: View): number
@@ -2284,24 +2400,14 @@ local function ComputeDesiredShake(self: View): number
 	if not isSummonBurst and not isHighDanger then
 		return 0
 	end
-	local cam = workspace.CurrentCamera
-	local lp = Players.LocalPlayer
-	local char = if lp then lp.Character else nil
-	local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
-	local refPos = if root and root:IsA("BasePart")
-		then root.Position
-		elseif cam then cam.CFrame.Position
-		else nil
-	if not refPos then
+	local distFactor = ComputeDistanceImpactFactor(self)
+	if distFactor <= 0 then
 		return 0
 	end
-	local dist = (refPos - surface.Position).Magnitude
-	if dist > HIGH_DANGER_SHAKE_RANGE then
-		return 0
-	end
-	local distFactor = math.clamp(1 - (dist / HIGH_DANGER_SHAKE_RANGE) ^ 1.5, 0.15, 1)
 	if isSummonBurst then
-		return 1.35 * distFactor
+		local collapseSec = Config.Horror.WallRitual.MonsterBSummon.CollapseSeconds or 0.25
+		local phaseMul = if self.outcomeTime < collapseSec then 0.55 else 1.45
+		return phaseMul * distFactor
 	end
 	local dangerFactor = math.clamp((self.progress - Config.Horror.WallRitual.HighDangerThreshold)
 		/ math.max(0.01, 1 - Config.Horror.WallRitual.HighDangerThreshold), 0.25, 1)
@@ -2309,10 +2415,23 @@ local function ComputeDesiredShake(self: View): number
 end
 
 function WallRitualClient.Update(self: View, dt: number): ()
+	local now = os.clock()
+	UpdateAbyssColorCorrection(self, now)
+
 	local position = self:GetSoundPosition()
-	local loopName = if position and self.ritualId then
-		(if self.progress >= Config.Horror.WallRitual.HighDangerThreshold then "RitualDanger" else "RitualHum") else nil
+	local loopName: string? = nil
+	if position and self.ritualId and not self.outcome then
+		if self.isGroundRitual then
+			loopName = Audio.Cue("RitualRiftLoop", Config.Horror.Sounds.RitualRiftLoop)
+		else
+			loopName = if self.progress >= Config.Horror.WallRitual.HighDangerThreshold then "RitualDanger" else "RitualHum"
+		end
+	end
 	self.audioLoop = Audio.SyncLoop(self.audioLoop, loopName, position)
+	if self.audioLoop and self.isGroundRitual and not self.outcome then
+		local pClamped = math.clamp(self.progress, 0, 1)
+		Audio.SetLoopTuning(self.audioLoop, 0.90 + 0.35 * pClamped, 0.75 + 0.65 * pClamped)
+	end
 
 	StepWorldTrail(self)
 
@@ -2325,7 +2444,6 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	self.pulseTime += dt
 	local heartHz = 1.05 + 1.30 * math.clamp(self.progress, 0, 1)
 	self.heartbeatPhase = (self.heartbeatPhase + dt * heartHz) % 1
-	local now = os.clock()
 
 	if self.outcome then
 		self.outcomeTime += dt
@@ -2333,6 +2451,34 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		if self.outcomeTime >= totalDuration then
 			ClearWallVisual(self)
 			return
+		end
+		if self.outcome == "Summoned" then
+			local summonCfg = Config.Horror.WallRitual.MonsterBSummon
+			local collapseSec = summonCfg.CollapseSeconds or 0.25
+			local burstSec = summonCfg.BurstSeconds or 0.45
+			if not self.summonBurstFired and self.outcomeTime >= collapseSec then
+				self.summonBurstFired = true
+				Audio.Play("RitualSummon", position, Config.Horror.Sounds.RitualSummon)
+				self.abyssBurstStartedAt = now
+				self.abyssBurstStrength = ComputeDistanceImpactFactor(self)
+				if self.abyssVfx then
+					self.abyssVfx:TriggerBurst()
+				end
+				if self.vfxPart then
+					local burst = self.vfxPart:FindFirstChild("SummonBurst")
+					if burst and burst:IsA("ParticleEmitter") then
+						burst:Emit(28)
+					end
+					if self.dangerPulse then
+						self.dangerPulse:Emit(2)
+					end
+				end
+			end
+			if self.abyssVfx then
+				self.abyssVfx:UpdateSummoned(dt, self.outcomeTime, collapseSec, burstSec, totalDuration)
+			end
+		elseif self.abyssVfx then
+			self.abyssVfx:UpdateCleared(self.outcomeTime, totalDuration)
 		end
 		if self.percentLabel then
 			local fadeStart = if self.outcome == "Cleared" then 0.55 else SUMMONED_FLASH_SECONDS
@@ -2487,7 +2633,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		self.localBrush:Hide()
 	end
 
-	-- 3. 刷入纹理、世界空间 VFX 与危险提示
+	-- 3. 刷入纹理、世界空间 VFX、深渊立体裂隙与危险提示
 	if animating or self.textureNeedsRedraw then
 		self.textureNeedsRedraw = false
 		RenderSigilPixels(self)
@@ -2495,6 +2641,19 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	RefreshPercentText(self)
 	SyncWorldSpaceVfx(self)
 	UpdateMonsterPreview(self, dt)
+	if self.abyssVfx then
+		local summonCfg = Config.Horror.WallRitual.MonsterBSummon
+		local t2 = summonCfg.Stage2Threshold or 0.45
+		local t3 = summonCfg.Stage3Threshold or 0.80
+		local stage = if self.progress >= t3 then 3 elseif self.progress >= t2 then 2 else 1
+		if stage > self.lastAudioStage then
+			self.lastAudioStage = stage
+			Audio.Play("RitualTentacleCreep", position, Config.Horror.Sounds.RitualTentacleCreep)
+		elseif stage < self.lastAudioStage then
+			self.lastAudioStage = stage
+		end
+		self.abyssVfx:UpdateActive(dt, self.progress, SampleHeartbeat(self.heartbeatPhase), self.locked, GetBrushAvoidFactor(self))
+	end
 	self.shakeIntensity = ComputeDesiredShake(self)
 
 	self.localBrush:Step(dt)
@@ -2516,6 +2675,10 @@ end
 function WallRitualClient.Destroy(self: View): ()
 	self.destroyed = true
 	self:ResetForRound()
+	if self.abyssCC then
+		self.abyssCC:Destroy()
+		self.abyssCC = nil
+	end
 	DestroyWorldTrail(self)
 	pcall(function(): ()
 		RunService:UnbindFromRenderStep(self.shakeRenderKeyRestore)

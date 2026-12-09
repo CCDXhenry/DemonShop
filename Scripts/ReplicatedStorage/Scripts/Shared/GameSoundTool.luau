@@ -134,7 +134,7 @@ end
 function Tool.PlayGlobal(template: Sound, looped: boolean?, soundGroup: SoundGroup?): Sound?
  local isLooped = looped == true
  local sound = Acquire(template, not isLooped)
- sound.SoundGroup = soundGroup or Group("SoundEffects")
+ sound.SoundGroup = soundGroup or template.SoundGroup or Group("SoundEffects")
  sound.Looped = isLooped
  sound.Parent = SoundService
  sound:Play()
@@ -153,19 +153,25 @@ function Tool.PlayLocal(template: Sound, position: Vector3, looped: boolean?, so
  attachment.WorldCFrame = CFrame.new(position)
  local isLooped = looped == true
  local sound = Acquire(template, not isLooped)
- sound.SoundGroup = soundGroup or Group("SoundEffects")
+ sound.SoundGroup = soundGroup or template.SoundGroup or Group("SoundEffects")
  sound.Looped = isLooped
  sound.Parent = attachment
  sound:Play()
  return sound
 end
-function Tool.Play(name: string, position: Vector3?, multiplier: number?, looped: boolean?): Sound?
- local template = Tool.GetSoundTemplate(name)
- if not template then return nil end
+function Tool.PlayTemplate(template: Sound, position: Vector3?, multiplier: number?, looped: boolean?): Sound?
+ if not template:IsA("Sound") or template.SoundId == "" then
+  return nil
+ end
  local isLooped = if looped ~= nil then looped else template.Looped
  local sound = if position then Tool.PlayLocal(template, position, isLooped) else Tool.PlayGlobal(template, isLooped)
  if sound then sound.Volume = template.Volume * (multiplier or 1) end
  return sound
+end
+function Tool.Play(name: string, position: Vector3?, multiplier: number?, looped: boolean?): Sound?
+ local template = Tool.GetSoundTemplate(name)
+ if not template then return nil end
+ return Tool.PlayTemplate(template, position, multiplier, looped)
 end
 function Tool.PlaySoundId(soundId: string, position: Vector3?, templateName: string?, multiplier: number?, looped: boolean?): Sound?
  local baseName = templateName or "AttackSwing"
@@ -209,12 +215,11 @@ function Tool.StopAllEffects(): ()
   sound:Stop()
  end
 end
-function Tool.PlayHandle(name: string, position: Vector3?, multiplier: number?, looped: boolean?): SoundHandle?
- local sound = Tool.Play(name, position, multiplier, looped)
+function Tool.PlayTemplateHandle(template: Sound, position: Vector3?, multiplier: number?, looped: boolean?): SoundHandle?
+ local sound = Tool.PlayTemplate(template, position, multiplier, looped)
  if not sound then return nil end
- local tpl = Tool.GetSoundTemplate(name)
- local baseSpeed = if tpl then tpl.PlaybackSpeed else 1
- local baseVolume = if tpl then tpl.Volume else sound.Volume
+ local baseSpeed = template.PlaybackSpeed
+ local baseVolume = template.Volume
  local token = tokens[sound]
  local released = false
  return {
@@ -225,10 +230,10 @@ function Tool.PlayHandle(name: string, position: Vector3?, multiplier: number?, 
     sound:Stop()
    end
   end,
-  SetPosition = function(_self: SoundHandle, position: Vector3): ()
+  SetPosition = function(_self: SoundHandle, nextPosition: Vector3): ()
    if released or not active[sound] or tokens[sound] ~= token then return end
    local parent = sound.Parent
-   if parent and parent:IsA("Attachment") then parent.WorldPosition = position end
+   if parent and parent:IsA("Attachment") then parent.WorldPosition = nextPosition end
   end,
   IsPlaying = function(_self: SoundHandle): boolean
    return not released and active[sound] == true and tokens[sound] == token and sound.IsPlaying
@@ -243,6 +248,11 @@ function Tool.PlayHandle(name: string, position: Vector3?, multiplier: number?, 
    end
   end,
  }
+end
+function Tool.PlayHandle(name: string, position: Vector3?, multiplier: number?, looped: boolean?): SoundHandle?
+ local template = Tool.GetSoundTemplate(name)
+ if not template then return nil end
+ return Tool.PlayTemplateHandle(template, position, multiplier, looped)
 end
 local function GetMusicTemplate(name: string): Sound?
  local value = SoundService:FindFirstChild(name)

@@ -1,0 +1,392 @@
+{
+  "VfxSlashCrescent": {
+    "sha256": "9c5a4fdd116e23121ed7137725161bf667c320cebe24b07b0693c01f3595d142",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/3400e613-e21b-46f6-812d-bdeef45585fb",
+    "assetId": "116787384387947",
+    "result": {
+      "path": "operations/3400e613-e21b-46f6-812d-bdeef45585fb",
+      "operationId": "3400e613-e21b-46f6-812d-bdeef45585fb",
+      "done": true,
+      "response": {
+        "path": "assets/116787384387947",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:24:14.643Z",
+        "assetId": "116787384387947",
+        "displayName": "DemonShop_VfxSlashCrescent_v1",
+        "description": "Crescent melee slash 3D VFX mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "VfxClawTear": {
+    "sha256": "efcf4547d98ca4c49fd7b1e3b5fb4e8dba42a7a59a021ce8ca9a9bbe646982a6",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/ad95ee05-8b5c-49b9-ac2c-e72e6476c109",
+    "assetId": "106785701977025",
+    "result": {
+      "path": "operations/ad95ee05-8b5c-49b9-ac2c-e72e6476c109",
+      "operationId": "ad95ee05-8b5c-49b9-ac2c-e72e6476c109",
+      "done": true,
+      "response": {
+        "path": "assets/106785701977025",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:24:31.057Z",
+        "assetId": "106785701977025",
+        "displayName": "DemonShop_VfxClawTear_v1",
+        "description": "Triple curved monster claw tear 3D VFX mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "VfxShockRing": {
+    "sha256": "51f130e958dc375cd995008953379cb202e0373a6e1d0e272d231e7c7d78d864",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/06815ee4-e6bc-406d-beb1-00ac46fcae7c",
+    "assetId": "136574033957663",
+    "result": {
+      "path": "operations/06815ee4-e6bc-406d-beb1-00ac46fcae7c",
+      "operationId": "06815ee4-e6bc-406d-beb1-00ac46fcae7c",
+      "done": true,
+      "response": {
+        "path": "assets/136574033957663",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:24:43.743Z",
+        "assetId": "136574033957663",
+        "displayName": "DemonShop_VfxShockRing_v1",
+        "description": "Shockwave impact ring 3D VFX mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "VfxVoidRift": {
+    "sha256": "ca6e871c51800696cad9166ac710cf7c891715bb5f5b7c3a6be6f5d62d218a2a",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/b2dc42aa-9cdd-41ae-9abe-6b371ed8d65c",
+    "assetId": "103725212157580",
+    "result": {
+      "path": "operations/b2dc42aa-9cdd-41ae-9abe-6b371ed8d65c",
+      "operationId": "b2dc42aa-9cdd-41ae-9abe-6b371ed8d65c",
+      "done": true,
+      "response": {
+        "path": "assets/103725212157580",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:24:53.969Z",
+        "assetId": "103725212157580",
+        "displayName": "DemonShop_VfxVoidRift_v1",
+        "description": "Abyssal jagged void rift ring 3D VFX mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "claw_beam_energy": {
+    "sha256": "0be4af26df94a4a1b13a932ba0b2cd337eea54508adbfd2d93bca58d8a024354",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/ce46f1af-0c2c-4af6-a709-cebbdab34529",
+    "assetId": "115441450325832",
+    "result": {
+      "path": "operations/ce46f1af-0c2c-4af6-a709-cebbdab34529",
+      "operationId": "ce46f1af-0c2c-4af6-a709-cebbdab34529",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/733b26ac-af67-4c0e-a422-59cfc82a4fec"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/115441450325832",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:24:58.252Z",
+        "assetId": "115441450325832",
+        "displayName": "DemonShop_VfxBeamEnergy_v1",
+        "description": "Monster attack forearm energy vein beam texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "claw_trail_slash": {
+    "sha256": "506477207497aee4963594e0c7df690f4e1faa45b5e7be8241f316d2b0533e8f",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/f877bbbb-d87f-4c77-bd23-b7d98a2706ca",
+    "assetId": "133434054756650",
+    "result": {
+      "path": "operations/f877bbbb-d87f-4c77-bd23-b7d98a2706ca",
+      "operationId": "f877bbbb-d87f-4c77-bd23-b7d98a2706ca",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/6bd9137a-168f-4588-90e3-8ed1e97216d8"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/133434054756650",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:25:03.321Z",
+        "assetId": "133434054756650",
+        "displayName": "DemonShop_VfxClawTrail_v1",
+        "description": "Monster attack triple claw slash trail texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "dark_smoke_trail": {
+    "sha256": "06726cee61f33dbef80774f84a33e83efcc7e4f9e2a3e6e62fe86da085960f83",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/ef2d46c9-8436-441a-a1bc-fe7c04f19c77",
+    "assetId": "107761106159056",
+    "result": {
+      "path": "operations/ef2d46c9-8436-441a-a1bc-fe7c04f19c77",
+      "operationId": "ef2d46c9-8436-441a-a1bc-fe7c04f19c77",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/181c5b56-3a95-4fd1-9df7-532a2bcbf194"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/107761106159056",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:25:09.002Z",
+        "assetId": "107761106159056",
+        "displayName": "DemonShop_VfxDarkSmokeTrail_v1",
+        "description": "Monster attack dark twin smoke trail texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "vfx_flash_core": {
+    "sha256": "364f604991b9186321a08481685ab0c6bf5c28e85504c1877b1f31f31ca5a9c9",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/3c347386-7fa7-483c-8090-f5b544cf1b16",
+    "assetId": "138667091712119",
+    "result": {
+      "path": "operations/3c347386-7fa7-483c-8090-f5b544cf1b16",
+      "operationId": "3c347386-7fa7-483c-8090-f5b544cf1b16",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/6d60d3aa-538c-44c2-a586-40822de0e5fd"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/138667091712119",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:25:13.861Z",
+        "assetId": "138667091712119",
+        "displayName": "DemonShop_VfxFlashCore_v1",
+        "description": "Monster attack bright core flash star texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "vfx_sparks_shard": {
+    "sha256": "ff887d16fde6b39c93f9bc9c1ab7585bbc1d007d1a6d60400c5cb3a39786af1d",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/81adab58-77f4-4959-84bc-9c6613e9cbd1",
+    "assetId": "72514685801739",
+    "result": {
+      "path": "operations/81adab58-77f4-4959-84bc-9c6613e9cbd1",
+      "operationId": "81adab58-77f4-4959-84bc-9c6613e9cbd1",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/edef454a-92de-4b40-894b-0954c3292f9d"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/72514685801739",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:25:18.583Z",
+        "assetId": "72514685801739",
+        "displayName": "DemonShop_VfxSparksShard_v1",
+        "description": "Monster attack spark diamond shard texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "vfx_flipbook_burst_4x4": {
+    "sha256": "9265a244bd046a57a118e6273d0f0b7e969ade0b67a10aa4912e13b0712a9de1",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/6a435339-2c73-4f04-a3a6-d5d296405f2b",
+    "assetId": "103128963460416",
+    "result": {
+      "path": "operations/6a435339-2c73-4f04-a3a6-d5d296405f2b",
+      "operationId": "6a435339-2c73-4f04-a3a6-d5d296405f2b",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/1eb5d6fd-36ac-4027-b629-f341825f2b77"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/103128963460416",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:25:25.684Z",
+        "assetId": "103128963460416",
+        "displayName": "DemonShop_VfxFlipbookBurst4x4_v1",
+        "description": "Monster attack 4x4 radial burst flipbook texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "vfx_flipbook_darksmoke_4x4": {
+    "sha256": "05cb0e145cf6228d593db0492eac73a2eca5b8fe44a4ebf5c05d2eeb80b9d41e",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/1b575bdd-40bb-4f43-91af-d33eac59e7ac",
+    "assetId": "114525812460970",
+    "result": {
+      "path": "operations/1b575bdd-40bb-4f43-91af-d33eac59e7ac",
+      "operationId": "1b575bdd-40bb-4f43-91af-d33eac59e7ac",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/e3dc7307-fcb6-4c60-8d90-c79997e7fcb2"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/114525812460970",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:25:34.094Z",
+        "assetId": "114525812460970",
+        "displayName": "DemonShop_VfxFlipbookDarkSmoke4x4_v1",
+        "description": "Monster attack 4x4 dark twin smoke flipbook texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

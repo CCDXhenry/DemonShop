@@ -161,6 +161,7 @@ export type MonsterSpec = {
 	durationSeconds: number?,
 	enablePatrolPause: boolean?,
 	emergeStunSeconds: number?,
+	summonRitual: HorrorTypes.MonsterRitualSummon?,
 	emergeLeapTargetPos: Vector3?,
 	emergeChargeSeconds: number?,
 	emergeLeapSeconds: number?,
@@ -635,6 +636,7 @@ local function BroadcastMonsterState(entity: MonsterEntity): ()
 		monsterKind = entity.spec.kind,
 		modelName = entity.modelName,
 		monsterState = entity.state,
+		summonRitual = if entity.state == "Emerging" then entity.spec.summonRitual else nil,
 		hp = entity.hp,
 		maxHp = entity.maxHp,
 		cframe = GetEntityCFrame(entity),
@@ -643,6 +645,8 @@ local function BroadcastMonsterState(entity: MonsterEntity): ()
 		attackSeq = if entity.attackSeq > 0 then entity.attackSeq else nil,
 		attackPhase = entity.attackPhase,
 		attackAnimSpeed = if entity.attackPhase ~= nil then entity.attackAnimSpeed else nil,
+		attackStartedAt = if entity.attackPhase then entity.attackStartedAt else nil,
+		attackWindupEndsAt = if entity.attackPhase then entity.attackStartedAt + entity.attackWindup else nil,
 	})
 end
 
@@ -865,6 +869,7 @@ function MonsterCore.GetMonsterViews(self: Core): { HorrorTypes.MonsterView }
 				kind = entity.spec.kind,
 				modelName = entity.modelName,
 				state = entity.state,
+				summonRitual = if entity.state == "Emerging" then entity.spec.summonRitual else nil,
 				hp = entity.hp,
 				maxHp = entity.maxHp,
 				cframe = GetEntityCFrame(entity),
@@ -873,6 +878,8 @@ function MonsterCore.GetMonsterViews(self: Core): { HorrorTypes.MonsterView }
 				attackSeq = if entity.attackSeq > 0 then entity.attackSeq else nil,
 				attackPhase = entity.attackPhase,
 				attackAnimSpeed = if entity.attackPhase ~= nil then entity.attackAnimSpeed else nil,
+				attackStartedAt = if entity.attackPhase then entity.attackStartedAt else nil,
+				attackWindupEndsAt = if entity.attackPhase then entity.attackStartedAt + entity.attackWindup else nil,
 			})
 		end
 	end

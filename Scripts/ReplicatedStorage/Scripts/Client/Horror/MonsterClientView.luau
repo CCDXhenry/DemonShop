@@ -10,6 +10,7 @@ local ModelTemplates = require(Shared.ModelTemplates)
 local Audio = require(script.Parent.HorrorAudio)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
+local MonsterBRitualPose = require(script.Parent.MonsterBRitualPose)
 local ProcessingText = require(script.Parent.Parent.ProcessingTextTool)
 
 local MonsterClientView = {}
@@ -31,6 +32,7 @@ type TargetBar = {
 
 type MonsterRuntime = {
 	view: HorrorTypes.MonsterView,
+	modelName: string,
 	model: Model?,
 	renderCFrame: CFrame,
 	targetCFrame: CFrame,
@@ -40,6 +42,7 @@ type MonsterRuntime = {
 	lastAttackSequence: number,
 	lastAttackSeq: number,
 	lastSwingSoundSeq: number,
+	lastSoundPicked: { [string]: Sound },
 	breathing: Audio.Loop?,
 	lastFootPosition: Vector3?,
 	stepDistance: number,
@@ -47,8 +50,11 @@ type MonsterRuntime = {
 	flashUntil: number,
 	savedColors: { [BasePart]: Color3 },
 	emergeStartedAt: number?,
+	ritualSummonTrack: AnimationTrack?,
 	emergeOrigTrans: { { part: BasePart, orig: number } }?,
 	emergeRoarPlayed: boolean?,
+	ritualHandoffNotified: boolean?,
+	summonRoarPlayed: boolean?,
 	emergeLanded: boolean?,
 	emergeBaseScale: number?,
 	liveGroundLift: number?,
@@ -117,6 +123,7 @@ export type View = typeof(setmetatable({} :: {
 	cachedEggId: string?,
 	cachedEggModel: Model?,
 	debugHitboxEnabled: boolean,
+	onMonsterBRitualReady: (() -> ())?,
 }, MonsterClientView))
 
 local function BindMonsterName(texts: ProcessingText.Controller, label: TextLabel, kind: string): ()
@@ -133,13 +140,21 @@ local function BindMonsterName(texts: ProcessingText.Controller, label: TextLabe
 	end
 end
 
-local function DefaultModelNameForKind(kind: HorrorTypes.MonsterKind): string
+local function DefaultModelNameForKind(kind: string): string
 	if kind == "MonsterA" then
 		return "MonsterA_Fog"
 	elseif kind == "MonsterB" then
 		return "MonsterB_Ritual"
 	end
 	return "MonsterC_Hatch"
+end
+
+local function ResolveMonsterTemplate(modelName: string?, kind: string?): Model?
+	local targetName = if modelName and modelName ~= ""
+		then modelName
+		elseif kind then DefaultModelNameForKind(kind)
+		else nil
+	return if targetName then ModelTemplates.FindCharacter(targetName) else nil
 end
 
 local function EnsureLocalFolder(self: View): Folder
@@ -159,11 +174,15 @@ local function EnsureLocalMonsterModel(self: View, entry: MonsterRuntime): Model
 	if existing and existing.Parent then
 		return existing
 	end
-	local modelName = entry.view.modelName or DefaultModelNameForKind(entry.view.kind)
+	local modelName = entry.modelName
 	local template = ModelTemplates.FindCharacter(modelName)
 	local model: Model
 	if template then
 		model = template:Clone()
+		local clonedSounds = model:FindFirstChild("Sounds")
+		if clonedSounds then
+			clonedSounds:Destroy()
+		end
 	else
 		model = Instance.new("Model")
 		local fallbackRoot = Instance.new("Part")
@@ -237,7 +256,17 @@ local function EnsureLocalMonsterModel(self: View, entry: MonsterRuntime): Model
 	return model
 end
 
+local function StopRitualSummonTrack(entry: MonsterRuntime): ()
+	local track = entry.ritualSummonTrack
+	if track then
+		track:Stop(0)
+		track:Destroy()
+		entry.ritualSummonTrack = nil
+	end
+end
+
 local function DestroyMonsterModel(entry: MonsterRuntime): ()
+	StopRitualSummonTrack(entry)
 	for _, track in entry.tracks do
 		if track.IsPlaying then
 			track:Stop(0)
@@ -500,6 +529,9 @@ local function PlayLocomotionAnim(entry: MonsterRuntime, model: Model, animator:
 end
 
 local function EnsureMonsterAnim(entry: MonsterRuntime, model: Model, state: string, view: HorrorTypes.MonsterView): boolean
+	if state ~= "Emerging" then
+		StopRitualSummonTrack(entry)
+	end
 	local animator = ResolveAnimator(model)
 	if not animator then
 		return false
@@ -530,7 +562,11 @@ local function EnsureMonsterAnim(entry: MonsterRuntime, model: Model, state: str
 	if state == "Emerging" and (entry.view.kind == "MonsterB" or entry.view.kind == "MonsterC") then
 		if not entry.emergeRoarPlayed then
 			entry.emergeRoarPlayed = true
-			PlayEmergeTrack(entry, model, animator, 1.0)
+			if view.kind == "MonsterB" and view.summonRitual then
+				entry.ritualSummonTrack = MonsterBRitualPose.Load(animator)
+			else
+				PlayEmergeTrack(entry, model, animator, 1.0)
+			end
 		end
 		PlayLocomotionAnim(entry, model, animator, state)
 		return false
@@ -539,6 +575,56 @@ local function EnsureMonsterAnim(entry: MonsterRuntime, model: Model, state: str
 	entry.emergeRoarPlayed = nil
 	PlayLocomotionAnim(entry, model, animator, state)
 	return false
+end
+
+local function ResolveGroundRitualSummonPivot(
+	self: View,
+	entry: MonsterRuntime,
+	model: Model,
+	summon: HorrorTypes.MonsterRitualSummon,
+	serverNow: number
+): CFrame
+	local track = entry.ritualSummonTrack
+	if not track or not MonsterBRitualPose.Seek(track, 1) then
+		if not entry.ritualHandoffNotified then
+			-- 动画首帧未流式就绪前先让位给预览虚影，避免直立闪烁
+			return entry.renderCFrame * CFrame.new(0, -80, 0)
+		end
+		return entry.renderCFrame
+	end
+	if not entry.ritualHandoffNotified then
+		entry.ritualHandoffNotified = true
+		if self.onMonsterBRitualReady then
+			self.onMonsterBRitualReady()
+		end
+	end
+	local config = Config.Horror.WallRitual.MonsterBSummon
+	local collapseSec = config.CollapseSeconds or 0.25
+	local elapsed = serverNow - summon.startedAt
+	if elapsed >= collapseSec and not entry.summonRoarPlayed then
+		entry.summonRoarPlayed = true
+		local template = ResolveMonsterTemplate(entry.modelName, entry.view.kind)
+		local cue = if Audio.ResolveModelSound(template, "SummonRoar", entry.lastSoundPicked) then "SummonRoar" else "Roar"
+		Audio.PlayModelCue(template, cue, entry.renderCFrame.Position, nil, entry.lastSoundPicked)
+	end
+	local t = math.clamp((elapsed - collapseSec - config.TailHoldSeconds) / config.BlendSeconds, 0, 1)
+	local blend = t * t * (3 - 2 * t)
+	local currentScale = model:GetScale()
+	local baseScale = entry.emergeBaseScale or currentScale
+	entry.emergeBaseScale = baseScale
+	local initialScale = MonsterBRitualPose.ResolveScale(baseScale, summon.surfaceSize)
+	local scale = initialScale + (baseScale - initialScale) * blend
+	if math.abs(currentScale - scale) > 0.005 or (t == 1 and currentScale ~= baseScale) then
+		model:ScaleTo(scale)
+		RestoreLogicalPartSizes(model, entry)
+	end
+	if t == 1 then
+		StopRitualSummonTrack(entry)
+		return entry.renderCFrame
+	end
+	track:AdjustWeight(1 - blend, 0)
+	local grounded = MonsterBRitualPose.GetGroundPivot(model, summon.surfaceCFrame, summon.surfaceSize)
+	return grounded:Lerp(entry.renderCFrame, blend)
 end
 
 local function ResolveGlowHost(model: Model): BasePart?
@@ -718,7 +804,12 @@ function MonsterClientView.new(): View
 		cachedEggId = nil,
 		cachedEggModel = nil,
 		debugHitboxEnabled = false,
+		onMonsterBRitualReady = nil,
 	}, MonsterClientView)
+end
+
+function MonsterClientView.SetOnMonsterBRitualReady(self: View, callback: (() -> ())?): ()
+	self.onMonsterBRitualReady = callback
 end
 
 function MonsterClientView.SetDebugHitboxEnabled(self: View, enabled: boolean): ()
@@ -734,7 +825,7 @@ function MonsterClientView.ApplyMonstersList(self: View, list: { HorrorTypes.Mon
 	end
 	for id, entry in self.monsters do
 		if not seen[id] then
-			entry.breathing = Audio.SyncLoop(entry.breathing, nil)
+			entry.breathing = Audio.SyncModelLoop(entry.breathing, nil, nil)
 			DestroyMonsterModel(entry)
 			self.monsters[id] = nil
 			RemoveBar(self, id)
@@ -761,13 +852,15 @@ function MonsterClientView.ApplyMonsterState(
 		if self.resolved[id] then return end
 		self.resolved[id] = true
 		if entry then
-			entry.breathing = Audio.SyncLoop(entry.breathing, nil)
+			entry.breathing = Audio.SyncModelLoop(entry.breathing, nil, nil)
 			DestroyMonsterModel(entry)
 		end
+		local template = ResolveMonsterTemplate(if entry then entry.modelName else view.modelName, view.kind)
+		local lastPicked = if entry then entry.lastSoundPicked else nil
 		if reason == "Killed" then
-			Audio.Play(view.kind .. "Die", view.cframe.Position, Config.Horror.Sounds.MonsterDie)
+			Audio.PlayModelCue(template, "Die", view.cframe.Position, nil, lastPicked)
 		elseif reason ~= "Reset" then
-			Audio.Play(view.kind .. "Despawn", view.cframe.Position)
+			Audio.PlayModelCue(template, "Despawn", view.cframe.Position, nil, lastPicked)
 		end
 		self.monsters[id] = nil
 		RemoveBar(self, id)
@@ -775,9 +868,11 @@ function MonsterClientView.ApplyMonsterState(
 	end
 	if self.resolved[id] then return end
 	local previous = if entry then entry.view else nil
+	local resolvedModelName = view.modelName or DefaultModelNameForKind(view.kind)
 	if not entry then
 		entry = {
 			view = view,
+			modelName = resolvedModelName,
 			model = nil,
 			renderCFrame = view.cframe,
 			targetCFrame = view.cframe,
@@ -787,13 +882,17 @@ function MonsterClientView.ApplyMonsterState(
 			lastAttackSequence = 0,
 			lastAttackSeq = 0,
 			lastSwingSoundSeq = 0,
+			lastSoundPicked = {},
 			stepDistance = 0,
 			lastStepAt = 0,
 			flashUntil = 0,
 			savedColors = {},
 			emergeStartedAt = nil,
+			ritualSummonTrack = nil,
 			emergeOrigTrans = nil,
 			emergeRoarPlayed = nil,
+			ritualHandoffNotified = nil,
+			summonRoarPlayed = nil,
 			emergeLanded = nil,
 			emergeBaseScale = nil,
 			liveGroundLift = nil,
@@ -808,22 +907,30 @@ function MonsterClientView.ApplyMonsterState(
 		self.monsters[view.monsterId] = entry
 	else
 		entry.view = view
+		entry.modelName = resolvedModelName
 		entry.targetCFrame = view.cframe
 	end
 	local model = EnsureLocalMonsterModel(self, entry)
 	local triggeredSwing = EnsureMonsterAnim(entry, model, view.state, view)
+	local summon = view.summonRitual
+	if not previous and view.kind == "MonsterB" and view.state == "Emerging" and summon then
+		model:PivotTo(ResolveGroundRitualSummonPivot(self, entry, model, summon, workspace:GetServerTimeNow()))
+	end
 	if not silent then
+		local template = ResolveMonsterTemplate(entry.modelName, view.kind)
 		if not previous then
-			Audio.Play(view.kind .. "Roar", view.cframe.Position)
+			if not (view.kind == "MonsterB" and view.summonRitual ~= nil) then
+				Audio.PlayModelCue(template, "Roar", view.cframe.Position, nil, entry.lastSoundPicked)
+			end
 		elseif (view.state == "Chase" and previous.state ~= "Chase" and previous.state ~= "Attack")
 			or (view.enraged and not previous.enraged) then
-			Audio.Play(view.kind .. "Alert", view.cframe.Position, Config.Horror.Sounds.MonsterAlert)
+			Audio.PlayModelCue(template, "Alert", view.cframe.Position, nil, entry.lastSoundPicked)
 		end
 		if triggeredSwing then
-			Audio.Play(view.kind .. "Attack", view.cframe.Position, Config.Horror.Sounds.MonsterAttack)
+			Audio.PlayModelCue(template, "Attack", view.cframe.Position, nil, entry.lastSoundPicked)
 		elseif attackSequence and attackSequence > entry.lastAttackSequence and (view.attackSeq == nil or view.attackSeq <= 0) then
 			entry.lastAttackSequence = attackSequence
-			Audio.Play(view.kind .. "Attack", view.cframe.Position, Config.Horror.Sounds.MonsterAttack)
+			Audio.PlayModelCue(template, "Attack", view.cframe.Position, nil, entry.lastSoundPicked)
 		end
 	end
 	local now = os.clock()
@@ -847,19 +954,40 @@ local function ResolveEggModel(self: View, id: string): Model?
 	return model
 end
 
+function MonsterClientView.PlayHitPlayerSound(
+	self: View,
+	monsterId: string?,
+	monsterKind: string?,
+	hitPos: Vector3?
+): ()
+	local entry = if monsterId then self.monsters[monsterId] else nil
+	local template = ResolveMonsterTemplate(
+		if entry then entry.modelName else nil,
+		if entry then entry.view.kind else monsterKind
+	)
+	Audio.PlayModelCue(template, "HitPlayer", hitPos, 0.95, if entry then entry.lastSoundPicked else nil)
+end
+
 function MonsterClientView.OnHorrorHit(self: View, targetId: string, hp: number, maxHp: number, hitPos: Vector3?, killed: boolean): ()
 	if killed then
 		RemoveBar(self, targetId)
 		return
 	end
-	if string.sub(targetId, 1, 10) ~= "Horror:Egg" then
-		Audio.Play(Config.Horror.Sounds.EggHit, hitPos)
-	end
 	local entry = self.monsters[targetId]
-	local model = if string.sub(targetId, 1, 10) == "Horror:Egg"
+	local isEgg = string.sub(targetId, 1, 10) == "Horror:Egg"
+	local model = if isEgg
 		then ResolveEggModel(self, targetId)
 		elseif entry and entry.model and entry.model.Parent then entry.model
 		else FindRuntimeModel(targetId)
+	if not isEgg then
+		local kindAttr = if model then model:GetAttribute("MonsterKind") else nil
+		local kind: HorrorTypes.MonsterKind? = if entry
+			then entry.view.kind
+			elseif type(kindAttr) == "string" then kindAttr :: HorrorTypes.MonsterKind
+			else nil
+		local template = ResolveMonsterTemplate(if entry then entry.modelName else nil, kind)
+		Audio.PlayModelCue(template, "Hurt", hitPos, nil, if entry then entry.lastSoundPicked else nil)
+	end
 	if model then
 		local kind = if string.find(targetId, "Egg", 1, true) then "MonsterEgg" else (model:GetAttribute("MonsterKind") :: string? or "Monster")
 		local bar = EnsureBar(self, targetId, kind, model)
@@ -991,6 +1119,7 @@ end
 
 function MonsterClientView.Update(self: View, dt: number?): ()
 	local now = os.clock()
+	local serverNow = workspace:GetServerTimeNow()
 	local safeDt = math.clamp(dt or (1 / 60), 0, 0.1)
 	local posAlpha = 1 - math.exp(-POSE_POS_RATE * safeDt)
 	local rotAlpha = 1 - math.exp(-POSE_ROT_RATE * safeDt)
@@ -1016,7 +1145,10 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 		end
 
 		local pivotCf = entry.renderCFrame
-		if entry.view.kind == "MonsterB" and entry.view.state == "Emerging" then
+		local summon = entry.view.summonRitual
+		if entry.view.kind == "MonsterB" and entry.view.state == "Emerging" and summon then
+			pivotCf = ResolveGroundRitualSummonPivot(self, entry, model, summon, serverNow)
+		elseif entry.view.kind == "MonsterB" and entry.view.state == "Emerging" then
 			if not entry.emergeStartedAt then
 				entry.emergeStartedAt = now
 				local list: { { part: BasePart, orig: number } } = {}
@@ -1106,7 +1238,8 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 			else
 				if not entry.emergeLanded then
 					entry.emergeLanded = true
-					Audio.Play("MonsterCRoar", entry.renderCFrame.Position, Config.Horror.Sounds.MonsterAlert)
+					local emergeTemplate = ResolveMonsterTemplate(entry.modelName, entry.view.kind)
+					Audio.PlayModelCue(emergeTemplate, "Roar", entry.renderCFrame.Position, nil, entry.lastSoundPicked)
 					local vfxTpl = ModelTemplates.FindEffectInstance("WallRitualVfx")
 					local okTerrain, terrain = pcall(function(): Instance?
 						return workspace.Terrain
@@ -1151,6 +1284,8 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 			end
 			entry.emergeStartedAt = nil
 			entry.emergeRoarPlayed = nil
+			entry.ritualHandoffNotified = nil
+			entry.summonRoarPlayed = nil
 			entry.emergeLanded = nil
 		end
 		model:PivotTo(pivotCf)
@@ -1209,7 +1344,8 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 		end
 		local position = entry.renderCFrame.Position
 		local kind = entry.view.kind
-		entry.breathing = Audio.SyncLoop(entry.breathing, kind .. "Breathing", position)
+		local modelTemplate = ResolveMonsterTemplate(entry.modelName, kind)
+		entry.breathing = Audio.SyncModelLoop(entry.breathing, modelTemplate, "Breathing", position)
 		local previous = entry.lastFootPosition
 		entry.lastFootPosition = position
 		if previous then
@@ -1234,7 +1370,7 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 				if entry.stepDistance >= stride and now - entry.lastStepAt >= minStepInterval then
 					entry.lastStepAt = now
 					entry.stepDistance = 0
-					Audio.Play(kind .. "Footstep", position)
+					Audio.PlayModelCue(modelTemplate, "Footstep", position, nil, entry.lastSoundPicked)
 				end
 			else
 				entry.stepDistance = 0
@@ -1250,7 +1386,7 @@ end
 
 function MonsterClientView.ResetForRound(self: View): ()
 	for _, entry in self.monsters do
-		entry.breathing = Audio.SyncLoop(entry.breathing, nil)
+		entry.breathing = Audio.SyncModelLoop(entry.breathing, nil, nil)
 		DestroyMonsterModel(entry)
 		for part, col in entry.savedColors do
 			if part.Parent then

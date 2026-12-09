@@ -156,6 +156,26 @@ class AudioTests(unittest.TestCase):
         self.assertIn('RollOffMode', code)
         self.assertNotIn('assert(not game:GetService("RunService"):IsRunning()', code)
         self.assertNotIn('Instance.new', code)
+        self.assertIn('monsterSoundTemplates', code)
+
+    def test_monster_sounds_route_to_character_models(self):
+        from setup_sounds_in_studio import SFX_CATEGORIES
+        self.assertNotIn('MonsterAFootstep', SFX_CATEGORIES)
+        code = build_setup_code({
+            'MonsterAFootstep': {'assetId': '11'},
+            'MonsterBBreathing': {'assetId': '22'},
+            'MonsterCHurt': {'assetId': '33'},
+            'MonsterAHitPlayer': {'assetId': '44'},
+        }, 'group', '42')
+        payload_line = next(line for line in code.splitlines() if ':JSONDecode(' in line)
+        payload = json.loads(json.loads(payload_line.split(':JSONDecode(', 1)[1][:-1]))
+        self.assertEqual(payload, {
+            'MonsterAFootstep': {'assetId': '11', 'category': None, 'modelName': 'MonsterA_Fog', 'cueName': 'Footstep'},
+            'MonsterBBreathing': {'assetId': '22', 'category': None, 'modelName': 'MonsterB_Ritual', 'cueName': 'Breathing'},
+            'MonsterCHurt': {'assetId': '33', 'category': None, 'modelName': 'MonsterC_Hatch', 'cueName': 'Hurt'},
+            'MonsterAHitPlayer': {'assetId': '44', 'category': None, 'modelName': 'MonsterA_Fog', 'cueName': 'HitPlayer'},
+        })
+        self.assertIn('item.cueName == "Breathing"', code)
 
 
 if __name__ == '__main__':

@@ -48,11 +48,18 @@ export type CorpseEggSnapshot = {
 	cocoonDuration: number?,
 }
 
+export type MonsterRitualSummon = {
+	surfaceCFrame: CFrame,
+	surfaceSize: Vector3,
+	startedAt: number,
+}
+
 export type MonsterView = {
 	monsterId: string,
 	kind: MonsterKind,
 	modelName: string?,
 	state: string,
+	summonRitual: MonsterRitualSummon?,
 	hp: number,
 	maxHp: number,
 	cframe: CFrame,
@@ -61,6 +68,8 @@ export type MonsterView = {
 	attackSeq: number?,
 	attackPhase: AttackPhase?,
 	attackAnimSpeed: number?,
+	attackStartedAt: number?,
+	attackWindupEndsAt: number?,
 }
 
 export type MonsterPosePacket = {
@@ -179,7 +188,10 @@ export type HorrorNotify = {
 	attackSeq: number?,
 	attackPhase: AttackPhase?,
 	attackAnimSpeed: number?,
+	attackStartedAt: number?,
+	attackWindupEndsAt: number?,
 	visionAlert: boolean?,
+	summonRitual: MonsterRitualSummon?,
 	attackSequence: number?,
 	escapeStarted: boolean?,
 	targetId: string?,

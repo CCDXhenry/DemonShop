@@ -135,6 +135,10 @@ function ClientHorrorManager.new(
 		onEnterSpectate = onEnterSpectate,
 	}, ClientHorrorManager) :: Manager
 
+	self.monstersView:SetOnMonsterBRitualReady(function(): ()
+		self.wallRitual:NotifyMonsterBReady()
+	end)
+
 	self.spectator = SpectatorCamera.CreateController({
 		deathHoldSec = Config.Horror.Spectator.DeathHoldSeconds,
 		transitionSec = Config.Horror.Spectator.TransitionSeconds,
@@ -393,13 +397,13 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 				if self.myFogState.stage == "Warn" then
 					self.hud:ShowAlert("HorrorFogWarn", Color3.fromRGB(255, 195, 85), 3.0, Audio.Cue("FogWarn", Config.Horror.Sounds.WarnCue))
 				elseif self.myFogState.stage == "Approach" then
-					self.hud:ShowAlert("HorrorFogApproach", Color3.fromRGB(255, 125, 75), 3.5, Audio.Cue("FogApproach", Config.Horror.Sounds.MonsterAlert))
+					self.hud:ShowAlert("HorrorFogApproach", Color3.fromRGB(255, 125, 75), 3.5, Audio.Cue("FogApproach", Config.Horror.Sounds.WarnCue))
 				elseif self.myFogState.stage == "Chase" then
-					self.hud:ShowAlert("HorrorFogChase", Color3.fromRGB(255, 65, 85), 4.0, Audio.Cue("FogChase", Config.Horror.Sounds.MonsterAlert))
+					self.hud:ShowAlert("HorrorFogChase", Color3.fromRGB(255, 65, 85), 4.0, Audio.Cue("FogChase", Config.Horror.Sounds.WarnCue))
 				end
 			end
 			if notice.visionAlert == true and self.myFogState.stage ~= "Chase" then
-				self.hud:ShowAlert("HorrorFogSpotted", Color3.fromRGB(255, 85, 85), 3.0, Audio.Cue("FogSpotted", Config.Horror.Sounds.MonsterAlert))
+				self.hud:ShowAlert("HorrorFogSpotted", Color3.fromRGB(255, 85, 85), 3.0, Audio.Cue("FogSpotted", Config.Horror.Sounds.WarnCue))
 			end
 		end
 	elseif kind == "WallRitualState" then
@@ -415,7 +419,6 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 				Audio.Play("RitualComplete", oldPosition, Config.Horror.Sounds.RitualComplete)
 			elseif notice.ritualState == "Summoned" and prevRitual ~= nil then
 				self.hud:ShowAlert("HorrorWallSummon", Color3.fromRGB(255, 55, 85), 4.5)
-				Audio.Play("RitualSummon", oldPosition, Config.Horror.Sounds.RitualSummon)
 			end
 		end
 	elseif kind == "WallRitualDelta" then
@@ -498,6 +501,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			kind = notice.monsterKind,
 			modelName = notice.modelName,
 			state = notice.monsterState or "Patrol",
+			summonRitual = notice.summonRitual,
 			hp = notice.hp or 0,
 			maxHp = notice.maxHp or 1,
 			cframe = notice.cframe or CFrame.identity,
@@ -506,9 +510,11 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			attackSeq = notice.attackSeq,
 			attackPhase = notice.attackPhase,
 			attackAnimSpeed = notice.attackAnimSpeed,
+			attackStartedAt = notice.attackStartedAt,
+			attackWindupEndsAt = notice.attackWindupEndsAt,
 		}, despawned, notice.reason, notice.attackSequence)
 	elseif kind == "MonsterPlayerHit" then
-		Sound.Play(Config.Horror.Sounds.MonsterHit, notice.hitPos, 0.95, false)
+		self.monstersView:PlayHitPlayerSound(notice.monsterId, notice.monsterKind, notice.hitPos)
 		local lethal = notice.lethal == true
 		self.damageView:OnMonsterPlayerHit(notice.targetUserId, lethal, notice.hitPos)
 		local localPlayer = Players.LocalPlayer

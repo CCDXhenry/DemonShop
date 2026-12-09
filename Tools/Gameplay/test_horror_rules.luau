@@ -3,6 +3,29 @@
 local HorrorRules = require("./HorrorRules")
 local WallRitualPatternData = require("./WallRitualPatternData")
 
+-- 地面召唤必须能随擦除倒退，清除时沉回地面，召唤时交接到剪辑尾帧。
+do
+	assert(HorrorRules.StepRitualSummonProgress, "Ritual summon pose needs a reversible progress driver")
+	local forward = HorrorRules.StepRitualSummonProgress(0.25, 0.80, 0.10, nil)
+	assert(forward > 0.25 and forward < 0.80, "Growing progress should advance the pose smoothly")
+	local backward = HorrorRules.StepRitualSummonProgress(forward, 0.25, 0.10, nil)
+	assert(backward < forward and backward > 0.25, "Erasing the seal should rewind the pose")
+	assert(HorrorRules.StepRitualSummonProgress(0.80, 0.80, 1, "Cleared") < 0.01,
+		"Cleared seal should return the monster below the floor")
+	assert(HorrorRules.StepRitualSummonProgress(0.50, 0.50, 0, "Summoned") == 1,
+		"Summon handoff should use the final pose immediately")
+end
+
+-- 晚到的前摇按服务器时间直接补进度，进入判定或过期后立即收光。
+do
+	assert(HorrorRules.ResolveAttackWindupProgress("Windup", 10, 10.5, 9.99) == 0)
+	assert(HorrorRules.ResolveAttackWindupProgress("Windup", 10, 10.5, 10.25) == 0.5)
+	assert(HorrorRules.ResolveAttackWindupProgress("Windup", 10, 10.5, 10.5) == nil)
+	assert(HorrorRules.ResolveAttackWindupProgress("Active", 10, 10.5, 10.25) == nil)
+	assert(HorrorRules.ResolveAttackWindupProgress("Recovery", 10, 10.5, 10.25) == nil)
+	assert(HorrorRules.ResolveAttackWindupProgress("Windup", nil, nil, 10.25) == nil)
+end
+
 -- 1. 昼夜迁移与全部 5 种黎明阻塞源
 do
 	local clean = HorrorRules.ResolveDayNightTransition("Night", 0, {}, 1)

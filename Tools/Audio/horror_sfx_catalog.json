@@ -137,14 +137,47 @@
   },
   {
     "name": "RitualAppear",
-    "duration": 1.5,
+    "duration": 1.6,
     "loop": false,
     "category": "ritual",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "dramatic dark occult ritual sigil igniting into existence, powerful deep bass boom, eerie resonant metallic gong strike and crackling arcane energy surge with clear mid-high presence, horror game foley",
+    "prompt": "abyssal void rift tearing open on stone floor, deep sub-bass thump followed by eerie hollow shadowy resonance and dark eldritch crackle, clean horror game foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22243
+    "seed": 22901
+  },
+  {
+    "name": "RitualRiftLoop",
+    "duration": 6,
+    "loop": true,
+    "category": "ritual",
+    "channels": 1,
+    "sourceMode": "ai_sfx",
+    "prompt": "steady looping deep dark void abyssal drone with subtle viscous bubbling slither and low ominous hum, smooth seamless loop without harsh highs",
+    "negativePrompt": "music, vocals, speech, sudden impacts, loud crashes, harsh white noise, static hiss, clipping",
+    "seed": 22902
+  },
+  {
+    "name": "RitualTentacleCreep",
+    "duration": 1.4,
+    "loop": false,
+    "category": "ritual",
+    "channels": 1,
+    "sourceMode": "ai_sfx",
+    "prompt": "wet eldritch tentacles slithering out of stone crack combined with heavy dark iron chain tension creak, eerie organic horror foley",
+    "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
+    "seed": 22903
+  },
+  {
+    "name": "RitualCollapse",
+    "duration": 0.75,
+    "loop": false,
+    "category": "ritual",
+    "channels": 1,
+    "sourceMode": "ai_sfx",
+    "prompt": "intense reverse vacuum air suction pulling inward into a deep heavy sub-bass implosion thud, crisp dark magical collapse impact, clean foley",
+    "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
+    "seed": 22904
   },
   {
     "name": "RitualHum",
@@ -192,14 +225,14 @@
   },
   {
     "name": "RitualSummon",
-    "duration": 1.7,
+    "duration": 1.8,
     "loop": false,
     "category": "ritual",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a deep warm magical stone altar thud followed by a soft low resonant bass bloom, stylized fantasy foley, smooth decay",
+    "prompt": "massive abyssal void rift tearing wide open with a deep shockwave boom and sharp metallic dark chains snapping apart, dramatic horror game foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22048
+    "seed": 22905
   },
   {
     "name": "EggMutate",
@@ -431,6 +464,17 @@
     "prompt": "agile dark horror beast low guttural groan and fading breath retreating swiftly into dark shadow with soft distant thud, clean organic creature foley",
     "negativePrompt": "music, human speech, electric buzz, static, crackle, hiss, harsh white noise, clipping, heavy reverb",
     "seed": 22469
+  },
+  {
+    "name": "MonsterBSummonRoar",
+    "duration": 2.2,
+    "loop": false,
+    "category": "monster_b",
+    "channels": 1,
+    "sourceMode": "ai_sfx",
+    "prompt": "terrifying eldritch abyssal monster emerging from dark void with a deep multi-layered guttural roar, wet raspy screech and resonant chest growl, dark horror creature foley",
+    "negativePrompt": "music, human speech, electric buzz, static, crackle, hiss, harsh white noise, clipping, heavy reverb",
+    "seed": 22906
   },
   {
     "name": "MonsterCFootstep",

@@ -1,0 +1,50 @@
+[
+  {
+    "name": "VfxSlashCrescent",
+    "fbx": "Assets\\Vfx\\MonsterAttack\\meshes\\VfxSlashCrescent.fbx",
+    "triangles": 292,
+    "vertices": 148,
+    "dimensions": [
+      5.009,
+      3.419,
+      0.507
+    ],
+    "reimportTriangles": 292
+  },
+  {
+    "name": "VfxClawTear",
+    "fbx": "Assets\\Vfx\\MonsterAttack\\meshes\\VfxClawTear.fbx",
+    "triangles": 588,
+    "vertices": 300,
+    "dimensions": [
+      6.765,
+      2.851,
+      1.567
+    ],
+    "reimportTriangles": 588
+  },
+  {
+    "name": "VfxShockRing",
+    "fbx": "Assets\\Vfx\\MonsterAttack\\meshes\\VfxShockRing.fbx",
+    "triangles": 352,
+    "vertices": 176,
+    "dimensions": [
+      5.563,
+      5.563,
+      0.36
+    ],
+    "reimportTriangles": 352
+  },
+  {
+    "name": "VfxVoidRift",
+    "fbx": "Assets\\Vfx\\MonsterAttack\\meshes\\VfxVoidRift.fbx",
+    "triangles": 448,
+    "vertices": 224,
+    "dimensions": [
+      7.04,
+      6.998,
+      0.752
+    ],
+    "reimportTriangles": 448
+  }
+]

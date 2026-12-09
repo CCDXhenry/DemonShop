@@ -310,6 +310,11 @@ local function AddSkies(bundle: Bundle): ()
 end
 
 local function AddConfigAssets(bundle: Bundle): ()
+	table.insert(bundle.uris, {
+		uri = Config.Horror.WallRitual.MonsterBSummon.AnimationId,
+		kind = "Animation",
+		priority = Manifest.Priority.High,
+	})
 	local faces = Config.Npc.Face.Textures :: { [string]: string }?
 	if faces then
 		for key, uri in faces do

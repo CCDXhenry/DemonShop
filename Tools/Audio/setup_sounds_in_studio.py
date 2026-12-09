@@ -6,11 +6,39 @@ from pathlib import Path
 from upload_roblox_audio import load_manifest
 
 
+MONSTER_MODEL_BY_PREFIX = {
+    "MonsterA": "MonsterA_Fog",
+    "MonsterB": "MonsterB_Ritual",
+    "MonsterC": "MonsterC_Hatch",
+}
+MONSTER_CUE_SLOTS = (
+    "Footstep",
+    "Breathing",
+    "Roar",
+    "SummonRoar",
+    "Alert",
+    "Attack",
+    "Die",
+    "Despawn",
+    "Hurt",
+    "HitPlayer",
+)
+
+
+def resolve_monster_sound_target(name):
+    for prefix, model_name in MONSTER_MODEL_BY_PREFIX.items():
+        if name.startswith(prefix):
+            cue_name = name[len(prefix):]
+            if cue_name in MONSTER_CUE_SLOTS:
+                return model_name, cue_name
+    return None
+
+
 _HORROR_CATALOG = Path(__file__).with_name("horror_sfx_catalog.json")
 _HORROR_NAMES = tuple(
     item["name"]
     for item in json.loads(_HORROR_CATALOG.read_text(encoding="utf-8"))
-    if item["name"] != "BGMNight"
+    if item["name"] != "BGMNight" and resolve_monster_sound_target(item["name"]) is None
 ) if _HORROR_CATALOG.is_file() else ()
 
 SFX_GROUPS = {
@@ -33,8 +61,13 @@ def build_setup_code(sounds, creator_type, creator_id, place_id=None):
         name = "BGMDay" if source_name == "BGM" else source_name
         if name in templates:
             raise ValueError(f"Duplicate Sound template: {name}")
-        category = None if name in ("BGMDay", "BGMNight") else SFX_CATEGORIES.get(name, "Other")
-        templates[name] = {**item, "category": category}
+        monster_target = resolve_monster_sound_target(name)
+        if monster_target:
+            model_name, cue_name = monster_target
+            templates[name] = {**item, "category": None, "modelName": model_name, "cueName": cue_name}
+        else:
+            category = None if name in ("BGMDay", "BGMNight") else SFX_CATEGORIES.get(name, "Other")
+            templates[name] = {**item, "category": category}
     payload = json.dumps(json.dumps(templates, ensure_ascii=True))
     enum = 'Group' if creator_type == 'group' else 'User'
     place_guard = ""
@@ -49,37 +82,65 @@ local storage = game:GetService("ReplicatedStorage")
 local service = game:GetService("SoundService")
 local folder = storage:FindFirstChild("Sounds")
 assert(not folder or folder:IsA("Folder"), "Sounds must be a Folder")
+local modelsFolder = storage:FindFirstChild("Models")
+local charsFolder = if modelsFolder then modelsFolder:FindFirstChild("Characters") else nil
 local existingTemplates = {{}}
 for name, item in pairs(sounds) do
-    local category = item.category
-    local group = category and folder and folder:FindFirstChild(category)
-    assert(not group or group:IsA("Folder"), "Invalid SFX folder: " .. tostring(category))
-    local existing = if category then folder and folder:FindFirstChild(name, true) else service:FindFirstChild(name)
-    assert(not existing or existing:IsA("Sound"), "Invalid Sound template: " .. name)
     assert(item.assetId:match("^%d+$"), "Invalid asset ID")
-    existingTemplates[name] = existing
+    if item.modelName then
+        local model = if charsFolder then charsFolder:FindFirstChild(item.modelName) else nil
+        assert(model and model:IsA("Model"), "Missing monster model: " .. tostring(item.modelName))
+        local modelSounds = model:FindFirstChild("Sounds")
+        assert(not modelSounds or modelSounds:IsA("Folder"), "Invalid Sounds folder on " .. tostring(item.modelName))
+        local existing = if modelSounds then modelSounds:FindFirstChild(item.cueName) else nil
+        assert(not existing or existing:IsA("Sound"), "Invalid Sound template: " .. name)
+        existingTemplates[name] = existing
+    else
+        local category = item.category
+        local group = category and folder and folder:FindFirstChild(category)
+        assert(not group or group:IsA("Folder"), "Invalid SFX folder: " .. tostring(category))
+        local existing = if category then folder and folder:FindFirstChild(name, true) else service:FindFirstChild(name)
+        assert(not existing or existing:IsA("Sound"), "Invalid Sound template: " .. name)
+        existingTemplates[name] = existing
+    end
 end
 for name, item in pairs(sounds) do
-    local category = item.category
-    local parent = service
-    if category then
-        if not folder then
-            folder = Instance.new("Folder")
-            folder.Name = "Sounds"
-            folder.Parent = storage
-        end
-        parent = folder:FindFirstChild(category)
-        if not parent then
-            parent = Instance.new("Folder")
-            parent.Name = category
-            parent.Parent = folder
-        end
-    end
     local sound = existingTemplates[name]
-    if not sound then
-        sound = Instance.new("Sound")
-        sound.Name = name
-        sound.Looped = not category
+    local parent = service
+    if item.modelName then
+        local model = charsFolder:FindFirstChild(item.modelName)
+        local modelSounds = model:FindFirstChild("Sounds")
+        if not modelSounds then
+            modelSounds = Instance.new("Folder")
+            modelSounds.Name = "Sounds"
+            modelSounds.Parent = model
+        end
+        parent = modelSounds
+        if not sound then
+            sound = Instance.new("Sound")
+            sound.Name = item.cueName
+            sound.Looped = (item.cueName == "Breathing")
+        end
+    else
+        local category = item.category
+        if category then
+            if not folder then
+                folder = Instance.new("Folder")
+                folder.Name = "Sounds"
+                folder.Parent = storage
+            end
+            parent = folder:FindFirstChild(category)
+            if not parent then
+                parent = Instance.new("Folder")
+                parent.Name = category
+                parent.Parent = folder
+            end
+        end
+        if not sound then
+            sound = Instance.new("Sound")
+            sound.Name = name
+            sound.Looped = (not category) or (name == "RitualRiftLoop")
+        end
     end
     sound.SoundId = "rbxassetid://" .. item.assetId
     sound.Parent = parent
@@ -155,6 +216,40 @@ if soundsFolder then
 end
 table.sort(sfxTemplates, function(a, b) return a.name < b.name end)
 
+local monsterSoundTemplates = {{}}
+local modelsFolder = storage:FindFirstChild("Models")
+local charsFolder = if modelsFolder then modelsFolder:FindFirstChild("Characters") else nil
+if charsFolder then
+    for _, model in ipairs(charsFolder:GetChildren()) do
+        if model:IsA("Model") then
+            local mSounds = model:FindFirstChild("Sounds")
+            if mSounds and mSounds:IsA("Folder") then
+                for _, inst in ipairs(mSounds:GetDescendants()) do
+                    if inst:IsA("Sound") then
+                        local slotName = if inst.Parent and inst.Parent ~= mSounds then inst.Parent.Name .. "/" .. inst.Name else inst.Name
+                        table.insert(monsterSoundTemplates, {{
+                            modelName = model.Name,
+                            cueName = slotName,
+                            soundId = inst.SoundId,
+                            volume = inst.Volume,
+                            looped = inst.Looped,
+                            playbackSpeed = inst.PlaybackSpeed,
+                            rollOffMinDistance = inst.RollOffMinDistance,
+                            rollOffMaxDistance = inst.RollOffMaxDistance,
+                            rollOffMode = inst.RollOffMode.Name,
+                            soundGroup = if inst.SoundGroup then inst.SoundGroup.Name else nil,
+                        }})
+                    end
+                end
+            end
+        end
+    end
+end
+table.sort(monsterSoundTemplates, function(a, b)
+    if a.modelName ~= b.modelName then return a.modelName < b.modelName end
+    return a.cueName < b.cueName
+end)
+
 return http:JSONEncode({{
     placeId = game.PlaceId,
     isRunning = runService:IsRunning(),
@@ -168,6 +263,7 @@ return http:JSONEncode({{
     soundGroups = soundGroups,
     bgmSounds = bgmSounds,
     sfxTemplates = sfxTemplates,
+    monsterSoundTemplates = monsterSoundTemplates,
 }})
 '''
 

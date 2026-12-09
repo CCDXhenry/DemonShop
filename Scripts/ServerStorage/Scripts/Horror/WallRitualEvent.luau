@@ -416,6 +416,8 @@ end
 
 local function SpawnMonsterB(self: Event, wall: HorrorZoneService.WallMarker, dayIndex: number, playerCount: number): ()
 	local pts = HorrorZoneService.GetPatrolPoints("Basement")
+	local surfaceCFrame = wall.cframe
+	local surfaceSize = wall.size
 	local spawnPos = if wall.isGround
 		then Vector3.new(wall.position.X, wall.position.Y + 3.0, wall.position.Z)
 		else Vector3.new(wall.position.X + wall.normal.X * 4.5, 3.5, wall.position.Z + wall.normal.Z * 4.5)
@@ -437,6 +439,9 @@ local function SpawnMonsterB(self: Event, wall: HorrorZoneService.WallMarker, da
 		lethal = false,
 		attackCooldown = Config.Horror.Monsters.MonsterB.AttackCooldown,
 		emergeStunSeconds = Config.Horror.WallRitual.MonsterBEmergeStunSeconds,
+		summonRitual = if wall.isGround and surfaceCFrame and surfaceSize
+			then { surfaceCFrame = surfaceCFrame, surfaceSize = surfaceSize, startedAt = workspace:GetServerTimeNow() }
+			else nil,
 		durationSeconds = Config.Horror.WallRitual.MonsterDurationSeconds,
 		spawnCFrame = CFrame.new(spawnPos),
 		patrolPoints = pts,

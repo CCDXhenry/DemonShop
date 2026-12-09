@@ -122,7 +122,8 @@ def upload_selected(names, sounds_dir, manifest_path, creator_type, creator_id, 
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', name):
             raise ValueError('Invalid sound name: ' + name)
         old = manifest['sounds'].get(name, {})
-        filename = name + '.wav' if commercial else old.get('file', name + '.mp3')
+        default_file = name + '.wav' if (sounds_dir / (name + '.wav')).is_file() else name + '.mp3'
+        filename = name + '.wav' if commercial else old.get('file', default_file)
         path = (sounds_dir / filename).resolve()
         if not path.is_relative_to(sounds_dir) or not path.is_file():
             raise ValueError('Missing or invalid file: ' + name)

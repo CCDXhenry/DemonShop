@@ -188,6 +188,14 @@ for _, monsterName in { "MonsterA_Fog", "MonsterB_Ritual", "MonsterC_Hatch" } do
 			check(w ~= nil and w:IsA("WeldConstraint"), monsterName .. " has " .. weldName)
 		end
 	end
+	local mSounds = if monster then monster:FindFirstChild("Sounds") else nil
+	check(mSounds ~= nil and mSounds:IsA("Folder"), monsterName .. " has Sounds folder in archive")
+	if mSounds then
+		for _, cueName in { "Footstep", "Breathing", "Roar", "Alert", "Attack", "Die", "Despawn", "Hurt", "HitPlayer" } do
+			local cue = mSounds:FindFirstChild(cueName)
+			check(cue ~= nil and cue:IsA("Sound") and tostring((cue :: any).AudioContent):find("rbxassetid://", 1, true) ~= nil, monsterName .. " archives Sound cue " .. cueName)
+		end
+	end
 end
 
 print(string.format("PASS: %d M2 RBXM and Edit recovery builder assertions", count))

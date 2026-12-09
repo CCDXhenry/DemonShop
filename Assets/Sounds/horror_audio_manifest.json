@@ -215,12 +215,12 @@
     },
     "RitualAppear": {
       "name": "RitualAppear",
-      "assetId": "99756970139029",
-      "rbxassetid": "rbxassetid://99756970139029",
+      "assetId": "134167918262961",
+      "rbxassetid": "rbxassetid://134167918262961",
       "file": "RitualAppear.wav",
-      "fileSize": 132344,
-      "sha256": "301ace700ee8ab1e17ca5969161ea99da71685915f657de1b391887f59b2957a",
-      "uploadedAt": "2026-12-07T08:48:34.137862+00:00",
+      "fileSize": 141164,
+      "sha256": "daa7b315b793424c6e49fb64298e3695370a88086ca9aaa7338d5237bd1f22fa",
+      "uploadedAt": "2026-12-09T03:40:31.083911+00:00",
       "history": [
         {
           "name": "RitualAppear",
@@ -239,6 +239,15 @@
           "fileSize": 132344,
           "sha256": "5be1b3fb18fa684de2f6bf75abbee349b5051e93f74d51579adeb31bc3ac81e3",
           "uploadedAt": "2026-12-04T01:41:59.866587+00:00"
+        },
+        {
+          "name": "RitualAppear",
+          "assetId": "99756970139029",
+          "rbxassetid": "rbxassetid://99756970139029",
+          "file": "RitualAppear.wav",
+          "fileSize": 132344,
+          "sha256": "301ace700ee8ab1e17ca5969161ea99da71685915f657de1b391887f59b2957a",
+          "uploadedAt": "2026-12-07T08:48:34.137862+00:00"
         }
       ]
     },
@@ -324,12 +333,12 @@
     },
     "RitualSummon": {
       "name": "RitualSummon",
-      "assetId": "85589134707107",
-      "rbxassetid": "rbxassetid://85589134707107",
+      "assetId": "126759200936332",
+      "rbxassetid": "rbxassetid://126759200936332",
       "file": "RitualSummon.wav",
-      "fileSize": 149984,
-      "sha256": "7ebf71aa93a28649301a23c277de81defa059dd3d17c3ea5da057b64bb03ec12",
-      "uploadedAt": "2026-12-04T01:42:16.397379+00:00",
+      "fileSize": 158804,
+      "sha256": "0f37bff1d0ad8ba04797532bb9bb1d0308875030b3c81c7317be959d9605e8e5",
+      "uploadedAt": "2026-12-09T03:40:44.019171+00:00",
       "history": [
         {
           "name": "RitualSummon",
@@ -339,6 +348,15 @@
           "fileSize": 149984,
           "sha256": "6412a73cb467abd2d6dc2b64d0c580a07f10ee70bfe2ee45988d14c8e87a9c18",
           "uploadedAt": "2026-12-03T08:13:17.461790+00:00"
+        },
+        {
+          "name": "RitualSummon",
+          "assetId": "85589134707107",
+          "rbxassetid": "rbxassetid://85589134707107",
+          "file": "RitualSummon.wav",
+          "fileSize": 149984,
+          "sha256": "7ebf71aa93a28649301a23c277de81defa059dd3d17c3ea5da057b64bb03ec12",
+          "uploadedAt": "2026-12-04T01:42:16.397379+00:00"
         }
       ]
     },
@@ -1169,7 +1187,47 @@
       "sha256": "38d03aaf9bc47dddd76361ebf75e3dfba12d9b60d91f3d56b4dff48b78741be3",
       "uploadedAt": "2026-12-04T01:41:38.129186+00:00",
       "history": []
+    },
+    "RitualRiftLoop": {
+      "name": "RitualRiftLoop",
+      "assetId": "87839989024183",
+      "rbxassetid": "rbxassetid://87839989024183",
+      "file": "RitualRiftLoop.wav",
+      "fileSize": 529244,
+      "sha256": "72bd11647c094670630b77ad9f80e08938981a90ceb1c1ca9128371b16918318",
+      "uploadedAt": "2026-12-09T03:40:35.039347+00:00",
+      "history": []
+    },
+    "RitualTentacleCreep": {
+      "name": "RitualTentacleCreep",
+      "assetId": "130346661103734",
+      "rbxassetid": "rbxassetid://130346661103734",
+      "file": "RitualTentacleCreep.wav",
+      "fileSize": 123524,
+      "sha256": "f84c0e2135ce2b27b78517e1c0be95b20c748fc9d056e12b5a5f792058e94a4d",
+      "uploadedAt": "2026-12-09T03:40:36.901261+00:00",
+      "history": []
+    },
+    "RitualCollapse": {
+      "name": "RitualCollapse",
+      "assetId": "123140277661017",
+      "rbxassetid": "rbxassetid://123140277661017",
+      "file": "RitualCollapse.wav",
+      "fileSize": 66194,
+      "sha256": "2aa39b70d2528aa2070ea3164e175a3cb5a0648ca0c5b53c1aee09d9c2dfb59c",
+      "uploadedAt": "2026-12-09T03:40:40.466859+00:00",
+      "history": []
+    },
+    "MonsterBSummonRoar": {
+      "name": "MonsterBSummonRoar",
+      "assetId": "94198862616096",
+      "rbxassetid": "rbxassetid://94198862616096",
+      "file": "MonsterBSummonRoar.wav",
+      "fileSize": 194084,
+      "sha256": "aed6cf380d9adca2714d355e7fef1f7cf7734d720dd0515f3ddae7288bae2ce3",
+      "uploadedAt": "2026-12-09T03:40:47.617117+00:00",
+      "history": []
     }
   },
-  "updatedAt": "2026-12-07T08:48:34.137942+00:00"
+  "updatedAt": "2026-12-09T03:40:47.617197+00:00"
 }

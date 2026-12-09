@@ -1,0 +1,67 @@
+[
+  {
+    "name": "AbyssRiftCore",
+    "fbx": "Assets\\Vfx\\MonsterBSummon\\meshes\\AbyssRiftCore.fbx",
+    "triangles": 576,
+    "vertices": 290,
+    "dimensions": [
+      8.132,
+      7.008,
+      0.27
+    ],
+    "reimportTriangles": 576,
+    "minHeightY": -0.0
+  },
+  {
+    "name": "AbyssRiftRim",
+    "fbx": "Assets\\Vfx\\MonsterBSummon\\meshes\\AbyssRiftRim.fbx",
+    "triangles": 512,
+    "vertices": 256,
+    "dimensions": [
+      9.693,
+      8.725,
+      0.305
+    ],
+    "reimportTriangles": 512,
+    "minHeightY": 0.04
+  },
+  {
+    "name": "AbyssTentacle",
+    "fbx": "Assets\\Vfx\\MonsterBSummon\\meshes\\AbyssTentacle.fbx",
+    "triangles": 576,
+    "vertices": 290,
+    "dimensions": [
+      1.248,
+      1.793,
+      4.733
+    ],
+    "reimportTriangles": 576,
+    "minHeightY": -0.067
+  },
+  {
+    "name": "AbyssChainArc",
+    "fbx": "Assets\\Vfx\\MonsterBSummon\\meshes\\AbyssChainArc.fbx",
+    "triangles": 960,
+    "vertices": 480,
+    "dimensions": [
+      0.894,
+      4.526,
+      2.75
+    ],
+    "reimportTriangles": 960,
+    "minHeightY": 0.0857
+  },
+  {
+    "name": "AbyssShockwaveRing",
+    "fbx": "Assets\\Vfx\\MonsterBSummon\\meshes\\AbyssShockwaveRing.fbx",
+    "triangles": 448,
+    "vertices": 224,
+    "dimensions": [
+      8.681,
+      8.543,
+      1.099
+    ],
+    "reimportTriangles": 448,
+    "minHeightY": -0.0
+  }
+]

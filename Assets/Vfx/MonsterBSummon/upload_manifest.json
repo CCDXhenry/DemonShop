@@ -1,0 +1,309 @@
+{
+  "AbyssRiftCore": {
+    "sha256": "af2f403dc7e05408440a13783f70476d5412e16903fb6fbcdb5277e7071f5e09",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/56892539-4ccc-4b45-8d95-dab8892dd555",
+    "assetId": "109267135183885",
+    "result": {
+      "path": "operations/56892539-4ccc-4b45-8d95-dab8892dd555",
+      "operationId": "56892539-4ccc-4b45-8d95-dab8892dd555",
+      "done": true,
+      "response": {
+        "path": "assets/109267135183885",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:33:30.326Z",
+        "assetId": "109267135183885",
+        "displayName": "DemonShop_AbyssRiftCore_v1",
+        "description": "Jagged irregular abyssal void pit core mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "AbyssRiftRim": {
+    "sha256": "563629dc5f21bbd53f31c3ac8200c9b3e9c93219ea1e72e8cd7d0b87fa771c46",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/5b7c4f7d-4df6-4ff2-a8c3-d8f0e237dd0d",
+    "assetId": "92097619640346",
+    "result": {
+      "path": "operations/5b7c4f7d-4df6-4ff2-a8c3-d8f0e237dd0d",
+      "operationId": "5b7c4f7d-4df6-4ff2-a8c3-d8f0e237dd0d",
+      "done": true,
+      "response": {
+        "path": "assets/92097619640346",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:33:40.902Z",
+        "assetId": "92097619640346",
+        "displayName": "DemonShop_AbyssRiftRim_v1",
+        "description": "Cracked glowing abyssal rift perimeter lip mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "AbyssTentacle": {
+    "sha256": "7553d4b8c578b879f4cac38deb09c3e0098ee7666af4c03203e9ad3b27109e84",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/8c6ae8f1-77d7-4aea-a0b5-bc5514cd1289",
+    "assetId": "129080068092772",
+    "result": {
+      "path": "operations/8c6ae8f1-77d7-4aea-a0b5-bc5514cd1289",
+      "operationId": "8c6ae8f1-77d7-4aea-a0b5-bc5514cd1289",
+      "done": true,
+      "response": {
+        "path": "assets/129080068092772",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:33:47.384Z",
+        "assetId": "129080068092772",
+        "displayName": "DemonShop_AbyssTentacle_v1",
+        "description": "Tapered Eldritch abyssal tentacle with dorsal ridge",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "AbyssChainArc": {
+    "sha256": "58e9d94220b79bf7b707a7dbeb162b720c537be04912969b8f0452730592366b",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/cbde873b-bb3d-4166-8166-3e27fd0896d0",
+    "assetId": "124936671309821",
+    "result": {
+      "path": "operations/cbde873b-bb3d-4166-8166-3e27fd0896d0",
+      "operationId": "cbde873b-bb3d-4166-8166-3e27fd0896d0",
+      "done": true,
+      "response": {
+        "path": "assets/124936671309821",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:34:00.345Z",
+        "assetId": "124936671309821",
+        "displayName": "DemonShop_AbyssChainArc_v1",
+        "description": "Interlocking jagged abyssal chain arc mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "AbyssShockwaveRing": {
+    "sha256": "1837f7451ce0aef8371f7a49613e896ad4dfe0c2b1c393255c53c8cf2df35fac",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/d4c6c766-4b1e-4a78-abde-5a0e62d21fe2",
+    "assetId": "129485404194442",
+    "result": {
+      "path": "operations/d4c6c766-4b1e-4a78-abde-5a0e62d21fe2",
+      "operationId": "d4c6c766-4b1e-4a78-abde-5a0e62d21fe2",
+      "done": true,
+      "response": {
+        "path": "assets/129485404194442",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:34:07.794Z",
+        "assetId": "129485404194442",
+        "displayName": "DemonShop_AbyssShockwaveRing_v1",
+        "description": "Distorted abyssal shockwave ring and mist skirt mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "abyss_mist_flipbook_4x4": {
+    "sha256": "52dda44c700d4c7b2dbd4509b173351983c602abebdbd4005bd61083fc86563d",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/0ef3945a-9217-47a5-95ba-6ad94abd3af4",
+    "assetId": "103262058377550",
+    "result": {
+      "path": "operations/0ef3945a-9217-47a5-95ba-6ad94abd3af4",
+      "operationId": "0ef3945a-9217-47a5-95ba-6ad94abd3af4",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/37d44941-19c3-4ed7-850e-449ce36a811d"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/103262058377550",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:34:16.695Z",
+        "assetId": "103262058377550",
+        "displayName": "DemonShop_AbyssMistFlipbook4x4_v1",
+        "description": "4x4 viscous dark mist flipbook texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "abyss_rift_crack": {
+    "sha256": "13d4a49b4fcedfdfdb2fef47e7acbc9849c368385a5114885cd5adfa3fed7e1e",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/4e634e7d-b360-45fc-974c-4e74fedb3964",
+    "assetId": "92588658652010",
+    "result": {
+      "path": "operations/4e634e7d-b360-45fc-974c-4e74fedb3964",
+      "operationId": "4e634e7d-b360-45fc-974c-4e74fedb3964",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/ad8656bd-a3d5-43bc-b75d-c347ba2b4baf"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/92588658652010",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:34:21.733Z",
+        "assetId": "92588658652010",
+        "displayName": "DemonShop_AbyssRiftCrack_v1",
+        "description": "Radial jagged abyssal rift crack burst texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "abyss_crimson_vein": {
+    "sha256": "471d1f655828837226a22d1e5cb6537c3a1bb68a4d48742ded868e0650d099e4",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/2dc21c9a-848a-4502-9b27-3046fee3a9a4",
+    "assetId": "77135556122958",
+    "result": {
+      "path": "operations/2dc21c9a-848a-4502-9b27-3046fee3a9a4",
+      "operationId": "2dc21c9a-848a-4502-9b27-3046fee3a9a4",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/4e3dfc6d-407f-4f12-90ee-810d1088d109"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/77135556122958",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:34:26.916Z",
+        "assetId": "77135556122958",
+        "displayName": "DemonShop_AbyssCrimsonVein_v1",
+        "description": "Dark crimson fibrous tendril energy vein texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "abyss_collapse_ring": {
+    "sha256": "fc02c8ccb74ef859ef0fd6743cdce17a38ce3998d9296fb56427a10dea80bf91",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/0995a636-7f23-4a55-8fa1-256734f65107",
+    "assetId": "105440402680355",
+    "result": {
+      "path": "operations/0995a636-7f23-4a55-8fa1-256734f65107",
+      "operationId": "0995a636-7f23-4a55-8fa1-256734f65107",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/17c515f0-4a66-4a30-9283-f920197cced9"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/105440402680355",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-09T03:34:32.789Z",
+        "assetId": "105440402680355",
+        "displayName": "DemonShop_AbyssCollapseRing_v1",
+        "description": "Abyssal inward implosion and vortex ring texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

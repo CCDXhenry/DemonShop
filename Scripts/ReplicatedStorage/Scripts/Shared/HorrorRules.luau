@@ -267,6 +267,19 @@ function HorrorRules.CountLitCells(litCells: { [number]: boolean }, totalCells: 
 end
 
 -- 单帧法阵裁决：先执行玩家去重擦除，再沿脉络邻接前沿（若提供）推进时间生长，同一帧内只产生唯一结果
+function HorrorRules.StepRitualSummonProgress(
+	previous: number,
+	progress: number,
+	dt: number,
+	outcome: ("Cleared" | "Summoned")?
+): number
+	if outcome == "Summoned" then
+		return 1
+	end
+	local target = if outcome == "Cleared" then 0 else math.clamp(progress, 0, 1)
+	return target + (previous - target) * math.exp(-8 * math.max(dt, 0))
+end
+
 function HorrorRules.StepWallRitualFrame(
 	litCells: { [number]: boolean },
 	totalCells: number,
@@ -650,6 +663,19 @@ end
 function HorrorRules.ComputeAttackTimings(cfg: MonsterAttackConfig, enraged: boolean): (number, number, number, number)
 	local mult = if enraged then math.max(0.5, cfg.enragedSpeedMultiplier) else 1.0
 	return cfg.windupSeconds / mult, cfg.activeSeconds / mult, cfg.recoverySeconds / mult, cfg.animSpeed * mult
+end
+
+function HorrorRules.ResolveAttackWindupProgress(
+	phase: HorrorTypes.AttackPhase?,
+	startedAt: number?,
+	windupEndsAt: number?,
+	serverNow: number
+): number?
+	if phase ~= "Windup" or not startedAt or not windupEndsAt
+		or windupEndsAt <= startedAt or serverNow >= windupEndsAt then
+		return nil
+	end
+	return math.clamp((serverNow - startedAt) / (windupEndsAt - startedAt), 0, 1)
 end
 
 function HorrorRules.ResolveAttackPhase(
