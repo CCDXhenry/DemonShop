@@ -163,7 +163,9 @@ function Manager.Refresh(self: Manager, state: DisplayState): ()
 	if not state.painting or GuiService.MenuIsOpen then
 		self:ApplyBrushCursor(false)
 	end
-	self.buttons.ExitPaintButton.Visible = state.painting or self.horrorLocked
+	if self.buttons.ExitPaintButton then
+		self.buttons.ExitPaintButton.Visible = state.painting or self.horrorLocked
+	end
 	local paintFrame = self.paintFrame
 	if paintFrame then
 		paintFrame.Visible = state.painting
@@ -368,25 +370,38 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	local root = gui:WaitForChild("CenterFrame") :: Frame
 	local overlay = gui:WaitForChild("OverlayCanvas") :: Frame
 	self.root = root
-	local touchControls = root:WaitForChild("TouchControlsFrame") :: Frame
+	local touchControlsNode = root:FindFirstChild("TouchControlsFrame")
+	local touchControls = if touchControlsNode and touchControlsNode:IsA("Frame") then touchControlsNode else nil
 	self.touchControls = touchControls
-	local touchJump = touchControls:WaitForChild("TouchJumpFrame") :: Frame
-	self.touchJump = touchJump
-	self.jumpControlButton = touchJump:WaitForChild("JumpButton") :: ImageButton
-	local touchAttack = touchControls:WaitForChild("TouchAttackFrame") :: Frame
-	self.touchAttack = touchAttack
-	self.attackButton = touchAttack:WaitForChild("AttackButton") :: ImageButton
-	self.touchSprint = touchControls:WaitForChild("TouchSprintFrame") :: Frame
-	self.throwStick = touchControls:WaitForChild("ThrowStick") :: Frame
-	local touchAutoShoot = touchControls:FindFirstChild("TouchAutoShootFrame")
-	self.touchAutoShoot = if touchAutoShoot and touchAutoShoot:IsA("Frame") then touchAutoShoot else nil
-	if self.touchAutoShoot then
-		local autoBtn = self.touchAutoShoot:FindFirstChild("AutoShootButton")
-		self.autoShootButton = if autoBtn and autoBtn:IsA("ImageButton") then autoBtn else nil
-		if self.autoShootButton then
-			local visual = self.autoShootButton:FindFirstChild("VisualFrame") or self.autoShootButton
-			local selected = visual:FindFirstChild("SelectedImage")
-			self.autoShootSelectedImage = if selected and selected:IsA("ImageLabel") then selected else nil
+	if touchControls then
+		local touchJumpNode = touchControls:FindFirstChild("TouchJumpFrame")
+		local touchJump = if touchJumpNode and touchJumpNode:IsA("Frame") then touchJumpNode else nil
+		self.touchJump = touchJump
+		if touchJump then
+			local jumpBtn = touchJump:FindFirstChild("JumpButton")
+			self.jumpControlButton = if jumpBtn and jumpBtn:IsA("ImageButton") then jumpBtn else nil
+		end
+		local touchAttackNode = touchControls:FindFirstChild("TouchAttackFrame")
+		local touchAttack = if touchAttackNode and touchAttackNode:IsA("Frame") then touchAttackNode else nil
+		self.touchAttack = touchAttack
+		if touchAttack then
+			local atkBtn = touchAttack:FindFirstChild("AttackButton")
+			self.attackButton = if atkBtn and atkBtn:IsA("ImageButton") then atkBtn else nil
+		end
+		local touchSprintNode = touchControls:FindFirstChild("TouchSprintFrame")
+		self.touchSprint = if touchSprintNode and touchSprintNode:IsA("Frame") then touchSprintNode else nil
+		local throwStickNode = touchControls:FindFirstChild("ThrowStick")
+		self.throwStick = if throwStickNode and throwStickNode:IsA("Frame") then throwStickNode else nil
+		local touchAutoShoot = touchControls:FindFirstChild("TouchAutoShootFrame")
+		self.touchAutoShoot = if touchAutoShoot and touchAutoShoot:IsA("Frame") then touchAutoShoot else nil
+		if self.touchAutoShoot then
+			local autoBtn = self.touchAutoShoot:FindFirstChild("AutoShootButton")
+			self.autoShootButton = if autoBtn and autoBtn:IsA("ImageButton") then autoBtn else nil
+			if self.autoShootButton then
+				local visual = self.autoShootButton:FindFirstChild("VisualFrame") or self.autoShootButton
+				local selected = visual:FindFirstChild("SelectedImage")
+				self.autoShootSelectedImage = if selected and selected:IsA("ImageLabel") then selected else nil
+			end
 		end
 	end
 	local reticle = root:FindFirstChild("ReticleFrame")
@@ -408,9 +423,14 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 			self.texts:Bind(actionText, { textId = "ShopAutoShoot" })
 		end
 	end
-	self.buttons.ExitPaintButton = root:WaitForChild("ExitPaintButton") :: GuiButton
-	self.paintFrame = root:WaitForChild("PaintFrame") :: Frame
-	self.fill = root:FindFirstChild("FillFrame", true) :: Frame
+	local exitBtn = root:FindFirstChild("ExitPaintButton")
+	if exitBtn and exitBtn:IsA("GuiButton") then
+		self.buttons.ExitPaintButton = exitBtn
+	end
+	local paintFrame = root:FindFirstChild("PaintFrame")
+	self.paintFrame = if paintFrame and paintFrame:IsA("Frame") then paintFrame else nil
+	local fill = root:FindFirstChild("FillFrame", true)
+	self.fill = if fill and fill:IsA("Frame") then fill else nil
 	self.scope:Connect(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function(): ()
 		self:RefreshTouchVisibility()
 	end))

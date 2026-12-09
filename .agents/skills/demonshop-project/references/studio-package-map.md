@@ -6,10 +6,10 @@
 
 | 场景 | Studio | PlaceId | 本地目录 | 共享包数量 |
 |------|--------|---------|----------|------------|
-| 大厅 | （大厅）开发人员-恶魔商店 | `110812537538556` | `Scripts/` | 34 |
-| 游戏 | （游戏）开发人员_恶魔商店 | `91202462830255` | `Scripts-Game/` | 34 |
+| 大厅 | （大厅）开发人员-恶魔商店 | `110812537538556` | `Scripts/` | 36 |
+| 游戏 | （游戏）开发人员_恶魔商店 | `91202462830255` | `Scripts-Game/` | 36 |
 
-两侧全部 34 个同路径共享包 `PackageId` 与 `VersionNumber` 已完全一致。
+两侧全部 36 个同路径共享包 `PackageId` 与 `VersionNumber` 已完全一致。
 
 ## 怎么判断
 
@@ -21,7 +21,14 @@
 - 新增公共逻辑：先说明「需要包同步」或「不需要包同步」。需要两边一致时放进已有共享包子树，或明确列为需在 Studio 新建并发布的包；只服务单个场景时写入对应场景目录。
 - 严禁 AI 跨 `Scripts/` 与 `Scripts-Game/` 复制同步业务代码。
 
-## 共享包总表（双侧已同步，共 34 个）
+## 共享包总表（双侧已同步，共 36 个）
+
+### 共享资产包（2 个）
+
+| Studio 路径 | 类型 | 版本 | PackageId | 说明 |
+|-------------|------|------|-----------|------|
+| `ReplicatedStorage.Models` | Folder | 1 | `rbxassetid://126417273055570` | 含 `CarryRigs`、`Characters`、`Effects`、`Items`、`Previews`、`Weapons` |
+| `ReplicatedStorage.Sounds` | Folder | 1 | `rbxassetid://132943246553620` | 含 `UI` 及 8 个玩法音效目录（大厅 `ClientRoot` 仅预加载 `Sounds.UI`） |
 
 ### 服务、事件与 Core（6 个）
 
@@ -60,7 +67,7 @@
 | `ReplicatedStorage.Scripts.Client.ClientMsg` | ModuleScript | 1 | `rbxassetid://132008296633056` | 客户端本地消息总线 |
 | `ReplicatedStorage.Scripts.Client.PaintPointer` | ModuleScript | 1 | `rbxassetid://71423745131496` | 绘图指针工具（被 `UIManager` 引用） |
 | `ReplicatedStorage.Scripts.Client.ProcessingTextTool` | ModuleScript | 1 | `rbxassetid://127967231726545` | 加工与本地化文本工具（被 `UIManager` 引用） |
-| `ReplicatedStorage.Scripts.Client.UIManager` | ModuleScript | 1 | `rbxassetid://81253119519060` | UI 框架入口（含全部子模块） |
+| `ReplicatedStorage.Scripts.Client.UIManager` | ModuleScript | 2 | `rbxassetid://81253119519060` | UI 框架入口（含全部子模块） |
 
 ### 服务端与入口共享脚本包（10 个）
 
@@ -76,6 +83,14 @@
 | `ServerStorage.Scripts.ServerGameManager` | ModuleScript | 1 | `rbxassetid://100217147046832` | 服务端共享总控（含 `ServerMarketplaceManager`、`ServerPlayerSettingManager`、`ServerPlayerChatCommandManager` 子模块） |
 | `ServerStorage.Scripts.ServerMsg` | ModuleScript | 1 | `rbxassetid://75964511478427` | 服务端本地消息总线 |
 | `ServerStorage.Scripts.ServerPlayerSaveStore` | ModuleScript | 1 | `rbxassetid://115943524718270` | 存档租约与持久化存储层 |
+
+## 非包资源（按场景独占）
+
+`ReplicatedStorage.UI` 容器本身不建包：
+
+- **仅大厅（`110812537538556`）**：`ReplicatedStorage.UI.GameScreenGui`（精简基础壳层：含 `CenterFrame` + `UIScale` + `NoticeText`、`WindowCanvas`、`OverlayCanvas`、`ModalButton`）、`LobbyFrame`、`CreateTeamWindow`
+- **仅游戏（`91202462830255`）**：`ReplicatedStorage.UI.GameScreenGui`（完整局内 HUD，含 `ReturnLobbyButton` / `WaitingTeamBanner`）及 14 个纯局内模板（`BruteNameGui`、`BruteShopFrame`、`GamePlayerHeadGui`、`MonsterHealthBillboard`、`PaintCellFrame`、`PaintFaceGui`、`PaintRuneImage`、`PersonalHudFrame`、`PersonalShopFrame`、`QuickCommandFrame`、`ScreenLayoutGuideFrame`、`TargetGui`、`WallRitualSurfaceGui`、`WorldInteractionPrompt`）
+- **未来跨场景公共弹窗（如设置/商城等）**：按单个 `Frame` 实例单独 Convert to Package，放进双方 `ReplicatedStorage.UI` 下按需同步
 
 ## 非包脚本（按场景独占，不得跨目录复制）
 
