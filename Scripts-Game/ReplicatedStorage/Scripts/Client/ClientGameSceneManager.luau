@@ -1,16 +1,14 @@
--- 游戏场景客户端独占总控：装配局内工具栏、快捷调试、加工玩法、血条与返回大厅/等待横幅交互
+-- 游戏场景客户端独占总控：装配局内工具栏、快捷调试、加工玩法、血条与等待队友横幅
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local Shared = ReplicatedStorage.Scripts.Shared
-local Net = require(Shared.NetMsg)
 local QuickCommandNet = require(Shared.QuickCommandNet)
 local Config = require(Shared.GameConfig)
 local GameTexts = require(Shared.GameTexts)
 local Lifecycle = require(Shared.LifecycleTool)
-local UIManager = require(script.Parent.UIManager)
 local Processing = require(script.Parent.ClientProcessingManager)
 local Toolbar = require(script.Parent.ClientToolbar)
 local QuickCommandView = require(script.Parent.QuickCommandView)
@@ -91,20 +89,6 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 
 	local center = gui:FindFirstChild("CenterFrame")
 	if center then
-		local returnButton = center:FindFirstChild("ReturnLobbyButton")
-		if returnButton and returnButton:IsA("GuiButton") then
-			local lastReturnAt = -math.huge
-			self.scope:Connect(returnButton.Activated:Connect(function(): ()
-				local now = os.clock()
-				if now - lastReturnAt < 2 then
-					return
-				end
-				lastReturnAt = now
-				Net.FireRequestReturnToLobby()
-				UIManager.GetGameScreenGuiManager():SetText("NoticeText", { textId = "GameReturningToLobby" })
-			end))
-		end
-
 		local waitingBanner = center:FindFirstChild("WaitingTeamBanner")
 		local bannerLabel = if waitingBanner then waitingBanner:FindFirstChild("BannerText", true) else nil
 		if waitingBanner and waitingBanner:IsA("GuiObject") then
