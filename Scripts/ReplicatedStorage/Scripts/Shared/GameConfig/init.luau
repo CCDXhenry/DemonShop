@@ -489,9 +489,9 @@ GameConfig.Npc = {
 			Panic = "rbxassetid://139784704663645", -- 惊慌或逃跑时的面部纹理
 			Hit = "rbxassetid://109580485818132", -- 受击时的面部纹理
 			Stunned = "rbxassetid://77684885960227", -- 昏倒时的面部纹理
-			Painting = "rbxassetid://131720148652101", -- 画符阶段 1（0%~33%）无语冷汗的面部纹理
-			PaintingPanic = "rbxassetid://83467318617114", -- 画符阶段 2（33%~66%）惊恐慌张的面部纹理
-			PaintingNumb = "rbxassetid://106926481235759", -- 画符阶段 3（66%~100%）生无可恋的面部纹理
+			Painting = "rbxassetid://83467318617114", -- 画符阶段 1（0%~33%）惊恐慌张的面部纹理
+			PaintingPanic = "rbxassetid://1102142750", -- 画符阶段 2（33%~66%）Very scary face 面部纹理（Decal 1102142751）
+			PaintingNumb = "rbxassetid://192267375", -- 画符阶段 3（66%~100%及画完）Horror.Monster.Face 面部纹理（Decal 192267376）
 		},
 	},
 }

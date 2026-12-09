@@ -231,7 +231,7 @@ local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: num
 		end
 		return "Painting"
 	end
-	if item.stage == "Painted" then
+	if item.stage == "Painted" or item.stage == "Converting" then
 		return "PaintingNumb"
 	end
 	if item.hits >= GameConfig.Npc.Street.StunHits or source:GetAttribute("MotionState") == "Down" or item.location ~= "Street" then

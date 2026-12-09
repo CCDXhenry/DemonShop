@@ -708,9 +708,9 @@ do
 		return m2
 	end
 
-	local tex1 = "rbxassetid://131720148652101"
-	local tex2 = "rbxassetid://83467318617114"
-	local tex3 = "rbxassetid://106926481235759"
+	local tex1 = "rbxassetid://83467318617114"
+	local tex2 = "rbxassetid://1102142750"
+	local tex3 = "rbxassetid://192267375"
 
 	-- 1. 手动工作台 (Table) 三阶段表情切换 + 交叉淡入淡出 + tableView FaceShell 微颤
 	local tableSrc = ensureFaceRig()
@@ -767,6 +767,14 @@ do
 	local srcBase = tableSrc:FindFirstChild("FaceShell"):FindFirstChild("FaceDecal")
 	check(srcBase.Texture == tex3, "Painted body keeps PaintingNumb face after leaving table")
 
+	-- Converting stage (Altar toss / conversion) keeps PaintingNumb without reverting to Stunned or crossfading
+	tableItem.location = "Altar"
+	tableItem.stage = "Converting"
+	faceMgr:Step(3.1, 1/60, false)
+	local srcOverlay = tableSrc:FindFirstChild("FaceShell"):FindFirstChild("FaceDecalOverlay")
+	check(srcBase.Texture == tex3 and srcBase.Transparency == 0, "Altar Converting body keeps PaintingNumb face")
+	check(srcOverlay == nil or srcOverlay.Transparency == 1, "Altar Converting body triggers no redundant face crossfade")
+
 	-- 2. 自动画符台 (AutoRune) 同样按进度切换三阶段，且Anchored FaceShell 自身微颤并归正
 	local autoSrc = ensureFaceRig()
 	local autoShell = autoSrc:FindFirstChild("FaceShell")
@@ -791,6 +799,11 @@ do
 	faceMgr:Step(5.0, 1/60, false)
 	faceMgr:Step(5.5, 1/60, false)
 	check(autoBase.Texture == tex3 and autoBase.Transparency == 0, "AutoRune progress 0.80 finishes transition to Stage 3")
+
+	autoItem.location = "AutoSmelter"
+	autoItem.stage = "Converting"
+	faceMgr:Step(5.6, 1/60, false)
+	check(autoBase.Texture == tex3 and autoBase.Transparency == 0, "AutoSmelter Converting body keeps PaintingNumb face")
 
 	faceMgr:Unbind("paint-face-table")
 	faceMgr:Unbind("paint-face-auto")
