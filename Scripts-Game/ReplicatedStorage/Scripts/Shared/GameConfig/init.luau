@@ -1,0 +1,1066 @@
+-- 游戏基础配置：保留参考框架结构，按业务域组织恶魔商店参数
+--!strict
+local GameConfig = {}
+
+local replicatedStorage: ReplicatedStorage = game:GetService("ReplicatedStorage")
+local core = replicatedStorage:WaitForChild("Core")
+local coreScripts = core:WaitForChild("Scripts")
+local coreSharedScripts = coreScripts:WaitForChild("Shared")
+local DateTimeExtension = require(coreSharedScripts:FindFirstChild("DateTimeExtension"))
+
+--游戏版本
+GameConfig.GameVersion = "1.0.0" -- 当前版本字符串，用于记录玩家首次进入的版本及统计构建版本
+--本次AB测试版本
+GameConfig.ABTestVersion = "1.0.0" -- 可获取玩家级 A/B 配置的最低首次进入版本，较早版本使用全局配置
+--玩家存档数据版本
+GameConfig.PlayerSaveInfoDataVersion = 0 -- 首次上线，沿用基础框架初始版本，不启用历史迁移
+--正式版游戏id
+GameConfig.GameId = 0000 -- 正式 Roblox 体验的 Universe ID，0 为未配置占位
+if game.GameId == GameConfig.GameId then
+	--游戏场景
+	GameConfig.GamePlaceId = 0 -- 正式启动场景的 Place ID，0 为未配置占位
+	--清除玩家数据场景
+	GameConfig.ClearDataStorePlaceId = 0 -- 清档传送目标的 Place ID，0 时不发起清档传送
+else
+	--游戏场景
+	GameConfig.GamePlaceId = 110812537538556 -- 非正式环境使用的启动场景 Place ID
+	--清除玩家数据场景
+	GameConfig.ClearDataStorePlaceId = 83125403445803 -- 清档传送目标的 Place ID，0 时不发起清档传送
+end
+
+--通行证id
+GameConfig.GamePassId = {} :: { [string]: number } -- 通行证内部名称到 Roblox 通行证 ID 的映射，空表表示当前无通行证
+
+--通行证价格
+GameConfig.GamePassPrice = {} :: { [number]: number } -- 通行证 ID 到购买统计使用的价格映射，单位 Robux，空表表示未配置
+
+--玩家设置信息
+export type SettingInfo = {
+	--背景音乐音量
+	bgmVolume: number,
+	--音效音量
+	soundEffectVolume: number,
+	--是否开启振动
+	vibrationOn: boolean,
+}
+export type DateTimeTable = DateTimeExtension.DateTimeTable
+
+--玩家配置信息
+export type PlayerConfigInfo = { [string]: string | number | boolean }
+export type PlayerSaveInfo = {
+	coins: number, -- 本项目金币扩展
+	--数据版本
+	dataVersion: number,
+	--首次进入游戏的时间
+	firstEnterTime: number,
+	--首次进入游戏的版本
+	firstEnterVersion: string,
+	--玩家累计游戏时间
+	gameTime: number,
+	--玩家累计登录天数
+	loginDays: number,
+	--玩家最后在线日期时间戳
+	lastOnlineDateUTC: number,
+	--设置信息
+	settingInfo: SettingInfo,
+	--已拥有的通行证列表
+	ownedGamePassList: { number },
+}
+export type PlayerInfo = PlayerSaveInfo & {
+	--玩家信息是否发生变化
+	playerInfoChanged: boolean,
+	--本次上线时间
+	timeOfThisLogin: number,
+	--玩家的国家/地区
+	countryRegion: string,
+	--玩家最后在线日期
+	lastOnlineDate: DateTimeExtension.DateTimeTable,
+	--已拥有的通行证映射
+	ownedGamePassMap: { [number]: boolean },
+	--玩家配置信息
+	playerConfigInfo: PlayerConfigInfo,
+}
+
+--内购订单信息
+export type ReceiptInfo = {
+	PurchaseId: string,
+	PlayerId: number,
+	ProductId: number,
+	PlaceIdWherePurchased: number,
+	CurrencySpent: number,
+	CurrencyType: Enum.CurrencyType,
+}
+
+--默认玩家存档
+function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo -- now 可传 Unix 时间戳（秒），省略时取服务器当前时间
+	local timestamp = math.floor(now or os.time())
+	local nowDate: DateTimeExtension.DateTimeTable = DateTimeExtension.GetDate(DateTime.fromUnixTimestamp(timestamp))
+	return {
+		dataVersion = GameConfig.PlayerSaveInfoDataVersion, -- 新存档使用的结构版本号
+		coins = 0, -- 新玩家初始金币，非负整数
+		firstEnterTime = timestamp, -- 首次进入体验的 Unix 时间戳，秒
+		firstEnterVersion = GameConfig.GameVersion, -- 首次进入体验时的版本字符串
+		gameTime = 0, -- 累计在线时长，秒，新存档从 0 开始
+		loginDays = 1, -- 累计登录天数，首次进入计为第 1 天
+		lastOnlineDateUTC = DateTime.fromUniversalTime(nowDate.Year, nowDate.Month, nowDate.Day).UnixTimestamp, -- 最后在线日期对应的 UTC 零点 Unix 时间戳，秒，用于按天统计登录
+		settingInfo = { -- 新玩家的音量和振动设置
+			bgmVolume = 1, -- 背景音乐初始音量，0～1，1 为满音量
+			soundEffectVolume = 1, -- 音效初始音量，0～1，1 为满音量
+			vibrationOn = true, -- 新玩家是否默认启用振动
+		},
+		ownedGamePassList = {}, -- 已拥有的通行证 ID 列表，初始为空
+	}
+end
+
+--客户端自己的玩家信息
+export type ClientLocalPlayerSaveInfo = {
+	coins: number, -- 本地金币展示扩展
+	--设置信息
+	settingInfo: SettingInfo,
+	--已拥有的通行证列表
+	ownedGamePassList: { number },
+}
+export type ClientLocalPlayerInfo = ClientLocalPlayerSaveInfo & {
+	--已拥有的通行证映射
+	ownedGamePassMap: { [number]: boolean },
+	--玩家配置信息
+	playerConfigInfo: PlayerConfigInfo,
+}
+
+--客户端其他玩家信息
+export type ClientOtherPlayerSaveInfo = {}
+export type ClientOtherPlayerSyncInfo = ClientOtherPlayerSaveInfo & {}
+export type ClientOtherPlayerInfo = ClientOtherPlayerSyncInfo & {}
+
+-- ============================================================================
+-- 业务域目录（按域分表维护，保持普通表以支持离线测试覆写）
+--   1. System     - 统计上报、存档续租、远程配置、BGM 与诊断开关
+--   2. Assets     - 跨系统共用的 R15/R6 动画、回退音效与图标资产
+--   3. Player     - 玩家交互距离/携带上限、经济奖励与冲刺体力
+--   4. Combat     - 近战判定、枪械弹道、持枪步态与受击反馈表现
+--   5. Npc        - 街道白膜生成、移动状态机、RVO 避障与表情纹理
+--   6. Paint      - 画符笔刷、机位、翻面、曲面纹理、网络同步与图腾目录
+--   7. Processing - 祭坛转化、存放池/落料区/药水架展示上限
+--   8. Automation - 自动化产线节拍、解锁底盘、地狱打手与自动店员
+--   9. Horror    - 昼夜光照、夜间危机、怪物与复活观战
+--  10. PlayerDamagePresentation - 受伤和死亡时的屏幕、角色与音效反馈
+--  11. PlayerHealthBar - 头顶血条的显示和动画
+-- ============================================================================
+
+-- 导出类型（保留在顶层供各业务脚本引用）
+type GuideEffect = { enabled: boolean, color: Color3, opacity: number }
+export type RuneTotemFlashEffect = { enabled: boolean, intensity: number, seconds: number }
+type SoundEffect = { enabled: boolean, name: string }
+export type RuneTotemEffects = {
+	guide: GuideEffect,
+	strokeFlash: RuneTotemFlashEffect,
+	completionFlash: RuneTotemFlashEffect,
+	strokeSound: SoundEffect,
+	completionSound: SoundEffect,
+}
+type EffectOverrides = {
+	guide: GuideEffect?,
+	strokeFlash: RuneTotemFlashEffect?,
+	completionFlash: RuneTotemFlashEffect?,
+	strokeSound: SoundEffect?,
+	completionSound: SoundEffect?,
+}
+
+export type RuneTotemBrush = { color: Color3, pulseIntensity: number, pulseSeconds: number }
+
+export type RuneTotemSourceType = "UVMask" | "FrontProjection"
+
+export type RuneTotemEntry = {
+	enabled: boolean,
+	id: string,
+	maskTextureUri: string,
+	sourceType: RuneTotemSourceType?,
+	completeThreshold: number,
+	partMinCoverage: number,
+	effects: RuneTotemEffects,
+	brush: RuneTotemBrush,
+}
+
+type TotemEntryOverrides = {
+	enabled: boolean?,
+	sourceType: RuneTotemSourceType?,
+	completeThreshold: number?,
+	partMinCoverage: number?,
+	effects: RuneTotemEffects?,
+	pulseIntensity: number?,
+	pulseSeconds: number?,
+}
+
+-- 依据笔刷主题色派生压暗去饱和的未激活暗纹引导色，兼顾主题辨识度与白膜底图对比度。
+local function DeriveRuneGuideColor(brushColor: Color3): Color3
+	local h, s, v = brushColor:ToHSV()
+	local guideS = math.clamp(s * 0.55, 0.28, 0.52)
+	local maxV = if h >= 0.08 and h <= 0.55 then 0.44 else 0.50
+	local guideV = math.clamp(v * 0.48, 0.34, maxV)
+	return Color3.fromHSV(h, guideS, guideV)
+end
+
+-- 覆盖某项时传入完整效果配置，如 MakeRuneTotemEffects({ strokeSound = { enabled = false, name = "PaintStroke" } })。
+-- 透明度及强度为 0～1，时长单位为秒，音效名对应 ReplicatedStorage.Sounds 下的模板。
+local function MakeRuneTotemEffects(overrides: EffectOverrides?, defaultGuideColor: Color3?): RuneTotemEffects
+	local custom: EffectOverrides = overrides or {}
+	return {
+		guide = custom.guide or { -- 未激活图腾的绘制引导
+			enabled = true, -- 是否显示未激活图腾的引导
+			color = defaultGuideColor or Color3.fromRGB(96, 72, 128), -- 未激活图腾引导的颜色
+			opacity = 0.58, -- 未激活引导的不透明度，0～1
+		},
+		strokeFlash = custom.strokeFlash or { -- 玩家落笔时的闪烁效果
+			enabled = true, -- 是否启用落笔闪烁
+			intensity = 0.42, -- 落笔闪烁的强度，0～1
+			seconds = 0.22, -- 落笔闪烁持续时长，秒，0 时关闭
+		},
+		completionFlash = custom.completionFlash or { -- 图腾覆盖达标时的闪烁效果
+			enabled = true, -- 是否启用达标闪烁
+			intensity = 1, -- 达标闪烁的强度，0～1
+			seconds = 0.35, -- 达标闪烁持续时长，秒，0 时关闭
+		},
+		strokeSound = custom.strokeSound or { -- 玩家落笔时的音效
+			enabled = true, -- 是否播放落笔音效
+			name = "PaintStroke", -- 落笔音效在 ReplicatedStorage.Sounds 下的模板名
+		},
+		completionSound = custom.completionSound or { -- 图腾覆盖达标时的音效
+			enabled = true, -- 是否播放达标音效
+			name = "PaintComplete", -- 达标音效在 ReplicatedStorage.Sounds 下的模板名
+		},
+	}
+end
+
+-- 顺序为笔尖主题色、落笔脉冲倍率、时长（秒）；倍率或时长设为 0 时关闭脉冲。
+local function MakeRuneTotemBrush(color: Color3, pulseIntensity: number?, pulseSeconds: number?): RuneTotemBrush
+	return {
+		color = color, -- 笔尖的主题颜色
+		pulseIntensity = pulseIntensity or 1, -- 落笔脉冲的强度倍率，0 关闭脉冲
+		pulseSeconds = pulseSeconds or 0.18, -- 落笔脉冲的持续时长，秒，0 关闭脉冲
+	}
+end
+
+-- 构造单条符文图腾配置；默认参与随机抽取，总覆盖率 0.9、单部位最低覆盖率 0.85、使用默认特效与笔刷脉冲。
+local function MakeRuneTotemEntry(
+	id: string,
+	maskTextureUri: string,
+	brushColor: Color3,
+	overrides: TotemEntryOverrides?
+): RuneTotemEntry
+	local custom: TotemEntryOverrides = overrides or {}
+	return {
+		enabled = if custom.enabled ~= nil then custom.enabled else true, -- 是否参与新批次的随机抽取
+		id = id, -- 图腾唯一标识，与预烘焙位图的键一致
+		maskTextureUri = maskTextureUri, -- 客户端用于呈现图腾引导和填充的遮罩纹理资产 URI
+		sourceType = custom.sourceType or "UVMask", -- 纹理源类型：UVMask（已烘焙 UV）或 FrontProjection（正面投影直出）
+		completeThreshold = custom.completeThreshold or 0.9, -- 自动补满所需的总覆盖率，0～1
+		partMinCoverage = custom.partMinCoverage or 0.85, -- 自动补满所需的每个有效部位最低覆盖率，0～1
+		effects = custom.effects or MakeRuneTotemEffects(nil, DeriveRuneGuideColor(brushColor)), -- 该图腾的引导、闪烁和音效配置
+		brush = MakeRuneTotemBrush(brushColor, custom.pulseIntensity, custom.pulseSeconds), -- 笔尖主题色和落笔脉冲配置
+	}
+end
+
+-- ============================================================================
+-- 1. System（服务、统计、存档与调试开关）
+-- ============================================================================
+GameConfig.System = {
+	Analytics = {
+		FlushInterval = 8, -- 自定义统计批量发送及失败重试间隔，秒
+		Enabled = false, -- 外部统计默认关闭，需本项目有效配置
+		Endpoint = "", -- 未配置不发送 HTTP 请求
+		ProjectId = "", -- 外部统计项目标识，不使用旧项目值
+		GameAnalyticsEnabled = false, -- 独立 GA 开关；需服务端配置本项目密钥
+	},
+	Save = {
+		Interval = 30, -- 保存及续租间隔，秒
+		LeaseSeconds = 120, -- 存档会话有效期，秒
+		ShutdownSeconds = 25, -- 基础存档和统计共用的关服预算，秒
+	},
+	RemoteConfig = {
+		Enabled = false, -- 默认不调用 ConfigService
+		DefaultPlayerConfig = {} :: PlayerConfigInfo, -- 未启用或获取配置失败时使用
+	},
+	SettingRequestInterval = 0.12, -- 每玩家设置/资料请求最小间隔，秒
+	BGMTemplate = "BGMDay", -- SoundService 中的白天背景音乐模板，空字符串关闭背景音乐
+	NightBGMTemplate = "BGMNight", -- 夜间模板未填素材时沿用白天背景音乐
+	DebugAttackLog = false, -- 攻击链路双端诊断 print 开关，排查完毕后可设为 false
+}
+
+-- ============================================================================
+-- 2. Assets（跨系统共用资产 URI）
+-- ============================================================================
+GameConfig.Assets = {
+	Animations = {
+		R15 = {
+			Idle = "rbxassetid://507766666", -- 白膜及自动化角色使用的 R15 待机动画资产 URI
+			Walk = "rbxassetid://507777826", -- Roblox 标准 R15 行走动画
+			Run = "rbxassetid://507767714", -- 标准 R15 跑步动画
+			HitStagger = "rbxassetid://129657872289214", -- 白膜受击僵直期间播放的 R15 循环晃动动画资产 URI（留空时退回程序末态保持）
+			WeaponSlash = "rbxassetid://18297503195", -- 武器 Tool 未挂 Slash 时的回退挥击，自动化店员共用
+			BodyCarry = "rbxassetid://89598260606497", -- 玩家与 R15 打手左手徒手扛人动画资产
+			ClerkCarry = "rbxassetid://99312106507906", -- 自动店员搬运药水动画资产
+		},
+		R6 = {
+			Idle = "rbxassetid://180435571", -- Roblox 标准 R6 待机动画
+			Walk = "rbxassetid://180426354", -- Roblox 标准 R6 行走动画
+			ToolHold = "rbxassetid://182393478", -- Roblox 标准 R6 持枪抬臂动画
+			ToolSlash = "rbxassetid://129967390", -- 地狱打手木棍挥击动画
+			BodyCarry = "rbxassetid://80288880701579", -- R6 打手左手徒手扛人动画资产（非空时生效）
+		},
+	},
+	Sounds = {
+		WeaponSlash = "rbxassetid://91452841866894", -- 武器 Tool 未挂 SlashSound 时的回退挥击音效
+	},
+	Icons = {
+		Potion = "rbxassetid://123588533133210", -- 工具栏药水槽图标
+	},
+}
+
+-- ============================================================================
+-- 3. Player（玩家交互、经济与冲刺）
+-- ============================================================================
+GameConfig.Player = {
+	Interaction = {
+		Range = 8, -- 工位与物品交互距离，studs
+		PickupServerRangeBuffer = 3, -- 服务端物品拾取距离同步容差（叠加在 Range 上，覆盖移动与布娃娃同步延迟），studs
+		CarryVisibleLimit = 20, -- 单玩家携带堆栈保留的可见白膜实体上限，超出部分计入逻辑数量
+		CarryAnimationFade = 0.15, -- 拾取肩扛动作淡入淡出时间，秒
+		ToolbarSlotLimit = 9, -- 底部工具栏可见槽位数
+	},
+	Economy = {
+		SessionOnly = true, -- 本局化经济：进服金币归零，写库时金币固定归零
+		MaximumCoins = 9007199254740000, -- 保持整数精确的金币上限
+		PotionReward = 100, -- 每瓶售出时，当前服务器每位资料已就绪的玩家各得的金币
+		DefaultPotionQuality = 1, -- 当前唯一品质；点位序号与品质相同，第 1 档用排序后的第一个点
+	},
+	Sprint = { -- 玩家冲刺体力、状态同步与服务端移动校验参数
+		stamina = 100, -- 满体力值，点
+		drainPerSecond = 25, -- 冲刺时每秒消耗的体力点数
+		recoverPerSecond = 20, -- 允许恢复后每秒恢复的体力点数
+		recoverDelay = 0.6, -- 结束冲刺至开始恢复体力的等待时长，秒
+		restartStamina = 20, -- 体力耗尽后允许再次冲刺的最低体力值，点
+		replicationInterval = 0.1, -- 服务端同步冲刺体力等状态的间隔，秒
+		speedCheckInterval = 0.2, -- 服务端检查移动距离的间隔，秒
+		speedTolerance = 3, -- 服务端移动校验允许的额外速度，studs/s
+		distanceTolerance = 7, -- 服务端移动校验可积累的距离余量上限，studs
+	},
+}
+
+-- ============================================================================
+-- 4. Combat（近战、枪械、横移步态与受击反馈）
+-- ============================================================================
+GameConfig.Combat = {
+	Melee = {
+		Windup = 0.16, -- 近战从挥击到校验命中的前摇时长，秒
+		CooldownTolerance = 0.06, -- 近战服务端冷却宽限，秒
+		ServerRangeBuffer = 12, -- 近战服务端在武器射程外附加的距离缓冲，studs
+		MaxTargets = 32, -- 单次近战可上报的目标数上限
+		AnimationFade = 0.05, -- 挥击动画播放与停止时的淡入淡出时长，秒
+		SwingConeDot = 0.15, -- 近战挥击前方扇形判定点积下限，-1～1
+		SwingTrailSeconds = 0.22, -- 木棍挥击时棒尖拖尾开启时长，秒
+		HitboxHeight = 6, -- 近战挥击垂直高度容差，studs（避免跨楼层误击）
+		CloseHitRadius = 2.8, -- 近战贴脸全向保底命中半径，studs
+	},
+	Gun = {
+		BulletSpeed = 160, -- 子弹飞行速度，studs/s
+		HitboxHeight = 6, -- 弹道扫掠盒垂直高度，studs（避免跨楼层误击）
+		MaxLifetime = 2.5, -- 子弹最大存活时长，秒
+		FireIntervalTolerance = 0.85, -- 服务端射击冷却最短间隔相对武器表发射间隔的倍率，用于容纳网络抖动
+		PendingLifetime = 4.0, -- 服务端待验证子弹记录保留时长，秒
+		ServerRangeBuffer = 16, -- 服务端命中射程容差缓冲，studs
+		MuzzleOriginTolerance = 14, -- 服务端枪口起点距角色根节点允许最大偏差，studs
+		AimAssistAroundRadius = 5, -- 射击辅助瞄准：玩家周围全向半径，studs
+		AimAssistFanHalfAngleDegrees = 15, -- 射击辅助瞄准：前方扇形半角，度
+		TouchCameraOffset = Vector3.new(2, 2, 0), -- 触屏持枪时角色相机的本地偏移，studs
+		SoundFadeOutSpeed = 5, -- 松手后循环枪声每秒衰减的初始音量倍数
+		ExplosionEffectScaleDivisor = 10, -- 榴弹爆炸特效基准缩放半径，studs
+	},
+	Strafe = { -- 持枪横移与倒退步态参数
+		maxYawDegrees = 75, -- 下半身相对瞄准方向的最大水平偏转角，度
+		enterReverseDegrees = 105, -- 进入倒退步态的相对移动夹角阈值，度（大于此值切入倒退）
+		exitReverseDegrees = 80, -- 退出倒退步态的相对移动夹角阈值，度（小于此值切回正向，构成滞回防抖）
+		turnRate = 18, -- 移动转向时的指数平滑速率，1/s（约 0.08~0.12s 到位）
+		returnRate = 14, -- 停步或滞空回正时的指数平滑速率，1/s
+		localMoveThreshold = 0.05, -- 本地玩家判定为移动中的最小 MoveDirection 长度
+		remoteSpeedThreshold = 1.0, -- 远端玩家判定为移动中的最小水平速度，studs/s
+	},
+	HitFeedback = {
+		PosePeakSeconds = 0.05, -- 受击姿势过渡到最大偏转的时长，秒，应短于姿势总时长
+		PoseSeconds = 0.35, -- 第一档受击姿势从起始到恢复的总时长，秒
+		SecondPoseSeconds = 0.45, -- 第二档受击姿势从起始到恢复的总时长，秒
+		HealthSeconds = 1.5, -- 受击白膜头顶血条显示时长，秒
+		PoseAngle = math.rad(24), -- 第一档受击的前后及左右倾斜峰值，运行值为弧度
+		SecondPoseAngle = math.rad(32), -- 第二档受击的前后及左右倾斜峰值，运行值为弧度
+		TwistAngle = math.rad(12), -- 受击时绕垂直轴的扭转峰值，运行值为弧度
+		HeadScale = 0.65, -- 头部相对躯干的反向偏转倍率
+		ArmScale = 1.2, -- 手臂相对躯干的反向偏转倍率
+		LimbDelay = 0.025, -- 手臂受击姿势相对躯干的延迟，秒
+		EffectSeconds = 0.18, -- 普通命中闪光、放射线与扩散环的播放时长，秒
+		FinalEffectSeconds = 0.28, -- 击倒闪光、放射线与扩散环的播放时长，秒
+		EffectPoolSize = 12, -- 每个客户端可复用的命中特效实例组上限，组
+		EffectDistance = 80, -- 相机可触发命中特效的最大距离，studs
+		EffectRayCount = 8, -- 每组命中特效的放射线数量，条
+		EffectRingSegments = 16, -- 每组命中特效的扩散环分段数，段
+		EffectRadius = 1.25, -- 普通命中特效计算扩散范围的基准半径，studs
+		FinalEffectScale = 1.45, -- 击倒特效相对普通命中的半径倍率
+		EffectThickness = 0.065, -- 放射线与扩散环的几何厚度，studs
+		RayLengthScale = 0.65, -- 放射线初始长度相对特效基准半径的倍率
+		RayStartRadius = 0.3, -- 放射线起始偏移相对特效基准半径的倍率
+		RingStartRadius = 0.25, -- 扩散环起始半径相对特效基准半径的倍率
+		FlashColor = Color3.fromRGB(255, 249, 224), -- 命中特效中心闪光颜色
+		RayColor = Color3.fromRGB(255, 194, 66), -- 命中特效放射线和扩散环颜色
+		StopSeconds = 0.045, -- 普通命中时本地挥击动画的短暂停顿时长，秒
+		FinalStopSeconds = 0.07, -- 击倒时本地挥击动画的短暂停顿时长，秒
+		Window = 0.5, -- 客户端近战命中反馈去重与表现窗口时长，秒
+		PredictionLifetime = 2, -- 客户端已撤销的受击预测记录保留时长，秒
+		CameraSeconds = 0.12, -- 普通命中时镜头抖动时长，秒
+		FinalCameraSeconds = 0.18, -- 击倒时镜头抖动时长，秒
+		CameraAngle = math.rad(0.6), -- 普通命中时镜头抖动的基准角幅值，运行值为弧度
+		FinalCameraAngle = math.rad(1), -- 击倒时镜头抖动的基准角幅值，运行值为弧度
+		CameraOffset = 0.06, -- 普通命中时镜头抖动的水平位移峰值，studs
+		FinalCameraOffset = 0.10, -- 击倒时镜头抖动的水平位移峰值，studs
+		CameraVerticalScale = 0.5, -- 命中镜头抖动的垂直位移相对水平位移的倍率
+		CameraRollScale = 0.5, -- 命中镜头抖动的横滚角相对俯仰角幅值的倍率
+		CameraFrequency = 32, -- 镜头抖动余弦曲线的角频率，弧度/秒
+		PushDistance = 1.03, -- 普通击退的最大水平路程（stud），沿用开放街道实测中值
+	},
+}
+
+-- ============================================================================
+-- 5. Npc（街道白膜生成、运动、RVO 避障与面部表情）
+-- ============================================================================
+GameConfig.Npc = {
+	Street = {
+		MaximumBodies = 60, -- 同服身体总量保护，避免反复丢弃后无限堆积
+		Population = 18, -- 街道闲逛或晕倒的目标总数，具
+		SpawnInterval = 2, -- 捕获后补充间隔，秒
+		MaxHp = 30, -- 街道白膜生成时的最大生命值，生命值点数
+		StunHits = 3, -- 累计命中击晕次数，无自动苏醒
+		StunImpulseSpeed = 3, -- 最后一击的受控水平倒地冲量，studs/s
+	},
+	Movement = {
+		StrollSpeed = 4.5, -- 街道白膜平时闲逛的移动速度，studs/s
+		FleeSpeed = 10.5, -- 白膜受击后的逃跑速度，studs/秒
+		FleeDuration = 4.5, -- 受击僵直结束后持续逃跑的时长，秒
+		FleeReplanSeconds = 0.3, -- 逃跑时重新规划逃跑目标的间隔，秒
+		LookAroundChance = 0.45, -- 满足驻足条件时选择环顾的概率，0～1
+		LookAroundDurationMin = 1.5, -- 随机环顾时长下限，秒，≤上限
+		LookAroundDurationMax = 3.0, -- 随机环顾时长上限，秒，≥下限
+		WalkEnterSpeed = 0.65, -- 从待机切入行走的速度阈值，studs/s，应高于退出阈值
+		WalkExitSpeed = 0.25, -- 从行走回到待机的速度阈值，studs/s，应低于进入阈值以避免低速抖动
+		MotionFadeSeconds = 0.16, -- 白膜待机、行走和跑步动画切换的淡入淡出时长，秒
+		HitPushSeconds = 0.12, -- 普通受击的物理击退时长，秒
+		HitStaggerSeconds = 0.8, -- 从命中到开始逃跑的僵直时长，秒，用于保留补击窗口
+		HitStaggerFade = 0.08, -- 白膜受击僵直动画淡入淡出时长，秒
+	},
+	Rvo = {
+		Radius = 1.8, -- 街道白膜在 RVO 避障模拟中的水平占位半径，studs
+		TimeHorizon = 1.6, -- RVO 预测与其他角色及障碍冲突的时间范围，秒
+		MaxNeighbours = 10, -- 每个 RVO 代理计算避让时考虑的邻居数上限
+		SymmetryBias = 0.15, -- RVO 对称相遇时打破僵持的转向偏置角，弧度
+		DynamicObstacleRadius = 2.0, -- 街道 RVO 中玩家及自动化角色的动态障碍代理半径，studs
+		DownedBodyRadius = 2.2, -- 街道倒地白膜在 RVO 中的障碍代理半径，studs
+		TargetMinSpacing = 7.0, -- 挑选闲逛目标时与其他目标保持的优选间距，studs
+		TargetCandidateCount = 10, -- 每次寻找闲逛目标位置的候选采样数
+		StrollMinDistance = 12.0, -- 挑选闲逛目标时希望角色至少移动的距离，studs
+		PoiChance = 0.30, -- 选取新闲逛目标时尝试前往街道兴趣点的概率，0～1
+		PoiDurationMin = 2.5, -- 到达兴趣点后随机驻足时长下限，秒，≤上限
+		PoiDurationMax = 4.5, -- 到达兴趣点后随机驻足时长上限，秒，≥下限
+		PoiCooldownSeconds = 10.0, -- 街道兴趣点释放后再次可被选中的冷却时长，秒
+		PanicRadius = 16.0, -- 受击或倒地事件惊扰附近白膜的范围半径，studs
+		PanicSpeed = 11.0, -- 被附近事件惊扰时的逃跑速度，studs/s
+		PanicDurationMin = 2.2, -- 随机惊慌逃跑时长下限，秒，≤上限
+		PanicDurationMax = 3.0, -- 随机惊慌逃跑时长上限，秒，≥下限
+		StuckSeconds = 1.2, -- 持续移动受阻后判定为卡住并重新选路的时间阈值，秒
+		CrowdStepInterval = 0.05, -- 街道人群 RVO 模拟的更新步长，秒
+	},
+	Face = {
+		HitSeconds = 0.6, -- 白膜 NPC 受击瞬间痛苦表情持续时长，秒
+		TransitionSeconds = 0.3, -- 白膜表情切换交叉淡入淡出时长，秒
+		TremorSeconds = 0.24, -- 白膜绘画表情切换时 FaceShell 自身微颤时长，秒
+		TremorOffset = 0.022, -- 白膜绘画表情切换时 FaceShell 局部偏移幅值，studs
+		TremorRoll = 0.08, -- 白膜绘画表情切换时 FaceShell 局部滚转幅值，弧度
+		PaintingThresholds = { -- 绘画进度对应的表情阶段阈值（0~1，按序递增）
+			Panic = 1 / 3, -- ≥ 33.3% 切换为惊恐慌张
+			Numb = 2 / 3, -- ≥ 66.7% 切换为彻底生无可恋
+		},
+		Textures = { -- 街道白膜各表现状态使用的面部纹理资产 URI
+			Normal = "rbxassetid://78350979935544", -- 正常闲逛或待机时的面部纹理
+			Panic = "rbxassetid://139784704663645", -- 惊慌或逃跑时的面部纹理
+			Hit = "rbxassetid://109580485818132", -- 受击时的面部纹理
+			Stunned = "rbxassetid://77684885960227", -- 昏倒时的面部纹理
+			Painting = "rbxassetid://83467318617114", -- 画符阶段 1（0%~33%）惊恐慌张的面部纹理
+			PaintingPanic = "rbxassetid://1102142750", -- 画符阶段 2（33%~66%）Very scary face 面部纹理（Decal 1102142751）
+			PaintingNumb = "rbxassetid://192267375", -- 画符阶段 3（66%~100%及画完）Horror.Monster.Face 面部纹理（Decal 192267376）
+		},
+	},
+}
+
+-- ============================================================================
+-- 6. Paint（画笔、机位、翻面、曲面纹理、同步网络与符文图腾）
+-- ============================================================================
+local brushRadius = 0.18
+local paintCameraTilt = math.rad(35)
+
+GameConfig.Paint = {
+	Brush = {
+		Radius = brushRadius, -- 笔迹物理半径，studs
+		Target = 0.4, -- 旋转绘制时需完成的可涂表面面积比例，0～1
+		FlatTarget = 0.6, -- 非旋转绘制的常规覆盖目标比例，0～1
+		Grid = 8, -- 每个外露面划分为 8×8 个覆盖单元
+		AssistProgress = 0.9, -- 达到完成进度的 90% 后立即提示缺口
+		AssistIdleSeconds = 0, -- 达到提示进度后无需停笔等待，立即提示补画
+		SweepPartCoverage = 0.75, -- 一笔收尾前各部位所需最低覆盖率
+		SliceHemisphereMinDot = -0.45, -- 旋转横截面允许落墨的镜头侧点积下限，-1～1，双端共用
+		EllipsoidScale = 0.96, -- 旋转绘画 3D 椭圆体限制区域相对白膜半尺寸的缩放比例
+		DrawMaxSpeedPixels = 550, -- 基准视口短边为 1080 像素时落笔绘画的画笔最大移动速度，像素/秒；不大于 0 时关闭限速
+		DrawFollowResponse = 18, -- 落笔绘画时画笔向真实光标平滑追随的指数速率，1/秒；不大于 0 时不做额外指数阻尼
+		DrawFreeFollowResponse = 28, -- 落笔但未命中未绘制符文（已画区域/非符文区/空白区）时向光标快速平滑追随的指数速率，1/秒；不大于 0 时直接对齐
+		DeadzonePixels = 1.5, -- 基准视口短边为 1080 像素时的拖动死区半径，像素
+		AngularSpeed = 10, -- 拖动旋转白膜的目标角速度上限，弧度/秒
+		RotationResponse = 30, -- 旋转角速度向目标值收敛的指数速率，1/秒，应大于 0
+		-- 推导值（勿手调，由 Radius 派生）：
+		VisualWidth = brushRadius * 2, -- 显示与覆盖共用的笔刷直径，studs
+		AssistTraceRadius = brushRadius * 1.8, -- 缺口轮廓的取样范围和收尾命中半径，studs
+	},
+	Camera = {
+		Seconds = 0.22, -- 绘画镜头进入与离开机位的过渡时长，秒
+		ExposureOffset = -0.5, -- 进入绘画机位时叠加到 Lighting.ExposureCompensation 的曝光偏移，离开时恢复
+		LiePitch = math.pi / 2, -- 仰卧绕 X 轴的转角，面朝上、头朝世界 +Z
+		Height = 10.5, -- 绘制镜头到台面锚点的距离，studs
+		MediumBatchHeight = 13.5, -- 同时绘制 2～3 具白膜时相机到台面锚点的距离，studs
+		LargeBatchHeight = 15.5, -- 同时绘制 4 具及以上白膜时相机到台面锚点的距离，studs
+		Tilt = paintCameraTilt, -- 绘画相机相对正上方朝牌子一侧（世界 -Z）倾斜的角度，运行值为弧度
+		Right = Vector3.new(-1, 0, 0), -- 画面右侧的世界朝向（脚在右、头在左）
+		-- 推导值（勿手调，由 Tilt 派生）：
+		Offset = Vector3.new(0, math.cos(paintCameraTilt), -math.sin(paintCameraTilt)), -- 相对台面锚点的单位偏移，再乘对应距离
+		Up = Vector3.new(0, math.sin(paintCameraTilt), math.cos(paintCameraTilt)), -- 画面上方的世界朝向（台子远处、牌子在画面下方）
+	},
+	Flip = {
+		RotationEnabled = false, -- 绘画台白膜旋转开关；关闭时保持仰卧躺平朝向不旋转
+		PhysicsEnabled = false, -- 绘画台白膜物理开关；关闭时全身锚定固定身躯与四肢
+		AutoFlipProgress = 0.5, -- 躺平绘制模式触发自动翻面的总进度阈值，0～1
+		Seconds = 0.55, -- 自动翻面动画时长，秒
+		LiftHeight = 0.85, -- 自动翻面过程中的垂直抬升峰值，studs
+		FlySeconds = 1.2, -- 画完后飞向祭坛的时长，秒
+		FlyHeight = 6, -- 飞向祭坛的弧线抬升，studs
+	},
+	Texture = {
+		ActiveSize = 1024, -- 当前绘制对象的曲面纹理边长，像素，使用正整数
+		ObserverSize = 512, -- 其余可见绘画对象的曲面纹理边长，像素，使用正整数
+		ResidentLimit = 8, -- 客户端保留的曲面绘画纹理数量上限
+		ViewDistance = 80, -- 非当前绘制对象的曲面纹理显示距离上限，studs
+		RasterBudgetSeconds = 0.004, -- 非当前绘制对象每次推进曲面光栅化的时间预算，秒
+		ActiveRasterBudgetSeconds = 0.010, -- 当前绘制对象每次推进曲面光栅化的时间预算，秒
+		SurfacePixels = 128, -- 每 stud 的表面画布像素
+	},
+	Network = {
+		BatchInterval = 0.08, -- 客户端笔迹上报间隔，秒
+		StrokePointBudget = 2048, -- 单身体连续笔划点预算，覆盖数据独立保留
+		PreviewPoolBudget = 256, -- 客户端绘画格子预览复用池最多保留的图像节点数
+		LocalSegmentBudget = 8192, -- 单身体本地连续笔迹预算，直线合并后计数
+		VisualBatchSize = 64, -- 单个笔迹显示数据包容纳的笔段上限，段
+		VisualPacketsPerTick = 4, -- 客户端单次上传及服务端单次历史回放在让出执行前处理的数据包上限
+		VisualPacketsPerSecond = 80, -- 服务端对单个绘画会话接收笔迹显示数据包的限额，包/秒
+		VisualRetrySeconds = 1, -- 笔迹显示数据包未收到确认时的重发间隔，秒
+		CoverageRetrySeconds = 0.25, -- 覆盖进度包未确认时的快速重发间隔，秒
+		VisualSamplePixels = 3, -- 每帧屏幕路径补采样，不跟随网络频率
+		VisualSamplesPerFrame = 256, -- 客户端逐帧补采样时允许的插值步数上限
+		CoverageBatchSize = 128, -- 单个绘画覆盖进度数据包容纳的采样点上限，点
+	},
+	Rune = {
+		GlyphCount = 3, -- AI 符文字形数量
+		StampSpacing = 0.27, -- 连续拖动时的表面落印间距，studs
+		StampSize = 0.38, -- 单枚符文标准落印宽度，studs
+		MinScale = 0.38, -- 边缘处允许等比缩小的最小比例
+		BaseColor = Color3.fromRGB(148, 36, 245), -- 符文普通状态浓郁魔力紫
+		GlowColor = Color3.fromRGB(220, 70, 255), -- 激活态粉紫柔和外晕颜色
+		CoreColor = Color3.fromRGB(255, 232, 255), -- 激活态亮白紫芯颜色
+		CompleteTremorSeconds = 0.30, -- 100% 仪式身体微颤时长，秒
+		CompleteTremorAmplitude = 0.045, -- 100% 仪式身体微颤幅度，studs
+		CompleteSigilSeconds = 0.45, -- 100% 仪式桌面法阵亮起时长，秒
+		CompleteBurstSeconds = 0.42, -- 100% 仪式胸口强光爆发时长，秒
+		-- 图腾 ID 与烘焙位图的键一致；启用开关只影响新批次随机抽取。
+		Totems = { -- 画符图腾目录及手动模式的选择规则
+			randomEnabled = true, -- 手动画符首次开画从启用的图腾随机抽取；关闭时使用默认图腾
+			defaultId = "DemonEye_01", -- 固定模式、自动化产线及缺省图腾 ID
+			entries = { -- 全部可按 ID 查询的图腾，条目 ID 必须唯一（默认 threshold=0.9 / partMin=0.85）
+				MakeRuneTotemEntry("DemonEye_01", "rbxassetid://137255835821584", Color3.fromRGB(198, 107, 255)),
+				MakeRuneTotemEntry("AstralAbyss", "rbxassetid://132132377004794", Color3.fromRGB(167, 110, 255)),
+				MakeRuneTotemEntry("BloodMoon", "rbxassetid://105450924002088", Color3.fromRGB(255, 66, 88)),
+				MakeRuneTotemEntry("BoneStitch", "rbxassetid://110697970030403", Color3.fromRGB(255, 81, 153)),
+				MakeRuneTotemEntry("FrostRift", "rbxassetid://73483244092907", Color3.fromRGB(70, 185, 255)),
+				MakeRuneTotemEntry("GoldenCovenant", "rbxassetid://127344542601361", Color3.fromRGB(255, 179, 64)),
+				MakeRuneTotemEntry("IndigoPuppet", "rbxassetid://74665638705809", Color3.fromRGB(105, 96, 255)),
+				MakeRuneTotemEntry("VenomHex", "rbxassetid://82098213806973", Color3.fromRGB(104, 233, 74)),
+			} :: { RuneTotemEntry },
+		},
+	},
+}
+
+-- ============================================================================
+-- 7. Processing（祭坛转化与容器展示上限）
+-- ============================================================================
+GameConfig.Processing = {
+	Altar = {
+		ConversionSeconds = 10, -- 单具身体转化时间，秒
+		ClimaxSeconds = 1.5, -- 炉口聚能收束时长，秒
+		StrokeHighlight = Color3.fromRGB(255, 28, 198), -- 已画笔迹在完成闪烁及献祭中加亮到的高饱和霓虹品红
+	},
+	Storage = {
+		PoolCapacity = 8, -- 投掷落点参考的存放池基准容量（存放池逻辑容量无限，ThrowArc 仍使用该值作落点参考）
+		PoolVisibleLimit = 22, -- 存放池可见白膜实体上限，超出部分落地融入后转为逻辑计数
+		ChuteVisibleLimit = 14, -- 快速通道落料区可见白膜实体上限，超出部分落地融入后转为逻辑计数
+		KinematicCageEnabled = true, -- 存放池与落料区纯运动学堆叠与客户端四肢弹簧开关
+		ShelfVisibleLimit = 6, -- 手动药水架每档瓶身实体渲染上限，逻辑容量无限
+	},
+}
+
+-- ============================================================================
+-- 8. Automation（自动化产线、解锁底盘与 AI 员工）
+-- ============================================================================
+GameConfig.Automation = {
+	Line = {
+		RuneSeconds = 2.0, -- A03 自动符文台单具画符节拍，秒
+		ChuteSettleSpeed = 3.0, -- 落料池判定落稳的速度上限，studs/s
+		ChuteDwellSeconds = 0.65, -- 落稳后在落料池停留展示的最短时长，秒
+		ChuteMaxSettleWaitSeconds = 2.0, -- 落料池防堆叠卡死的兜底等待上限，秒
+		RuneIntakeSeconds = 0.50, -- 落料池滑入绘画床的牵引过渡时长（包含在 2.0s 周期前段），秒
+		IntakeQueueLimit = 2, -- 轨道 1 平段进料排队槽位数
+		IntakeEntrySeconds = 0.35, -- 落料池低弧落入轨道 1 平段的过渡时长，秒
+		IntakeShiftSeconds = 0.30, -- 轨道 1 平段排队前移补位的滑移时长，秒
+		RampToOutputSeconds = 0.85, -- 绘画床沿斜坡爬升至摆放平台的过渡时长，秒
+		OutputShiftSeconds = 0.30, -- 摆放平台排队前移补位的滑移时长，秒
+		TransferToPassSeconds = 1.0, -- 白膜从符文出料垫移到通过装置的过渡时长，秒
+		TransferAlignSeconds = 0.3, -- 通过装置上的白膜原地对齐入炉方向的时长，秒
+		TransferLightSeconds = 0.35, -- 通过装置检测灯亮起的时长，秒
+		TransferLightBrightness = 1.6, -- 通过装置检测灯的亮度属性值
+		TransferLightRange = 9.0, -- 柔化后的检测灯照射半径，studs
+		TransferLightColor = Color3.fromRGB(165, 110, 255), -- 柔化后的检测灯霓虹紫色调
+		TransferToFurnaceSeconds = 0.9, -- 白膜从通过装置移到炼化炉内的过渡时长，秒
+		SmelterSeconds = 2.5, -- A04 自动炼化台单具炼化节拍，秒
+		SoundMaxDistance = 48, -- 自动化空间音效触发距离上限，studs
+		QueueVisibleLimit = 6, -- 自动线符文出料垫/自动药水架场景实体渲染上限（FastChuteLanding 已取消渲染上限）
+	},
+	UnlockPad = {
+		TriggerRadius = 2.4, -- 踩踏解锁底盘水平判定半径，studs
+		HeightTolerance = 5.5, -- 踩踏解锁底盘垂直高度容差，studs
+	},
+	Brute = {
+		Damage = 10, -- 自动打手单击伤害和白膜受击档位换算基准，生命值点数
+		WalkSpeed = 8, -- A01/A02 地狱打手巡逻与搬运移动速度，studs/s
+		HitInterval = 0.65, -- A01/A02 地狱打手近战击打节拍，秒
+		HitRange = 6.5, -- A01/A02 地狱打手近战攻击距离，studs
+		PickupRange = 3.2, -- A01/A02 地狱打手靠近至可伸手拾取白膜的距离，studs
+		LiftDuration = 0.62, -- A01/A02 地狱打手俯身提起白膜并落肩的过渡时长，秒
+		DropDuration = 0.3, -- A01/A02 地狱打手向快速通道井口投料时长，秒
+	},
+	Clerk = {
+		WalkSpeed = 8, -- A05 自动售货员搬运移动速度，studs/s
+		PickupRange = 4.0, -- A05 自动售货员在自动药水架取货距离，studs
+		SubmitRange = 5.0, -- A05 自动售货员在召唤法阵提交距离，studs
+	},
+	AgentRootHeight = 3.01, -- R15 AI 代理根节点相对地面的标准站立高度，studs
+}
+
+-- ============================================================================
+-- 9. Horror（昼夜循环、夜间互斥事件、三类怪物与复活团灭）
+-- ============================================================================
+GameConfig.Horror = {
+	Cycle = {
+		InitialPhase = "Day", -- 新开局及团灭重开后的初始阶段（"Day" | "Night"）
+		DayDuration = 120, -- 白天持续时长，秒
+		NightDuration = 120, -- 黑夜基础持续时长，秒
+		DayStartClock = 6.0, -- 白天起始世界时刻（06:00）
+		DayEndClock = 18.0, -- 白天结束 / 入夜起始世界时刻（18:00）
+		NightEndClock = 5.75, -- 黑夜终点及黎明阻塞冻结时刻（05:45）
+		ClockSmoothSeconds = 1.0, -- 小幅跨度（如黎明阻塞解除后）世界时钟平滑过渡时长，秒
+		LightingTransitionSeconds = 4.0, -- 昼夜天空与光照过渡时长，秒
+	},
+	Lighting = {
+		-- Day、Night 与 Keyframes 使用相同字段。ClockTime 是世界时刻（小时，0～24，不含 24）。
+		-- Brightness 是全局光照亮度。Ambient 和 OutdoorAmbient 分别是遮蔽区域与室外的环境光颜色。
+		-- AtmosphereDensity 是大气密度（0～1）。AtmosphereHaze 是大气雾霭强度，数值越大越朦胧。
+		Day = { -- 关键帧列表为空时的回退光照，也用于销毁光照视图时恢复白天
+			ClockTime = 15.0,
+			Brightness = 2.0,
+			Ambient = Color3.fromRGB(100, 105, 135),
+			OutdoorAmbient = Color3.fromRGB(115, 120, 155),
+			AtmosphereDensity = 0.072,
+			AtmosphereHaze = 0.7,
+		},
+		Night = { -- 预留的夜间光照预设，当前夜间光照由 Keyframes 插值
+			ClockTime = 0.5,
+			Brightness = 0.55,
+			Ambient = Color3.fromRGB(32, 38, 58),
+			OutdoorAmbient = Color3.fromRGB(24, 30, 48),
+			AtmosphereDensity = 0.22,
+			AtmosphereHaze = 1.6,
+		},
+		-- 24 小时关键帧表（按 ClockTime 升序排列，跨零点自动闭环插值）
+		Keyframes = {
+			{
+				ClockTime = 0.0,
+				Brightness = 0.50,
+				Ambient = Color3.fromRGB(30, 36, 56),
+				OutdoorAmbient = Color3.fromRGB(22, 28, 46),
+				AtmosphereDensity = 0.22,
+				AtmosphereHaze = 1.6,
+			},
+			{
+				ClockTime = 5.0,
+				Brightness = 0.65,
+				Ambient = Color3.fromRGB(45, 50, 74),
+				OutdoorAmbient = Color3.fromRGB(40, 45, 70),
+				AtmosphereDensity = 0.19,
+				AtmosphereHaze = 1.4,
+			},
+			{
+				ClockTime = 6.0,
+				Brightness = 1.15,
+				Ambient = Color3.fromRGB(92, 85, 108),
+				OutdoorAmbient = Color3.fromRGB(108, 92, 114),
+				AtmosphereDensity = 0.13,
+				AtmosphereHaze = 1.05,
+			},
+			{
+				ClockTime = 8.0,
+				Brightness = 1.75,
+				Ambient = Color3.fromRGB(98, 102, 130),
+				OutdoorAmbient = Color3.fromRGB(112, 116, 150),
+				AtmosphereDensity = 0.085,
+				AtmosphereHaze = 0.80,
+			},
+			{
+				ClockTime = 12.0,
+				Brightness = 2.25,
+				Ambient = Color3.fromRGB(108, 114, 144),
+				OutdoorAmbient = Color3.fromRGB(124, 130, 165),
+				AtmosphereDensity = 0.068,
+				AtmosphereHaze = 0.62,
+			},
+			{
+				ClockTime = 15.0,
+				Brightness = 2.0,
+				Ambient = Color3.fromRGB(100, 105, 135),
+				OutdoorAmbient = Color3.fromRGB(115, 120, 155),
+				AtmosphereDensity = 0.072,
+				AtmosphereHaze = 0.7,
+			},
+			{
+				ClockTime = 17.5,
+				Brightness = 1.35,
+				Ambient = Color3.fromRGB(106, 84, 104),
+				OutdoorAmbient = Color3.fromRGB(126, 94, 108),
+				AtmosphereDensity = 0.125,
+				AtmosphereHaze = 1.0,
+			},
+			{
+				ClockTime = 18.5,
+				Brightness = 0.72,
+				Ambient = Color3.fromRGB(48, 48, 72),
+				OutdoorAmbient = Color3.fromRGB(42, 42, 68),
+				AtmosphereDensity = 0.19,
+				AtmosphereHaze = 1.4,
+			},
+			{
+				ClockTime = 21.0,
+				Brightness = 0.55,
+				Ambient = Color3.fromRGB(32, 38, 58),
+				OutdoorAmbient = Color3.fromRGB(24, 30, 48),
+				AtmosphereDensity = 0.22,
+				AtmosphereHaze = 1.6,
+			},
+		},
+		OutdoorLights = {
+			DuskOnStartClock = 17.0, -- 室外路灯/商铺灯黄昏开始渐亮时刻
+			DuskOnEndClock = 18.5, -- 室外路灯/商铺灯完全点亮时刻
+			DawnOffStartClock = 5.5, -- 室外路灯/商铺灯黎明开始渐灭时刻
+			DawnOffEndClock = 6.75, -- 室外路灯/商铺灯完全熄灭时刻
+			ContainerPaths = { -- 相对于 Workspace.NeonContractDistrict 的灯具容器路径，斜杠分隔子层级
+				"StreetUpgrade",
+				"UpperStreetCompletion",
+				"StairEntranceHouse/EntryLamp",
+				"deck",
+			},
+		},
+	},
+	Respawn = {
+		DelaySeconds = 10, -- 黑夜被怪物击杀后的地下室复活等待时长，秒
+		WipeBannerSeconds = 3.5, -- 全员同时死亡触发团灭后，彻底重开前的结算提示时长，秒
+	},
+	Spectator = {
+		DeathHoldSeconds = 1.1, -- 死亡后定格原机位时长，秒（避免跟随倒地布娃娃晃动）
+		TransitionSeconds = 0.45, -- 观战切镜与复活归位平滑运镜时长，秒
+		CameraDistanceStuds = 12, -- 观战落点相对目标后方距离，studs
+		CameraHeightStuds = 4.5, -- 观战落点相对目标上方高度，studs
+		CameraClearanceStuds = 0.8, -- 观战射线避障退让间隙，studs
+	},
+	Schedule = {
+		FirstCrisisNight = 1, -- 首次允许触发互斥危机（法阵/怪物蛋）的夜晚序号（从 1 起）
+		MaxCrisesPerNight = 2, -- 单个黑夜最多触发互斥危机的次数上限
+		StepInterval = 0.25, -- 夜间总控调度器推进步长，秒
+		CheckInterval = 5.0, -- 夜间空闲时调度轮询间隔，秒
+		InitialNightDelay = 12.0, -- 入夜后首次调度前的缓冲等待时长，秒
+		CooldownAfterCrisis = 18.0, -- 上一危机彻底结束后，下次调度前的冷却时长，秒
+		MinRemainingSecondsToTrigger = 15.0, -- 黑夜剩余时间低于该值时不再开启新任务，秒
+		TriggerChancePerCheck = 0.65, -- 满足冷却与条件后每次轮询的触发概率，0～1
+		WallRitualWeight = 50, -- 互斥抽取中墙壁召唤法阵的权重
+		CorpseEggWeight = 50, -- 互斥抽取中尸体变异/怪物蛋的权重
+	},
+	FogHunt = {
+		SampleInterval = 0.2, -- 玩家所在楼层与危险值采样周期，秒
+		WarnSeconds = 20, -- 非安全区停留进入预警阶段的累计阈值，秒
+		ApproachSeconds = 35, -- 怪物 A 开始向玩家方位接近的累计阈值，秒
+		ChaseSeconds = 50, -- 怪物 A 锁定玩家展开追逐攻击的累计阈值，秒
+		BasementResetSeconds = 10, -- 完全进入地下室安全区后重置个人危险所需的连续躲藏时长，秒
+		VisionRange = 45, -- 怪物 A 前向视野锥探测距离，studs
+		VisionHalfAngleDeg = 55, -- 怪物 A 前向视野半角（总视角 110°），度
+		ProximityDetectRange = 8, -- 怪物 A 贴身 360° 感知距离，studs
+		VisionDangerRateMultiplier = 2.5, -- 被视野锁定/追击时危险值累计倍率
+		SearchDuration = 4.0, -- 脱离视线后搜寻最后目击点时长，秒
+		PatrolPauseMin = 1.5, -- 巡逻到点停顿张望最小时长，秒
+		PatrolPauseMax = 2.5, -- 巡逻到点停顿张望最大时长，秒
+		PatrolLookSweepDeg = 42, -- 巡逻停顿左右摆头扫描角度，度
+		HitAggroDuration = 8.0, -- 受击反击锁定攻击者时长，秒
+		EnrageHpRatio = 0.5, -- 怪物 A 触发半血狂暴的血量比例阈值
+		EnrageChaseSpeedMultiplier = 1.22, -- 狂暴状态下追击移速倍率
+		FirstFloorAtmosphereDensity = 0.68, -- 浓雾生效且本地玩家在一楼/楼梯时的 Atmosphere 密度
+		FirstFloorAtmosphereHaze = 4.5, -- 浓雾生效且本地玩家在一楼/楼梯时的 Atmosphere Haze
+		BasementAtmosphereDensity = 0.26, -- 浓雾生效但本地玩家完全进入地下室时的 Atmosphere 密度
+		BasementAtmosphereHaze = 1.4, -- 浓雾生效但本地玩家完全进入地下室时的 Atmosphere Haze
+	},
+	WallRitual = {
+		TotalCells = 96, -- 墙面法阵兼容路径单元格总数
+		InitialLitCount = 5, -- 兼容模式初始点亮格数
+		InitialLitRatio = 0.05, -- 高精度微格模式下法阵生成时初始点亮比例（分布于 4 个裂隙源头）
+		ClearToleranceRatio = 0.015, -- 剩余亮纹 <= 1.5% 且本帧玩家有效擦除时自动顺滑收尾触发 Cleared
+		ResidueHintThreshold = 0.05, -- 剩余亮纹 <= 5% 时强化残留亮点闪烁引导，0～1
+		FullGrowSeconds = 60, -- 无人干预时法阵从 0% 生长到 100% 的理论总时长，秒
+		HighDangerThreshold = 0.80, -- 高危闪烁、粒子与震动表现阈值，0～1
+		InteractRange = 18, -- 按 E 进入画符的交互距离（适配地面放大阵法与多人站位），studs
+		BrushRadiusUV = 0.042, -- 笔刷在阵法 UV 空间的有效擦除半径
+		EraseSpeedScale = 1.0, -- 接触亮纹抹除时的画笔速度上限缩放倍率（1.0 为复用白模画符默认上限）
+		MaxPainters = 4, -- 同一法阵允许同时锁定画符的最大人数
+		EraseBatchInterval = 0.08, -- 客户端批量上传擦除格子的间隔，秒
+		BrushSyncInterval = 0.075, -- 客户端远端画笔位置广播节流间隔，秒
+		MonsterDurationSeconds = 38, -- 达 100% 召唤的怪物 B 在地下室追杀持续时长，秒
+		MonsterBEmergeStunSeconds = 1.9, -- 阵法 100% 后怪物 B 衔接战斗姿态的硬直时长，秒
+		MonsterBSummon = {
+			AnimationId = "rbxassetid://113538108459295", -- 怪物 B 从法阵现身时播放的召唤动画资产 URI
+			ReferenceSealSpan = 17.5, -- 动画预览的方形阵面边长，studs
+			ReferenceRigScale = 1.1522221565, -- 动画预览骨架在该阵面上的模型缩放
+			CollapseSeconds = 0.25, -- 满进度瞬间阵法吸光坍缩时长，秒
+			BurstSeconds = 0.45, -- 深渊裂隙撕裂爆裂与触须/锁链崩断时长，秒
+			TailHoldSeconds = 0.20, -- 爆裂后保持剪辑尾帧凝实定格时长，秒
+			BlendSeconds = 0.90, -- 从尾帧平滑过渡到战斗待机的时长，秒
+			TotalVisualSeconds = 2.15, -- 客户端裂隙残骸与余雾收尾总时长，秒
+			PreviewHandoffTimeoutSeconds = 0.85, -- 虚影等待实体就绪握手的最大兜底超时，秒
+			Stage2Threshold = 0.45, -- 阶段二（裂隙扩张+触须探出）进度阈值
+			Stage3Threshold = 0.80, -- 阶段三（高危抽搐+失真预兆）进度阈值
+			ScreenVignetteDuration = 1.20, -- 破阵瞬间深渊暗角与轻微去饱和恢复时长，秒
+			KickedPainterImpactMultiplier = 1.35, -- 被强制震退画符玩家的冲击反馈倍率
+			RitualVocals = {
+				Stage1IntervalMin = 7.0, -- 阶段一（0~45%）发声最小随机间隔，秒
+				Stage1IntervalMax = 11.0, -- 阶段一（0~45%）发声最大随机间隔，秒
+				Stage1Volume = 0.65, -- 阶段一闷吼基础音量倍率
+				Stage2IntervalMin = 4.5, -- 阶段二（45~80%）发声最小随机间隔，秒
+				Stage2IntervalMax = 7.5, -- 阶段二（45~80%）发声最大随机间隔，秒
+				Stage2Volume = 0.85, -- 阶段二挣扎/低吼基础音量倍率
+				Stage3IntervalMin = 2.2, -- 阶段三（80~100%）发声最小随机间隔，秒
+				Stage3IntervalMax = 4.0, -- 阶段三（80~100%）发声最大随机间隔，秒
+				Stage3Volume = 1.05, -- 阶段三焦躁嘶鸣基础音量倍率
+				EraseRollbackThreshold = 0.08, -- 玩家连续擦回累计进度达到该值时触发受阻嘶声
+				EraseResistCooldown = 5.0, -- 擦除反抗触发独立冷却，秒
+				LockedVolumeMultiplier = 1.15, -- 锁定俯拍擦除时贴身压迫音量加成倍率
+				PitchJitter = 0.07, -- 每次发声的 ±7% 音高随机微扰
+				MutualExclusionSeconds = 1.8, -- 与入场/阶段跃迁及上次发声之间的最小互斥间隔，秒
+				VisualPulseSeconds = 0.35, -- 发声同步驱动虚影描边瞬闪与触须抽搐的持续时长，秒
+			},
+		},
+		GroundScale = 2.0, -- 地面阵法与俯拍锁定镜头的默认放大倍率
+		GroundSize = Vector3.new(15.0, 15.0, 0.3), -- 地面阵法承载面默认尺寸（正方形贴合阵法边缘，若场景存在 GroundRitualTemplate 则以其 Size 为准），studs
+		BaseSigilSpan = 7.5, -- 原墙面阵法正方形基准边长（用于按模板尺寸自动换算相机/画笔缩放），studs
+		BaseCameraDistance = 10.5, -- 原墙面基准相机距离（用于按比例自动换算俯拍高度），studs
+		GroundCameraHeight = 21.0, -- 俯拍锁定镜头距阵法顶面的默认高度，studs
+		GroundCameraFov = 54, -- 俯拍锁定镜头视野角，度
+		GroundSurfaceOffset = 0.04, -- 地面阵法顶面高于地板的防闪烁偏移，studs
+		MonsterPreviewExteriorTransparency = 0.45, -- 自由视角下阵法中央钻出怪物的半透明虚影透明度
+		MonsterPreviewLockedStartTransparency = 0.80, -- 锁定绘画视角低进度时虚影透明度
+		MonsterPreviewLockedPeakTransparency = 0.52, -- 锁定绘画视角高进度时虚影透明度
+		MonsterPreviewBrushAvoidTransparency = 0.88, -- 画笔靠近阵法中心时自动局部淡化透明度，防挡笔
+	},
+	CorpseEgg = {
+		EscapeDurationMin = 8, -- 变异尸体跑出笼外的期望最小时长，秒
+		EscapeDurationMax = 12, -- 变异尸体出笼的兜底超时时长（超时直接到位产蛋），秒
+		EscapeMoveSpeed = 9.5, -- 变异尸体出笼奔跑速度，studs/s
+		HatchDuration = 52, -- 怪物蛋从产生到孵化完成的倒计时，秒
+		HighDangerRemainingSeconds = 15, -- 孵化剩余时间低于该值时强化全员高危预警，秒
+		EggBaseHp = 100, -- 怪物蛋基础耐久值（按真实武器伤害扣减）
+		DebrisLifetimeSeconds = 2.5, -- 击破/孵化残骸留存时长，秒
+		AwakenRiseSeconds = 0.8, -- 白尸苏醒抽搐起身时长，秒
+		CocoonDurationSeconds = 1.8, -- 到位后菌丝结茧化卵过渡时长，秒
+		PreHatchImminentSeconds = 3.0, -- 孵化最后 3 秒前兆蓄力窗口，秒
+		MonsterCEmergeStunSeconds = 1.6, -- 怪物 C 破壳登场硬直/咆哮窗口，秒
+		MonsterCEmergeChargeSeconds = 0.25, -- 怪物 C 壳内蓄力爆裂时长，秒
+		MonsterCEmergeLeapSeconds = 0.80, -- 怪物 C 高抛越过壳沿扑落壳外时长，秒
+		MonsterCEmergeLeapDistance = 7.5, -- 怪物 C 破壳壳外落点目标水平距离，studs
+		MonsterCEmergeLeapPeakHeight = 6.8, -- 怪物 C 腾跃抛物线相对地面根高的额外顶升高度（越过 6.47 残壳），studs
+		RepelPlayerRadius = 1.6, -- 玩家排开判定水平碰撞估算半径，studs
+		RepelSafetyMargin = 1.2, -- 尸蛋外侧额外排开安全余量，studs
+		SpawnPushbackSpeed = 16, -- 成蛋瞬间对滞留玩家的温和水平外推速度，studs/s
+	},
+	Monsters = {
+		PlayerCountHpScale = 0.35, -- 房间每多 1 名玩家，怪物与蛋血量的额外倍率增量（0 表示固定血量）
+		DayIndexHpScale = 0.10, -- 每递增 1 天，怪物与蛋血量的额外倍率增量（0 表示不随天数成长）
+		StuckCheckSeconds = 1.2, -- 防卡死监测时间窗口，秒
+		StuckMinDistance = 0.8, -- 监测窗口内最小有效位移阈值，studs
+		PathRecomputeSeconds = 0.45, -- 同层 PathfindingService 路径重算周期，秒
+		DirectChaseDistance = 14.0, -- 同层无遮挡直线直追的水平距离阈值，studs
+		AttackWindupTurnRate = 4.5, -- 攻击前摇期允许的缓慢转向角速度，rad/s
+		AttackWindupMoveFactor = 0.65, -- 攻击前摇期顺步前冲移速占追击移速的比例（0~1）
+		TargetLeadPingScale = 0.5, -- 攻击触发与追击外推使用的网络延迟倍率（0.5 近似单程上行延迟）
+		TargetLeadBaseSeconds = 0.06, -- 引擎物理复制基础滞后补偿时长，秒
+		TargetLeadMinSeconds = 0.06, -- 外推提前量下限，秒
+		TargetLeadMaxSeconds = 0.22, -- 外推提前量上限（防止高延迟尖峰导致过度外推），秒
+		TargetLeadMaxSpeed = 50.0, -- 外推采信的玩家水平速度上限（过滤异常击退/抖动），studs/s
+		ChaseLeadFactor = 0.65, -- 追击目标点相对攻击外推的轻度外推系数（0~1）
+		AttackHitLeadScale = 1.0, -- 命中校验针对逃跑目标的延迟外推系数（防隔空受击）
+		MonsterA = {
+			BaseHp = 600, -- 怪物 A 基础生命值
+			PatrolSpeed = 10.0, -- 一楼巡逻游荡移速，studs/s
+			ChaseSpeed = 18.5, -- 追逐锁定玩家移速，studs/s
+			AttackDamage = 45, -- 单次攻击伤害
+			AttackWindupSeconds = 0.50, -- 攻击前摇时长，秒
+			AttackActiveSeconds = 0.14, -- 挥击有效判定窗口时长，秒
+			AttackRecoverySeconds = 0.58, -- 攻击后摇收招时长，秒
+			AttackAnimSpeed = 1.0, -- 常态攻击动画播放倍速
+			EnragedAttackSpeedMultiplier = 1.15, -- 狂暴状态下攻速与动画倍速倍率
+			AttackWindupMoveFactor = 0.65, -- 攻击前摇期顺步前冲移速占追击移速的比例
+			AttackCooldown = 1.4, -- 攻击间隔，秒
+		},
+		MonsterB = {
+			BaseHp = 450, -- 怪物 B 基础生命值
+			PatrolSpeed = 16.0, -- 地下室巡逻移速，studs/s
+			ChaseSpeed = 26.5, -- 地下室/楼梯高速追杀移速，studs/s
+			AttackDamage = 55, -- 单次攻击伤害
+			AttackWindupSeconds = 0.36, -- 攻击前摇时长，秒
+			AttackActiveSeconds = 0.12, -- 挥击有效判定窗口时长，秒
+			AttackRecoverySeconds = 0.14, -- 攻击后摇收招时长，秒
+			AttackAnimSpeed = 0.62, -- 常态攻击动画播放倍速
+			EnragedAttackSpeedMultiplier = 1.0, -- 狂暴状态下攻速与动画倍速倍率
+			AttackWindupMoveFactor = 0.65, -- 攻击前摇期顺步前冲移速占追击移速的比例
+			AttackCooldown = 1.0, -- 攻击间隔，秒
+		},
+		MonsterC = {
+			BaseHp = 1200, -- 怪物 C 基础生命值
+			PatrolSpeed = 16.0, -- 跨层搜寻移速，studs/s
+			ChaseSpeed = 23.0, -- 跨层追杀移速，studs/s
+			Lethal = true, -- 命中是否直接致死
+			AttackDamage = 999999, -- 致命伤害兜底值
+			AttackWindupSeconds = 0.48, -- 攻击前摇时长，秒
+			AttackActiveSeconds = 0.13, -- 挥击有效判定窗口时长，秒
+			AttackRecoverySeconds = 0.22, -- 攻击后摇收招时长，秒
+			AttackAnimSpeed = 1.0, -- 常态攻击动画播放倍速（对齐 0.83s 爬姿扑咬关键帧）
+			EnragedAttackSpeedMultiplier = 1.0, -- 狂暴状态下攻速与动画倍速倍率
+			AttackWindupMoveFactor = 0.65, -- 攻击前摇期顺步前冲移速占追击移速的比例
+			AttackCooldown = 1.2, -- 攻击间隔，秒
+		},
+	},
+	Sounds = {
+		-- 专用事件音效缺失时使用下列 ReplicatedStorage.Sounds 模板名回退。
+		NightStart = "AltarPlace", -- 入夜提示
+		DayStart = "CoinReward", -- 黎明到来及浓雾解除提示
+		WarnCue = "AltarLoop", -- 浓雾危险阶段变化及被怪物 A 发现时的预警
+		RitualAppear = "UIOpen", -- 召唤法阵出现
+		RitualRiftLoop = "RitualHum", -- 法阵裂隙持续期间的循环环境声
+		RitualTentacleCreep = "RitualAppear", -- 法阵进度升入下一阶段时的裂隙与触须提示
+		RitualCollapse = "RitualSummon", -- 法阵满进度时的坍缩
+		RitualErase = "PaintStroke", -- 玩家有效擦除法阵亮纹
+		RitualComplete = "PaintComplete", -- 玩家清除召唤法阵
+		RitualSummon = "ExplosionSound", -- 怪物 B 召唤爆发
+		EggMutate = "BodyPickup", -- 尸体开始变异及变异阶段提示
+		EggSpawn = "AltarPlace", -- 变异完成并生成怪物蛋
+		EggWarn = "AltarLoop", -- 怪物蛋进入高危阶段的预警
+		EggHit = "HitImpact", -- 怪物蛋受击
+		EggBreak = "BodyStun", -- 玩家打破怪物蛋
+		EggHatch = "ExplosionSound", -- 怪物蛋孵化
+	},
+}
+
+-- ============================================================================
+-- 10. PlayerDamagePresentation（玩家受伤、低血量与死亡反馈）
+-- ============================================================================
+GameConfig.PlayerDamagePresentation = {
+	LowHealthRatio = 0.50, -- 血量比例小于或等于此值时启用低血量反馈，0～1
+	HitDedupeSec = 0.20, -- 同一玩家受击反馈的去重窗口，秒
+	DeathDedupeSec = 0.60, -- 同一玩家死亡反馈的去重窗口，秒
+	RemoteMaxDistance = 120, -- 相机播放其他玩家受伤或死亡音效与特效的距离上限，studs
+	RedScreen = { -- 本地玩家屏幕红闪及低血量呼吸效果，透明度 0 为完全可见，1 为完全透明
+		FlashInSec = 0.04, -- 红闪达到峰值所需时长，秒
+		FadeOutSec = 0.60, -- 默认受击红闪淡出时长，秒
+		PeakTransparency = 0.15, -- 默认红闪峰值透明度，0～1
+		DeathIntensity = 1.0, -- 死亡红闪峰值强度，0～1，1 为完全可见
+		DeathFadeOutSec = 0.80, -- 死亡红闪淡出时长，秒
+		BreathingPeakTransparency = 0.40, -- 低血量呼吸红光最明显时的透明度，0～1
+		BreathingBaseTransparency = 0.85, -- 低血量呼吸红光最弱时的透明度，0～1
+		BreathingHalfCycleSec = 0.70, -- 呼吸红光从弱到强或从强到弱的单程时长，秒
+		BreathingFadeOutSec = 0.50, -- 退出低血量状态时呼吸红光的淡出时长，秒
+	},
+	Highlight = { -- 角色受击时的高亮
+		DurationSec = 0.45, -- 高亮保持时长，秒
+		FillColor = Color3.fromRGB(255, 45, 45), -- 角色剪影填充色
+		OutlineColor = Color3.fromRGB(255, 120, 120), -- 角色轮廓描边色
+		FillTransparency = 0.65, -- 填充透明度，0～1
+		OutlineTransparency = 0.10, -- 描边透明度，0～1
+	},
+	CameraShake = { -- 本地玩家镜头震动，位移与旋转振幅随时间衰减
+		NormalDurationSec = 0.22, -- 普通受击震动时长，秒
+		HeavyDurationSec = 0.30, -- 重度受击震动时长，秒
+		DeathDurationSec = 0.40, -- 死亡震动时长，秒
+		NormalTranslation = 0.28, -- 普通受击的初始位移振幅，studs
+		HeavyTranslation = 0.42, -- 重度受击的初始位移振幅，studs
+		DeathTranslation = 0.55, -- 死亡时的初始位移振幅，studs
+		NormalRotationDeg = 1.1, -- 普通受击的初始旋转振幅，度
+		HeavyRotationDeg = 1.6, -- 重度受击的初始旋转振幅，度
+		DeathRotationDeg = 2.0, -- 死亡时的初始旋转振幅，度
+		FrequencyHz = 22, -- 镜头震动基准频率，Hz
+	},
+	Vfx = { -- 受伤时抛散的方块特效
+		PoolInitial = 4, -- 每档预先创建的特效实例数
+		PoolMax = 12, -- 每档特效池实例数上限，应不小于 PoolInitial
+		Stage1Count = 8, -- 普通受击每次抛散的方块数
+		Stage1Duration = 0.38, -- 普通受击特效的持续时长，秒
+		Stage2Count = 16, -- 低血量受击每次抛散的方块数
+		Stage2Duration = 0.48, -- 低血量受击特效的持续时长，秒
+		Stage3Count = 28, -- 死亡时抛散的方块数
+		Stage3Duration = 0.60, -- 死亡特效的持续时长，秒
+	},
+	Sounds = { -- ReplicatedStorage.Sounds 下的玩家反馈音效模板
+		Hurt = "PlayerHurt", -- 受击音效
+		Death = "PlayerDeath", -- 死亡音效
+	},
+}
+
+-- ============================================================================
+-- 11. PlayerHealthBar（玩家头顶血条与扣血拖尾）
+-- ============================================================================
+GameConfig.PlayerHealthBar = {
+	HighRatio = 2 / 3, -- 血量比例大于此值时使用高血量贴图，0～1
+	MediumRatio = 1 / 3, -- 血量比例大于此值且不超过 HighRatio 时使用中血量贴图，0～1
+	BarBgImage = "rbxassetid://133021459778498", -- 血条底图预加载 URI，实际显示使用界面模板的底图
+	BarImageHigh = "rbxassetid://126599533484751", -- 高血量填充贴图资产 URI
+	BarImageMedium = "rbxassetid://111213450281834", -- 中血量填充贴图资产 URI
+	BarImageLow = "rbxassetid://117124846227158", -- 低血量填充贴图资产 URI
+	BarInnerWidth = 157, -- 满血填充和扣血拖尾的最大宽度，像素
+	FullHideDelaySec = 2.0, -- 受伤后恢复满血时，血条继续显示的时长，秒
+	MaxDistance = 100, -- 相机可见头顶血条的最远距离，studs
+	RootOffsetY = 3.2, -- 血条在角色根部件上缘之上的世界 Y 轴偏移，studs
+	FillLerpSpeed = 18, -- 当前血条宽度追随实际血量的指数插值速率，s⁻¹
+	TrailHoldSec = 0.28, -- 扣血后拖尾开始收缩前的停留时长，秒
+	TrailLerpSpeed = 6.5, -- 拖尾宽度收缩至当前血条的指数插值速率，s⁻¹
+	LowPulseHz = 5.0, -- 血量大于 0 且不超过 MediumRatio 时血条变色的频率，Hz
+	LowPulseTint = Color3.fromRGB(255, 160, 160), -- 低血量脉冲最强时的血条染色，与白色往复插值
+}
+
+return GameConfig

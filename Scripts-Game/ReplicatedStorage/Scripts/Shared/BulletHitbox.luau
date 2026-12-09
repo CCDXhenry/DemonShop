@@ -1,0 +1,186 @@
+-- 子弹扫掠盒与白膜命中定位模块：适配服务端与客户端视觉白膜
+--!strict
+local GameConfig = require(script.Parent:FindFirstChild("GameConfig"))
+
+local BulletHitbox = {}
+
+local surfaceHitRaycastParams: RaycastParams = RaycastParams.new()
+surfaceHitRaycastParams.FilterType = Enum.RaycastFilterType.Include
+
+export type HitResult = {
+	id: string,
+	model: Model,
+	part: BasePart,
+	hitDistance: number,
+	hitPosition: Vector3,
+}
+
+export type TargetCandidate = {
+	id: string,
+	position: Vector3,
+	radius: number?,
+	halfHeight: number?,
+}
+
+export type SegmentHitResult = {
+	id: string,
+	distance: number,
+	hitPosition: Vector3,
+	hitNormal: Vector3,
+}
+
+local function GetHorizontalUnit(direction: Vector3): Vector3
+	local horizontalDirection = Vector3.new(direction.X, 0, direction.Z)
+	if horizontalDirection.Magnitude < 0.0001 then
+		return Vector3.new(0, 0, -1)
+	end
+	return horizontalDirection.Unit
+end
+
+function BulletHitbox.ResolveItemModel(part: BasePart): (string?, Model?)
+	local current: Instance? = part.Parent
+	while current ~= nil and current ~= workspace do
+		if current:IsA("Model") then
+			local itemId = current:GetAttribute("ItemId")
+			if typeof(itemId) == "string" and itemId ~= "" then
+				return itemId, current
+			end
+		end
+		current = current.Parent
+	end
+	return nil, nil
+end
+
+function BulletHitbox.BuildSweepCFrame(previousPosition: Vector3, currentPosition: Vector3, bulletRadius: number, hitboxHeight: number?): (CFrame, Vector3)
+	local height = hitboxHeight or GameConfig.Combat.Gun.HitboxHeight
+	local displacement = currentPosition - previousPosition
+	local distance = displacement.Magnitude
+	if distance < 0.0001 then
+		return CFrame.new(currentPosition), Vector3.new(bulletRadius * 2, height, bulletRadius * 2)
+	end
+	local direction = displacement.Unit
+	local center = previousPosition + direction * (distance * 0.5)
+	local size = Vector3.new(bulletRadius * 2, height, distance + bulletRadius * 2)
+	return CFrame.lookAt(center, center + direction), size
+end
+
+function BulletHitbox.QueryItemHits(
+	previousPosition: Vector3,
+	currentPosition: Vector3,
+	bulletRadius: number,
+	overlapParams: OverlapParams,
+	isValidTarget: (itemId: string, model: Model, part: BasePart) -> boolean
+): { HitResult }
+	local sweepCFrame, sweepSize = BulletHitbox.BuildSweepCFrame(previousPosition, currentPosition, bulletRadius)
+	local displacement = currentPosition - previousPosition
+	local moveDirection = GetHorizontalUnit(displacement)
+	local hitResultList: { HitResult } = {}
+	local hitIdMap: { [string]: boolean } = {}
+	local partList = workspace:GetPartBoundsInBox(sweepCFrame, sweepSize, overlapParams)
+	for _, part in partList do
+		local itemId, model = BulletHitbox.ResolveItemModel(part)
+		if itemId == nil or model == nil or hitIdMap[itemId] then
+			continue
+		end
+		if not isValidTarget(itemId, model, part) then
+			continue
+		end
+		local rootPart = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+		local refPos = if rootPart and rootPart:IsA("BasePart") then rootPart.Position else part.Position
+		local offset = refPos - previousPosition
+		local hitDistance = math.max(0, offset:Dot(moveDirection))
+		table.insert(hitResultList, {
+			id = itemId,
+			model = model,
+			part = part,
+			hitDistance = hitDistance,
+			hitPosition = part.Position,
+		})
+		hitIdMap[itemId] = true
+	end
+	table.sort(hitResultList, function(leftResult: HitResult, rightResult: HitResult): boolean
+		return leftResult.hitDistance < rightResult.hitDistance
+	end)
+	return hitResultList
+end
+
+function BulletHitbox.ResolveSurfaceHit(previousPosition: Vector3, currentPosition: Vector3, targetModel: Model): (Vector3, Vector3)
+	local displacement = currentPosition - previousPosition
+	if displacement.Magnitude < 0.0001 then
+		local rootPart = targetModel.PrimaryPart
+		if rootPart ~= nil then
+			return rootPart.Position, Vector3.yAxis
+		end
+		return currentPosition, Vector3.yAxis
+	end
+	surfaceHitRaycastParams.FilterDescendantsInstances = { targetModel }
+	local raycastResult = workspace:Raycast(previousPosition, displacement, surfaceHitRaycastParams)
+	if raycastResult ~= nil then
+		return raycastResult.Position, raycastResult.Normal
+	end
+	local rootPart = targetModel.PrimaryPart
+	if rootPart ~= nil then
+		return rootPart.Position, Vector3.yAxis
+	end
+	return currentPosition, Vector3.yAxis
+end
+
+function BulletHitbox.QuerySegmentTargets(
+	previousPosition: Vector3,
+	currentPosition: Vector3,
+	bulletRadius: number,
+	hitboxHeight: number?,
+	candidates: { TargetCandidate }
+): { SegmentHitResult }
+	local height = hitboxHeight or GameConfig.Combat.Gun.HitboxHeight
+	local halfHeight = height * 0.5
+	local seg = currentPosition - previousPosition
+	local segXZSq = seg.X * seg.X + seg.Z * seg.Z
+	local moveHoriz = GetHorizontalUnit(seg)
+	local results: { SegmentHitResult } = {}
+	for _, candidate in candidates do
+		local targetRadius = candidate.radius or 1.6
+		local candHalfHeight = candidate.halfHeight or halfHeight
+		local maxDist = bulletRadius + targetRadius
+		local t = 0
+		if segXZSq > 1e-8 then
+			local dx = candidate.position.X - previousPosition.X
+			local dz = candidate.position.Z - previousPosition.Z
+			t = math.clamp((dx * seg.X + dz * seg.Z) / segXZSq, 0, 1)
+		end
+		local closest = previousPosition + seg * t
+		local ox = closest.X - candidate.position.X
+		local oz = closest.Z - candidate.position.Z
+		local horizDistSq = ox * ox + oz * oz
+		if horizDistSq <= maxDist * maxDist and math.abs(closest.Y - candidate.position.Y) <= candHalfHeight then
+			local normal: Vector3
+			if horizDistSq > 1e-6 then
+				normal = Vector3.new(ox, 0, oz).Unit
+			else
+				normal = -moveHoriz
+			end
+			local hitPos: Vector3
+			if targetRadius > 1.6 then
+				hitPos = Vector3.new(
+					candidate.position.X + normal.X * targetRadius,
+					math.clamp(closest.Y, candidate.position.Y - candHalfHeight, candidate.position.Y + candHalfHeight),
+					candidate.position.Z + normal.Z * targetRadius
+				)
+			else
+				hitPos = candidate.position + normal * math.min(targetRadius, 1.0)
+			end
+			table.insert(results, {
+				id = candidate.id,
+				distance = t * seg.Magnitude,
+				hitPosition = hitPos,
+				hitNormal = normal,
+			})
+		end
+	end
+	table.sort(results, function(a: SegmentHitResult, b: SegmentHitResult): boolean
+		return a.distance < b.distance
+	end)
+	return results
+end
+
+return BulletHitbox
