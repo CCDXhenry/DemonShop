@@ -142,6 +142,9 @@ export type ClientOtherPlayerInfo = ClientOtherPlayerSyncInfo & {}
 --   6. Paint      - 画符笔刷、机位、翻面、曲面纹理、网络同步与图腾目录
 --   7. Processing - 祭坛转化、存放池/落料区/药水架展示上限
 --   8. Automation - 自动化产线节拍、解锁底盘、地狱打手与自动店员
+--   9. Horror    - 昼夜光照、夜间危机、怪物与复活观战
+--  10. PlayerDamagePresentation - 受伤和死亡时的屏幕、角色与音效反馈
+--  11. PlayerHealthBar - 头顶血条的显示和动画
 -- ============================================================================
 
 -- 导出类型（保留在顶层供各业务脚本引用）
@@ -675,7 +678,10 @@ GameConfig.Horror = {
 		LightingTransitionSeconds = 4.0, -- 昼夜天空与光照过渡时长，秒
 	},
 	Lighting = {
-		Day = {
+		-- Day、Night 与 Keyframes 使用相同字段。ClockTime 是世界时刻（小时，0～24，不含 24）。
+		-- Brightness 是全局光照亮度。Ambient 和 OutdoorAmbient 分别是遮蔽区域与室外的环境光颜色。
+		-- AtmosphereDensity 是大气密度（0～1）。AtmosphereHaze 是大气雾霭强度，数值越大越朦胧。
+		Day = { -- 关键帧列表为空时的回退光照，也用于销毁光照视图时恢复白天
 			ClockTime = 15.0,
 			Brightness = 2.0,
 			Ambient = Color3.fromRGB(100, 105, 135),
@@ -683,7 +689,7 @@ GameConfig.Horror = {
 			AtmosphereDensity = 0.072,
 			AtmosphereHaze = 0.7,
 		},
-		Night = {
+		Night = { -- 预留的夜间光照预设，当前夜间光照由 Keyframes 插值
 			ClockTime = 0.5,
 			Brightness = 0.55,
 			Ambient = Color3.fromRGB(32, 38, 58),
@@ -771,7 +777,7 @@ GameConfig.Horror = {
 			DuskOnEndClock = 18.5, -- 室外路灯/商铺灯完全点亮时刻
 			DawnOffStartClock = 5.5, -- 室外路灯/商铺灯黎明开始渐灭时刻
 			DawnOffEndClock = 6.75, -- 室外路灯/商铺灯完全熄灭时刻
-			ContainerPaths = {
+			ContainerPaths = { -- 相对于 Workspace.NeonContractDistrict 的灯具容器路径，斜杠分隔子层级
 				"StreetUpgrade",
 				"UpperStreetCompletion",
 				"StairEntranceHouse/EntryLamp",
@@ -841,7 +847,7 @@ GameConfig.Horror = {
 		MonsterDurationSeconds = 38, -- 达 100% 召唤的怪物 B 在地下室追杀持续时长，秒
 		MonsterBEmergeStunSeconds = 1.9, -- 阵法 100% 后怪物 B 衔接战斗姿态的硬直时长，秒
 		MonsterBSummon = {
-			AnimationId = "rbxassetid://113538108459295",
+			AnimationId = "rbxassetid://113538108459295", -- 怪物 B 从法阵现身时播放的召唤动画资产 URI
 			ReferenceSealSpan = 17.5, -- 动画预览的方形阵面边长，studs
 			ReferenceRigScale = 1.1522221565, -- 动画预览骨架在该阵面上的模型缩放
 			CollapseSeconds = 0.25, -- 满进度瞬间阵法吸光坍缩时长，秒
@@ -962,93 +968,99 @@ GameConfig.Horror = {
 		},
 	},
 	Sounds = {
-		-- 白盒期安全回退至 ReplicatedStorage.Sounds 既有模板，后续替换音频时直接改名即可
-		NightStart = "AltarPlace",
-		DayStart = "CoinReward",
-		WarnCue = "AltarLoop",
-		RitualAppear = "UIOpen",
-		RitualRiftLoop = "RitualHum",
-		RitualTentacleCreep = "RitualAppear",
-		RitualCollapse = "RitualSummon",
-		RitualErase = "PaintStroke",
-		RitualComplete = "PaintComplete",
-		RitualSummon = "ExplosionSound",
-		EggMutate = "BodyPickup",
-		EggSpawn = "AltarPlace",
-		EggWarn = "AltarLoop",
-		EggHit = "HitImpact",
-		EggBreak = "BodyStun",
-		EggHatch = "ExplosionSound",
+		-- 专用事件音效缺失时使用下列 ReplicatedStorage.Sounds 模板名回退。
+		NightStart = "AltarPlace", -- 入夜提示
+		DayStart = "CoinReward", -- 黎明到来及浓雾解除提示
+		WarnCue = "AltarLoop", -- 浓雾危险阶段变化及被怪物 A 发现时的预警
+		RitualAppear = "UIOpen", -- 召唤法阵出现
+		RitualRiftLoop = "RitualHum", -- 法阵裂隙持续期间的循环环境声
+		RitualTentacleCreep = "RitualAppear", -- 法阵进度升入下一阶段时的裂隙与触须提示
+		RitualCollapse = "RitualSummon", -- 法阵满进度时的坍缩
+		RitualErase = "PaintStroke", -- 玩家有效擦除法阵亮纹
+		RitualComplete = "PaintComplete", -- 玩家清除召唤法阵
+		RitualSummon = "ExplosionSound", -- 怪物 B 召唤爆发
+		EggMutate = "BodyPickup", -- 尸体开始变异及变异阶段提示
+		EggSpawn = "AltarPlace", -- 变异完成并生成怪物蛋
+		EggWarn = "AltarLoop", -- 怪物蛋进入高危阶段的预警
+		EggHit = "HitImpact", -- 怪物蛋受击
+		EggBreak = "BodyStun", -- 玩家打破怪物蛋
+		EggHatch = "ExplosionSound", -- 怪物蛋孵化
 	},
 }
 
+-- ============================================================================
+-- 10. PlayerDamagePresentation（玩家受伤、低血量与死亡反馈）
+-- ============================================================================
 GameConfig.PlayerDamagePresentation = {
-	LowHealthRatio = 0.50,
-	HitDedupeSec = 0.20,
-	DeathDedupeSec = 0.60,
-	RemoteMaxDistance = 120,
-	RedScreen = {
-		FlashInSec = 0.04,
-		FadeOutSec = 0.60,
-		PeakTransparency = 0.15,
-		DeathIntensity = 1.0,
-		DeathFadeOutSec = 0.80,
-		BreathingPeakTransparency = 0.40,
-		BreathingBaseTransparency = 0.85,
-		BreathingHalfCycleSec = 0.70,
-		BreathingFadeOutSec = 0.50,
+	LowHealthRatio = 0.50, -- 血量比例小于或等于此值时启用低血量反馈，0～1
+	HitDedupeSec = 0.20, -- 同一玩家受击反馈的去重窗口，秒
+	DeathDedupeSec = 0.60, -- 同一玩家死亡反馈的去重窗口，秒
+	RemoteMaxDistance = 120, -- 相机播放其他玩家受伤或死亡音效与特效的距离上限，studs
+	RedScreen = { -- 本地玩家屏幕红闪及低血量呼吸效果，透明度 0 为完全可见，1 为完全透明
+		FlashInSec = 0.04, -- 红闪达到峰值所需时长，秒
+		FadeOutSec = 0.60, -- 默认受击红闪淡出时长，秒
+		PeakTransparency = 0.15, -- 默认红闪峰值透明度，0～1
+		DeathIntensity = 1.0, -- 死亡红闪峰值强度，0～1，1 为完全可见
+		DeathFadeOutSec = 0.80, -- 死亡红闪淡出时长，秒
+		BreathingPeakTransparency = 0.40, -- 低血量呼吸红光最明显时的透明度，0～1
+		BreathingBaseTransparency = 0.85, -- 低血量呼吸红光最弱时的透明度，0～1
+		BreathingHalfCycleSec = 0.70, -- 呼吸红光从弱到强或从强到弱的单程时长，秒
+		BreathingFadeOutSec = 0.50, -- 退出低血量状态时呼吸红光的淡出时长，秒
 	},
-	Highlight = {
-		DurationSec = 0.45,
-		FillColor = Color3.fromRGB(255, 45, 45),
-		OutlineColor = Color3.fromRGB(255, 120, 120),
-		FillTransparency = 0.65,
-		OutlineTransparency = 0.10,
+	Highlight = { -- 角色受击时的高亮
+		DurationSec = 0.45, -- 高亮保持时长，秒
+		FillColor = Color3.fromRGB(255, 45, 45), -- 角色剪影填充色
+		OutlineColor = Color3.fromRGB(255, 120, 120), -- 角色轮廓描边色
+		FillTransparency = 0.65, -- 填充透明度，0～1
+		OutlineTransparency = 0.10, -- 描边透明度，0～1
 	},
-	CameraShake = {
-		NormalDurationSec = 0.22,
-		HeavyDurationSec = 0.30,
-		DeathDurationSec = 0.40,
-		NormalTranslation = 0.28,
-		HeavyTranslation = 0.42,
-		DeathTranslation = 0.55,
-		NormalRotationDeg = 1.1,
-		HeavyRotationDeg = 1.6,
-		DeathRotationDeg = 2.0,
-		FrequencyHz = 22,
+	CameraShake = { -- 本地玩家镜头震动，位移与旋转振幅随时间衰减
+		NormalDurationSec = 0.22, -- 普通受击震动时长，秒
+		HeavyDurationSec = 0.30, -- 重度受击震动时长，秒
+		DeathDurationSec = 0.40, -- 死亡震动时长，秒
+		NormalTranslation = 0.28, -- 普通受击的初始位移振幅，studs
+		HeavyTranslation = 0.42, -- 重度受击的初始位移振幅，studs
+		DeathTranslation = 0.55, -- 死亡时的初始位移振幅，studs
+		NormalRotationDeg = 1.1, -- 普通受击的初始旋转振幅，度
+		HeavyRotationDeg = 1.6, -- 重度受击的初始旋转振幅，度
+		DeathRotationDeg = 2.0, -- 死亡时的初始旋转振幅，度
+		FrequencyHz = 22, -- 镜头震动基准频率，Hz
 	},
-	Vfx = {
-		PoolInitial = 4,
-		PoolMax = 12,
-		Stage1Count = 8,
-		Stage1Duration = 0.38,
-		Stage2Count = 16,
-		Stage2Duration = 0.48,
-		Stage3Count = 28,
-		Stage3Duration = 0.60,
+	Vfx = { -- 受伤时抛散的方块特效
+		PoolInitial = 4, -- 每档预先创建的特效实例数
+		PoolMax = 12, -- 每档特效池实例数上限，应不小于 PoolInitial
+		Stage1Count = 8, -- 普通受击每次抛散的方块数
+		Stage1Duration = 0.38, -- 普通受击特效的持续时长，秒
+		Stage2Count = 16, -- 低血量受击每次抛散的方块数
+		Stage2Duration = 0.48, -- 低血量受击特效的持续时长，秒
+		Stage3Count = 28, -- 死亡时抛散的方块数
+		Stage3Duration = 0.60, -- 死亡特效的持续时长，秒
 	},
-	Sounds = {
-		Hurt = "PlayerHurt",
-		Death = "PlayerDeath",
+	Sounds = { -- ReplicatedStorage.Sounds 下的玩家反馈音效模板
+		Hurt = "PlayerHurt", -- 受击音效
+		Death = "PlayerDeath", -- 死亡音效
 	},
 }
 
+-- ============================================================================
+-- 11. PlayerHealthBar（玩家头顶血条与扣血拖尾）
+-- ============================================================================
 GameConfig.PlayerHealthBar = {
-	HighRatio = 2 / 3,
-	MediumRatio = 1 / 3,
-	BarBgImage = "rbxassetid://133021459778498",
-	BarImageHigh = "rbxassetid://126599533484751",
-	BarImageMedium = "rbxassetid://111213450281834",
-	BarImageLow = "rbxassetid://117124846227158",
-	BarInnerWidth = 157,
-	FullHideDelaySec = 2.0,
-	MaxDistance = 100,
-	RootOffsetY = 3.2,
-	FillLerpSpeed = 18,
-	TrailHoldSec = 0.28,
-	TrailLerpSpeed = 6.5,
-	LowPulseHz = 5.0,
-	LowPulseTint = Color3.fromRGB(255, 160, 160),
+	HighRatio = 2 / 3, -- 血量比例大于此值时使用高血量贴图，0～1
+	MediumRatio = 1 / 3, -- 血量比例大于此值且不超过 HighRatio 时使用中血量贴图，0～1
+	BarBgImage = "rbxassetid://133021459778498", -- 血条底图预加载 URI，实际显示使用界面模板的底图
+	BarImageHigh = "rbxassetid://126599533484751", -- 高血量填充贴图资产 URI
+	BarImageMedium = "rbxassetid://111213450281834", -- 中血量填充贴图资产 URI
+	BarImageLow = "rbxassetid://117124846227158", -- 低血量填充贴图资产 URI
+	BarInnerWidth = 157, -- 满血填充和扣血拖尾的最大宽度，像素
+	FullHideDelaySec = 2.0, -- 受伤后恢复满血时，血条继续显示的时长，秒
+	MaxDistance = 100, -- 相机可见头顶血条的最远距离，studs
+	RootOffsetY = 3.2, -- 血条在角色根部件上缘之上的世界 Y 轴偏移，studs
+	FillLerpSpeed = 18, -- 当前血条宽度追随实际血量的指数插值速率，s⁻¹
+	TrailHoldSec = 0.28, -- 扣血后拖尾开始收缩前的停留时长，秒
+	TrailLerpSpeed = 6.5, -- 拖尾宽度收缩至当前血条的指数插值速率，s⁻¹
+	LowPulseHz = 5.0, -- 血量大于 0 且不超过 MediumRatio 时血条变色的频率，Hz
+	LowPulseTint = Color3.fromRGB(255, 160, 160), -- 低血量脉冲最强时的血条染色，与白色往复插值
 }
 
 return GameConfig
