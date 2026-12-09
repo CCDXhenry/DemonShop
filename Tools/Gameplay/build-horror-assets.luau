@@ -332,13 +332,13 @@ local function EnsureCharacterSubfolders(model: Model, animOverrides: { [string]
 		end
 	end
 	local anims = EnsureFolder(model, "Animations")
-	for _, animName in { "Idle", "Walk", "Chase", "Attack", "Despawn", "Hatch" } do
+	for _, animName in { "Idle", "Walk", "Chase", "Attack", "Despawn", "Hatch", "Emerge" } do
 		local existing = anims:FindFirstChild(animName)
 		if existing and existing:IsA("Animation") then
 			if animOverrides and animOverrides[animName] ~= nil then
 				existing.AnimationId = defaultAnims[animName]
 			end
-		else
+		elseif animName ~= "Emerge" or (animOverrides and animOverrides.Emerge ~= nil) then
 			local a = Instance.new("Animation")
 			a.Name = animName
 			a.AnimationId = defaultAnims[animName] or ""
@@ -377,16 +377,56 @@ local function ClearMonsterAttackAttributes(model: Model): ()
 	end
 end
 
+local function EnsureCustomMonsterC(model: Model): ()
+	-- 仰面反弓蜘蛛爬 5 套关键帧动画（由 A1_Demogorgon 骨架程序化生成并发布）
+	EnsureCharacterSubfolders(model, {
+		Idle = "rbxassetid://96163780661551",
+		Walk = "rbxassetid://78541086376670",
+		Chase = "rbxassetid://92358223484936",
+		Attack = "rbxassetid://71284067314752",
+		Emerge = "rbxassetid://123091265664064",
+		Despawn = "",
+		Hatch = "",
+	})
+	model:SetAttribute("CustomRigSource", "A1_Demogorgon")
+	model:SetAttribute("CombatCenterPart", "UpperTorso")
+	model:SetAttribute("CombatCenterOffsetY", -4.1)
+	model:SetAttribute("BillboardOffsetY", -1.6)
+	model:SetAttribute("GlowHostPart", "UpperTorso")
+	model:SetAttribute("CombatHitRadius", 3.2)
+	ClearMonsterAttackAttributes(model)
+end
+
+local function EnsureCustomMonsterB(model: Model): ()
+	EnsureCharacterSubfolders(model, {
+		Idle = "rbxassetid://93776965955314",
+		Walk = "rbxassetid://70561212711758",
+		Chase = "rbxassetid://70561212711758",
+		Attack = "rbxassetid://87955909093060",
+		Emerge = "rbxassetid://90738006184228",
+		Despawn = "",
+		Hatch = "",
+	})
+	model:SetAttribute("CustomRigSource", "S5_EntityLv0")
+	model:SetAttribute("CombatCenterPart", "Torso")
+	model:SetAttribute("GlowHostPart", "Torso")
+	model:SetAttribute("CombatHitRadius", 2.8)
+	ClearMonsterAttackAttributes(model)
+end
+
 local function EnsureCustomMonsterA(model: Model): ()
+	local source = model:GetAttribute("CustomRigSource")
+	local isHakiran = (source == "N1_Hakiran")
 	local glowColor = Color3.fromRGB(115, 205, 255)
-	local hostPart = model:FindFirstChild("GhostJason3") or model:FindFirstChild("UpperTorso") or model.PrimaryPart
+	local hostName = if isHakiran then "Torso" else "GhostJason3"
+	local hostPart = model:FindFirstChild(hostName) or model:FindFirstChild("UpperTorso") or model.PrimaryPart
 	if hostPart and hostPart:IsA("BasePart") then
 		local light = hostPart:FindFirstChild("MonsterGlow")
 		if not (light and light:IsA("PointLight")) then
 			local pl = Instance.new("PointLight")
 			pl.Name = "MonsterGlow"
 			pl.Color = glowColor
-			pl.Range = 12.5
+			pl.Range = if isHakiran then 14 else 12.5
 			pl.Brightness = 1.4
 			pl.Parent = hostPart
 		end
@@ -403,23 +443,62 @@ local function EnsureCustomMonsterA(model: Model): ()
 			mist.Parent = hostPart
 		end
 	end
-	EnsureCharacterSubfolders(model, {
-		Idle = "rbxassetid://139521882106727",
-		Walk = "rbxassetid://104688611110168",
-		Chase = "rbxassetid://104688611110168",
-		Attack = "rbxassetid://132572769571034",
-		Despawn = "",
-		Hatch = "",
-	})
-	model:SetAttribute("CustomRigSource", "Enemy_Ghost")
-	model:SetAttribute("RootHeightOffset", 0)
-	model:SetAttribute("CombatCenterPart", "GhostJason3")
-	model:SetAttribute("CombatHitRadius", 2.7)
-	model:SetAttribute("EyeHeightOffset", 6.2)
-	model:SetAttribute("BillboardOffsetY", 8.9)
-	model:SetAttribute("GlowHostPart", "GhostJason3")
-	model:SetAttribute("ChaseAnimSpeed", 1.35)
-	model:SetAttribute("EnragedChaseAnimSpeed", 1.65)
+	if isHakiran then
+		-- 保留模板中已写入的自定义动画 ID，空槽位补齐已发布自有 ID
+		local hakiranDefaults: { [string]: string } = {
+			Walk = "rbxassetid://123004299366197",
+			Chase = "rbxassetid://113303748671038",
+			Attack = "rbxassetid://132076127305117",
+		}
+		local animFolder = EnsureFolder(model, "Animations")
+		for _, animName in { "Idle", "Walk", "Chase", "Attack", "Despawn", "Hatch" } do
+			local existing = animFolder:FindFirstChild(animName)
+			local defaultId = hakiranDefaults[animName] or ""
+			if existing and existing:IsA("Animation") then
+				if existing.AnimationId == "" and defaultId ~= "" then
+					existing.AnimationId = defaultId
+				end
+			else
+				local a = Instance.new("Animation")
+				a.Name = animName
+				a.AnimationId = defaultId
+				a.Parent = animFolder
+			end
+		end
+		local soundFolder = EnsureFolder(model, "Sounds")
+		for _, sndName in { "Footstep", "Breathing", "Alert", "Attack", "Despawn", "Roar" } do
+			if not soundFolder:FindFirstChild(sndName) then
+				local s = Instance.new("Sound")
+				s.Name = sndName
+				s.SoundId = ""
+				s.Parent = soundFolder
+			end
+		end
+		model:SetAttribute("CustomRigSource", "N1_Hakiran")
+		model:SetAttribute("CombatCenterPart", "Torso")
+		model:SetAttribute("GlowHostPart", "Torso")
+		model:SetAttribute("CombatHitRadius", 2.8)
+		model:SetAttribute("ChaseAnimSpeed", 1.2)
+		model:SetAttribute("EnragedChaseAnimSpeed", 1.5)
+	else
+		EnsureCharacterSubfolders(model, {
+			Idle = "rbxassetid://139521882106727",
+			Walk = "rbxassetid://104688611110168",
+			Chase = "rbxassetid://104688611110168",
+			Attack = "rbxassetid://132572769571034",
+			Despawn = "",
+			Hatch = "",
+		})
+		model:SetAttribute("CustomRigSource", "Enemy_Ghost")
+		model:SetAttribute("RootHeightOffset", 0)
+		model:SetAttribute("CombatCenterPart", "GhostJason3")
+		model:SetAttribute("CombatHitRadius", 2.7)
+		model:SetAttribute("EyeHeightOffset", 6.2)
+		model:SetAttribute("BillboardOffsetY", 8.9)
+		model:SetAttribute("GlowHostPart", "GhostJason3")
+		model:SetAttribute("ChaseAnimSpeed", 1.35)
+		model:SetAttribute("EnragedChaseAnimSpeed", 1.65)
+	end
 	ClearMonsterAttackAttributes(model)
 end
 
@@ -531,13 +610,26 @@ local function BuildWhiteboxMonster(name: string, scale: number, bodyColor: Colo
 end
 
 local existingMonsterA = charsFolder:FindFirstChild("MonsterA_Fog")
-if existingMonsterA and existingMonsterA:IsA("Model") and (existingMonsterA:FindFirstChildOfClass("AnimationController") ~= nil or existingMonsterA:GetAttribute("CustomRigSource") == "Enemy_Ghost") then
+local sourceA = if existingMonsterA then existingMonsterA:GetAttribute("CustomRigSource") else nil
+if existingMonsterA and existingMonsterA:IsA("Model") and (existingMonsterA:FindFirstChildOfClass("AnimationController") ~= nil or sourceA == "Enemy_Ghost" or sourceA == "N1_Hakiran") then
 	EnsureCustomMonsterA(existingMonsterA)
 else
 	BuildWhiteboxMonster("MonsterA_Fog", 1.22, Color3.fromRGB(28, 36, 48), Color3.fromRGB(135, 220, 255), "A")
 end
-BuildWhiteboxMonster("MonsterB_Ritual", 0.95, Color3.fromRGB(36, 16, 22), Color3.fromRGB(255, 55, 85), "B")
-BuildWhiteboxMonster("MonsterC_Hatch", 1.45, Color3.fromRGB(32, 16, 44), Color3.fromRGB(215, 70, 255), "C")
+
+local existingMonsterB = charsFolder:FindFirstChild("MonsterB_Ritual")
+if existingMonsterB and existingMonsterB:IsA("Model") and existingMonsterB:GetAttribute("CustomRigSource") == "S5_EntityLv0" then
+	EnsureCustomMonsterB(existingMonsterB)
+else
+	BuildWhiteboxMonster("MonsterB_Ritual", 0.95, Color3.fromRGB(36, 16, 22), Color3.fromRGB(255, 55, 85), "B")
+end
+
+local existingMonsterC = charsFolder:FindFirstChild("MonsterC_Hatch")
+if existingMonsterC and existingMonsterC:IsA("Model") and existingMonsterC:GetAttribute("CustomRigSource") == "A1_Demogorgon" then
+	EnsureCustomMonsterC(existingMonsterC)
+else
+	BuildWhiteboxMonster("MonsterC_Hatch", 1.45, Color3.fromRGB(32, 16, 44), Color3.fromRGB(215, 70, 255), "C")
+end
 
 -- MonsterEgg 模板（Blender 精细 Mesh 已上传 Open Cloud：MonsterEgg=129270069105694，EggDebris_Broken=85654935349640，EggDebris_Hatched=95456827020412；此处保留兜底装配）
 ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
@@ -546,47 +638,47 @@ ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
 	local shell = Instance.new("Part")
 	shell.Name = "ShellMesh"
 	shell.Shape = Enum.PartType.Ball
-	shell.Size = Vector3.new(4.2, 5.4, 4.2)
+	shell.Size = Vector3.new(8.4, 10.8, 8.4)
 	shell.Material = Enum.Material.Glass
 	shell.Color = Color3.fromRGB(88, 36, 126)
 	shell.Transparency = 0.24
 	shell.Anchored = true
 	shell.CanCollide = true
 	shell.CanQuery = true
-	shell.Position = Vector3.new(0, 2.7, 0)
+	shell.Position = Vector3.new(0, 5.4, 0)
 	shell.Parent = m
 
 	local inner = Instance.new("Part")
 	inner.Name = "InnerEmbryo"
 	inner.Shape = Enum.PartType.Ball
-	inner.Size = Vector3.new(2.0, 2.8, 2.0)
+	inner.Size = Vector3.new(4.0, 5.6, 4.0)
 	inner.Material = Enum.Material.Neon
 	inner.Color = Color3.fromRGB(78, 16, 108)
 	inner.Transparency = 0.14
 	inner.Anchored = true
 	inner.CanCollide = false
 	inner.CanQuery = false
-	inner.Position = Vector3.new(0, 2.5, 0)
+	inner.Position = Vector3.new(0, 5.0, 0)
 	inner.Parent = m
 
 	for stage = 1, 4 do
 		local crack = Instance.new("Part")
 		crack.Name = "CrackStage" .. stage
-		crack.Size = Vector3.new(0.28, 1.4 + stage * 0.45, 4.35)
+		crack.Size = Vector3.new(0.56, 2.8 + stage * 0.9, 8.7)
 		crack.Material = Enum.Material.Neon
 		crack.Color = Color3.fromRGB(255, 182, 68)
 		crack.Transparency = 1
 		crack.Anchored = true
 		crack.CanCollide = false
 		crack.CanQuery = false
-		crack.CFrame = CFrame.new(0, 2.7, 0) * CFrame.Angles(0, (stage - 1) * math.pi * 0.25, (stage - 2.5) * 0.32)
+		crack.CFrame = CFrame.new(0, 5.4, 0) * CFrame.Angles(0, (stage - 1) * math.pi * 0.25, (stage - 2.5) * 0.32)
 		crack.Parent = m
 	end
 
 	local light = Instance.new("PointLight")
 	light.Name = "PulseLight"
 	light.Color = Color3.fromRGB(210, 65, 255)
-	light.Range = 14
+	light.Range = 20
 	light.Brightness = 1.6
 	light.Parent = shell
 
@@ -633,7 +725,7 @@ ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
 
 	local ringPart = Instance.new("Part")
 	ringPart.Name = "GroundDangerRing"
-	ringPart.Size = Vector3.new(5.6, 0.05, 5.6)
+	ringPart.Size = Vector3.new(11.2, 0.05, 11.2)
 	ringPart.Position = Vector3.new(0, 0.04, 0)
 	ringPart.Transparency = 1
 	ringPart.Anchored = true
@@ -648,7 +740,7 @@ ReplaceChild(effectsFolder, "MonsterEgg", function(): Instance
 	heart.Parent = shell
 
 	m:SetAttribute("GroundPivot", true)
-	m:SetAttribute("BillboardOffsetY", 6.0)
+	m:SetAttribute("BillboardOffsetY", 6.5)
 	m.PrimaryPart = shell
 	return m
 end)
@@ -666,14 +758,14 @@ ReplaceChild(effectsFolder, "EggDebris_Broken", function(): Instance
 	for i = 1, 6 do
 		local shard = Instance.new("Part")
 		shard.Name = "BrokenShard_" .. i
-		shard.Size = Vector3.new(1.4, 0.45, 1.1)
+		shard.Size = Vector3.new(2.8, 0.9, 2.2)
 		shard.Color = Color3.fromRGB(110, 60, 145)
 		shard.Material = Enum.Material.Slate
 		shard.Anchored = true
 		shard.CanCollide = false
 		shard.CanQuery = false
 		local angle = (i / 6) * math.pi * 2
-		shard.CFrame = CFrame.new(math.cos(angle) * 2.1, 0.25, math.sin(angle) * 2.1) * CFrame.Angles(0.2, angle, 0.35)
+		shard.CFrame = CFrame.new(math.cos(angle) * 4.2, 0.5, math.sin(angle) * 4.2) * CFrame.Angles(0.2, angle, 0.35)
 		shard.Parent = m
 	end
 	m.PrimaryPart = root
@@ -685,14 +777,14 @@ ReplaceChild(effectsFolder, "EggDebris_Hatched", function(): Instance
 	local cup = Instance.new("Part")
 	cup.Name = "HatchedShellBase"
 	cup.Shape = Enum.PartType.Cylinder
-	cup.Size = Vector3.new(1.8, 4.0, 4.0)
+	cup.Size = Vector3.new(3.6, 8.0, 8.0)
 	cup.Color = Color3.fromRGB(70, 22, 95)
 	cup.Material = Enum.Material.Neon
 	cup.Transparency = 0.25
 	cup.Anchored = true
 	cup.CanCollide = false
 	cup.CanQuery = false
-	cup.CFrame = CFrame.new(0, 0.9, 0) * CFrame.Angles(0, 0, math.pi * 0.5)
+	cup.CFrame = CFrame.new(0, 1.8, 0) * CFrame.Angles(0, 0, math.pi * 0.5)
 	cup.Parent = m
 	m.PrimaryPart = cup
 	return m

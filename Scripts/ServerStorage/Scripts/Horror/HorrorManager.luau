@@ -30,6 +30,7 @@ export type Host = {
 	releasePlayer: (player: Player) -> (),
 	reserveMutatingBody: (allowFallbackBody: boolean?) -> (Types.Item?, CorpseEggEvent.SourceCage?),
 	destroyMutatingBody: (itemId: string) -> (),
+	onPlayerDisplaced: ((player: Player, position: Vector3) -> ())?,
 	resetSession: () -> (),
 	resetSessionCoins: () -> (),
 }
@@ -125,7 +126,8 @@ function HorrorManager.new(host: Host): Manager
 		host.getActivePlayers,
 		IsPlayerDead,
 		host.reserveMutatingBody,
-		host.destroyMutatingBody
+		host.destroyMutatingBody,
+		host.onPlayerDisplaced
 	)
 
 	self.clock = DayNightClock.new({
@@ -380,7 +382,7 @@ function HorrorManager.IsPlayerWallLocked(self: Manager, player: Player): boolea
 	return self.ritual:IsPlayerLocked(player)
 end
 
-function HorrorManager.GetCombatTarget(self: Manager, id: string): { position: Vector3, alive: boolean }?
+function HorrorManager.GetCombatTarget(self: Manager, id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?
 	return self.monsterCore:GetCombatTarget(id)
 end
 

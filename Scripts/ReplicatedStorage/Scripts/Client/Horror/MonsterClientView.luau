@@ -49,7 +49,64 @@ type MonsterRuntime = {
 	emergeStartedAt: number?,
 	emergeOrigTrans: { { part: BasePart, orig: number } }?,
 	emergeRoarPlayed: boolean?,
+	emergeLanded: boolean?,
+	emergeBaseScale: number?,
+	liveGroundLift: number?,
+	triggerVolumeLocalCF: CFrame?,
+	hitVolumeLocalCF: CFrame?,
+	templateRootSize: Vector3?,
+	templateVfxSize: Vector3?,
+	templateTriggerSize: Vector3?,
+	templateHitSize: Vector3?,
+	smoothedSpeed: number,
 }
+
+local function RestoreLogicalPartSizes(model: Model, entry: MonsterRuntime): ()
+	if entry.templateRootSize then
+		local rootPart = model:FindFirstChild("RootPart")
+		if rootPart and rootPart:IsA("BasePart") then
+			rootPart.Size = entry.templateRootSize
+		end
+	end
+	if entry.templateVfxSize then
+		local vfx = model:FindFirstChild("VfxInstance")
+		if vfx and vfx:IsA("BasePart") then
+			vfx.Size = entry.templateVfxSize
+		end
+	end
+	if entry.templateTriggerSize then
+		local trig = model:FindFirstChild("AttackTriggerRange")
+		if trig and trig:IsA("BasePart") then
+			trig.Size = entry.templateTriggerSize
+		end
+	end
+	if entry.templateHitSize then
+		local hit = model:FindFirstChild("AttackHitRange")
+		if hit and hit:IsA("BasePart") then
+			hit.Size = entry.templateHitSize
+		end
+	end
+end
+
+local function ResolveModelScaleRatio(model: Model?): number
+	if not model then
+		return 1.0
+	end
+	local baseScale = model:GetAttribute("BaseScale")
+	if type(baseScale) == "number" and baseScale > 0 then
+		return math.clamp(model:GetScale() / baseScale, 0.25, 5.0)
+	end
+	return 1.0
+end
+
+local function ComputePartObbMinMaxY(part: BasePart): (number, number)
+	local cf = part.CFrame
+	local sz = part.Size
+	local _, _, _, _, _, _, r10, r11, r12 = cf:GetComponents()
+	local halfExtentY = (math.abs(r10) * sz.X + math.abs(r11) * sz.Y + math.abs(r12) * sz.Z) * 0.5
+	local py = cf.Position.Y
+	return py - halfExtentY, py + halfExtentY
+end
 
 export type View = typeof(setmetatable({} :: {
 	texts: ProcessingText.Controller,
@@ -60,8 +117,6 @@ export type View = typeof(setmetatable({} :: {
 	cachedEggId: string?,
 	cachedEggModel: Model?,
 	debugHitboxEnabled: boolean,
-	debugFolder: Folder?,
-	debugVisuals: { [string]: { folder: Folder, triggerRing: Part, closeDisc: Part, sectorWedges: { Part } } },
 }, MonsterClientView))
 
 local function BindMonsterName(texts: ProcessingText.Controller, label: TextLabel, kind: string): ()
@@ -121,14 +176,52 @@ local function EnsureLocalMonsterModel(self: View, entry: MonsterRuntime): Model
 	model.Name = entry.view.kind .. "_" .. entry.view.monsterId
 	model:SetAttribute("ItemId", entry.view.monsterId)
 	model:SetAttribute("MonsterKind", entry.view.kind)
-	local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("RootPart") or model:FindFirstChildWhichIsA("BasePart")
+	local root = model:FindFirstChild("RootPart") or model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
+	local useLiveGrounding = model:GetAttribute("UseLiveGrounding") == true
+	if root and root:IsA("BasePart") then
+		if root.Name == "RootPart" then
+			entry.templateRootSize = root.Size
+		end
+		local vfxInst = model:FindFirstChild("VfxInstance")
+		if vfxInst and vfxInst:IsA("BasePart") then
+			entry.templateVfxSize = vfxInst.Size
+		end
+		for _, partName in { "AttackTriggerRange", "AttackHitRange" } do
+			local vol = model:FindFirstChild(partName)
+			if vol and vol:IsA("BasePart") then
+				local localCf = root.CFrame:ToObjectSpace(vol.CFrame)
+				if partName == "AttackTriggerRange" then
+					entry.triggerVolumeLocalCF = localCf
+					entry.templateTriggerSize = vol.Size
+				else
+					entry.hitVolumeLocalCF = localCf
+					entry.templateHitSize = vol.Size
+				end
+				if useLiveGrounding then
+					-- UseLiveGrounding 怪物由客户端抬升视觉骨骼，将调试框解焊以便开启 hitbox 时按服务端逻辑根高真实对齐
+					local w = root:FindFirstChild("RootPart_To_" .. partName)
+					if w then
+						w:Destroy()
+					end
+				end
+			end
+		end
+	end
 	for _, desc in model:GetDescendants() do
 		if desc:IsA("BasePart") then
+			local isDetachedDebugVol = useLiveGrounding and (desc.Name == "AttackTriggerRange" or desc.Name == "AttackHitRange")
 			-- 仅根部件锚定供客户端 PivotTo 平滑插值，其余肢体保持非锚定确保 Animator 骨骼动画正常驱动
-			desc.Anchored = (desc == root)
+			desc.Anchored = (desc == root) or isDetachedDebugVol
 			desc.Massless = (desc ~= root)
 			desc.CanCollide = false
 			desc.CanTouch = false
+			if desc.Name == "RootPart" or desc.Name == "VfxInstance" or desc.Name == "AttackTriggerRange" or desc.Name == "AttackHitRange" then
+				desc.CanQuery = false
+			end
+			if desc.Name == "AttackTriggerRange" or desc.Name == "AttackHitRange" then
+				desc.CastShadow = false
+				desc.Transparency = 1
+			end
 		end
 	end
 	local hum = model:FindFirstChildOfClass("Humanoid")
@@ -172,7 +265,8 @@ local function FindRuntimeModel(id: string): Model?
 end
 
 local function EnsureBar(self: View, id: string, kind: string, model: Model): TargetBar?
-	local adornee: Instance? = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+	local vfx = model:FindFirstChild("VfxInstance")
+	local adornee: Instance? = if vfx and vfx:IsA("BasePart") then vfx else (model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart"))
 	local existing = self.bars[id]
 	if existing and existing.billboard.Parent then
 		if adornee then
@@ -192,6 +286,8 @@ local function EnsureBar(self: View, id: string, kind: string, model: Model): Ta
 	local offsetY = model:GetAttribute("BillboardOffsetY")
 	if type(offsetY) == "number" then
 		bb.StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0)
+	elseif vfx and vfx:IsA("BasePart") then
+		bb.StudsOffsetWorldSpace = Vector3.new(0, vfx.Size.Y * 0.5 + 1.2, 0)
 	end
 	bb.Parent = playerGui
 
@@ -314,9 +410,9 @@ local function LoadAnimTrack(entry: MonsterRuntime, model: Model, animator: Anim
 		return animator:LoadAnimation(animObj)
 	end)
 	if ok and loaded then
-		local isAttack = animName == "Attack"
-		loaded.Looped = not isAttack
-		loaded.Priority = if isAttack then Enum.AnimationPriority.Action else Enum.AnimationPriority.Movement
+		local isAction = animName == "Attack" or animName == "Emerge"
+		loaded.Looped = not isAction
+		loaded.Priority = if isAction then Enum.AnimationPriority.Action else Enum.AnimationPriority.Movement
 		entry.tracks[animName] = loaded
 		return loaded
 	end
@@ -347,12 +443,38 @@ local function PlayAttackTrack(entry: MonsterRuntime, model: Model, animator: An
 	end
 end
 
+local function PlayEmergeTrack(entry: MonsterRuntime, model: Model, animator: Animator, animSpeed: number): ()
+	local emergeTrack = LoadAnimTrack(entry, model, animator, "Emerge") or LoadAnimTrack(entry, model, animator, "Attack")
+	if emergeTrack then
+		emergeTrack:Stop(0)
+		emergeTrack:Play(0.05)
+		emergeTrack:AdjustSpeed(animSpeed)
+	end
+end
+
+local function ResolveLocomotionSpeed(entry: MonsterRuntime, model: Model, locoName: string): number
+	if entry.view.kind == "MonsterC" and (locoName == "Walk" or locoName == "Chase") then
+		local weightMult = 1 / math.sqrt(ResolveModelScaleRatio(model))
+		if entry.smoothedSpeed > 0.5 then
+			local mcCfg = Config.Horror.Monsters.MonsterC
+			local refSpeed = if locoName == "Chase" then mcCfg.ChaseSpeed else mcCfg.PatrolSpeed
+			local ratio = entry.smoothedSpeed / math.max(1, refSpeed)
+			return math.clamp(ratio * weightMult, 0.42, 1.35)
+		end
+		return math.clamp(weightMult, 0.42, 1.0)
+	end
+	if locoName == "Chase" then
+		return ResolveChaseAnimSpeed(model, entry.view.enraged)
+	end
+	return 1.0
+end
+
 local function PlayLocomotionAnim(entry: MonsterRuntime, model: Model, animator: Animator, state: string): ()
 	local locoName = if state == "PatrolPause" or state == "Emerging"
 		then "Idle"
 		elseif state == "Chase" then "Chase"
 		else "Walk"
-	local speedMult = if locoName == "Chase" then ResolveChaseAnimSpeed(model, entry.view.enraged) else 1.0
+	local speedMult = ResolveLocomotionSpeed(entry, model, locoName)
 	local track = LoadAnimTrack(entry, model, animator, locoName)
 	if entry.locomotionAnim == locoName then
 		if track and track.IsPlaying then
@@ -364,7 +486,7 @@ local function PlayLocomotionAnim(entry: MonsterRuntime, model: Model, animator:
 		return
 	end
 	for name, t in entry.tracks do
-		if name ~= "Attack" and name ~= locoName and t.IsPlaying then
+		if name ~= "Attack" and name ~= "Emerge" and name ~= locoName and t.IsPlaying then
 			t:Stop(0.12)
 		end
 	end
@@ -405,15 +527,16 @@ local function EnsureMonsterAnim(entry: MonsterRuntime, model: Model, state: str
 		return false
 	end
 
-	if state == "Emerging" and entry.view.kind == "MonsterB" then
+	if state == "Emerging" and (entry.view.kind == "MonsterB" or entry.view.kind == "MonsterC") then
 		if not entry.emergeRoarPlayed then
 			entry.emergeRoarPlayed = true
-			PlayAttackTrack(entry, model, animator, 0.72)
+			PlayEmergeTrack(entry, model, animator, 1.0)
 		end
 		PlayLocomotionAnim(entry, model, animator, state)
 		return false
 	end
 
+	entry.emergeRoarPlayed = nil
 	PlayLocomotionAnim(entry, model, animator, state)
 	return false
 end
@@ -537,150 +660,50 @@ local function UpdateMonsterAGlow(entry: MonsterRuntime, model: Model, now: numb
 	end
 end
 
-local HITBOX_SECTOR_SEGMENTS = 8
-
-local function MakeDebugPart(name: string, shape: Enum.PartType?, parent: Instance): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Shape = shape or Enum.PartType.Block
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Material = Enum.Material.Neon
-	p.Parent = parent
-	return p
-end
-
-local function ClearDebugVisuals(self: View): ()
-	for id, vis in self.debugVisuals do
-		vis.folder:Destroy()
-		self.debugVisuals[id] = nil
-	end
-	if self.debugFolder then
-		self.debugFolder:Destroy()
-		self.debugFolder = nil
-	end
-end
-
 local function UpdateDebugHitboxes(self: View): ()
-	if not self.debugHitboxEnabled then
-		if self.debugFolder then
-			ClearDebugVisuals(self)
-		end
-		return
-	end
-	local cam = workspace.CurrentCamera
-	if not cam then
-		return
-	end
-	local rootFolder = self.debugFolder
-	if not rootFolder or not rootFolder.Parent then
-		local created = Instance.new("Folder")
-		created.Name = "HorrorDebugHitboxes"
-		created.Parent = cam
-		rootFolder = created
-		self.debugFolder = created
-	end
-	if not rootFolder then
-		return
-	end
-
-	local aliveIds: { [string]: boolean } = {}
-	for id, entry in self.monsters do
-		if entry.view.hp <= 0 then
-			continue
-		end
+	local show = self.debugHitboxEnabled
+	for _, entry in self.monsters do
 		local model = entry.model
 		if not model or not model.Parent then
 			continue
 		end
-		aliveIds[id] = true
-		local vis = self.debugVisuals[id]
-		if not vis then
-			local mFolder = Instance.new("Folder")
-			mFolder.Name = id
-			mFolder.Parent = rootFolder
-			local triggerRing = MakeDebugPart("TriggerRing", Enum.PartType.Cylinder, mFolder)
-			local closeDisc = MakeDebugPart("CloseDisc", Enum.PartType.Cylinder, mFolder)
-			local wedges: { Part } = {}
-			for i = 1, HITBOX_SECTOR_SEGMENTS do
-				table.insert(wedges, MakeDebugPart("Sector_" .. i, Enum.PartType.Block, mFolder))
-			end
-			vis = {
-				folder = mFolder,
-				triggerRing = triggerRing,
-				closeDisc = closeDisc,
-				sectorWedges = wedges,
-			}
-			self.debugVisuals[id] = vis
-		end
-
-		local baseCfg: { [string]: any } = (Config.Horror.Monsters :: any)[entry.view.kind] or {}
-		local cfg = HorrorRules.ResolveMonsterAttackConfig(baseCfg, nil)
-		local pivot = model:GetPivot()
-		local look = Vector3.new(pivot.LookVector.X, 0, pivot.LookVector.Z)
-		local facing = if look.Magnitude > 0.001 then look.Unit else -Vector3.zAxis
-		local rootHeightOffset = model:GetAttribute("RootHeightOffset")
-		local footHeight: number
-		if type(rootHeightOffset) == "number" then
-			footHeight = rootHeightOffset
-		else
-			local hum = model:FindFirstChildOfClass("Humanoid")
-			local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
-			if hum and hum.HipHeight > 0 and root and root:IsA("BasePart") then
-				footHeight = hum.HipHeight + root.Size.Y * 0.5
+		local alive = entry.view.hp > 0
+		local triggerPart = model:FindFirstChild("AttackTriggerRange")
+		if triggerPart and triggerPart:IsA("BasePart") then
+			if show and alive then
+				triggerPart.Color = Color3.fromRGB(255, 235, 95)
+				triggerPart.Transparency = 0.80
+				if model:GetAttribute("UseLiveGrounding") == true and entry.triggerVolumeLocalCF then
+					triggerPart.CFrame = entry.renderCFrame * entry.triggerVolumeLocalCF
+				end
 			else
-				footHeight = 3.01
+				triggerPart.Transparency = 1
 			end
 		end
-		local baseY = pivot.Position.Y - footHeight + 0.15
-		local baseCf = CFrame.lookAlong(Vector3.new(pivot.Position.X, baseY, pivot.Position.Z), facing)
 
-		local phase = entry.view.attackPhase
-		local sectorColor: Color3
-		local sectorTrans: number
-		if phase == "Active" then
-			sectorColor = Color3.fromRGB(255, 45, 65)
-			sectorTrans = 0.35
-		elseif phase == "Windup" then
-			sectorColor = Color3.fromRGB(255, 185, 45)
-			sectorTrans = 0.55
-		elseif phase == "Recovery" then
-			sectorColor = Color3.fromRGB(160, 175, 200)
-			sectorTrans = 0.72
-		else
-			sectorColor = Color3.fromRGB(80, 215, 255)
-			sectorTrans = 0.75
-		end
-
-		vis.triggerRing.Color = Color3.fromRGB(255, 240, 110)
-		vis.triggerRing.Transparency = 0.84
-		vis.triggerRing.Size = Vector3.new(0.05, cfg.triggerRange * 2, cfg.triggerRange * 2)
-		vis.triggerRing.CFrame = CFrame.new(pivot.Position.X, baseY - 0.04, pivot.Position.Z) * CFrame.Angles(0, 0, math.pi * 0.5)
-
-		vis.closeDisc.Color = sectorColor
-		vis.closeDisc.Transparency = math.max(0.25, sectorTrans - 0.1)
-		vis.closeDisc.Size = Vector3.new(0.08, cfg.closeRadius * 2, cfg.closeRadius * 2)
-		vis.closeDisc.CFrame = CFrame.new(pivot.Position.X, baseY, pivot.Position.Z) * CFrame.Angles(0, 0, math.pi * 0.5)
-
-		local totalRad = math.rad(cfg.halfAngleDeg * 2)
-		local segRad = totalRad / HITBOX_SECTOR_SEGMENTS
-		local arcChord = math.max(0.25, 2 * cfg.hitRange * math.sin(segRad * 0.5))
-		for i, wedge in vis.sectorWedges do
-			local angle = -math.rad(cfg.halfAngleDeg) + (i - 0.5) * segRad
-			wedge.Color = sectorColor
-			wedge.Transparency = sectorTrans
-			wedge.Size = Vector3.new(arcChord, 0.07, cfg.hitRange)
-			wedge.CFrame = baseCf * CFrame.Angles(0, -angle, 0) * CFrame.new(0, 0, -cfg.hitRange * 0.5)
-		end
-	end
-
-	for id, vis in self.debugVisuals do
-		if not aliveIds[id] then
-			vis.folder:Destroy()
-			self.debugVisuals[id] = nil
+		local hitPart = model:FindFirstChild("AttackHitRange")
+		if hitPart and hitPart:IsA("BasePart") then
+			if show and alive then
+				local phase = entry.view.attackPhase
+				if phase == "Active" then
+					hitPart.Color = Color3.fromRGB(255, 45, 65)
+					hitPart.Transparency = 0.38
+				elseif phase == "Windup" then
+					hitPart.Color = Color3.fromRGB(255, 185, 45)
+					hitPart.Transparency = 0.55
+				elseif phase == "Recovery" then
+					hitPart.Color = Color3.fromRGB(160, 175, 200)
+					hitPart.Transparency = 0.72
+				else
+					hitPart.Color = Color3.fromRGB(80, 215, 255)
+					hitPart.Transparency = 0.75
+				end
+				if model:GetAttribute("UseLiveGrounding") == true and entry.hitVolumeLocalCF then
+					hitPart.CFrame = entry.renderCFrame * entry.hitVolumeLocalCF
+				end
+			else
+				hitPart.Transparency = 1
+			end
 		end
 	end
 end
@@ -695,16 +718,12 @@ function MonsterClientView.new(): View
 		cachedEggId = nil,
 		cachedEggModel = nil,
 		debugHitboxEnabled = false,
-		debugFolder = nil,
-		debugVisuals = {},
 	}, MonsterClientView)
 end
 
 function MonsterClientView.SetDebugHitboxEnabled(self: View, enabled: boolean): ()
 	self.debugHitboxEnabled = enabled
-	if not enabled then
-		ClearDebugVisuals(self)
-	end
+	UpdateDebugHitboxes(self)
 end
 
 function MonsterClientView.ApplyMonstersList(self: View, list: { HorrorTypes.MonsterView }): ()
@@ -775,6 +794,16 @@ function MonsterClientView.ApplyMonsterState(
 			emergeStartedAt = nil,
 			emergeOrigTrans = nil,
 			emergeRoarPlayed = nil,
+			emergeLanded = nil,
+			emergeBaseScale = nil,
+			liveGroundLift = nil,
+			triggerVolumeLocalCF = nil,
+			hitVolumeLocalCF = nil,
+			templateRootSize = nil,
+			templateVfxSize = nil,
+			templateTriggerSize = nil,
+			templateHitSize = nil,
+			smoothedSpeed = 0,
 		}
 		self.monsters[view.monsterId] = entry
 	else
@@ -878,37 +907,56 @@ function MonsterClientView.SyncEggBar(self: View, eggSnap: HorrorTypes.CorpseEgg
 	end
 end
 
-function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.CorpseEggSnapshot?): { { id: string, position: Vector3, radius: number, model: Model? } }
-	local out: { { id: string, position: Vector3, radius: number, model: Model? } } = {}
+function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.CorpseEggSnapshot?): { { id: string, position: Vector3, radius: number, halfHeight: number?, model: Model? } }
+	local out: { { id: string, position: Vector3, radius: number, halfHeight: number?, model: Model? } } = {}
 	for id, entry in self.monsters do
 		if entry.view.hp > 0 then
 			local model = entry.model
 			local pos = entry.renderCFrame.Position
 			local radius = 2.2
+			local halfHeight = 3.0
 			if model and model.Parent then
-				local centerName = model:GetAttribute("CombatCenterPart")
-				local centerPart = if type(centerName) == "string" and centerName ~= ""
-					then model:FindFirstChild(centerName)
-					else nil
-				if centerPart and centerPart:IsA("BasePart") then
-					pos = centerPart.Position
-				else
-					local torso = model:FindFirstChild("UpperTorso")
-					if torso and torso:IsA("BasePart") then
-						pos = torso.Position
-					elseif model.PrimaryPart then
-						pos = model.PrimaryPart.Position
+				local vfx = model:FindFirstChild("VfxInstance")
+				if vfx and vfx:IsA("BasePart") then
+					if model:GetAttribute("UseLiveGrounding") == true then
+						local torso = model:FindFirstChild("UpperTorso")
+						if torso and torso:IsA("BasePart") then
+							pos = torso.Position
+						elseif model.PrimaryPart then
+							pos = model.PrimaryPart.Position + Vector3.new(0, math.clamp(vfx.Size.Y * 0.25, 2.0, 5.0), 0)
+						end
+					else
+						pos = vfx.Position
 					end
-				end
-				local hitRadiusAttr = model:GetAttribute("CombatHitRadius")
-				if type(hitRadiusAttr) == "number" then
-					radius = hitRadiusAttr
+					radius = math.clamp(math.max(vfx.Size.X, vfx.Size.Z) * 0.65, 2.2, 8.0)
+					halfHeight = math.clamp(vfx.Size.Y * 0.5, 3.0, 7.0)
+				else
+					local centerName = model:GetAttribute("CombatCenterPart")
+					local centerPart = if type(centerName) == "string" and centerName ~= ""
+						then model:FindFirstChild(centerName)
+						else nil
+					if centerPart and centerPart:IsA("BasePart") then
+						pos = centerPart.Position
+					else
+						local torso = model:FindFirstChild("UpperTorso")
+						if torso and torso:IsA("BasePart") then
+							pos = torso.Position
+						elseif model.PrimaryPart then
+							pos = model.PrimaryPart.Position
+						end
+					end
+					local hitRadiusAttr = model:GetAttribute("CombatHitRadius")
+					if type(hitRadiusAttr) == "number" then
+						radius = hitRadiusAttr
+					end
+					halfHeight = math.max(3.0, model:GetExtentsSize().Y * 0.5)
 				end
 			end
 			table.insert(out, {
 				id = id,
 				position = pos,
 				radius = radius,
+				halfHeight = halfHeight,
 				model = model,
 			})
 		end
@@ -916,10 +964,25 @@ function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.Cor
 	if eggSnap and eggSnap.state == "EggActive" and eggSnap.hp > 0 then
 		local eggCombatId = "Horror:Egg:" .. eggSnap.eggId
 		local model = ResolveEggModel(self, eggCombatId)
+		local radius = 3.9
+		local halfHeight = 6.05
+		local pos = eggSnap.position
+		local metricsSource = model or ModelTemplates.FindEffect("MonsterEgg")
+		if metricsSource and metricsSource:IsA("Model") then
+			local shell = metricsSource:FindFirstChild("ShellMesh") or metricsSource.PrimaryPart
+			if shell and shell:IsA("BasePart") then
+				radius = math.max(shell.Size.X, shell.Size.Z) * 0.5
+				halfHeight = shell.Size.Y * 0.5 + 1.0
+				if model then
+					pos = shell.Position
+				end
+			end
+		end
 		table.insert(out, {
 			id = eggCombatId,
-			position = eggSnap.position,
-			radius = 2.6,
+			position = pos,
+			radius = radius,
+			halfHeight = halfHeight,
 			model = model,
 		})
 	end
@@ -958,7 +1021,11 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 				entry.emergeStartedAt = now
 				local list: { { part: BasePart, orig: number } } = {}
 				for _, desc in model:GetDescendants() do
-					if desc:IsA("BasePart") and desc.Transparency < 0.99 then
+					if desc:IsA("BasePart")
+						and desc.Name ~= "AttackTriggerRange"
+						and desc.Name ~= "AttackHitRange"
+						and desc.Transparency < 0.99
+					then
 						table.insert(list, { part = desc, orig = desc.Transparency })
 					end
 				end
@@ -1007,18 +1074,139 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 					end
 				end
 			end
-		elseif entry.emergeOrigTrans then
-			for _, item in entry.emergeOrigTrans do
-				if item.part.Parent then
-					item.part.Transparency = item.orig
+		elseif entry.view.kind == "MonsterC" and entry.view.state == "Emerging" then
+			if not entry.emergeStartedAt then
+				entry.emergeStartedAt = now
+				entry.emergeLanded = false
+				entry.emergeBaseScale = model:GetScale()
+			end
+			local elapsed = now - (entry.emergeStartedAt :: number)
+			local ceCfg = Config.Horror.CorpseEgg
+			local chargeSec = ceCfg.MonsterCEmergeChargeSeconds or 0.25
+			local leapSec = ceCfg.MonsterCEmergeLeapSeconds or 0.80
+			local baseScale = entry.emergeBaseScale or model:GetScale()
+			local swellDur = 0.65
+			if elapsed < swellDur then
+				local sFrac = math.clamp(elapsed / swellDur, 0, 1)
+				local ease = 1 - (1 - sFrac) * (1 - sFrac)
+				local scaleFactor = 0.5 + 0.5 * ease
+				model:ScaleTo(baseScale * scaleFactor)
+				RestoreLogicalPartSizes(model, entry)
+			elseif math.abs(model:GetScale() - baseScale) > 0.005 then
+				model:ScaleTo(baseScale)
+				RestoreLogicalPartSizes(model, entry)
+			end
+			if elapsed < chargeSec then
+				local tremor = 0.12
+				pivotCf = entry.renderCFrame * CFrame.new(math.sin(now * 56) * tremor, 0, math.cos(now * 61) * tremor)
+			elseif elapsed < chargeSec + leapSec then
+				local u = math.clamp((elapsed - chargeSec) / math.max(0.05, leapSec), 0, 1)
+				local pitchDeg = 14 - 32 * u
+				pivotCf = entry.renderCFrame * CFrame.Angles(math.rad(pitchDeg), 0, 0)
+			else
+				if not entry.emergeLanded then
+					entry.emergeLanded = true
+					Audio.Play("MonsterCRoar", entry.renderCFrame.Position, Config.Horror.Sounds.MonsterAlert)
+					local vfxTpl = ModelTemplates.FindEffectInstance("WallRitualVfx")
+					local okTerrain, terrain = pcall(function(): Instance?
+						return workspace.Terrain
+					end)
+					if vfxTpl and okTerrain and terrain then
+						local att = Instance.new("Attachment")
+						att.Name = "MonsterCLandBurst"
+						att.WorldPosition = Vector3.new(entry.renderCFrame.Position.X, 0.45, entry.renderCFrame.Position.Z)
+						att.Parent = terrain
+						local burst = vfxTpl:FindFirstChild("SummonBurst")
+						if burst and burst:IsA("ParticleEmitter") then
+							local c = burst:Clone()
+							c.Color = ColorSequence.new(Color3.fromRGB(220, 85, 255), Color3.fromRGB(255, 70, 110))
+							c.Parent = att
+							c:Emit(20)
+						end
+						local pulseFx = vfxTpl:FindFirstChild("DangerPulse")
+						if pulseFx and pulseFx:IsA("ParticleEmitter") then
+							local c = pulseFx:Clone()
+							c.Parent = att
+							c:Emit(2)
+						end
+						Debris:AddItem(att, 1.4)
+					end
 				end
 			end
-			entry.emergeOrigTrans = nil
+		else
+			if entry.emergeOrigTrans then
+				for _, item in entry.emergeOrigTrans do
+					if item.part.Parent then
+						item.part.Transparency = item.orig
+					end
+				end
+				entry.emergeOrigTrans = nil
+			end
+			if entry.emergeBaseScale then
+				if math.abs(model:GetScale() - entry.emergeBaseScale) > 0.005 then
+					model:ScaleTo(entry.emergeBaseScale)
+					RestoreLogicalPartSizes(model, entry)
+				end
+				entry.emergeBaseScale = nil
+			end
 			entry.emergeStartedAt = nil
 			entry.emergeRoarPlayed = nil
+			entry.emergeLanded = nil
 		end
-
 		model:PivotTo(pivotCf)
+		if model:GetAttribute("UseLiveGrounding") == true then
+			local liveMinY = math.huge
+			local liveMaxY = -math.huge
+			for _, desc in model:GetDescendants() do
+				if desc:IsA("BasePart")
+					and desc.Name ~= "RootPart"
+					and desc.Name ~= "VfxInstance"
+					and desc.Name ~= "AttackTriggerRange"
+					and desc.Name ~= "AttackHitRange"
+					and desc.Name ~= "HumanoidRootPart"
+					and desc.Name ~= "Head"
+					and desc.Transparency < 0.95
+				then
+					local pMinY, pMaxY = ComputePartObbMinMaxY(desc)
+					if pMinY < liveMinY then
+						liveMinY = pMinY
+					end
+					if pMaxY > liveMaxY then
+						liveMaxY = pMaxY
+					end
+				end
+			end
+			if liveMinY < math.huge then
+				local rootPart = model.PrimaryPart
+				local rootHalfY = if rootPart and rootPart:IsA("BasePart") then rootPart.Size.Y * 0.5 else 0.1
+				local desiredGroundY = entry.renderCFrame.Position.Y - rootHalfY
+				local rawLift = desiredGroundY - liveMinY
+				if entry.liveGroundLift == nil then
+					entry.liveGroundLift = rawLift
+				else
+					local curLift = entry.liveGroundLift :: number
+					if rawLift >= curLift then
+						-- 向上防穿模瞬时响应：保证最低肢体绝不陷入地面之下
+						entry.liveGroundLift = rawLift
+					else
+						-- 向下回落平滑阻尼：攻击抬爪等短时离地动作不瞬间拉低躯干
+						local downRate = if entry.view.state == "Attack" or entry.view.state == "Emerging" then 6 else 18
+						local alpha = 1 - math.exp(-downRate * safeDt)
+						entry.liveGroundLift = curLift + (rawLift - curLift) * alpha
+					end
+				end
+				local appliedLift = entry.liveGroundLift :: number
+				model:PivotTo(pivotCf + Vector3.new(0, appliedLift, 0))
+				local bar = self.bars[entry.view.monsterId]
+				if bar and bar.billboard.Adornee and bar.billboard.Adornee:IsA("BasePart") then
+					local shiftedMaxY = liveMaxY + appliedLift
+					local adorneeY = bar.billboard.Adornee.Position.Y
+					bar.billboard.StudsOffsetWorldSpace = Vector3.new(0, (shiftedMaxY - adorneeY) + 1.4, 0)
+				end
+			end
+		else
+			entry.liveGroundLift = nil
+		end
 		local position = entry.renderCFrame.Position
 		local kind = entry.view.kind
 		entry.breathing = Audio.SyncLoop(entry.breathing, kind .. "Breathing", position)
@@ -1027,11 +1215,23 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 		if previous then
 			local delta = position - previous
 			local distance = Vector3.new(delta.X, 0, delta.Z).Magnitude
-			if distance < 12 and (entry.view.state == "Patrol" or entry.view.state == "Approach"
-				or entry.view.state == "Chase" or entry.view.state == "Search") then
+			local isMovingState = entry.view.state == "Patrol" or entry.view.state == "Approach"
+				or entry.view.state == "Chase" or entry.view.state == "Search"
+			local instSpeed = if distance < 12 and isMovingState then distance / math.max(safeDt, 1e-4) else 0
+			local spdAlpha = 1 - math.exp(-10 * safeDt)
+			entry.smoothedSpeed = entry.smoothedSpeed + (instSpeed - entry.smoothedSpeed) * spdAlpha
+			if kind == "MonsterC" and (entry.locomotionAnim == "Walk" or entry.locomotionAnim == "Chase") then
+				local activeTrack = entry.tracks[entry.locomotionAnim :: string]
+				if activeTrack and activeTrack.IsPlaying then
+					activeTrack:AdjustSpeed(ResolveLocomotionSpeed(entry, model, entry.locomotionAnim :: string))
+				end
+			end
+			if distance < 12 and isMovingState then
 				entry.stepDistance += distance
-				local stride = if kind == "MonsterB" then 3 elseif kind == "MonsterC" then 6 else 4.5
-				if entry.stepDistance >= stride and now - entry.lastStepAt >= 0.24 then
+				local scaleRatio = ResolveModelScaleRatio(model)
+				local stride = if kind == "MonsterB" then 3 * scaleRatio elseif kind == "MonsterC" then 3.4 * scaleRatio else 4.5 * scaleRatio
+				local minStepInterval = if kind == "MonsterC" then math.clamp(0.16 * math.sqrt(scaleRatio), 0.14, 0.35) else 0.24
+				if entry.stepDistance >= stride and now - entry.lastStepAt >= minStepInterval then
 					entry.lastStepAt = now
 					entry.stepDistance = 0
 					Audio.Play(kind .. "Footstep", position)
@@ -1049,7 +1249,6 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 end
 
 function MonsterClientView.ResetForRound(self: View): ()
-	ClearDebugVisuals(self)
 	for _, entry in self.monsters do
 		entry.breathing = Audio.SyncLoop(entry.breathing, nil)
 		DestroyMonsterModel(entry)

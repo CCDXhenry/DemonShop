@@ -1,6 +1,7 @@
--- 尸体变异与怪物蛋事件模块：地下白膜变异路线、蛋耐久与孵化裁决及怪物 C 跨层追杀
+-- 尸体变异与怪物蛋事件模块：地下白膜变异路线、蛋耐久与孵化裁决及怪物 C 地下/楼梯区追杀
 --!strict
 local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
@@ -70,6 +71,8 @@ type ActiveEggSession = {
 	sourceItemId: string,
 	model: Model,
 	position: Vector3,
+	shellRadius: number,
+	shellHalfHeight: number,
 	hp: number,
 	maxHp: number,
 	pendingDamage: number,
@@ -87,6 +90,7 @@ export type Event = typeof(setmetatable({} :: {
 	isPlayerDead: (player: Player) -> boolean,
 	reserveMutatingBody: (allowFallbackBody: boolean?) -> (Types.Item?, SourceCage?),
 	destroyMutatingBody: (itemId: string) -> (),
+	onPlayerDisplaced: ((player: Player, position: Vector3) -> ())?,
 	mutating: MutatingBodySession?,
 	activeEgg: ActiveEggSession?,
 	monsterCId: string?,
@@ -98,7 +102,8 @@ function CorpseEggEvent.new(
 	getActivePlayers: () -> { Player },
 	isPlayerDead: (player: Player) -> boolean,
 	reserveMutatingBody: (allowFallbackBody: boolean?) -> (Types.Item?, SourceCage?),
-	destroyMutatingBody: (itemId: string) -> ()
+	destroyMutatingBody: (itemId: string) -> (),
+	onPlayerDisplaced: ((player: Player, position: Vector3) -> ())?
 ): Event
 	return setmetatable({
 		runtime = runtime,
@@ -107,6 +112,7 @@ function CorpseEggEvent.new(
 		isPlayerDead = isPlayerDead,
 		reserveMutatingBody = reserveMutatingBody,
 		destroyMutatingBody = destroyMutatingBody,
+		onPlayerDisplaced = onPlayerDisplaced,
 		mutating = nil,
 		activeEgg = nil,
 		monsterCId = nil,
@@ -263,6 +269,166 @@ function CorpseEggEvent.TryStart(self: Event, now: number, allowFallbackBody: bo
 	return true
 end
 
+type EggMetrics = {
+	shellSize: Vector3,
+	shellRadius: number,
+	shellHalfHeight: number,
+	centerOffsetY: number,
+	fullRepelRadius: number,
+}
+
+local REPEL_SEARCH_ANGLES_DEG = { 0, 25, -25, 50, -50, 80, -80, 115, -115, 150, -150, 180 }
+
+local function ResolveEggMetrics(model: Model?): EggMetrics
+	local cfg = Config.Horror.CorpseEgg
+	local targetModel = model or ModelTemplates.FindEffect("MonsterEgg")
+	local shellSize = Vector3.new(7.8, 10.1, 7.1)
+	local centerOffsetY = 5.3
+	if targetModel and targetModel:IsA("Model") then
+		local shellInst = targetModel:FindFirstChild("ShellMesh") or targetModel.PrimaryPart
+		if shellInst and shellInst:IsA("BasePart") then
+			shellSize = shellInst.Size
+			centerOffsetY = math.max(shellSize.Y * 0.5, shellInst.Position.Y - targetModel:GetPivot().Position.Y)
+		end
+	end
+	local shellRadius = math.max(shellSize.X, shellSize.Z) * 0.5
+	local shellHalfHeight = shellSize.Y * 0.5
+	local fullRepelRadius = HorrorRules.ComputeEggRepelRadius(shellSize, cfg.RepelPlayerRadius, cfg.RepelSafetyMargin)
+	return {
+		shellSize = shellSize,
+		shellRadius = shellRadius,
+		shellHalfHeight = shellHalfHeight,
+		centerOffsetY = centerOffsetY,
+		fullRepelRadius = fullRepelRadius,
+	}
+end
+
+local function BuildRepelRayParams(self: Event): RaycastParams
+	local excluded: { Instance } = { self.runtime }
+	local district = workspace:FindFirstChild("NeonContractDistrict")
+	local markers = if district then district:FindFirstChild("HorrorMarkers") else nil
+	if markers then
+		table.insert(excluded, markers)
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(excluded, player.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = excluded
+	params.RespectCanCollide = true
+	params.IgnoreWater = true
+	return params
+end
+
+local function FindSafeRepelPosition(
+	self: Event,
+	floorCenter: Vector3,
+	playerPos: Vector3,
+	repelRadius: number,
+	fallbackFacing: Vector3?
+): (Vector3, Vector3)
+	local baseDir = HorrorRules.ResolveEggPushDirection(playerPos, floorCenter, fallbackFacing)
+	local params = BuildRepelRayParams(self)
+	local probeLen = repelRadius + 1.4
+	local targetY = math.max(floorCenter.Y + 3.0, playerPos.Y)
+	local y1 = math.max(floorCenter.Y + 1.4, playerPos.Y - 1.0)
+	local y2 = math.max(floorCenter.Y + 3.2, playerPos.Y + 0.8)
+
+	local bestDir = baseDir
+	local bestClearDist = 0
+
+	for _, deg in REPEL_SEARCH_ANGLES_DEG do
+		local dir = CFrame.Angles(0, math.rad(deg), 0):VectorToWorldSpace(baseDir)
+		local hit1 = workspace:Raycast(Vector3.new(floorCenter.X, y1, floorCenter.Z), dir * probeLen, params)
+		local hit2 = workspace:Raycast(Vector3.new(floorCenter.X, y2, floorCenter.Z), dir * probeLen, params)
+		if not hit1 and not hit2 then
+			return Vector3.new(floorCenter.X + dir.X * repelRadius, targetY, floorCenter.Z + dir.Z * repelRadius), dir
+		end
+		local clearDist = probeLen
+		if hit1 then
+			clearDist = math.min(clearDist, hit1.Distance)
+		end
+		if hit2 then
+			clearDist = math.min(clearDist, hit2.Distance)
+		end
+		if clearDist > bestClearDist then
+			bestClearDist = clearDist
+			bestDir = dir
+		end
+	end
+
+	local clampedDist = math.clamp(bestClearDist - 1.5, 2.0, repelRadius)
+	return Vector3.new(floorCenter.X + bestDir.X * clampedDist, targetY, floorCenter.Z + bestDir.Z * clampedDist), bestDir
+end
+
+local function RepelPlayersAroundEgg(
+	self: Event,
+	floorCenter: Vector3,
+	triggerRadius: number,
+	targetRepelRadius: number,
+	shellHeight: number,
+	isSpawnBurst: boolean
+): ()
+	local cfg = Config.Horror.CorpseEgg
+	local minY = floorCenter.Y - 1.5
+	local maxY = floorCenter.Y + shellHeight + 2.5
+	for _, player in self.getActivePlayers() do
+		if self.isPlayerDead(player) then
+			continue
+		end
+		local char = player.Character
+		if not char then
+			continue
+		end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local root = char:FindFirstChild("HumanoidRootPart")
+		if not hum or hum.Health <= 0 or not root or not root:IsA("BasePart") then
+			continue
+		end
+		local pPos = root.Position
+		if pPos.Y < minY or pPos.Y > maxY then
+			continue
+		end
+		local dx = pPos.X - floorCenter.X
+		local dz = pPos.Z - floorCenter.Z
+		local horizDist = math.sqrt(dx * dx + dz * dz)
+		if horizDist >= triggerRadius then
+			continue
+		end
+		local targetPos, pushDir = FindSafeRepelPosition(self, floorCenter, pPos, targetRepelRadius, root.CFrame.LookVector)
+		local rot = root.CFrame - pPos
+		root.CFrame = CFrame.new(targetPos) * rot
+		local vel = root.AssemblyLinearVelocity
+		local flatVel = Vector3.new(vel.X, 0, vel.Z)
+		local radialDot = flatVel:Dot(pushDir)
+		local tangentVel = flatVel - pushDir * radialDot
+		if isSpawnBurst then
+			local outSpeed = math.max(cfg.SpawnPushbackSpeed, radialDot)
+			root.AssemblyLinearVelocity = Vector3.new(
+				pushDir.X * outSpeed + tangentVel.X,
+				vel.Y,
+				pushDir.Z * outSpeed + tangentVel.Z
+			)
+		elseif radialDot < 0 then
+			root.AssemblyLinearVelocity = Vector3.new(tangentVel.X, vel.Y, tangentVel.Z)
+		end
+		if self.onPlayerDisplaced then
+			self.onPlayerDisplaced(player, targetPos)
+		end
+		if isSpawnBurst then
+			HorrorNet.FireNotify(player, {
+				kind = "EggPushback",
+				position = floorCenter,
+				knockbackDir = pushDir,
+				pushSpeed = cfg.SpawnPushbackSpeed,
+			})
+		end
+	end
+end
+
 local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: number, playerCount: number): ()
 	local sourceId = mut.item.id
 	local eggId = mut.eggId
@@ -305,6 +471,15 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 			desc.CanQuery = desc.Name == "ShellMesh"
 		end
 	end
+	local metrics = ResolveEggMetrics(model)
+	RepelPlayersAroundEgg(
+		self,
+		floorPos,
+		metrics.fullRepelRadius + 0.6,
+		metrics.fullRepelRadius + 0.8,
+		metrics.shellHalfHeight * 2,
+		true
+	)
 	model.Parent = self.runtime
 
 	local maxHp = HorrorRules.ComputeScaledHp(
@@ -319,7 +494,9 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 		combatId = combatId,
 		sourceItemId = sourceId,
 		model = model,
-		position = floorPos + Vector3.new(0, 2.5, 0),
+		position = floorPos + Vector3.new(0, metrics.centerOffsetY, 0),
+		shellRadius = metrics.shellRadius,
+		shellHalfHeight = metrics.shellHalfHeight,
 		hp = maxHp,
 		maxHp = maxHp,
 		pendingDamage = 0,
@@ -340,6 +517,9 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 				return nil
 			end
 			return egg.position
+		end,
+		getHitBounds = function(): (number, number)
+			return egg.shellRadius, egg.shellHalfHeight + 1.0
 		end,
 		getHp = function(): (number, number)
 			return egg.hp, egg.maxHp
@@ -391,6 +571,76 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 	})
 end
 
+local function FindSafeMonsterCLanding(self: Event, floorCenter: Vector3, desiredDist: number): (Vector3, Vector3)
+	local baseDir: Vector3? = nil
+	local bestDist = math.huge
+	for _, player in self.getActivePlayers() do
+		if not self.isPlayerDead(player) and player.Character then
+			local root = player.Character:FindFirstChild("HumanoidRootPart")
+			if root and root:IsA("BasePart") then
+				local zone = HorrorZoneService.ClassifyPosition(root.Position)
+				if zone == "BasementSafe" or zone == "Stair" then
+					local flat = Vector3.new(root.Position.X - floorCenter.X, 0, root.Position.Z - floorCenter.Z)
+					local d = flat.Magnitude
+					if d < bestDist then
+						bestDist = d
+						baseDir = if d > 0.05 then flat.Unit else -Vector3.zAxis
+					end
+				end
+			end
+		end
+	end
+
+	if not baseDir then
+		local pts = HorrorZoneService.GetPatrolPoints("Basement")
+		if #pts > 0 then
+			local sum = Vector3.zero
+			for _, pt in pts do
+				sum += pt
+			end
+			local center = sum / #pts
+			baseDir = FlatUnit(center - floorCenter, -Vector3.zAxis)
+		else
+			baseDir = -Vector3.zAxis
+		end
+	end
+
+	local resolvedBaseDir = FlatUnit(baseDir :: Vector3, -Vector3.zAxis)
+	local params = BuildRepelRayParams(self)
+	local probeLen = desiredDist + 1.8
+	local y1 = floorCenter.Y + 1.4
+	local y2 = floorCenter.Y + 3.6
+	local bestDir = resolvedBaseDir
+	local bestClearDist = 0
+
+	for _, deg in REPEL_SEARCH_ANGLES_DEG do
+		local dir = CFrame.Angles(0, math.rad(deg), 0):VectorToWorldSpace(resolvedBaseDir)
+		local hit1 = workspace:Raycast(Vector3.new(floorCenter.X, y1, floorCenter.Z), dir * probeLen, params)
+		local hit2 = workspace:Raycast(Vector3.new(floorCenter.X, y2, floorCenter.Z), dir * probeLen, params)
+		local candidate = Vector3.new(floorCenter.X + dir.X * desiredDist, floorCenter.Y, floorCenter.Z + dir.Z * desiredDist)
+		local zone = HorrorZoneService.ClassifyPosition(candidate)
+		local zoneOk = zone == "BasementSafe" or zone == "Stair"
+		if not hit1 and not hit2 and zoneOk then
+			return candidate, dir
+		end
+		local clearDist = probeLen
+		if hit1 then
+			clearDist = math.min(clearDist, hit1.Distance)
+		end
+		if hit2 then
+			clearDist = math.min(clearDist, hit2.Distance)
+		end
+		if zoneOk and clearDist > bestClearDist then
+			bestClearDist = clearDist
+			bestDir = dir
+		end
+	end
+
+	local clampedDist = if bestClearDist > 0 then math.clamp(bestClearDist - 1.6, 2.5, desiredDist) else 4.5
+	local fallbackPos = Vector3.new(floorCenter.X + bestDir.X * clampedDist, floorCenter.Y, floorCenter.Z + bestDir.Z * clampedDist)
+	return fallbackPos, bestDir
+end
+
 local function SpawnMonsterC(self: Event, spawnPos: Vector3, dayIndex: number, playerCount: number): ()
 	local pts = HorrorZoneService.GetPatrolPoints("Basement")
 	local scaledHp = HorrorRules.ComputeScaledHp(
@@ -400,19 +650,26 @@ local function SpawnMonsterC(self: Event, spawnPos: Vector3, dayIndex: number, p
 		Config.Horror.Monsters.PlayerCountHpScale,
 		Config.Horror.Monsters.DayIndexHpScale
 	)
+	local cfg = Config.Horror.CorpseEgg
+	local floorCenter = Vector3.new(spawnPos.X, 0.4, spawnPos.Z)
+	local leapDist = cfg.MonsterCEmergeLeapDistance or 6.2
+	local landingPos, leapDir = FindSafeMonsterCLanding(self, floorCenter, leapDist)
 	local entity = self.monsterCore:Spawn({
 		kind = "MonsterC",
 		modelName = "MonsterC_Hatch",
-		allowedZones = { FirstFloor = true, FirstFloorDoor = true, Stair = true, BasementSafe = true },
+		allowedZones = { BasementSafe = true, Stair = true },
 		patrolSpeed = Config.Horror.Monsters.MonsterC.PatrolSpeed,
 		chaseSpeed = Config.Horror.Monsters.MonsterC.ChaseSpeed,
 		maxHp = scaledHp,
 		attackDamage = Config.Horror.Monsters.MonsterC.AttackDamage,
 		lethal = Config.Horror.Monsters.MonsterC.Lethal,
-		attackRange = Config.Horror.Monsters.MonsterC.AttackRange,
 		attackCooldown = Config.Horror.Monsters.MonsterC.AttackCooldown,
-		emergeStunSeconds = Config.Horror.CorpseEgg.MonsterCEmergeStunSeconds,
-		spawnCFrame = CFrame.new(spawnPos + Vector3.new(0, 2.0, 0)),
+		emergeStunSeconds = cfg.MonsterCEmergeStunSeconds,
+		emergeLeapTargetPos = landingPos,
+		emergeChargeSeconds = cfg.MonsterCEmergeChargeSeconds,
+		emergeLeapSeconds = cfg.MonsterCEmergeLeapSeconds,
+		emergePeakHeight = cfg.MonsterCEmergeLeapPeakHeight,
+		spawnCFrame = CFrame.lookAlong(floorCenter + Vector3.new(0, 2.0, 0), leapDir),
 		patrolPoints = pts,
 		onKilled = function(): ()
 			self.monsterCId = nil
@@ -700,10 +957,13 @@ function CorpseEggEvent.Step(self: Event, dt: number, now: number, dayIndex: num
 			if not self.isPlayerDead(player) and player.Character then
 				local root = player.Character:FindFirstChild("HumanoidRootPart")
 				if root and root:IsA("BasePart") then
-					local d = (root.Position - entity.logicalPos).Magnitude
-					if d < bestDist then
-						bestDist = d
-						bestPlayer = player
+					local zone = HorrorZoneService.ClassifyPosition(root.Position)
+					if zone == "BasementSafe" or zone == "Stair" then
+						local d = (root.Position - entity.logicalPos).Magnitude
+						if d < bestDist then
+							bestDist = d
+							bestPlayer = player
+						end
 					end
 				end
 			end

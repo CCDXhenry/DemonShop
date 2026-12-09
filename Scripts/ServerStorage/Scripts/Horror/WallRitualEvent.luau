@@ -435,7 +435,6 @@ local function SpawnMonsterB(self: Event, wall: HorrorZoneService.WallMarker, da
 		maxHp = scaledHp,
 		attackDamage = Config.Horror.Monsters.MonsterB.AttackDamage,
 		lethal = false,
-		attackRange = Config.Horror.Monsters.MonsterB.AttackRange,
 		attackCooldown = Config.Horror.Monsters.MonsterB.AttackCooldown,
 		emergeStunSeconds = Config.Horror.WallRitual.MonsterBEmergeStunSeconds,
 		durationSeconds = Config.Horror.WallRitual.MonsterDurationSeconds,

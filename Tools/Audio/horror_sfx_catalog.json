@@ -142,9 +142,9 @@
     "category": "ritual",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a warm low-pitched magical ritual circle appearing in a stylized game, soft deep bass thump and gentle warm low wooden bell resonance, rounded smooth tone, not sharp",
+    "prompt": "dramatic dark occult ritual sigil igniting into existence, powerful deep bass boom, eerie resonant metallic gong strike and crackling arcane energy surge with clear mid-high presence, horror game foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22043
+    "seed": 22243
   },
   {
     "name": "RitualHum",
@@ -307,9 +307,9 @@
     "category": "monster_a",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a heavy monster footstep on stone floor, warm deep muffled heel thud with subtle soft grit, clean foley",
+    "prompt": "heavy dark monster stomp on concrete stone floor with punchy heel impact, crisp grit crunch and deep weight resonance, clear horror foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22058
+    "seed": 22263
   },
   {
     "name": "MonsterABreathing",
@@ -340,9 +340,9 @@
     "category": "monster_a",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a short deep gravelly brute monster snarl, warm low chest growl alert, clean creature foley",
+    "prompt": "sharp guttural dark monster snarl and aggressive predatory growl with clear mid-range raspy bite, horror creature alert foley",
     "negativePrompt": "music, human speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22061
+    "seed": 22261
   },
   {
     "name": "MonsterAAttack",
@@ -351,9 +351,9 @@
     "category": "monster_a",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a heavy monster arm swipe, deep low whoosh ending in a soft muffled body thud, clean cartoon-horror foley",
-    "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22062
+    "prompt": "eerie terrifying female ghost banshee attack shriek and ghostly spectral slash whoosh, sharp haunting phantom wail strike, horror game sound effect",
+    "negativePrompt": "music, talking, dialogue, words, harsh white noise, static hiss, electric buzz, clipping, heavy reverb",
+    "seed": 22462
   },
   {
     "name": "MonsterADespawn",
@@ -362,9 +362,9 @@
     "category": "monster_a",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a low gravelly brute monster sigh fading softly into a dull distant thud, clean creature foley",
+    "prompt": "raspy dark monster exhale and fading guttural growl dissolving into cold misty whoosh and distant low thud, horror foley",
     "negativePrompt": "music, human speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22063
+    "seed": 22264
   },
   {
     "name": "MonsterBFootstep",
@@ -406,9 +406,9 @@
     "category": "monster_b",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of three quick muted hollow wooden shell clicks, crisp friendly-spooky creature alert cue, rounded tone",
-    "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22067
+    "prompt": "agile dark horror predator beast short sharp guttural growl and fierce throat snarl warning, organic creature voice with clear mid-range resonance, clean horror foley",
+    "negativePrompt": "music, human speech, electric buzz, static, crackle, hiss, harsh white noise, clipping, heavy reverb",
+    "seed": 22467
   },
   {
     "name": "MonsterBAttack",
@@ -417,9 +417,9 @@
     "category": "monster_b",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a fast soft air swipe and hollow wooden claw snap, compact stylized creature attack foley, not piercing",
-    "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22068
+    "prompt": "ferocious dark horror beast loud aggressive snarling lunge and heavy brutal claw slam impact, powerful visceral meaty smash with crisp mid-range bite and deep punchy bass thud, intense horror monster attack foley",
+    "negativePrompt": "music, vocals, speech, electric buzz, static, crackle, hiss, harsh white noise, clipping, heavy reverb",
+    "seed": 22568
   },
   {
     "name": "MonsterBDespawn",
@@ -428,9 +428,9 @@
     "category": "monster_b",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of quick muted wooden tap footsteps scurrying away into quiet, clean cartoon creature foley",
-    "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22069
+    "prompt": "agile dark horror beast low guttural groan and fading breath retreating swiftly into dark shadow with soft distant thud, clean organic creature foley",
+    "negativePrompt": "music, human speech, electric buzz, static, crackle, hiss, harsh white noise, clipping, heavy reverb",
+    "seed": 22469
   },
   {
     "name": "MonsterCFootstep",
@@ -439,9 +439,9 @@
     "category": "monster_c",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a giant heavy titan stomp on stone, deep sub-bass ground thud with warm low rumble, clean foley",
+    "prompt": "colossal heavy monster footstep crashing onto stone floor with crisp concrete crunch, sharp heel thud and deep seismic rumble, clear horror foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22070
+    "seed": 22270
   },
   {
     "name": "MonsterCBreathing",
@@ -450,9 +450,9 @@
     "category": "monster_c",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of deep warm giant titan breathing, slow heavy chesty inhale and exhale with low throat rumble, smooth steady loop",
+    "prompt": "clear heavy raspy giant horror monster breathing, loud gravelly monstrous inhale and deep guttural wheezing exhale with mid-range throat texture, seamless loop",
     "negativePrompt": "music, human speech, loud roar, harsh white noise, static hiss, clipping",
-    "seed": 22071
+    "seed": 22271
   },
   {
     "name": "MonsterCRoar",
@@ -461,9 +461,9 @@
     "category": "monster_c",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a newly hatched horror monster letting out a fierce guttural screeching roar with deep sub-bass chest rumble, terrifying creature emergence",
+    "prompt": "terrifying colossal horror titan monster letting out a powerful roaring shriek with fierce raspy mid-high distortion and booming sub-bass chest rumble, intense creature roar",
     "negativePrompt": "music, human speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22172
+    "seed": 22372
   },
   {
     "name": "MonsterCAlert",
@@ -472,9 +472,9 @@
     "category": "monster_c",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a short deep sub-bass giant monster growl, warm low chest rumble warning, clean creature foley",
+    "prompt": "menacing giant horror beast short aggressive guttural bark and raspy throat snarl with strong mid-range presence and deep chest resonance",
     "negativePrompt": "music, human speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22073
+    "seed": 22273
   },
   {
     "name": "MonsterCAttack",
@@ -483,9 +483,9 @@
     "category": "monster_c",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a massive giant slam, deep air whoosh and heavy dull low-end thump, clean stylized foley",
+    "prompt": "massive giant monster brutal claw slam with fierce rushing air tear, heavy stone crunch impact and deep bass shockwave, punchy horror foley",
     "negativePrompt": "music, vocals, speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22074
+    "seed": 22274
   },
   {
     "name": "MonsterCDespawn",
@@ -494,9 +494,9 @@
     "category": "monster_c",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a long deep warm monster groan fading softly into a gentle low rumble, clean creature foley",
+    "prompt": "giant horror monster deep raspy groan and heavy breath fading into echoing darkness with low rumble tail",
     "negativePrompt": "music, human speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22075
+    "seed": 22275
   },
   {
     "name": "MonsterADie",
@@ -527,8 +527,8 @@
     "category": "monster_c",
     "channels": 1,
     "sourceMode": "ai_sfx",
-    "prompt": "Sound effect of a huge giant creature falling onto stone with a deep sub-bass thump and a final low warm sigh, clean foley",
+    "prompt": "massive horror titan monster agonizing guttural death shriek collapsing violently onto stone with heavy body crash and fading raspy exhale",
     "negativePrompt": "music, human speech, harsh white noise, static hiss, clipping, heavy reverb",
-    "seed": 22078
+    "seed": 22278
   }
 ]

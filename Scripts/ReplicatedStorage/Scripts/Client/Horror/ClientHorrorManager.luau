@@ -227,6 +227,7 @@ function ClientHorrorManager.GetCombatTargets(self: Manager): { BulletHitbox.Tar
 			id = entry.id,
 			position = entry.position,
 			radius = entry.radius,
+			halfHeight = entry.halfHeight,
 		})
 	end
 	return out
@@ -408,7 +409,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		if notice.reason ~= "Reset" then
 			if notice.ritualState == "Active" and prevRitual ~= notice.ritualId then
 				self.hud:ShowAlert("HorrorWallPromptObject", Color3.fromRGB(255, 100, 155), 3.5)
-				Audio.Play("RitualAppear", self.wallRitual:GetSoundPosition(), Config.Horror.Sounds.RitualAppear)
+				Audio.Play("RitualAppear", nil, Config.Horror.Sounds.RitualAppear)
 			elseif notice.ritualState == "Cleared" and prevRitual ~= nil then
 				self.hud:ShowAlert("HorrorWallCleared", Color3.fromRGB(115, 245, 175), 3.5)
 				Audio.Play("RitualComplete", oldPosition, Config.Horror.Sounds.RitualComplete)
@@ -477,6 +478,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			elseif isEggActive and not wasEggActive then
 				self.hud:ShowAlert("HorrorEggSpawned", Color3.fromRGB(255, 110, 195), 4.5)
 				Audio.Play("EggSpawn", snap.position, Config.Horror.Sounds.EggSpawn)
+				self.corpseEgg:OnEggSpawned(snap.position)
 			elseif snap.warning and not prevWarn then
 				local rem = math.max(1, math.ceil(snap.hatchDuration - snap.hatchElapsed))
 				self.hud:ShowAlert("HorrorEggDanger", Color3.fromRGB(255, 65, 85), 4.0, nil, tostring(rem))
@@ -527,6 +529,8 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 				end
 			end
 		end
+	elseif kind == "EggPushback" then
+		self.corpseEgg:OnPlayerPushback(notice.knockbackDir, notice.position, notice.pushSpeed)
 	elseif kind == "HorrorHit" and notice.targetId then
 		self.monstersView:OnHorrorHit(notice.targetId, notice.hp or 0, notice.maxHp or 1, notice.hitPos, notice.killed == true)
 		if string.sub(notice.targetId, 1, 10) == "Horror:Egg" and not notice.killed then

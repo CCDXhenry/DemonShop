@@ -33,6 +33,11 @@ function Movement.Publish(state: State, character: Model, speed: number, active:
 	character:SetAttribute("PersonalStamina", math.round(state.stamina))
 end
 
+function Movement.SyncPosition(state: State, position: Vector3): ()
+	state.lastPosition = position
+	state.distanceCredit = Sprint.distanceTolerance
+end
+
 local function CheckDisplacement(state: State, root: BasePart, speed: number, now: number): ()
 	if now < state.nextCheck then
 		return

@@ -614,7 +614,7 @@ local function EnsureGunCombat(self: Manager): ServerGunCombat.Controller
 		changed = function(): ()
 			self:Changed()
 		end,
-		getHorrorTarget = function(id: string): { position: Vector3, alive: boolean }?
+		getHorrorTarget = function(id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?
 			return if self.horror then self.horror:GetCombatTarget(id) else nil
 		end,
 		damageHorrorTarget = function(player: Player, id: string, damage: number, hitPos: Vector3, weaponLevel: number): boolean
@@ -1605,6 +1605,12 @@ function Manager.Init(self: Manager): ()
 		end,
 		destroyMutatingBody = function(itemId: string): ()
 			self:DestroyMutatingBody(itemId)
+		end,
+		onPlayerDisplaced = function(player: Player, position: Vector3): ()
+			local record = self.players[player]
+			if record then
+				PersonalMovement.SyncPosition(record.movement, position)
+			end
 		end,
 		resetSession = function(): ()
 			self:ResetSession()

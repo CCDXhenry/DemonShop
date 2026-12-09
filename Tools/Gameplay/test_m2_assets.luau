@@ -86,7 +86,7 @@ for _, bruteName in { "HellBrute_1", "HellBrute_2" } do
 	local shirtUri = if shirt then readUri(shirt, "ShirtTemplate", "ShirtTemplateContent") else ""
 	local pantsUri = if pants then readUri(pants, "PantsTemplate", "PantsTemplateContent") else ""
 	check(shirtUri == "http://www.roblox.com/asset/?id=14103162", bruteName .. " uses 32037358 shirt")
-	check(pantsUri == "http://www.roblox.com/asset/?id=14103237", bruteName .. " uses 32037358 pants")
+	check(pants == nil and pantsUri == "", bruteName .. " has no unapproved 14103237 pants")
 	check(bodyColors ~= nil, bruteName .. " has BodyColors")
 	local head = brute:FindFirstChild("Head")
 	check(head ~= nil, bruteName .. " has Head")
@@ -164,6 +164,30 @@ for _, token in {
 	"A05_AutoClerk",
 } do
 	check(string.find(builder, token, 1, true) ~= nil, "build-automation-assets contains: " .. token)
+end
+
+for _, monsterName in { "MonsterA_Fog", "MonsterB_Ritual", "MonsterC_Hatch" } do
+	local monster = characters:FindFirstChild(monsterName)
+	check(monster ~= nil and monster:IsA("Model"), monsterName .. " archived under Characters in GameModels.rbxm")
+	local rootPart = if monster then monster:FindFirstChild("RootPart") else nil
+	local vfxInst = if monster then monster:FindFirstChild("VfxInstance") else nil
+	local triggerPart = if monster then monster:FindFirstChild("AttackTriggerRange") else nil
+	local hitPart = if monster then monster:FindFirstChild("AttackHitRange") else nil
+	check(monster ~= nil and monster.PrimaryPart == rootPart and rootPart ~= nil, monsterName .. " uses RootPart as PrimaryPart")
+	check(vfxInst ~= nil and vfxInst:IsA("BasePart"), monsterName .. " has VfxInstance")
+	check(triggerPart ~= nil and triggerPart:IsA("BasePart"), monsterName .. " has AttackTriggerRange")
+	check(hitPart ~= nil and hitPart:IsA("BasePart"), monsterName .. " has AttackHitRange")
+	if rootPart then
+		for _, weldName in {
+			"RootPart_To_VfxInstance",
+			"RootPart_To_HumanoidRootPart",
+			"RootPart_To_AttackTriggerRange",
+			"RootPart_To_AttackHitRange",
+		} do
+			local w = rootPart:FindFirstChild(weldName)
+			check(w ~= nil and w:IsA("WeldConstraint"), monsterName .. " has " .. weldName)
+		end
+	end
 end
 
 print(string.format("PASS: %d M2 RBXM and Edit recovery builder assertions", count))

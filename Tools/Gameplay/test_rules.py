@@ -1143,7 +1143,9 @@ subprocess.run(["lune", "run", str(OUT / "test_gun_strafe.luau")], cwd=ROOT, che
 for horror_name in ("HorrorTypes", "WallRitualPatternData", "WallRitualPngTemplates", "WallRitualSigilData", "HorrorRules"):
     src = (shared / (horror_name + ".luau")).read_text(encoding="utf-8")
     src = src.replace("require(script.Parent.HorrorTypes)", "require('./HorrorTypes')")
-    if horror_name in ("WallRitualPatternData", "WallRitualPngTemplates", "WallRitualSigilData"):
+    if horror_name == "HorrorRules":
+        src = "local Vector3 = require('@lune/roblox').Vector3\n" + src
+    elif horror_name in ("WallRitualPatternData", "WallRitualPngTemplates", "WallRitualSigilData"):
         src = "local R = require('@lune/roblox')\nlocal Vector2, Color3 = R.Vector2, R.Color3\n" + src
         src = src.replace("require(script.Parent.WallRitualPngTemplates)", "require('./WallRitualPngTemplates')")
         src = src.replace("require(script.Parent.WallRitualSigilData)", "require('./WallRitualSigilData')")

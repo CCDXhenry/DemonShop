@@ -9,6 +9,7 @@ local Types = require(Shared:WaitForChild("GameTypes"))
 local Sound = require(Shared:WaitForChild("GameSoundTool"))
 local Net = require(Shared:WaitForChild("ProcessingNet"))
 local HitRules = require(Shared.HitFeedbackRules)
+local HorrorRules = require(Shared.HorrorRules)
 local MeleeHitbox = require(Shared.MeleeHitbox)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local UIManager = require(script.Parent.Parent.UIManager)
@@ -84,8 +85,42 @@ local function SelectMeleeTargets(state: CombatState, pose: CFrame, range: numbe
 		end
 	end
 	if state.horror then
+		local look = pose.LookVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		local facing = if flatLook.Magnitude > 0.001 then flatLook.Unit else -Vector3.zAxis
 		for _, hTarget in state.horror:GetCombatTargets() do
-			local distance = MeleeHitbox.GetTargetDistance(pose, hTarget.position, range)
+			local targetRadius = hTarget.radius or 0
+			local targetHalfHeight = hTarget.halfHeight or 0
+			local distance: number? = nil
+			if targetRadius > 0 then
+				local surfaceHoriz, surfaceVert = HorrorRules.ComputeEggSurfaceDistance(
+					pose.Position,
+					hTarget.position,
+					targetRadius,
+					targetHalfHeight
+				)
+				if surfaceHoriz <= range and surfaceVert <= Config.Combat.Melee.HitboxHeight then
+					if surfaceHoriz <= Config.Combat.Melee.CloseHitRadius then
+						distance = surfaceHoriz
+					else
+						local dx = hTarget.position.X - pose.Position.X
+						local dz = hTarget.position.Z - pose.Position.Z
+						local centerDist = math.sqrt(dx * dx + dz * dz)
+						if centerDist <= targetRadius + 0.01 then
+							distance = surfaceHoriz
+						else
+							local dot = (dx * facing.X + dz * facing.Z) / centerDist
+							local theta = math.acos(math.clamp(dot, -1, 1))
+							local alpha = math.asin(math.clamp(targetRadius / centerDist, 0, 1))
+							if math.cos(math.max(0, theta - alpha)) >= Config.Combat.Melee.SwingConeDot then
+								distance = surfaceHoriz
+							end
+						end
+					end
+				end
+			else
+				distance = MeleeHitbox.GetTargetDistance(pose, hTarget.position, range)
+			end
 			if distance ~= nil then
 				table.insert(matches, { id = hTarget.id, position = hTarget.position, distance = distance })
 			end

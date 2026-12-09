@@ -141,6 +141,7 @@ export type CombatTarget = {
 	kind: string,
 	model: Model?,
 	getPosition: () -> Vector3?,
+	getHitBounds: (() -> (number, number))?,
 	getHp: () -> (number, number),
 	isAlive: () -> boolean,
 	onDamaged: (attacker: Player, damage: number, hitPos: Vector3, weaponLevel: number) -> boolean,
@@ -155,11 +156,15 @@ export type MonsterSpec = {
 	maxHp: number,
 	attackDamage: number,
 	lethal: boolean?,
-	attackRange: number,
+	attackRange: number?,
 	attackCooldown: number,
 	durationSeconds: number?,
 	enablePatrolPause: boolean?,
 	emergeStunSeconds: number?,
+	emergeLeapTargetPos: Vector3?,
+	emergeChargeSeconds: number?,
+	emergeLeapSeconds: number?,
+	emergePeakHeight: number?,
 	spawnCFrame: CFrame,
 	patrolPoints: { Vector3 },
 	onDamaged: ((attacker: Player, damage: number, newHp: number, maxHp: number) -> ())?,
@@ -202,6 +207,9 @@ export type MonsterEntity = {
 	lastAttackAt: number,
 	nextAttackAllowedAt: number,
 	attackCfg: HorrorRules.MonsterAttackConfig,
+	attackTriggerVolume: HorrorRules.AttackVolume?,
+	attackHitVolume: HorrorRules.AttackVolume?,
+	closeStopDistance: number,
 	attackSeq: number,
 	attackPhase: HorrorTypes.AttackPhase?,
 	attackStartedAt: number,
@@ -211,6 +219,12 @@ export type MonsterEntity = {
 	attackAnimSpeed: number,
 	attackHitPlayers: { [Player]: boolean },
 	emergeUntil: number?,
+	emergeStartedAt: number?,
+	emergeStartPos: Vector3?,
+	emergeEndPos: Vector3?,
+	emergeChargeSeconds: number,
+	emergeLeapSeconds: number,
+	emergePeakHeight: number,
 	expiresAt: number?,
 	lastBroadcastAt: number,
 }
@@ -234,16 +248,41 @@ local function GetEntityCFrame(entity: MonsterEntity): CFrame
 	return CFrame.lookAlong(entity.logicalPos, entity.logicalFacing)
 end
 
-local function ComputeFloorY(self: Core, pos: Vector3): number?
+local function GetFootCheckPos(pos: Vector3, rootHeight: number): Vector3
+	return Vector3.new(pos.X, pos.Y - rootHeight + 2.0, pos.Z)
+end
+
+local function ComputeFloorYFromFoot(self: Core, footPos: Vector3): number?
 	local params = GetEnvironmentRaycastParams(self)
-	local hit = workspace:Raycast(pos + Vector3.new(0, 1.8, 0), Vector3.new(0, -10, 0), params)
+	local hit = workspace:Raycast(Vector3.new(footPos.X, footPos.Y + 3.5, footPos.Z), Vector3.new(0, -10.5, 0), params)
 	if hit and hit.Normal.Y > 0.35 then
 		return hit.Position.Y
 	end
 	return nil
 end
 
+local function ComputeFloorY(self: Core, pos: Vector3, rootHeight: number?): number?
+	if rootHeight and rootHeight > 0 then
+		return ComputeFloorYFromFoot(self, Vector3.new(pos.X, pos.Y - rootHeight, pos.Z))
+	end
+	return ComputeFloorYFromFoot(self, pos)
+end
+
+local function ResolveModelScaleRatio(model: Model?): number
+	if not model then
+		return 1.0
+	end
+	local baseScale = model:GetAttribute("BaseScale")
+	if type(baseScale) == "number" and baseScale > 0 then
+		return math.clamp(model:GetScale() / baseScale, 0.25, 5.0)
+	end
+	return 1.0
+end
+
 local function ComputeRootHeight(model: Model, root: BasePart): number
+	if root.Name == "RootPart" then
+		return root.Size.Y * 0.5
+	end
 	local offsetAttr = model:GetAttribute("RootHeightOffset")
 	if type(offsetAttr) == "number" then
 		return offsetAttr
@@ -255,14 +294,61 @@ local function ComputeRootHeight(model: Model, root: BasePart): number
 	return 3.01
 end
 
-local function ResolveTemplateMetadata(template: Model?): (number, Vector3, number)
+local function ResolveAttackVolume(template: Model?, root: BasePart?, partName: string): HorrorRules.AttackVolume?
+	if not template or not root then
+		return nil
+	end
+	local inst = template:FindFirstChild(partName)
+	if not inst or not inst:IsA("BasePart") then
+		warn(string.format("[MonsterCore] 怪物模板 %s 缺少 %s 实例，将禁止发起攻击", template.Name, partName))
+		return nil
+	end
+	local shape = if inst:IsA("Part") then inst.Shape.Name else "Block"
+	return {
+		localCFrame = root.CFrame:ToObjectSpace(inst.CFrame),
+		size = inst.Size,
+		shape = shape,
+	}
+end
+
+local function ComputeCloseStopDistance(triggerVol: HorrorRules.AttackVolume?): number
+	if not triggerVol then
+		return 1.8
+	end
+	local horizSpan = if triggerVol.shape == "Cylinder"
+		then math.min(triggerVol.size.Y, triggerVol.size.Z)
+		else math.min(triggerVol.size.X, triggerVol.size.Z)
+	return math.clamp(horizSpan * 0.25, 1.4, 3.8)
+end
+
+local function ResolveTemplateMetadata(template: Model?): (number, Vector3, number, number, number)
 	if not template then
-		return 3.01, Vector3.zero, 2.2
+		return 3.01, Vector3.zero, 2.2, 2.2, 3.0
 	end
 	local root = template.PrimaryPart or template:FindFirstChild("HumanoidRootPart") or template:FindFirstChildWhichIsA("BasePart")
 	local rootHeight = if root and root:IsA("BasePart") then ComputeRootHeight(template, root) else 3.01
 	local centerOffset = Vector3.zero
-	if root and root:IsA("BasePart") then
+	local eyeHeight = 2.2
+	local combatHitRadius = 2.2
+	local combatHalfHeight = math.max(3.5, math.min(rootHeight * 0.55, 6.5))
+
+	local vfx = template:FindFirstChild("VfxInstance")
+	if vfx and vfx:IsA("BasePart") and root and root:IsA("BasePart") then
+		if template:GetAttribute("UseLiveGrounding") == true then
+			centerOffset = Vector3.new(0, math.clamp(vfx.Size.Y * 0.25, 2.0, 5.0), 0)
+		else
+			centerOffset = root.CFrame:PointToObjectSpace(vfx.Position)
+		end
+		eyeHeight = vfx.Size.Y * 0.78
+		combatHitRadius = math.clamp(math.max(vfx.Size.X, vfx.Size.Z) * 0.65, 2.2, 8.0)
+		combatHalfHeight = math.clamp(vfx.Size.Y * 0.5, 3.0, 7.0)
+		return rootHeight, centerOffset, eyeHeight, combatHitRadius, combatHalfHeight
+	end
+
+	local offsetYAttr = template:GetAttribute("CombatCenterOffsetY")
+	if type(offsetYAttr) == "number" then
+		centerOffset = Vector3.new(0, offsetYAttr, 0)
+	elseif root and root:IsA("BasePart") then
 		local centerName = template:GetAttribute("CombatCenterPart")
 		local centerInst = if type(centerName) == "string" and centerName ~= ""
 			then template:FindFirstChild(centerName)
@@ -272,8 +358,14 @@ local function ResolveTemplateMetadata(template: Model?): (number, Vector3, numb
 		end
 	end
 	local eyeAttr = template:GetAttribute("EyeHeightOffset")
-	local eyeHeight = if type(eyeAttr) == "number" then eyeAttr else 2.2
-	return rootHeight, centerOffset, eyeHeight
+	if type(eyeAttr) == "number" then
+		eyeHeight = eyeAttr
+	end
+	local hitRadiusAttr = template:GetAttribute("CombatHitRadius")
+	if type(hitRadiusAttr) == "number" then
+		combatHitRadius = hitRadiusAttr
+	end
+	return rootHeight, centerOffset, eyeHeight, combatHitRadius, combatHalfHeight
 end
 
 local function BuildHybridWaypoints(fromPos: Vector3, toPos: Vector3, allowedZones: { [string]: boolean }): { Vector3 }?
@@ -431,7 +523,7 @@ function MonsterCore.UnregisterCombatTarget(self: Core, id: string): ()
 	self.combatTargets[id] = nil
 end
 
-function MonsterCore.GetCombatTarget(self: Core, id: string): { position: Vector3, alive: boolean }?
+function MonsterCore.GetCombatTarget(self: Core, id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?
 	local target = self.combatTargets[id]
 	if not target or not target.isAlive() then
 		return nil
@@ -440,9 +532,16 @@ function MonsterCore.GetCombatTarget(self: Core, id: string): { position: Vector
 	if not pos then
 		return nil
 	end
+	local radius: number? = nil
+	local halfHeight: number? = nil
+	if target.getHitBounds then
+		radius, halfHeight = target.getHitBounds()
+	end
 	return {
 		position = pos,
 		alive = true,
+		radius = radius,
+		halfHeight = halfHeight,
 	}
 end
 
@@ -458,10 +557,18 @@ function MonsterCore.GetCombatTargetsInRadius(
 		if target.isAlive() then
 			local pos = target.getPosition()
 			if pos then
-				local dx = pos.X - center.X
-				local dz = pos.Z - center.Z
-				if dx * dx + dz * dz <= rSq and math.abs(pos.Y - center.Y) <= heightTol then
-					table.insert(out, { id = id, position = pos })
+				if target.getHitBounds then
+					local tRadius, tHalfHeight = target.getHitBounds()
+					local surfaceHoriz, surfaceVert = HorrorRules.ComputeEggSurfaceDistance(center, pos, tRadius, tHalfHeight)
+					if surfaceHoriz <= radius and surfaceVert <= heightTol then
+						table.insert(out, { id = id, position = pos })
+					end
+				else
+					local dx = pos.X - center.X
+					local dz = pos.Z - center.Z
+					if dx * dx + dz * dz <= rSq and math.abs(pos.Y - center.Y) <= heightTol then
+						table.insert(out, { id = id, position = pos })
+					end
 				end
 			end
 		end
@@ -500,6 +607,20 @@ function MonsterCore.ApplyMeleeHit(
 	if not pos then
 		return false
 	end
+	if target.getHitBounds then
+		local tRadius, tHalfHeight = target.getHitBounds()
+		local surfaceHoriz, surfaceVert = HorrorRules.ComputeEggSurfaceDistance(origin, pos, tRadius, tHalfHeight)
+		if surfaceHoriz > maxRange or surfaceVert > Config.Combat.Melee.HitboxHeight then
+			return false
+		end
+		local dir = FlatUnit(origin - pos, Vector3.zAxis)
+		local surfaceHitPos = Vector3.new(
+			pos.X + dir.X * tRadius,
+			math.clamp(origin.Y + 1.0, pos.Y - tHalfHeight, pos.Y + tHalfHeight),
+			pos.Z + dir.Z * tRadius
+		)
+		return target.onDamaged(attacker, damage, surfaceHitPos, 1)
+	end
 	local delta = pos - origin
 	if delta.Magnitude > maxRange or math.abs(delta.Y) > Config.Combat.Melee.HitboxHeight then
 		return false
@@ -529,15 +650,31 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 	self.nextSerial += 1
 	local id = string.format("Horror:%s:%d", spec.kind, self.nextSerial)
 	local template = ModelTemplates.FindCharacter(spec.modelName)
-	local rootHeight, combatCenterOffset, eyeHeightOffset = ResolveTemplateMetadata(template)
+	local rootHeight, combatCenterOffset, eyeHeightOffset, combatHitRadius, combatHalfHeight = ResolveTemplateMetadata(template)
+	local templateRoot = if template
+		then (template.PrimaryPart or template:FindFirstChild("HumanoidRootPart") or template:FindFirstChildWhichIsA("BasePart"))
+		else nil
+	local rootPart = if templateRoot and templateRoot:IsA("BasePart") then templateRoot else nil
+	local attackTriggerVolume = ResolveAttackVolume(template, rootPart, "AttackTriggerRange")
+	local attackHitVolume = ResolveAttackVolume(template, rootPart, "AttackHitRange")
+	local closeStopDistance = ComputeCloseStopDistance(attackTriggerVolume)
 	local spawnPos = spec.spawnCFrame.Position
-	local floorY = ComputeFloorY(self, spawnPos)
+	local floorY = ComputeFloorYFromFoot(self, spawnPos)
 	local logicalPos = if floorY then Vector3.new(spawnPos.X, floorY + rootHeight, spawnPos.Z) else spawnPos
 	local logicalFacing = FlatUnit(spec.spawnCFrame.LookVector, -Vector3.zAxis)
-	local baseMonsterCfg: { [string]: any } = (Config.Horror.Monsters :: any)[spec.kind] or { AttackRange = spec.attackRange }
+	local baseMonsterCfg: { [string]: any } = (Config.Horror.Monsters :: any)[spec.kind] or {}
 	local attackCfg = HorrorRules.ResolveMonsterAttackConfig(baseMonsterCfg, nil)
 	local now = workspace:GetServerTimeNow()
 	local emergeDur = spec.emergeStunSeconds or 0
+	local emergeStartPos: Vector3? = nil
+	local emergeEndPos: Vector3? = nil
+	if emergeDur > 0 and spec.emergeLeapTargetPos then
+		local targetPos = spec.emergeLeapTargetPos
+		local landFloorY = ComputeFloorYFromFoot(self, targetPos)
+		local endY = if landFloorY then landFloorY + rootHeight else targetPos.Y + rootHeight
+		emergeStartPos = logicalPos
+		emergeEndPos = Vector3.new(targetPos.X, endY, targetPos.Z)
+	end
 	local entity: MonsterEntity = {
 		id = id,
 		spec = spec,
@@ -573,6 +710,9 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		lastAttackAt = 0,
 		nextAttackAllowedAt = 0,
 		attackCfg = attackCfg,
+		attackTriggerVolume = attackTriggerVolume,
+		attackHitVolume = attackHitVolume,
+		closeStopDistance = closeStopDistance,
 		attackSeq = 0,
 		attackPhase = nil,
 		attackStartedAt = 0,
@@ -582,6 +722,12 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		attackAnimSpeed = attackCfg.animSpeed,
 		attackHitPlayers = {},
 		emergeUntil = if emergeDur > 0 then now + emergeDur else nil,
+		emergeStartedAt = if emergeDur > 0 then now else nil,
+		emergeStartPos = emergeStartPos,
+		emergeEndPos = emergeEndPos,
+		emergeChargeSeconds = spec.emergeChargeSeconds or 0,
+		emergeLeapSeconds = spec.emergeLeapSeconds or 0,
+		emergePeakHeight = spec.emergePeakHeight or 0,
 		expiresAt = if spec.durationSeconds then now + spec.durationSeconds else nil,
 		lastBroadcastAt = 0,
 	}
@@ -600,6 +746,9 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 				return nil
 			end
 			return GetEntityCFrame(entity):PointToWorldSpace(entity.combatCenterOffset)
+		end,
+		getHitBounds = function(): (number, number)
+			return combatHitRadius, combatHalfHeight
 		end,
 		getHp = function(): (number, number)
 			return entity.hp, entity.maxHp
@@ -740,7 +889,8 @@ function MonsterCore.HasKind(self: Core, kind: HorrorTypes.MonsterKind): boolean
 end
 
 local function HasAttackLineOfSight(self: Core, entity: MonsterEntity, anchorPos: Vector3, targetPos: Vector3): boolean
-	local origin = anchorPos + Vector3.new(0, entity.attackCfg.originHeight, 0)
+	local losY = if entity.attackHitVolume then math.clamp(entity.attackHitVolume.localCFrame.Position.Y, 1.5, 4.5) else 2.5
+	local origin = anchorPos + Vector3.new(0, losY, 0)
 	local delta = targetPos - origin
 	if delta.Magnitude <= 0.35 then
 		return true
@@ -764,8 +914,12 @@ local function ApplyProtectedPlayerHit(humanoid: Humanoid, lethal: boolean, atta
 end
 
 local function ResolveActiveAttackHits(self: Core, entity: MonsterEntity): ()
-	local cfg = entity.attackCfg
-	local anchorPos = entity.logicalPos
+	local hitVol = entity.attackHitVolume
+	if not hitVol then
+		return
+	end
+	local anchorCFrame = GetEntityCFrame(entity)
+	local anchorPos = anchorCFrame.Position
 	local leadCfg = GetTargetLeadConfig()
 	local hitLeadScale = Config.Horror.Monsters.AttackHitLeadScale
 	for _, player in Players:GetPlayers() do
@@ -782,17 +936,12 @@ local function ResolveActiveAttackHits(self: Core, entity: MonsterEntity): ()
 		if not entity.spec.allowedZones[targetZone] then
 			continue
 		end
-		if not HorrorRules.IsTargetInPredictedAttackHit(
-			anchorPos,
-			entity.logicalFacing,
+		if not HorrorRules.IsTargetInPredictedAttackVolumeHit(
+			anchorCFrame,
+			hitVol,
 			tRoot.Position,
 			tRoot.AssemblyLinearVelocity,
 			SafeGetPlayerPing(player),
-			cfg.originHeight,
-			cfg.hitRange,
-			cfg.halfAngleDeg,
-			cfg.closeRadius,
-			cfg.verticalTolerance,
 			leadCfg,
 			hitLeadScale
 		) then
@@ -873,7 +1022,7 @@ local function StepWindupLunge(self: Core, entity: MonsterEntity, tRoot: BasePar
 		return
 	end
 	local lungeSpeed = entity.spec.chaseSpeed * entity.chaseSpeedMultiplier * entity.attackCfg.windupMoveFactor
-	local stopDist = entity.attackCfg.closeRadius * 0.75
+	local stopDist = entity.closeStopDistance
 	local flatDistToTarget = Vector3.new(tRoot.Position.X - entity.logicalPos.X, 0, tRoot.Position.Z - entity.logicalPos.Z).Magnitude
 	if flatDistToTarget <= stopDist then
 		return
@@ -882,17 +1031,17 @@ local function StepWindupLunge(self: Core, entity: MonsterEntity, tRoot: BasePar
 	if stepDist <= 0.005 then
 		return
 	end
-	local rayOrigin = entity.logicalPos + Vector3.new(0, 1.2, 0)
+	local rayOrigin = GetFootCheckPos(entity.logicalPos, entity.rootHeight) + Vector3.new(0, 1.0, 0)
 	local wallHit = workspace:Raycast(rayOrigin, entity.logicalFacing * (stepDist + 1.0), GetEnvironmentRaycastParams(self))
 	if wallHit then
 		return
 	end
 	local candidateFlat = Vector3.new(entity.logicalPos.X, 0, entity.logicalPos.Z) + entity.logicalFacing * stepDist
-	local floorY = ComputeFloorY(self, Vector3.new(candidateFlat.X, entity.logicalPos.Y, candidateFlat.Z))
+	local floorY = ComputeFloorY(self, Vector3.new(candidateFlat.X, entity.logicalPos.Y, candidateFlat.Z), entity.rootHeight)
 	local targetY = if floorY then floorY + entity.rootHeight else entity.logicalPos.Y
 	local nextY = SmoothFloorY(entity.logicalPos.Y, targetY, safeDt)
 	local nextPos = Vector3.new(candidateFlat.X, nextY, candidateFlat.Z)
-	local nextZone = HorrorZoneService.ClassifyPosition(nextPos)
+	local nextZone = HorrorZoneService.ClassifyPosition(GetFootCheckPos(nextPos, entity.rootHeight))
 	if entity.spec.allowedZones[nextZone] then
 		entity.logicalPos = nextPos
 		entity.lastMoveCheckPos = nextPos
@@ -972,6 +1121,28 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 		if entity.emergeUntil then
 			if now < entity.emergeUntil then
 				entity.state = "Emerging"
+				local startPos = entity.emergeStartPos
+				local endPos = entity.emergeEndPos
+				local startedAt = entity.emergeStartedAt
+				if startPos and endPos and startedAt then
+					local elapsed = math.max(0, now - startedAt)
+					local chargeSec = entity.emergeChargeSeconds
+					local leapSec = entity.emergeLeapSeconds
+					if elapsed <= chargeSec then
+						entity.logicalPos = startPos
+					elseif elapsed < chargeSec + leapSec then
+						local u = math.clamp((elapsed - chargeSec) / math.max(0.05, leapSec), 0, 1)
+						local horizT = u * u * (3 - 2 * u)
+						local arcY = 4 * u * (1 - u) * entity.emergePeakHeight
+						entity.logicalPos = Vector3.new(
+							startPos.X + (endPos.X - startPos.X) * horizT,
+							startPos.Y + (endPos.Y - startPos.Y) * horizT + arcY,
+							startPos.Z + (endPos.Z - startPos.Z) * horizT
+						)
+					else
+						entity.logicalPos = endPos
+					end
+				end
 				entity.lastMoveCheckAt = now
 				entity.lastMoveCheckPos = entity.logicalPos
 				if now - entity.lastBroadcastAt >= MONSTER_STATE_KEEPALIVE_INTERVAL then
@@ -980,7 +1151,13 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 				end
 				continue
 			end
+			if entity.emergeEndPos then
+				entity.logicalPos = entity.emergeEndPos
+			end
 			entity.emergeUntil = nil
+			entity.emergeStartedAt = nil
+			entity.emergeStartPos = nil
+			entity.emergeEndPos = nil
 			entity.state = "Patrol"
 			entity.lastMoveCheckAt = now
 			entity.lastMoveCheckPos = entity.logicalPos
@@ -1017,20 +1194,20 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 					targetGoal = chaseGoal
 					entity.state = "Chase"
 					speed = entity.spec.chaseSpeed * entity.chaseSpeedMultiplier
-					local cfg = entity.attackCfg
-					local anchorPos = entity.logicalPos
-					local windupLungeSpeed = speed * cfg.windupMoveFactor
-					if now >= entity.nextAttackAllowedAt and HorrorRules.IsTargetInPredictedAttackTrigger(
-						anchorPos,
-						tRoot.Position,
-						tVel,
-						ping,
-						cfg.originHeight,
-						cfg.triggerRange,
-						cfg.verticalTolerance,
-						leadCfg,
-						windupLungeSpeed
-					) then
+					local anchorCFrame = GetEntityCFrame(entity)
+					local anchorPos = anchorCFrame.Position
+					if now >= entity.nextAttackAllowedAt
+						and entity.attackTriggerVolume ~= nil
+						and entity.attackHitVolume ~= nil
+						and HorrorRules.IsTargetInPredictedAttackVolumeTrigger(
+							anchorCFrame,
+							entity.attackTriggerVolume,
+							tRoot.Position,
+							tVel,
+							ping,
+							leadCfg
+						)
+					then
 						local attackAimPos = ResolvePredictedTargetPosition(
 							self,
 							tRoot.Position,
@@ -1044,9 +1221,9 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 					end
 					local rawFlatDist = Vector3.new(tRoot.Position.X - anchorPos.X, 0, tRoot.Position.Z - anchorPos.Z).Magnitude
 					local predFlatDist = Vector3.new(chaseGoal.X - anchorPos.X, 0, chaseGoal.Z - anchorPos.Z).Magnitude
-					if rawFlatDist <= cfg.closeRadius * 0.75
-						and predFlatDist <= cfg.closeRadius * 0.75
-						and math.abs(tRoot.Position.Y - (anchorPos.Y + cfg.originHeight)) <= cfg.verticalTolerance
+					if rawFlatDist <= entity.closeStopDistance
+						and predFlatDist <= entity.closeStopDistance
+						and math.abs(tRoot.Position.Y - anchorPos.Y) <= 8.0
 					then
 						local desired = FlatUnit(chaseGoal - anchorPos, entity.logicalFacing)
 						entity.logicalFacing = SmoothFacing(entity.logicalFacing, desired, safeDt, MONSTER_CHASE_TURN_RATE)
@@ -1070,7 +1247,7 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 				entity.patrolPauseUntil = 0
 				entity.state = "Search"
 				local flatSearch = Vector3.new(entity.searchPoint.X - entity.logicalPos.X, 0, entity.searchPoint.Z - entity.logicalPos.Z)
-				if flatSearch.Magnitude < 3.0 and math.abs(entity.searchPoint.Y - entity.logicalPos.Y) < 6.0 then
+				if flatSearch.Magnitude < 3.0 and math.abs(entity.searchPoint.Y - entity.logicalPos.Y) < math.max(6.0, entity.rootHeight + 2.0) then
 					isPausing = true
 					if entity.searchPauseStartedAt <= 0 then
 						entity.searchPauseStartedAt = now
@@ -1128,7 +1305,7 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 					local patrolGoal: Vector3? = pts[entity.patrolIndex]
 					if patrolGoal then
 						local flatPatrol = Vector3.new(patrolGoal.X - entity.logicalPos.X, 0, patrolGoal.Z - entity.logicalPos.Z)
-						if flatPatrol.Magnitude < 3.5 and math.abs(patrolGoal.Y - entity.logicalPos.Y) < 6.0 then
+						if flatPatrol.Magnitude < 3.5 and math.abs(patrolGoal.Y - entity.logicalPos.Y) < math.max(6.0, entity.rootHeight + 2.0) then
 							if entity.spec.enablePatrolPause then
 								local minPause = Config.Horror.FogHunt.PatrolPauseMin
 								local maxPause = Config.Horror.FogHunt.PatrolPauseMax
@@ -1155,12 +1332,12 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 		if targetGoal and not isPausing then
 			if now >= entity.nextPathAt or #entity.waypoints == 0 then
 				entity.nextPathAt = now + Config.Horror.Monsters.PathRecomputeSeconds
-				RequestWaypoints(self, entity, entity.logicalPos, targetGoal)
+				RequestWaypoints(self, entity, GetFootCheckPos(entity.logicalPos, entity.rootHeight), targetGoal)
 			end
 			while entity.waypointIndex <= #entity.waypoints do
 				local wp = entity.waypoints[entity.waypointIndex]
 				local flat = Vector3.new(wp.X - entity.logicalPos.X, 0, wp.Z - entity.logicalPos.Z)
-				if flat.Magnitude < 1.8 and math.abs(wp.Y - entity.logicalPos.Y) < 4.5 then
+				if flat.Magnitude < 1.8 and math.abs(wp.Y - entity.logicalPos.Y) < math.max(4.5, entity.rootHeight + 2.0) then
 					entity.waypointIndex += 1
 				else
 					break
@@ -1172,11 +1349,11 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 				local stepDist = math.min(flatDelta.Magnitude, speed * safeDt)
 				local dir = flatDelta.Unit
 				local candidatePos = entity.logicalPos + dir * stepDist
-				local floorY = ComputeFloorY(self, candidatePos)
+				local floorY = ComputeFloorY(self, candidatePos, entity.rootHeight)
 				local targetY = if floorY then floorY + entity.rootHeight else moveTarget.Y + entity.rootHeight * 0.5
 				local nextY = SmoothFloorY(entity.logicalPos.Y, targetY, safeDt)
 				local nextPos = Vector3.new(candidatePos.X, nextY, candidatePos.Z)
-				local nextZone = HorrorZoneService.ClassifyPosition(nextPos)
+				local nextZone = HorrorZoneService.ClassifyPosition(GetFootCheckPos(nextPos, entity.rootHeight))
 				if entity.spec.allowedZones[nextZone] then
 					local turnRate = if entity.state == "Chase" then MONSTER_CHASE_TURN_RATE else MONSTER_WALK_TURN_RATE
 					entity.logicalFacing = SmoothFacing(entity.logicalFacing, dir, safeDt, turnRate)

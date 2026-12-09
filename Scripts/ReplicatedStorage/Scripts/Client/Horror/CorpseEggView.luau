@@ -12,6 +12,20 @@ local CorpseEggView = {}
 CorpseEggView.__index = CorpseEggView
 
 local FLOOR_Y = 0.4
+local BASE_EGG_HEIGHT = 5.05
+
+local function GetEggTemplateMetrics(): (Vector3, number)
+	local tpl = ModelTemplates.FindEffect("MonsterEgg")
+	if tpl and tpl:IsA("Model") then
+		local shell = tpl:FindFirstChild("ShellMesh") or tpl.PrimaryPart
+		if shell and shell:IsA("BasePart") then
+			local sz = shell.Size
+			return sz, math.max(1.0, sz.Y / BASE_EGG_HEIGHT)
+		end
+	end
+	local fallback = Vector3.new(7.8, 10.1, 7.1)
+	return fallback, fallback.Y / BASE_EGG_HEIGHT
+end
 
 type ShardParticle = {
 	part: BasePart,
@@ -47,9 +61,19 @@ type FadingModel = {
 	fadeSeconds: number,
 }
 
+type FadingFlash = {
+	part: Part,
+	age: number,
+	duration: number,
+	startSize: Vector3,
+	endSize: Vector3,
+	startTrans: number,
+}
+
 type PendingShatter = {
 	pos: Vector3,
 	flashPart: Part,
+	baseSize: Vector3,
 	elapsed: number,
 	delaySeconds: number,
 }
@@ -75,6 +99,7 @@ export type View = typeof(setmetatable({} :: {
 	hitDir: Vector3,
 	hitFlashUntil: number,
 	hitHighlight: Highlight?,
+	imminentHighlight: Highlight?,
 	crackFlashStage: number,
 	crackFlashUntil: number,
 	lastCrackCount: number,
@@ -89,6 +114,7 @@ export type View = typeof(setmetatable({} :: {
 	shards: { ShardParticle },
 	shockwaves: { ShockwaveEffect },
 	fadingModels: { FadingModel },
+	fadingFlashes: { FadingFlash },
 	pendingShatter: PendingShatter?,
 	tempHosts: { { inst: Instance, expiresAt: number } },
 }, CorpseEggView))
@@ -168,6 +194,10 @@ local function ClearEggVisualCache(self: View): ()
 		self.hitHighlight:Destroy()
 		self.hitHighlight = nil
 	end
+	if self.imminentHighlight then
+		self.imminentHighlight:Destroy()
+		self.imminentHighlight = nil
+	end
 end
 
 local function ClearAllEffects(self: View): ()
@@ -191,6 +221,13 @@ local function ClearAllEffects(self: View): ()
 		end
 	end
 	table.clear(self.fadingModels)
+
+	for _, ff in self.fadingFlashes do
+		if ff.part.Parent then
+			ff.part:Destroy()
+		end
+	end
+	table.clear(self.fadingFlashes)
 
 	if self.pendingShatter then
 		if self.pendingShatter.flashPart.Parent then
@@ -354,7 +391,7 @@ local function UpdateCocoonPreview(self: View, targetPos: Vector3, progress: num
 			continue
 		end
 		if part.Name == "RootBase" then
-			local sinkY = (1 - rootFrac) * -0.95
+			local sinkY = (1 - rootFrac) * -(info.size.Y * 0.86)
 			local rad = 0.3 + 0.7 * rootFrac
 			part.Size = Vector3.new(info.size.X * rad, info.size.Y * math.max(0.2, rootFrac), info.size.Z * rad)
 			part.CFrame = info.cf + Vector3.new(0, sinkY, 0)
@@ -476,6 +513,8 @@ end
 
 local function ExecuteBrokenExplosion(self: View, pos: Vector3): ()
 	local floorCenter = Vector3.new(pos.X, FLOOR_Y, pos.Z)
+	local shellSize, eggScale = GetEggTemplateMetrics()
+	local velScale = math.sqrt(math.max(1, eggScale))
 	local brokenTpl = ModelTemplates.FindEffect("EggDebris_Broken")
 	if brokenTpl and brokenTpl:IsA("Model") then
 		local hold = Config.Horror.CorpseEgg.DebrisLifetimeSeconds
@@ -493,8 +532,8 @@ local function ExecuteBrokenExplosion(self: View, pos: Vector3): ()
 				local startPos = child.Position + worldOffset
 				local radial = Vector3.new(startPos.X - floorCenter.X, 0, startPos.Z - floorCenter.Z)
 				local dir = if radial.Magnitude > 0.05 then radial.Unit else Vector3.new(math.cos(math.random() * 6.28), 0, math.sin(math.random() * 6.28))
-				local horizSpeed = 9 + math.random() * 11
-				local upSpeed = 11 + math.random() * 12
+				local horizSpeed = (9 + math.random() * 11) * velScale
+				local upSpeed = (11 + math.random() * 12) * velScale
 				local rot = child.CFrame - child.Position
 				shard.CFrame = CFrame.new(startPos) * rot
 				shard.Parent = workspace
@@ -521,7 +560,7 @@ local function ExecuteBrokenExplosion(self: View, pos: Vector3): ()
 			local host = centerPart:Clone()
 			host.Name = "ClientEggBrokenBurstHost"
 			host.Archivable = false
-			host.Position = floorCenter + Vector3.new(0, 1.8, 0)
+			host.Position = floorCenter + Vector3.new(0, shellSize.Y * 0.36, 0)
 			host.Parent = workspace
 			local burst = host:FindFirstChild("ShatterBurst")
 			if burst and burst:IsA("ParticleEmitter") then
@@ -531,11 +570,12 @@ local function ExecuteBrokenExplosion(self: View, pos: Vector3): ()
 		end
 	end
 
-	SpawnShockwave(self, floorCenter, 3.5, 13.5, 0.45, Color3.fromRGB(215, 115, 255))
-	TriggerCameraShake(self, floorCenter, 26, 0.42, 0.28)
+	SpawnShockwave(self, floorCenter, 3.5 * eggScale, 13.5 * eggScale, 0.45, Color3.fromRGB(215, 115, 255))
+	TriggerCameraShake(self, floorCenter, 26 * math.max(1, eggScale * 0.65), 0.42, 0.28)
 end
 
 local function SpawnBrokenWithPreShatter(self: View, pos: Vector3): ()
+	local shellSize = GetEggTemplateMetrics()
 	local flash = Instance.new("Part")
 	flash.Name = "ClientEggPreShatterFlash"
 	flash.Archivable = false
@@ -547,8 +587,8 @@ local function SpawnBrokenWithPreShatter(self: View, pos: Vector3): ()
 	flash.CanCollide = false
 	flash.CanQuery = false
 	flash.CanTouch = false
-	flash.Size = Vector3.new(3.9, 4.9, 3.6)
-	flash.Position = Vector3.new(pos.X, FLOOR_Y + 2.5, pos.Z)
+	flash.Size = shellSize
+	flash.Position = Vector3.new(pos.X, FLOOR_Y + shellSize.Y * 0.5, pos.Z)
 	flash.Parent = workspace
 
 	if self.pendingShatter and self.pendingShatter.flashPart.Parent then
@@ -557,13 +597,67 @@ local function SpawnBrokenWithPreShatter(self: View, pos: Vector3): ()
 	self.pendingShatter = {
 		pos = pos,
 		flashPart = flash,
+		baseSize = shellSize,
 		elapsed = 0,
 		delaySeconds = 0.08,
 	}
 end
 
+local function SpawnBurstShards(self: View, originPos: Vector3, count: number, horizMin: number, horizMax: number, upMin: number, upMax: number, sizeScale: number): ()
+	local brokenTpl = ModelTemplates.FindEffect("EggDebris_Broken")
+	if not brokenTpl or not brokenTpl:IsA("Model") then
+		return
+	end
+	local candidates: { BasePart } = {}
+	for _, child in brokenTpl:GetChildren() do
+		if child:IsA("BasePart") and string.sub(child.Name, 1, 6) == "Shard_" then
+			table.insert(candidates, child)
+		end
+	end
+	if #candidates == 0 then
+		return
+	end
+	local hold = Config.Horror.CorpseEgg.DebrisLifetimeSeconds
+	for i = 1, count do
+		local src = candidates[((i - 1) % #candidates) + 1]
+		local shard = src:Clone()
+		shard.Name = "ClientEggHatchBurstShard"
+		shard.Archivable = false
+		shard.Anchored = true
+		shard.CanCollide = false
+		shard.CanQuery = false
+		shard.CanTouch = false
+		local scaledSize = src.Size * sizeScale
+		shard.Size = scaledSize
+		local angle = (i / count) * math.pi * 2 + (math.random() - 0.5) * 0.45
+		local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local horizSpeed = horizMin + math.random() * math.max(0.1, horizMax - horizMin)
+		local upSpeed = upMin + math.random() * math.max(0.1, upMax - upMin)
+		local startPos = originPos + dir * (0.4 + math.random() * 1.1)
+		local rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6)
+		shard.CFrame = CFrame.new(startPos) * rot
+		shard.Parent = workspace
+		table.insert(self.shards, {
+			part = shard,
+			pos = startPos,
+			vel = Vector3.new(dir.X * horizSpeed, upSpeed, dir.Z * horizSpeed),
+			rot = rot,
+			angVel = Vector3.new((math.random() - 0.5) * 14, (math.random() - 0.5) * 14, (math.random() - 0.5) * 14),
+			bounces = 0,
+			settledAt = nil,
+			holdSeconds = hold,
+			fadeSeconds = 0.65,
+			baseSize = scaledSize,
+			shrinkOnFade = false,
+			age = 0,
+			maxAge = nil,
+		})
+	end
+end
+
 local function SpawnHatchedEnding(self: View, pos: Vector3): ()
 	local floorCenter = Vector3.new(pos.X, FLOOR_Y, pos.Z)
+	local shellSize, eggScale = GetEggTemplateMetrics()
 	local tpl = ModelTemplates.FindEffect("EggDebris_Hatched")
 	if tpl and tpl:IsA("Model") then
 		local clone = tpl:Clone()
@@ -574,7 +668,7 @@ local function SpawnHatchedEnding(self: View, pos: Vector3): ()
 		local hBase = clone:FindFirstChild("HatchedShellBase")
 		local mist = if hBase then hBase:FindFirstChild("HatchMist") else nil
 		if mist and mist:IsA("ParticleEmitter") then
-			mist:Emit(32)
+			mist:Emit(48)
 		end
 		table.insert(self.fadingModels, {
 			model = clone,
@@ -584,9 +678,35 @@ local function SpawnHatchedEnding(self: View, pos: Vector3): ()
 		})
 	end
 
-	SpawnHitChipShards(self, floorCenter + Vector3.new(0, 2.2, 0), Vector3.zAxis, 6)
-	SpawnShockwave(self, floorCenter, 3.8, 16.5, 0.55, Color3.fromRGB(255, 65, 110))
-	TriggerCameraShake(self, floorCenter, 32, 0.58, 0.36)
+	local flash = Instance.new("Part")
+	flash.Name = "ClientEggHatchFlash"
+	flash.Archivable = false
+	flash.Shape = Enum.PartType.Ball
+	flash.Material = Enum.Material.Neon
+	flash.Color = Color3.fromRGB(255, 110, 175)
+	flash.Transparency = 0.15
+	flash.Anchored = true
+	flash.CanCollide = false
+	flash.CanQuery = false
+	flash.CanTouch = false
+	local startFlashSize = shellSize * 0.85
+	flash.Size = startFlashSize
+	flash.Position = floorCenter + Vector3.new(0, shellSize.Y * 0.52, 0)
+	flash.Parent = workspace
+	table.insert(self.fadingFlashes, {
+		part = flash,
+		age = 0,
+		duration = 0.18,
+		startSize = startFlashSize,
+		endSize = shellSize * 1.45,
+		startTrans = 0.15,
+	})
+
+	SpawnBurstShards(self, floorCenter + Vector3.new(0, shellSize.Y * 0.55, 0), 12, 8, 16, 16, 26, 0.52)
+	SpawnHitChipShards(self, floorCenter + Vector3.new(0, shellSize.Y * 0.44, 0), Vector3.zAxis, 8)
+	SpawnShockwave(self, floorCenter, 3.8 * eggScale, 18.0 * eggScale, 0.58, Color3.fromRGB(255, 65, 110))
+	SpawnShockwave(self, floorCenter, 2.2 * eggScale, 11.0 * eggScale, 0.36, Color3.fromRGB(255, 195, 235))
+	TriggerCameraShake(self, floorCenter, 34 * math.max(1, eggScale * 0.65), 0.68, 0.40)
 end
 
 function CorpseEggView.new(): View
@@ -611,6 +731,7 @@ function CorpseEggView.new(): View
 		hitDir = Vector3.zAxis,
 		hitFlashUntil = 0,
 		hitHighlight = nil,
+		imminentHighlight = nil,
 		crackFlashStage = 0,
 		crackFlashUntil = 0,
 		lastCrackCount = 0,
@@ -625,6 +746,7 @@ function CorpseEggView.new(): View
 		shards = {},
 		shockwaves = {},
 		fadingModels = {},
+		fadingFlashes = {},
 		pendingShatter = nil,
 		tempHosts = {},
 	}, CorpseEggView)
@@ -766,7 +888,7 @@ local function StepActiveEffects(self: View, dt: number): ()
 		local frac = math.clamp(ps.elapsed / ps.delaySeconds, 0, 1)
 		if ps.flashPart.Parent then
 			local scale = 1 - 0.35 * frac
-			ps.flashPart.Size = Vector3.new(3.9 * scale, 4.9 * scale, 3.6 * scale)
+			ps.flashPart.Size = ps.baseSize * scale
 			ps.flashPart.Transparency = 0.2 - 0.18 * frac
 		end
 		if ps.elapsed >= ps.delaySeconds then
@@ -866,6 +988,24 @@ local function StepActiveEffects(self: View, dt: number): ()
 				fm.model:Destroy()
 				table.remove(self.fadingModels, i)
 			end
+		end
+	end
+
+	-- Fading hatch flashes
+	for i = #self.fadingFlashes, 1, -1 do
+		local ff = self.fadingFlashes[i]
+		if not ff.part.Parent then
+			table.remove(self.fadingFlashes, i)
+			continue
+		end
+		ff.age += dt
+		local frac = math.clamp(ff.age / math.max(0.02, ff.duration), 0, 1)
+		local ease = 1 - (1 - frac) * (1 - frac)
+		ff.part.Size = ff.startSize:Lerp(ff.endSize, ease)
+		ff.part.Transparency = ff.startTrans + (1 - ff.startTrans) * frac
+		if frac >= 1 then
+			ff.part:Destroy()
+			table.remove(self.fadingFlashes, i)
 		end
 	end
 
@@ -1000,19 +1140,52 @@ function CorpseEggView.Update(self: View, dt: number): ()
 		self.hitHighlight = nil
 	end
 
-	-- 轨道 B（孵化进度 -> 动态加速心跳脉动、内部胚胎顶撞与地面预警环）
+	-- 轨道 B（孵化进度 -> 动态加速心跳脉动、内部胚胎顶撞与最后 3 秒临近破壳前兆）
 	self.localHatchElapsed = math.min(snap.hatchDuration, math.max(self.localHatchElapsed + dt, snap.hatchElapsed))
 	local hatchRatio = if snap.hatchDuration > 0 then math.clamp(self.localHatchElapsed / snap.hatchDuration, 0, 1) else 0
+	local remaining = math.max(0, snap.hatchDuration - self.localHatchElapsed)
+	local imminentWindow = Config.Horror.CorpseEgg.PreHatchImminentSeconds or 3.0
+	local imminentT = math.clamp((imminentWindow - remaining) / math.max(0.1, imminentWindow), 0, 1)
+	local imminentSq = imminentT * imminentT
 
-	Audio.SetLoopTuning(self.heartbeat, 1.0 + hatchRatio * 0.48, 1.0 + hatchRatio * 0.65)
+	Audio.SetLoopTuning(self.heartbeat, 1.0 + hatchRatio * 0.48 + imminentT * 0.18, 1.0 + hatchRatio * 0.65 + imminentT * 0.2)
 
 	local previousCycle = math.floor(self.pulsePhase / (2 * math.pi))
-	self.pulsePhase += dt * (3.2 + hatchRatio * 9.5)
+	self.pulsePhase += dt * (3.2 + hatchRatio * 9.5 + imminentT * 10.0)
 	if math.floor(self.pulsePhase / (2 * math.pi)) > previousCycle then
-		Audio.PlayTuned("EggShellKnock", snap.position, nil, 0.94 + hatchRatio * 0.26, 0.9 + hatchRatio * 0.3)
+		Audio.PlayTuned("EggShellKnock", snap.position, nil, 0.94 + hatchRatio * 0.26 + imminentT * 0.16, 0.9 + hatchRatio * 0.3)
 		self.embryoBumpUntil = now + 0.16
 	end
 	local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase)
+	local rapidFlash = 0.5 + 0.5 * math.sin(now * (26 + imminentT * 28))
+
+	-- 临近破壳紫红脉动光效（受击闪白时优先显示受击 Highlight）
+	if imminentT > 0 and not self.hitHighlight then
+		if not self.imminentHighlight or self.imminentHighlight.Parent ~= eggModel then
+			if self.imminentHighlight then
+				self.imminentHighlight:Destroy()
+			end
+			local hl = Instance.new("Highlight")
+			hl.Name = "EggImminentHighlight"
+			hl.DepthMode = Enum.HighlightDepthMode.Occluded
+			hl.Adornee = eggModel
+			hl.Parent = eggModel
+			self.imminentHighlight = hl
+		end
+		local hl = self.imminentHighlight :: Highlight
+		hl.FillColor = Color3.fromRGB(220, 45, 165):Lerp(Color3.fromRGB(255, 195, 225), rapidFlash * imminentT * 0.65)
+		hl.OutlineColor = Color3.fromRGB(255, 70, 145):Lerp(Color3.fromRGB(255, 240, 250), rapidFlash * imminentT * 0.7)
+		hl.FillTransparency = 0.86 - 0.52 * imminentT * (0.4 + 0.6 * rapidFlash)
+		hl.OutlineTransparency = 0.55 - 0.48 * imminentT * (0.4 + 0.6 * rapidFlash)
+		hl.Enabled = true
+	elseif self.imminentHighlight then
+		if self.hitHighlight then
+			self.imminentHighlight.Enabled = false
+		else
+			self.imminentHighlight:Destroy()
+			self.imminentHighlight = nil
+		end
+	end
 
 	-- 受击挤压回弹 (Squash & Stretch)
 	local squashS = 0
@@ -1029,18 +1202,35 @@ function CorpseEggView.Update(self: View, dt: number): ()
 		end
 		local baseS = self.baseShellSize :: Vector3
 		local baseCF = self.baseShellCF :: CFrame
-		local swell = 1 + pulse * (0.025 + hatchRatio * 0.095)
+		local swell = 1 + pulse * (0.025 + hatchRatio * 0.095 + imminentT * 0.065)
 		local sx = swell + squashS * 0.9
 		local sy = (1 + (swell - 1) * 0.55) - squashS * 1.15
 		local sz = swell + squashS * 0.9
 		shell.Size = Vector3.new(baseS.X * sx, baseS.Y * sy, baseS.Z * sz)
-		shell.CFrame = baseCF + self.hitDir * (squashS * 1.1)
+		local tremorOffset = if imminentT > 0
+			then Vector3.new(
+				math.sin(now * 58) * 0.26 * imminentSq,
+				math.abs(math.cos(now * 71)) * 0.12 * imminentSq,
+				math.cos(now * 53) * 0.26 * imminentSq
+			)
+			else Vector3.zero
+		local tiltRot = if imminentT > 0
+			then CFrame.Angles(
+				math.sin(now * 37) * math.rad(7) * imminentSq,
+				0,
+				math.cos(now * 43) * math.rad(7) * imminentSq
+			)
+			else CFrame.identity
+		shell.CFrame = (baseCF + self.hitDir * (squashS * 1.1) + tremorOffset) * tiltRot
 
 		local light = shell:FindFirstChild("PulseLight")
 		if light and light:IsA("PointLight") then
-			light.Brightness = 1.4 + hatchRatio * 2.8 + pulse * 1.4
-			light.Range = 12 + hatchRatio * 12
-			light.Color = Color3.fromRGB(210, 65, 255):Lerp(Color3.fromRGB(255, 60, 85), hatchRatio)
+			light.Brightness = 1.4 + hatchRatio * 2.8 + pulse * 1.4 + imminentT * (2.6 + 2.4 * rapidFlash)
+			light.Range = 12 + hatchRatio * 12 + imminentT * 8
+			local baseLightCol = Color3.fromRGB(210, 65, 255):Lerp(Color3.fromRGB(255, 60, 85), hatchRatio)
+			light.Color = if imminentT > 0
+				then baseLightCol:Lerp(Color3.fromRGB(255, 225, 240), rapidFlash * imminentT * 0.65)
+				else baseLightCol
 		end
 	end
 
@@ -1051,11 +1241,11 @@ function CorpseEggView.Update(self: View, dt: number): ()
 			self.baseEmbryoCF = inner.CFrame
 		end
 		local baseCF = self.baseEmbryoCF :: CFrame
-		local bumpMul = if now < self.embryoBumpUntil then 1.9 else 1.0
+		local bumpMul = (if now < self.embryoBumpUntil then 1.9 else 1.0) * (1 + 2.2 * imminentT)
 		local jitterX = (0.05 + hatchRatio * 0.30) * math.sin(self.pulsePhase * 2.4) * bumpMul
 		local jitterZ = (0.04 + hatchRatio * 0.24) * math.cos(self.pulsePhase * 1.9) * bumpMul
-		local jitterY = (0.03 + hatchRatio * 0.16) * math.abs(math.sin(self.pulsePhase * 2.1))
-		local yaw = math.sin(self.pulsePhase * 1.1) * (0.12 + hatchRatio * 0.45)
+		local jitterY = (0.03 + hatchRatio * 0.16) * math.abs(math.sin(self.pulsePhase * 2.1)) * (1 + 1.1 * imminentT)
+		local yaw = math.sin(self.pulsePhase * 1.1) * (0.12 + hatchRatio * 0.45 + imminentT * 0.35)
 		inner.CFrame = (baseCF + Vector3.new(jitterX, jitterY, jitterZ)) * CFrame.Angles(0, yaw, 0)
 	end
 
@@ -1066,20 +1256,45 @@ function CorpseEggView.Update(self: View, dt: number): ()
 			self.baseRingCF = ringPart.CFrame
 		end
 		local baseS = self.baseRingSize :: Vector3
-		local ringScale = 0.88 + hatchRatio * 0.45 + pulse * (0.04 + hatchRatio * 0.08)
+		local ringScale = 0.88 + hatchRatio * 0.45 + pulse * (0.04 + hatchRatio * 0.08) + imminentT * 0.12 * rapidFlash
 		ringPart.Size = Vector3.new(baseS.X * ringScale, baseS.Y, baseS.Z * ringScale)
 		local ringGui = ringPart:FindFirstChild("RingGui")
 		local ringFrame = if ringGui then ringGui:FindFirstChild("RingFrame") else nil
 		local ringStroke = if ringFrame then ringFrame:FindFirstChild("RingStroke") else nil
 		local ringColor = Color3.fromRGB(195, 65, 255):Lerp(Color3.fromRGB(255, 55, 70), hatchRatio)
+		if imminentT > 0 then
+			ringColor = ringColor:Lerp(Color3.fromRGB(255, 190, 210), rapidFlash * imminentT * 0.5)
+		end
 		if ringFrame and ringFrame:IsA("Frame") then
 			ringFrame.BackgroundColor3 = ringColor
-			ringFrame.BackgroundTransparency = 0.90 - hatchRatio * 0.14 - pulse * 0.06
+			ringFrame.BackgroundTransparency = math.clamp(0.90 - hatchRatio * 0.14 - pulse * 0.06 - imminentT * (0.12 + 0.14 * rapidFlash), 0.2, 0.95)
 		end
 		if ringStroke and ringStroke:IsA("UIStroke") then
 			ringStroke.Color = ringColor
-			ringStroke.Transparency = 0.35 - hatchRatio * 0.25 - pulse * 0.08
+			ringStroke.Transparency = math.clamp(0.35 - hatchRatio * 0.25 - pulse * 0.08 - imminentT * 0.12 * rapidFlash, 0.02, 0.9)
 		end
+	end
+end
+
+function CorpseEggView.OnEggSpawned(self: View, pos: Vector3): ()
+	local floorCenter = Vector3.new(pos.X, FLOOR_Y, pos.Z)
+	local _, eggScale = GetEggTemplateMetrics()
+	SpawnShockwave(self, floorCenter, 2.5 * eggScale, 7.5 * eggScale, 0.38, Color3.fromRGB(205, 110, 255))
+	TriggerCameraShake(self, floorCenter, 22 * math.max(1, eggScale * 0.65), 0.24, 0.22)
+end
+
+function CorpseEggView.OnPlayerPushback(self: View, dir: Vector3?, eggPos: Vector3?, speed: number?): ()
+	local player = Players.LocalPlayer
+	local char = if player then player.Character else nil
+	local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if root and root:IsA("BasePart") then
+		local fallbackOrigin = eggPos or root.Position
+		local baseDir = if dir then Vector3.new(dir.X, 0, dir.Z) else Vector3.new(root.Position.X - fallbackOrigin.X, 0, root.Position.Z - fallbackOrigin.Z)
+		local flatDir = if baseDir.Magnitude > 0.01 then baseDir.Unit else -root.CFrame.LookVector
+		local pushSpeed = speed or Config.Horror.CorpseEgg.SpawnPushbackSpeed
+		local curVel = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(flatDir.X * pushSpeed, curVel.Y, flatDir.Z * pushSpeed)
+		TriggerCameraShake(self, fallbackOrigin, 36, 0.26, 0.22)
 	end
 end
 

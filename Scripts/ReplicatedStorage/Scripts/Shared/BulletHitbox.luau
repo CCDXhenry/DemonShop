@@ -19,6 +19,7 @@ export type TargetCandidate = {
 	id: string,
 	position: Vector3,
 	radius: number?,
+	halfHeight: number?,
 }
 
 export type SegmentHitResult = {
@@ -139,6 +140,7 @@ function BulletHitbox.QuerySegmentTargets(
 	local results: { SegmentHitResult } = {}
 	for _, candidate in candidates do
 		local targetRadius = candidate.radius or 1.6
+		local candHalfHeight = candidate.halfHeight or halfHeight
 		local maxDist = bulletRadius + targetRadius
 		local t = 0
 		if segXZSq > 1e-8 then
@@ -150,14 +152,23 @@ function BulletHitbox.QuerySegmentTargets(
 		local ox = closest.X - candidate.position.X
 		local oz = closest.Z - candidate.position.Z
 		local horizDistSq = ox * ox + oz * oz
-		if horizDistSq <= maxDist * maxDist and math.abs(closest.Y - candidate.position.Y) <= halfHeight then
+		if horizDistSq <= maxDist * maxDist and math.abs(closest.Y - candidate.position.Y) <= candHalfHeight then
 			local normal: Vector3
 			if horizDistSq > 1e-6 then
 				normal = Vector3.new(ox, 0, oz).Unit
 			else
 				normal = -moveHoriz
 			end
-			local hitPos = candidate.position + normal * math.min(targetRadius, 1.0)
+			local hitPos: Vector3
+			if targetRadius > 1.6 then
+				hitPos = Vector3.new(
+					candidate.position.X + normal.X * targetRadius,
+					math.clamp(closest.Y, candidate.position.Y - candHalfHeight, candidate.position.Y + candHalfHeight),
+					candidate.position.Z + normal.Z * targetRadius
+				)
+			else
+				hitPos = candidate.position + normal * math.min(targetRadius, 1.0)
+			end
 			table.insert(results, {
 				id = candidate.id,
 				distance = t * seg.Magnitude,

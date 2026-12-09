@@ -153,13 +153,12 @@ function FogHuntEvent.StartNight(self: Event, dayIndex: number, playerCount: num
 	local entity = self.monsterCore:Spawn({
 		kind = "MonsterA",
 		modelName = "MonsterA_Fog",
-		allowedZones = { FirstFloor = true, FirstFloorDoor = true },
+		allowedZones = { FirstFloor = true },
 		patrolSpeed = Config.Horror.Monsters.MonsterA.PatrolSpeed,
 		chaseSpeed = Config.Horror.Monsters.MonsterA.ChaseSpeed,
 		maxHp = scaledHp,
 		attackDamage = Config.Horror.Monsters.MonsterA.AttackDamage,
 		lethal = false,
-		attackRange = Config.Horror.Monsters.MonsterA.AttackRange,
 		attackCooldown = Config.Horror.Monsters.MonsterA.AttackCooldown,
 		enablePatrolPause = true,
 		spawnCFrame = CFrame.new(spawnPos + Vector3.new(0, 1.5, 0)),
@@ -170,7 +169,7 @@ function FogHuntEvent.StartNight(self: Event, dayIndex: number, playerCount: num
 			local aRoot = if char then char:FindFirstChild("HumanoidRootPart") else nil
 			if not self.isPlayerDead(attacker) and aRoot and aRoot:IsA("BasePart") then
 				local az = HorrorZoneService.ClassifyPosition(aRoot.Position)
-				if az == "FirstFloor" or az == "FirstFloorDoor" then
+				if az == "FirstFloor" then
 					self.aggroTarget = attacker
 					self.aggroUntil = now + Config.Horror.FogHunt.HitAggroDuration
 					self.lastSeenPos = aRoot.Position
@@ -356,7 +355,7 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 			continue
 		end
 		local zone = HorrorZoneService.ClassifyPosition(root.Position)
-		local inAllowedZone = (zone == "FirstFloor" or zone == "FirstFloorDoor")
+		local inAllowedZone = (zone == "FirstFloor")
 		local canSee = false
 		if inAllowedZone and entity and monsterPos then
 			canSee = HasLineOfSight(self, entity.eyeHeightOffset, monsterPos, monsterForward, char, root.Position)
@@ -388,7 +387,7 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 			FireFogStateToTargets(self, player, nextState, triggerVisionAlert)
 		end
 
-		-- 只有位于怪物 A 允许攻击的区域（FirstFloor / FirstFloorDoor）才会被锁定追逐、视觉锁定或逼近
+		-- 只有位于怪物 A 允许攻击的区域（FirstFloor）才会被锁定追逐、视觉锁定或逼近
 		if inAllowedZone then
 			local dist = if monsterPos then (root.Position - monsterPos).Magnitude else 0
 			if nextState.stage == "Chase" and dist < bestChaseDist then
@@ -415,7 +414,7 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 			local aRoot = if aChar then aChar:FindFirstChild("HumanoidRootPart") else nil
 			if aRoot and aRoot:IsA("BasePart") then
 				local az = HorrorZoneService.ClassifyPosition(aRoot.Position)
-				if az == "FirstFloor" or az == "FirstFloorDoor" then
+				if az == "FirstFloor" then
 					validAggro = self.aggroTarget
 					self.lastSeenPos = aRoot.Position
 				else
@@ -446,7 +445,7 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 			entity.approachPoint = nil
 		elseif self.lastSeenPos and now < self.searchUntil then
 			local sz = HorrorZoneService.ClassifyPosition(self.lastSeenPos)
-			if sz == "FirstFloor" or sz == "FirstFloorDoor" then
+			if sz == "FirstFloor" then
 				entity.targetPlayer = nil
 				entity.searchPoint = self.lastSeenPos
 				entity.approachPoint = nil

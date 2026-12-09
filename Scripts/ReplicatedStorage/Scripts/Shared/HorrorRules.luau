@@ -50,6 +50,12 @@ export type OutdoorLightConfig = {
 	DawnOffEndClock: number,
 }
 
+export type AttackVolume = {
+	localCFrame: CFrame,
+	size: Vector3,
+	shape: string,
+}
+
 export type MonsterAttackConfig = {
 	originHeight: number,
 	triggerRange: number,
@@ -814,6 +820,90 @@ function HorrorRules.IsTargetInPredictedAttackHit(
 		return predDistSq <= hitRange * hitRange
 	end
 	return true
+end
+
+function HorrorRules.ComputeEggRepelRadius(shellSize: Vector3, playerRadius: number, margin: number): number
+	local shellRadius = math.max(shellSize.X, shellSize.Z) * 0.5
+	return shellRadius + math.max(0, playerRadius) + math.max(0, margin)
+end
+
+function HorrorRules.ResolveEggPushDirection(playerPos: Vector3, eggPos: Vector3, fallbackFacing: Vector3?): Vector3
+	local dx = playerPos.X - eggPos.X
+	local dz = playerPos.Z - eggPos.Z
+	local lenSq = dx * dx + dz * dz
+	if lenSq > 0.0025 then
+		local inv = 1 / math.sqrt(lenSq)
+		return Vector3.new(dx * inv, 0, dz * inv)
+	end
+	if fallbackFacing then
+		local fx = fallbackFacing.X
+		local fz = fallbackFacing.Z
+		local fLenSq = fx * fx + fz * fz
+		if fLenSq > 0.0025 then
+			local inv = 1 / math.sqrt(fLenSq)
+			return Vector3.new(-fx * inv, 0, -fz * inv)
+		end
+	end
+	return Vector3.new(0, 0, 1)
+end
+
+function HorrorRules.ComputeEggSurfaceDistance(
+	origin: Vector3,
+	eggCenter: Vector3,
+	shellRadius: number,
+	halfHeight: number
+): (number, number)
+	local dx = eggCenter.X - origin.X
+	local dz = eggCenter.Z - origin.Z
+	local horizDist = math.sqrt(dx * dx + dz * dz)
+	local surfaceHoriz = math.max(0, horizDist - math.max(0, shellRadius))
+	local surfaceVert = math.max(0, math.abs(eggCenter.Y - origin.Y) - math.max(0, halfHeight))
+	return surfaceHoriz, surfaceVert
+end
+
+function HorrorRules.IsPointInAttackVolume(anchorCFrame: CFrame, volume: AttackVolume, point: Vector3): boolean
+	local worldCf = anchorCFrame * volume.localCFrame
+	local p = worldCf:PointToObjectSpace(point)
+	local hx = math.max(volume.size.X * 0.5, 1e-4)
+	local hy = math.max(volume.size.Y * 0.5, 1e-4)
+	local hz = math.max(volume.size.Z * 0.5, 1e-4)
+	if volume.shape == "Cylinder" then
+		return math.abs(p.X) <= hx and (p.Y / hy) ^ 2 + (p.Z / hz) ^ 2 <= 1.0
+	elseif volume.shape == "Ball" then
+		return (p.X / hx) ^ 2 + (p.Y / hy) ^ 2 + (p.Z / hz) ^ 2 <= 1.0
+	end
+	return math.abs(p.X) <= hx and math.abs(p.Y) <= hy and math.abs(p.Z) <= hz
+end
+
+function HorrorRules.IsTargetInPredictedAttackVolumeTrigger(
+	anchorCFrame: CFrame,
+	volume: AttackVolume,
+	targetPos: Vector3,
+	targetVel: Vector3,
+	pingSeconds: number,
+	cfg: TargetLeadConfig
+): boolean
+	if HorrorRules.IsPointInAttackVolume(anchorCFrame, volume, targetPos) then
+		return true
+	end
+	local leadDx, leadDz = HorrorRules.ComputeTargetLeadOffset(targetVel, pingSeconds, cfg, 1.0)
+	if leadDx == 0 and leadDz == 0 then
+		return false
+	end
+	return HorrorRules.IsPointInAttackVolume(anchorCFrame, volume, targetPos + Vector3.new(leadDx, 0, leadDz))
+end
+
+function HorrorRules.IsTargetInPredictedAttackVolumeHit(
+	anchorCFrame: CFrame,
+	volume: AttackVolume,
+	targetPos: Vector3,
+	targetVel: Vector3,
+	pingSeconds: number,
+	cfg: TargetLeadConfig,
+	leadScale: number?
+): boolean
+	local leadDx, leadDz = HorrorRules.ComputeTargetLeadOffset(targetVel, pingSeconds, cfg, leadScale or 1.0)
+	return HorrorRules.IsPointInAttackVolume(anchorCFrame, volume, targetPos + Vector3.new(leadDx, 0, leadDz))
 end
 
 return HorrorRules

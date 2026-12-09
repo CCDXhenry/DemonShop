@@ -1479,6 +1479,17 @@ local function UpdateMonsterPreview(self: View, dt: number): ()
 	ApplyMonsterPreviewVisual(self, self.displayPreviewAlpha, showHighlight, hlFill, hlOutline)
 end
 
+local PREVIEW_STRIP_PARTS: { [string]: boolean } = {
+	AttackTriggerRange = true,
+	AttackHitRange = true,
+}
+
+local PREVIEW_HIDDEN_HELPER_PARTS: { [string]: boolean } = {
+	RootPart = true,
+	VfxInstance = true,
+	HumanoidRootPart = true,
+}
+
 local function CreateMonsterPreview(self: View, surface: BasePart): ()
 	DestroyMonsterPreview(self)
 	local template = ModelTemplates.FindCharacter("MonsterB_Ritual")
@@ -1490,6 +1501,25 @@ local function CreateMonsterPreview(self: View, surface: BasePart): ()
 	model.Archivable = false
 
 	local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("RootPart") or model:FindFirstChildWhichIsA("BasePart")
+	if root then
+		for _, weldName in { "RootPart_To_AttackTriggerRange", "RootPart_To_AttackHitRange" } do
+			local weld = root:FindFirstChild(weldName)
+			if weld then
+				weld:Destroy()
+			end
+		end
+	end
+
+	local stripParts: { Instance } = {}
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BasePart") and PREVIEW_STRIP_PARTS[desc.Name] then
+			table.insert(stripParts, desc)
+		end
+	end
+	for _, part in stripParts do
+		part:Destroy()
+	end
+
 	for _, desc in model:GetDescendants() do
 		if desc:IsA("BasePart") then
 			desc.Anchored = (desc == root)
@@ -1498,7 +1528,9 @@ local function CreateMonsterPreview(self: View, surface: BasePart): ()
 			desc.CanTouch = false
 			desc.CanQuery = false
 			desc.CastShadow = false
-			if desc.Transparency < 0.99 then
+			if PREVIEW_HIDDEN_HELPER_PARTS[desc.Name] then
+				desc.Transparency = 1
+			elseif desc.Transparency < 0.99 then
 				table.insert(self.monsterPreviewParts, {
 					part = desc,
 					origTrans = desc.Transparency,

@@ -513,4 +513,73 @@ do
 	), "Vertical out of bounds misses")
 end
 
+-- 12. 2 倍尸蛋排开半径、方向兜底与表面命中距离计算
+do
+	local roblox = require("@lune/roblox")
+	local Vec3 = roblox.Vector3
+	local shellSize = Vec3.new(7.8, 10.1, 7.1)
+	local repelRadius = HorrorRules.ComputeEggRepelRadius(shellSize, 1.6, 1.2)
+	assert(math.abs(repelRadius - 6.7) < 1e-4, "2.0x egg repel radius must equal 3.9 + 1.6 + 1.2 = 6.7")
+
+	local dRadial = HorrorRules.ResolveEggPushDirection(Vec3.new(10, 3, 2), Vec3.new(6, 0.4, 2), Vec3.new(0, 0, -1))
+	assert(math.abs(dRadial.X - 1) < 1e-4 and math.abs(dRadial.Z) < 1e-4 and math.abs(dRadial.Magnitude - 1) < 1e-4, "Radial push direction must point away from egg")
+
+	local dOverlap = HorrorRules.ResolveEggPushDirection(Vec3.new(6, 3, 2), Vec3.new(6, 0.4, 2), Vec3.new(0, 0, -1))
+	assert(math.abs(dOverlap.Z - 1) < 1e-4 and math.abs(dOverlap.Magnitude - 1) < 1e-4, "Exact center overlap must push opposite to player facing")
+
+	local dFallback = HorrorRules.ResolveEggPushDirection(Vec3.new(6, 3, 2), Vec3.new(6, 0.4, 2), nil)
+	assert(math.abs(dFallback.Magnitude - 1) < 1e-4, "Zero facing fallback must still produce a unit vector")
+
+	local eggCenter = Vec3.new(0, 5.4, 0)
+	local surfH, surfV = HorrorRules.ComputeEggSurfaceDistance(Vec3.new(5.2, 3.0, 0), eggCenter, 3.9, 5.05)
+	assert(math.abs(surfH - 1.3) < 1e-4 and surfV == 0, "Player next to 2.0x egg shell must have small surface distance")
+
+	local farH, farV = HorrorRules.ComputeEggSurfaceDistance(Vec3.new(16, 3.0, 0), eggCenter, 3.9, 5.05)
+	assert(math.abs(farH - 12.1) < 1e-4 and farV == 0, "Distant player surface distance must exceed melee range")
+
+	local upH, upV = HorrorRules.ComputeEggSurfaceDistance(Vec3.new(0, 23.0, 0), eggCenter, 3.9, 6.05)
+	assert(upH == 0 and upV > 6.0, "First floor player must stay vertically separated from basement egg")
+end
+
+-- 13. 模型空间实例（AttackTriggerRange / AttackHitRange）3D 体积与外推判定
+do
+	local roblox = require("@lune/roblox")
+	local Vec3 = roblox.Vector3
+	local CF = roblox.CFrame
+	local anchorCF = CF.new(10, 0.2, 10)
+	local blockVol = {
+		localCFrame = CF.new(0, 3.0, -2.5),
+		size = Vec3.new(6.0, 6.0, 7.0),
+		shape = "Block",
+	}
+	assert(HorrorRules.IsPointInAttackVolume(anchorCF, blockVol, Vec3.new(10, 3.1, 6.0)), "Player in front block hit volume must hit")
+	assert(HorrorRules.IsPointInAttackVolume(anchorCF, blockVol, Vec3.new(12.5, 3.1, 4.5)), "Player near edge inside block volume must hit")
+	assert(not HorrorRules.IsPointInAttackVolume(anchorCF, blockVol, Vec3.new(10, 3.1, 12.0)), "Player behind block volume must miss")
+	assert(not HorrorRules.IsPointInAttackVolume(anchorCF, blockVol, Vec3.new(10, 10.0, 6.0)), "Player vertically above block volume must miss")
+
+	local cylVol = {
+		localCFrame = CF.new(0, 3.0, 0) * CF.Angles(0, 0, math.pi * 0.5),
+		size = Vec3.new(6.0, 8.0, 8.0),
+		shape = "Cylinder",
+	}
+	assert(HorrorRules.IsPointInAttackVolume(anchorCF, cylVol, Vec3.new(13.5, 3.1, 10)), "Point inside upright cylinder trigger radius (4.0) must hit")
+	assert(not HorrorRules.IsPointInAttackVolume(anchorCF, cylVol, Vec3.new(13.2, 3.1, 13.2)), "Diagonal corner outside cylinder radius must miss")
+
+	local ballVol = {
+		localCFrame = CF.new(0, 3.0, 0),
+		size = Vec3.new(6.0, 6.0, 6.0),
+		shape = "Ball",
+	}
+	assert(HorrorRules.IsPointInAttackVolume(anchorCF, ballVol, Vec3.new(10, 3.2, 12.5)), "Point inside sphere radius must hit")
+	assert(not HorrorRules.IsPointInAttackVolume(anchorCF, ballVol, Vec3.new(12.5, 5.5, 12.5)), "Corner outside sphere radius must miss")
+
+	local leadCfg = { pingScale = 0.5, baseSeconds = 0.06, minSeconds = 0.06, maxSeconds = 0.22, maxSpeed = 50.0 }
+	assert(HorrorRules.IsTargetInPredictedAttackVolumeTrigger(
+		anchorCF, cylVol, Vec3.new(10, 3.1, 5.5), Vec3.new(0, 0, 16), 0.12, leadCfg
+	), "Target moving toward cylinder trigger volume must trigger via lead")
+	assert(not HorrorRules.IsTargetInPredictedAttackVolumeHit(
+		anchorCF, blockVol, Vec3.new(10, 3.1, 4.3), Vec3.new(0, 0, -24), 0.20, leadCfg, 1.0
+	), "Target fleeing out of block front edge with lead must miss")
+end
+
 print("PASS: Horror rules unit suite")

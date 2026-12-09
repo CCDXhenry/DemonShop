@@ -48,7 +48,7 @@ export type Host = {
 	getRoot: (player: Player) -> BasePart?,
 	tell: (player: Player, textId: any, args: { string }?) -> (),
 	changed: () -> (),
-	getHorrorTarget: ((id: string) -> { position: Vector3, alive: boolean }?)?,
+	getHorrorTarget: ((id: string) -> { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?)?,
 	damageHorrorTarget: ((player: Player, id: string, damage: number, hitPos: Vector3, weaponLevel: number) -> boolean)?,
 	getHorrorTargetsInRadius: ((center: Vector3, radius: number, heightTol: number) -> { HorrorTargetRef })?,
 }
@@ -440,14 +440,23 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		return
 	end
 	local tier = PersonalRules.GetWeaponTier(pending.weaponLevel)
-	if (targetPos - pending.origin).Magnitude > tier.range + Config.Combat.Gun.ServerRangeBuffer then
+	local targetRadius = if horrorTarget and horrorTarget.radius then horrorTarget.radius else 0
+	local targetHalfHeight = if horrorTarget and horrorTarget.halfHeight then horrorTarget.halfHeight else 0
+	if math.max(0, (targetPos - pending.origin).Magnitude - targetRadius) > tier.range + Config.Combat.Gun.ServerRangeBuffer then
 		return
 	end
+	local hitTolerance = math.max(12, targetRadius + targetHalfHeight + 6)
+	local validRequestHit = if request.hitPosition and (request.hitPosition - targetPos).Magnitude <= hitTolerance
+		then request.hitPosition
+		else nil
 	local losStart = if HasClearLineOfSight(root.Position + Vector3.new(0, 1.5, 0), pending.origin, self.host.runtime)
 		then pending.origin
 		else root.Position + Vector3.new(0, 1.5, 0)
-	if not HasClearLineOfSight(losStart, targetPos, self.host.runtime) then
-		return
+	local losTarget = validRequestHit or targetPos
+	if not HasClearLineOfSight(losStart, losTarget, self.host.runtime) then
+		if losTarget == targetPos or not HasClearLineOfSight(losStart, targetPos, self.host.runtime) then
+			return
+		end
 	end
 	pending.consumed = true
 
@@ -456,15 +465,12 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage) <= 0
 		ApplyHitToItem(self, player, item, pending.direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
 	elseif self.host.damageHorrorTarget then
-		local hitPos = if request.hitPosition and (request.hitPosition - targetPos).Magnitude <= 12 then request.hitPosition else targetPos
+		local hitPos = validRequestHit or targetPos
 		self.host.damageHorrorTarget(player, targetId, damage, hitPos, pending.weaponLevel)
 	end
 
 	if tier.explosionRadius > 0 then
-		local explosionCenter = targetPos
-		if request.hitPosition and (request.hitPosition - targetPos).Magnitude <= 12 then
-			explosionCenter = request.hitPosition
-		end
+		local explosionCenter = validRequestHit or targetPos
 		Net.Broadcast({
 			kind = "BulletExplosion",
 			actor = player.UserId,
