@@ -50,12 +50,24 @@ def verify_data_tables_primary_key():
             luau_path = ROOT / cfg_root / "ReplicatedStorage/Scripts/Shared/GameConfig" / (json_path.stem + ".luau")
             assert luau_path.exists(), f"Missing Luau module for {json_path.name}: {luau_path}"
             luau_text = luau_path.read_text(encoding="utf-8")
-            first_fields = re.findall(r"\[\d+\]\s*=\s*\{\s*\[\"([^\"]+)\"\]\s*=\s*([^,\n]+)", luau_text)
-            assert len(first_fields) == len(rows), f"{cfg_root}/{luau_path.name}: row count mismatch ({len(first_fields)} vs {len(rows)})"
-            for idx, ((field_name, field_val), json_row) in enumerate(zip(first_fields, rows), start=1):
-                assert field_name == "id", f"{cfg_root}/{luau_path.name}[{idx}]: first field must be 'id', got {field_name!r}"
-                assert field_val.strip() == str(json_row["id"]), (
-                    f"{cfg_root}/{luau_path.name}[{idx}]: id mismatch ({field_val.strip()} vs {json_row['id']})"
+            row_matches = list(re.finditer(r"(?m)^\t\[(\d+)\]\s*=\s*\{", luau_text))
+            assert len(row_matches) == len(rows), f"{cfg_root}/{luau_path.name}: row count mismatch ({len(row_matches)} vs {len(rows)})"
+            luau_seen = set()
+            for idx, (row_match, json_row) in enumerate(zip(row_matches, rows), start=1):
+                block_start = row_match.end()
+                block_end = row_matches[idx].start() if idx < len(row_matches) else len(luau_text)
+                block_text = luau_text[block_start:block_end]
+                id_match = re.search(r"(?m)^\t\t\[\"id\"\]\s*=\s*([^,\r\n]+)", block_text)
+                assert id_match is not None, f"{cfg_root}/{luau_path.name}[{idx}]: missing 'id' field"
+                field_val = id_match.group(1).strip()
+                assert field_val.isdigit() and int(field_val) >= 1, (
+                    f"{cfg_root}/{luau_path.name}[{idx}]: id must be positive int, got {field_val!r}"
+                )
+                id_val = int(field_val)
+                assert id_val not in luau_seen, f"{cfg_root}/{luau_path.name}[{idx}]: duplicate id {id_val}"
+                luau_seen.add(id_val)
+                assert id_val == json_row["id"], (
+                    f"{cfg_root}/{luau_path.name}[{idx}]: id mismatch ({id_val} vs {json_row['id']})"
                 )
     print(f"PASS: Data table primary key gate ({len(excel_files)} xlsx, {len(json_files)} json/luau)")
 

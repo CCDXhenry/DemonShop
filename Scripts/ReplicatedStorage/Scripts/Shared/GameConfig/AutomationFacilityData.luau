@@ -49,7 +49,7 @@ return {
 		["padName"] = "A05_AutoClerk",
 		["cost"] = 9000,
 		["id"] = 6,
-		["prerequisite"] = 0,
+		["prerequisite"] = 5,
 		["name_t"] = "AUTO CLERK",
 		["order"] = 6,
 	},
