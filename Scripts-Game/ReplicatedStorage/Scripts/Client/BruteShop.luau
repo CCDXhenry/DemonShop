@@ -118,12 +118,14 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle): () -> ()
 		return unlockedFacilities[facilityId] == true
 	end
 
+	local function CanOpen(): boolean
+		return ready and (IsVariantUnlocked(1) or IsVariantUnlocked(2)) and player:GetAttribute("Painting") ~= true
+	end
+
 	local function Refresh(): ()
-		local allowed = ready and player:GetAttribute("Painting") ~= true
-		if not allowed then
+		if not CanOpen() then
 			UIManager.CloseWindow(WindowId)
-		end
-		if refreshWindow then
+		elseif refreshWindow then
 			refreshWindow()
 		end
 	end
@@ -144,7 +146,7 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle): () -> ()
 		local activeImage = panel:GetAttribute("ActiveTabImage") :: string
 		local inactiveImage = panel:GetAttribute("InactiveTabImage") :: string
 
-		local selectedVariant = 1
+		local selectedVariant = if IsVariantUnlocked(1) then 1 else 2
 		local cards: { [string]: ImageLabel } = {}
 		Bind(windowText, panel:FindFirstChild("HeaderFrame") :: ImageLabel, "TitleText", "BruteShopTitle")
 		Bind(windowText, brute1Visual, "TitleText", "BruteShopTab1")
@@ -231,7 +233,7 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle): () -> ()
 	})
 
 	local function OnShopPrompt(prompt: ProximityPrompt, triggeringPlayer: Player): ()
-		if triggeringPlayer ~= player or not ready or player:GetAttribute("Painting") == true or GuiService.MenuIsOpen then
+		if triggeringPlayer ~= player or not CanOpen() or GuiService.MenuIsOpen then
 			return
 		end
 		local district = workspace:FindFirstChild("NeonContractDistrict")

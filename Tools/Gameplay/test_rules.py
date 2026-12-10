@@ -1281,3 +1281,44 @@ check_w50_regressions()
 
 (OUT / "test_lobby_team_rules.luau").write_bytes((ROOT / "Tools/Gameplay/test_lobby_team_rules.luau").read_bytes())
 subprocess.run(["lune", "run", str(OUT / "test_lobby_team_rules.luau")], cwd=ROOT, check=True)
+
+
+def check_bullet_passive_ssot() -> None:
+    (OUT / "test_bullet_passive_ssot.luau").write_text(
+        """local Config = require('./GameConfig')
+local GameData = require('./GameData')
+local BulletPassiveRules = require('./BulletPassiveRules')
+
+assert(Config.Combat.Gun.Passive == nil, 'GameConfig.Combat.Gun.Passive must be removed')
+
+local tier5 = GameData.GetWeaponByLevel(5)
+assert(tier5 ~= nil, 'Weapon 5 must exist')
+assert(math.abs(BulletPassiveRules.GetBulletRadiusBonus(tier5) - 0.8) < 1e-6, 'IonCannon hitRadiusBonus must be 0.8')
+assert(math.abs(BulletPassiveRules.GetOverloadEffectDuration() - 1.2) < 1e-6, 'Overload effectDuration must be 1.2')
+assert(math.abs(BulletPassiveRules.GetChainBeamDuration() - 0.2) < 1e-6, 'ChainLightning effectDuration must be 0.2')
+assert(math.abs(BulletPassiveRules.GetDefaultFreezeSlowFactor() - 0.35) < 1e-6, 'Freeze slowFactor must be 0.35')
+
+local tier4 = GameData.GetWeaponByLevel(4)
+assert(tier4 ~= nil, 'Weapon 4 must exist')
+local maxJumps, baseChainDamage, jumpRadius, decayPerJump, minRatio = BulletPassiveRules.GetChainLightningParams(tier4)
+assert(maxJumps == 4 and baseChainDamage == math.round(tier4.damage * 0.7) and jumpRadius == 18, 'ChainLightning level 2 params must match')
+assert(math.abs((decayPerJump or 0) - 0.15) < 1e-6 and math.abs((minRatio or 0) - 0.2) < 1e-6, 'ChainLightning minRatio must come from BulletPassiveData')
+
+local overloadOnly = table.clone(tier5)
+overloadOnly.passiveIonCannon = 0
+assert(BulletPassiveRules.GetBulletHitDamage(overloadOnly, 0, 0) == 60, 'Overload damageBonus 0.2 must scale 50 -> 60')
+assert(BulletPassiveRules.GetBulletHitDamage(tier5, 0, 0) == 84, 'Overload 1.2 * IonCannon3 1.4 must scale 50 -> 84')
+
+print('PASS: BulletPassive SSOT checks')
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(["lune", "run", str(OUT / "test_bullet_passive_ssot.luau")], cwd=ROOT, check=True)
+
+    npc_src = (server / "NPC.luau").read_text(encoding="utf-8")
+    monster_src = (server / "Horror/MonsterCore.luau").read_text(encoding="utf-8")
+    assert "gun.Passive" not in npc_src, "NPC.luau must not read Config.Combat.Gun.Passive"
+    assert "gun.Passive" not in monster_src, "MonsterCore.luau must not read Config.Combat.Gun.Passive"
+
+
+check_bullet_passive_ssot()

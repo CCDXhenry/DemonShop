@@ -13,6 +13,13 @@ CorpseEggView.__index = CorpseEggView
 
 local FLOOR_Y = 0.4
 local BASE_EGG_HEIGHT = 5.05
+local BASE_SHELL_SIZE = Vector3.new(7.82219, 10.10, 7.05421)
+local HATCH_END_SCALE_AT_BASE_SHELL = 1.7829
+local HATCH_START_SCALE_RATIO = 0.34
+-- 蛋内卵液悬浮微浮动参数（单位：stud / 秒 / 度）
+local HATCH_FLOAT_AMPLITUDE = 0.28
+local HATCH_FLOAT_PERIOD = 2.8
+local HATCH_SWAY_MAX_DEG = 3.5
 
 local function GetEggTemplateMetrics(): (Vector3, number)
 	local tpl = ModelTemplates.FindEffect("MonsterEgg")
@@ -90,6 +97,15 @@ export type View = typeof(setmetatable({} :: {
 	cocoonBaseParts: { [BasePart]: { cf: CFrame, size: Vector3, transparency: number } },
 	baseShellSize: Vector3?,
 	baseShellCF: CFrame?,
+	baseShellPart: BasePart?,
+	baseShellTransparency: number?,
+	incubatingMonster: Model?,
+	incubatingRootPart: BasePart?,
+	incubatingVisualParts: { BasePart },
+	incubatingTrack: AnimationTrack?,
+	incubatingLastScale: number,
+	hiddenEmbryoPart: BasePart?,
+	hiddenEmbryoTransparency: number?,
 	baseEmbryoSize: Vector3?,
 	baseEmbryoCF: CFrame?,
 	baseRingSize: Vector3?,
@@ -177,7 +193,164 @@ local function ClearAura(self: View): ()
 	ClearMutatingRig(self, false)
 end
 
+local function ComputeVisualCenterInRoot(root: BasePart, parts: { BasePart }): Vector3
+	local rootInv = root.CFrame:Inverse()
+	local minV = Vector3.new(math.huge, math.huge, math.huge)
+	local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
+	local hasPart = false
+	for _, part in parts do
+		if part.Parent and part.Transparency < 1 then
+			hasPart = true
+			local localCF = rootInv * part.CFrame
+			local half = part.Size * 0.5
+			local right = localCF.RightVector
+			local up = localCF.UpVector
+			local look = localCF.LookVector
+			local ex = math.abs(right.X) * half.X + math.abs(up.X) * half.Y + math.abs(look.X) * half.Z
+			local ey = math.abs(right.Y) * half.X + math.abs(up.Y) * half.Y + math.abs(look.Y) * half.Z
+			local ez = math.abs(right.Z) * half.X + math.abs(up.Z) * half.Y + math.abs(look.Z) * half.Z
+			local p = localCF.Position
+			minV = minV:Min(Vector3.new(p.X - ex, p.Y - ey, p.Z - ez))
+			maxV = maxV:Max(Vector3.new(p.X + ex, p.Y + ey, p.Z + ez))
+		end
+	end
+	if not hasPart then
+		return Vector3.zero
+	end
+	return (minV + maxV) * 0.5
+end
+
+local function ClearIncubatingMonster(self: View): ()
+	local track = self.incubatingTrack
+	if track then
+		pcall(function(): ()
+			track:Stop(0)
+			track:Destroy()
+		end)
+		self.incubatingTrack = nil
+	end
+	local monster = self.incubatingMonster
+	if monster then
+		monster:Destroy()
+		self.incubatingMonster = nil
+	end
+	self.incubatingRootPart = nil
+	table.clear(self.incubatingVisualParts)
+	self.incubatingLastScale = 0
+	local embryo = self.hiddenEmbryoPart
+	local embryoTransparency = self.hiddenEmbryoTransparency
+	if embryo and embryo.Parent and embryoTransparency ~= nil then
+		embryo.Transparency = embryoTransparency
+	end
+	self.hiddenEmbryoPart = nil
+	self.hiddenEmbryoTransparency = nil
+end
+
+local function SpawnIncubatingMonster(self: View, eggModel: Model): Model?
+	local template = ModelTemplates.FindCharacter("MonsterC_Hatch")
+	if not template or not template:IsA("Model") then
+		return nil
+	end
+
+	local clone = template:Clone()
+	clone.Name = "ClientIncubatingMonster"
+	clone.Archivable = false
+
+	-- 移除非外观辅助节点，避免 RootPart 偏置与调试碰撞盒干扰蛋内定位
+	for _, unusedName in { "RootPart", "VfxInstance", "AttackTriggerRange", "AttackHitRange" } do
+		local unused = clone:FindFirstChild(unusedName)
+		if unused then
+			unused:Destroy()
+		end
+	end
+
+	local hrpInst = clone:FindFirstChild("HumanoidRootPart")
+	local hrp: BasePart? = if hrpInst and hrpInst:IsA("BasePart") then hrpInst else nil
+	if hrp then
+		clone.PrimaryPart = hrp
+	end
+
+	table.clear(self.incubatingVisualParts)
+	for _, desc in clone:GetDescendants() do
+		if desc:IsA("BasePart") then
+			local isRoot = (desc == hrp)
+			-- 仅根部件锚定，其余肢体保持非锚定以确保 Animator 骨骼动画正常驱动
+			desc.Anchored = isRoot
+			desc.Massless = not isRoot
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			if isRoot then
+				desc.Transparency = 1
+			elseif desc.Transparency < 1 then
+				table.insert(self.incubatingVisualParts, desc)
+			end
+		elseif desc:IsA("ParticleEmitter") then
+			desc.Enabled = false
+		elseif desc:IsA("Beam") then
+			desc.Enabled = false
+		elseif desc:IsA("Trail") then
+			desc.Enabled = false
+		elseif desc:IsA("Light") then
+			desc.Enabled = false
+		elseif desc:IsA("BillboardGui") then
+			desc.Enabled = false
+		end
+	end
+
+	local hum = clone:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.EvaluateStateMachine = false
+		hum.PlatformStand = true
+		hum.AutoRotate = false
+		hum.WalkSpeed = 0
+	end
+
+	clone.Parent = eggModel
+	self.incubatingMonster = clone
+	self.incubatingRootPart = hrp
+	self.incubatingLastScale = 0
+
+	local animator: Animator? = if hum then hum:FindFirstChildOfClass("Animator") else nil
+	if not animator then
+		local ac = clone:FindFirstChildOfClass("AnimationController")
+		if ac then
+			animator = ac:FindFirstChildOfClass("Animator")
+		end
+	end
+	if not animator then
+		local foundAnim = clone:FindFirstChildWhichIsA("Animator", true)
+		if foundAnim and foundAnim:IsA("Animator") then
+			animator = foundAnim
+		end
+	end
+	local animFolder = clone:FindFirstChild("Animations")
+	local hatchAnim = if animFolder then animFolder:FindFirstChild("Hatch") else nil
+	if animator and hatchAnim and hatchAnim:IsA("Animation") and hatchAnim.AnimationId ~= "" then
+		local targetAnimator = animator
+		local targetAnim = hatchAnim
+		local ok, loaded = pcall(function(): AnimationTrack
+			return targetAnimator:LoadAnimation(targetAnim)
+		end)
+		if ok and loaded then
+			loaded.Looped = true
+			loaded.Priority = Enum.AnimationPriority.Idle
+			loaded:Play(0)
+			self.incubatingTrack = loaded
+		end
+	end
+	return clone
+end
+
 local function ClearEggVisualCache(self: View): ()
+	local shell = self.baseShellPart
+	local transparency = self.baseShellTransparency
+	if shell and shell.Parent and transparency then
+		shell.Transparency = transparency
+	end
+	self.baseShellPart = nil
+	self.baseShellTransparency = nil
+	ClearIncubatingMonster(self)
 	self.baseShellSize = nil
 	self.baseShellCF = nil
 	self.baseEmbryoSize = nil
@@ -722,6 +895,15 @@ function CorpseEggView.new(): View
 		cocoonBaseParts = {},
 		baseShellSize = nil,
 		baseShellCF = nil,
+		baseShellPart = nil,
+		baseShellTransparency = nil,
+		incubatingMonster = nil,
+		incubatingRootPart = nil,
+		incubatingVisualParts = {},
+		incubatingTrack = nil,
+		incubatingLastScale = 0,
+		hiddenEmbryoPart = nil,
+		hiddenEmbryoTransparency = nil,
 		baseEmbryoSize = nil,
 		baseEmbryoCF = nil,
 		baseRingSize = nil,
@@ -1196,10 +1378,17 @@ function CorpseEggView.Update(self: View, dt: number): ()
 
 	local shell = eggModel:FindFirstChild("ShellMesh")
 	if shell and shell:IsA("BasePart") then
-		if not self.baseShellSize then
+		if self.baseShellPart ~= shell then
+			self.baseShellPart = shell
 			self.baseShellSize = shell.Size
 			self.baseShellCF = shell.CFrame
+			self.baseShellTransparency = shell.Transparency
 		end
+		local growth = hatchRatio * hatchRatio * (3 - 2 * hatchRatio)
+		local ceCfg = Config.Horror.CorpseEgg
+		local startTransparency = math.clamp(ceCfg.ShellHatchStartTransparency, 0, 1)
+		local endTransparency = math.clamp(ceCfg.ShellHatchEndTransparency, 0, 1)
+		shell.Transparency = startTransparency + (endTransparency - startTransparency) * growth
 		local baseS = self.baseShellSize :: Vector3
 		local baseCF = self.baseShellCF :: CFrame
 		local swell = 1 + pulse * (0.025 + hatchRatio * 0.095 + imminentT * 0.065)
@@ -1235,7 +1424,55 @@ function CorpseEggView.Update(self: View, dt: number): ()
 	end
 
 	local inner = eggModel:FindFirstChild("InnerEmbryo") or eggModel:FindFirstChild("InnerSilhouette")
-	if inner and inner:IsA("BasePart") and shell and shell:IsA("BasePart") then
+	if shell and shell:IsA("BasePart") then
+		if not self.incubatingMonster or not self.incubatingMonster.Parent then
+			if self.incubatingMonster then
+				ClearIncubatingMonster(self)
+			end
+			SpawnIncubatingMonster(self, eggModel)
+		end
+	end
+
+	local incubatingMonster = self.incubatingMonster
+	if incubatingMonster and incubatingMonster.Parent and shell and shell:IsA("BasePart") then
+		if inner and inner:IsA("BasePart") then
+			if self.hiddenEmbryoPart ~= inner then
+				if self.hiddenEmbryoPart and self.hiddenEmbryoPart.Parent and self.hiddenEmbryoTransparency ~= nil then
+					self.hiddenEmbryoPart.Transparency = self.hiddenEmbryoTransparency
+				end
+				self.hiddenEmbryoPart = inner
+				self.hiddenEmbryoTransparency = inner.Transparency
+			end
+			inner.Transparency = 1
+		end
+		local baseS = self.baseShellSize :: Vector3
+		local baseCF = self.baseShellCF :: CFrame
+		local growth = hatchRatio * hatchRatio * (3 - 2 * hatchRatio)
+		local shellFitRatio = math.min(baseS.X / BASE_SHELL_SIZE.X, baseS.Y / BASE_SHELL_SIZE.Y, baseS.Z / BASE_SHELL_SIZE.Z)
+		local targetScale = math.max(
+			0.05,
+			HATCH_END_SCALE_AT_BASE_SHELL * shellFitRatio * (HATCH_START_SCALE_RATIO + (1 - HATCH_START_SCALE_RATIO) * growth)
+		)
+		if math.abs(targetScale - self.incubatingLastScale) > 1e-4 then
+			incubatingMonster:ScaleTo(targetScale)
+			self.incubatingLastScale = targetScale
+		end
+		local floatDamp = 1 - 0.55 * growth
+		local floatPhase = now * (math.pi * 2 / HATCH_FLOAT_PERIOD)
+		local floatY = math.sin(floatPhase) * HATCH_FLOAT_AMPLITUDE * (baseS.Y / BASE_SHELL_SIZE.Y) * floatDamp
+		local swayRad = math.rad(HATCH_SWAY_MAX_DEG) * floatDamp
+		local swayRot = CFrame.Angles(
+			math.sin(floatPhase * 0.73) * swayRad,
+			math.sin(floatPhase * 0.47) * swayRad * 1.1,
+			math.cos(floatPhase * 0.61) * swayRad
+		)
+		local eggCenter = baseCF.Position + Vector3.new(0, floatY, 0)
+		local rootPart = self.incubatingRootPart
+		local centerInRoot = if rootPart and rootPart.Parent
+			then ComputeVisualCenterInRoot(rootPart, self.incubatingVisualParts)
+			else Vector3.zero
+		incubatingMonster:PivotTo(CFrame.new(eggCenter) * baseCF.Rotation * swayRot * CFrame.new(-centerInRoot))
+	elseif inner and inner:IsA("BasePart") and shell and shell:IsA("BasePart") then
 		if not self.baseEmbryoSize then
 			self.baseEmbryoSize = inner.Size
 			self.baseEmbryoCF = inner.CFrame

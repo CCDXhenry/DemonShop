@@ -555,6 +555,41 @@ function AutomationController.IsFacilityUnlocked(ctx: Context, facilityId: numbe
 	return ctx.unlockedFacilities[facilityId] == true
 end
 
+local function SyncBruteShop(ctx: Context): ()
+	local line = Scene.AutomationLine
+	local shop = if line then line:FindFirstChild("BruteShop") else nil
+	if not shop or not shop:IsA("Model") then
+		return
+	end
+
+	local restores = ctx.hiddenFacilities[shop]
+	if AutomationController.IsFacilityUnlocked(ctx, FacilityId.Brute1) or AutomationController.IsFacilityUnlocked(ctx, FacilityId.Brute2) then
+		if restores then
+			ctx.hiddenFacilities[shop] = nil
+			for _, restore in restores do
+				restore()
+			end
+		end
+	elseif not restores then
+		local restoreDescendants = {}
+		for _, descendant in shop:GetDescendants() do
+			if descendant:IsA("ProximityPrompt") then
+				local enabled = descendant.Enabled
+				descendant.Enabled = false
+				table.insert(restoreDescendants, function(): ()
+					descendant.Enabled = enabled
+				end)
+			else
+				local restore = HideFacilityDescendant(descendant)
+				if restore then
+					table.insert(restoreDescendants, restore)
+				end
+			end
+		end
+		ctx.hiddenFacilities[shop] = restoreDescendants
+	end
+end
+
 function AutomationController.IsNearPad(ctx: Context, player: Player, facilityId: number): boolean
 	local root = ctx.getRoot(player)
 	local pad = Scene.UnlockPads[facilityId]
@@ -571,6 +606,7 @@ function AutomationController.IsNearPad(ctx: Context, player: Player, facilityId
 end
 
 function AutomationController.InitFacilityWorldState(ctx: Context): ()
+	SyncBruteShop(ctx)
 	if #ctx.padRestores == 0 then
 		for _, pad in Scene.UnlockPads do
 			local unlockedAttr = pad:GetAttribute("Unlocked")
@@ -654,6 +690,9 @@ function AutomationController.InitFacilityWorldState(ctx: Context): ()
 end
 
 function AutomationController.ApplyFacilityWorldState(ctx: Context, facilityId: number): ()
+	if facilityId == FacilityId.Brute1 or facilityId == FacilityId.Brute2 then
+		SyncBruteShop(ctx)
+	end
 	local pad = Scene.UnlockPads[facilityId]
 	if pad then
 		pad:SetAttribute("Unlocked", true)

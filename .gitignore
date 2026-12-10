@@ -4,6 +4,7 @@
 # Junction linked skills from Roblox-Development-Kit
 /.agents/skills/rdk-capture/
 /.agents/skills/rdk-reuse/
+/.agents/skills/roblox-localization-workflow/
 /Tools/excel2json/
 /stylua.toml
 # SVN-owned files; refresh when SVN ownership changes

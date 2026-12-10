@@ -530,13 +530,12 @@ local function BuildPoseNode(node: { name: string, children: { any } }, transfor
 	return pose
 end
 
-local function CreateSequence(
+local function BuildSequenceFromTransforms(
 	name: string,
 	duration: number,
 	looped: boolean,
 	priority: Enum.AnimationPriority,
-	motors: { [string]: MotorInfo },
-	sampler: (number) -> FrameLimbTargets
+	transformsSampler: (number) -> { [string]: CFrame }
 ): (KeyframeSequence, { [string]: CFrame })
 	local seq = Instance.new("KeyframeSequence")
 	seq.Name = name
@@ -550,8 +549,7 @@ local function CreateSequence(
 	for i = 0, numFrames do
 		local u = i / numFrames
 		local timeVal = u * duration
-		local targets = sampler(if looped and i == numFrames then 0 else u)
-		local transforms = EvaluateFrameTransforms(motors, targets)
+		local transforms = transformsSampler(if looped and i == numFrames then 0 else u)
 		if i == captureIdx then
 			midTransforms = transforms
 		end
@@ -565,6 +563,106 @@ local function CreateSequence(
 	end
 
 	return seq, midTransforms
+end
+
+local function CreateSequence(
+	name: string,
+	duration: number,
+	looped: boolean,
+	priority: Enum.AnimationPriority,
+	motors: { [string]: MotorInfo },
+	sampler: (number) -> FrameLimbTargets
+): (KeyframeSequence, { [string]: CFrame })
+	return BuildSequenceFromTransforms(name, duration, looped, priority, function(u: number): { [string]: CFrame }
+		return EvaluateFrameTransforms(motors, sampler(u))
+	end)
+end
+
+-- 基于 Emerge 首帧构造蛋内紧缩蜷缩基础姿势，供 MonsterC_Hatch 呼吸循环使用
+local function BuildTuckedCurlTransforms(motors: { [string]: MotorInfo }): { [string]: CFrame }
+	local motorsByPart1: { [string]: MotorInfo } = {}
+	for _, info in motors do
+		motorsByPart1[info.part1] = info
+	end
+
+	local tuckedCurl = table.clone(EvaluateFrameTransforms(motors, SampleEmergeFrame(0)))
+	tuckedCurl.UpperTorso = CFrame.Angles(math.rad(-49), math.rad(5), math.rad(-5))
+	tuckedCurl.Head = CFrame.Angles(math.rad(-37), math.rad(-8), math.rad(9))
+
+	local function jointFrame(partName: string): CFrame
+		if partName == "HumanoidRootPart" then
+			return CFrame.identity
+		end
+		local m = motorsByPart1[partName]
+		return jointFrame(m.part0) * m.c0 * tuckedCurl[partName] * m.c1:Inverse()
+	end
+
+	local function aimJoint(partName: string, nextPartName: string, target: Vector3): ()
+		local m = motorsByPart1[partName]
+		local base = jointFrame(m.part0) * m.c0
+		local nextMotor = motorsByPart1[nextPartName]
+		local bone = m.c1:Inverse() * nextMotor.c0.Position
+		local rotation = tuckedCurl[partName].Rotation
+		local from = (rotation * bone).Unit
+		local to = base:VectorToObjectSpace(target - base.Position).Unit
+		local axis = from:Cross(to)
+		if axis.Magnitude > 0.00001 then
+			local delta = CFrame.fromAxisAngle(axis.Unit, math.acos(math.clamp(from:Dot(to), -1, 1)))
+			tuckedCurl[partName] = CFrame.new(tuckedCurl[partName].Position) * delta * rotation
+		end
+	end
+
+	local function aimTip(partName: string, localDirection: Vector3, worldDirection: Vector3): ()
+		local m = motorsByPart1[partName]
+		local joint = jointFrame(m.part0) * m.c0
+		local current = tuckedCurl[partName].Rotation
+		local direction = joint:VectorToObjectSpace(worldDirection.Unit)
+		local vector = (current * m.c1.Rotation:Inverse() * localDirection).Unit
+		local axis = vector:Cross(direction)
+		if axis.Magnitude > 0.00001 then
+			tuckedCurl[partName] = CFrame.fromAxisAngle(axis.Unit, math.acos(math.clamp(vector:Dot(direction), -1, 1))) * current
+		end
+	end
+
+	for _, side in { "Left", "Right" } do
+		local sign = if side == "Left" then 1 else -1
+		local hip = motorsByPart1[side .. "UpperLeg"]
+		local hipPos = (jointFrame(hip.part0) * hip.c0).Position
+		local kneeAim = hipPos + Vector3.new(sign * 0.17, 1.18, -1.91)
+		aimJoint(side .. "UpperLeg", side .. "LowerLeg", kneeAim)
+		local knee = motorsByPart1[side .. "LowerLeg"]
+		local kneePos = (jointFrame(knee.part0) * knee.c0).Position
+		aimJoint(side .. "LowerLeg", side .. "Foot", hipPos + Vector3.new(sign * 0.14, 0.66, 0.08))
+		aimTip(side .. "Foot", Vector3.new(0, 0, -1), Vector3.new(-sign * 0.15, 0.14, -1))
+		local shoulder = motorsByPart1[side .. "UpperArm"]
+		local shoulderPos = (jointFrame(shoulder.part0) * shoulder.c0).Position
+		aimJoint(side .. "UpperArm", side .. "LowerArm", shoulderPos + Vector3.new(sign * 0.34, -0.28, 1.44))
+		aimJoint(side .. "LowerArm", side .. "Hand", kneePos + Vector3.new(sign * 0.30, 0.10, 0.32))
+		local wrist = motorsByPart1[side .. "Hand"]
+		local wristPos = (jointFrame(wrist.part0) * wrist.c0).Position
+		aimTip(side .. "Hand", Vector3.new(0, -1, 0), kneePos - wristPos + Vector3.new(-sign * 0.31, -0.25, -0.22))
+	end
+
+	return tuckedCurl
+end
+
+local HATCH_BREATH_DEGREES: { [string]: number } = {
+	UpperTorso = 1.35,
+	Head = 0.90,
+	LeftUpperArm = 0.85,
+	RightUpperArm = 0.85,
+}
+
+local function SampleHatchTransforms(tuckedCurl: { [string]: CFrame }, u: number): { [string]: CFrame }
+	local breath = math.sin(u * math.pi * 2)
+	local poses = table.clone(tuckedCurl)
+	for partName, degree in HATCH_BREATH_DEGREES do
+		local basePose = poses[partName]
+		if basePose then
+			poses[partName] = basePose * CFrame.Angles(math.rad(breath * degree), 0, 0)
+		end
+	end
+	return poses
 end
 
 local function ComputePartMinY(part: BasePart): number
@@ -754,13 +852,16 @@ local function RunInStudio(): string
 	posePreviewFolder.Name = "MonsterC_PosePreview"
 	posePreviewFolder.Parent = previewFolder
 
+	local tuckedCurl = BuildTuckedCurlTransforms(motors)
+
 	local specs: {
 		{
 			name: string,
 			duration: number,
 			looped: boolean,
 			priority: Enum.AnimationPriority,
-			sampler: (number) -> FrameLimbTargets,
+			sampler: ((number) -> FrameLimbTargets)?,
+			transformsSampler: ((number) -> { [string]: CFrame })?,
 			previewU: number,
 			label: string,
 		}
@@ -814,23 +915,44 @@ local function RunInStudio(): string
 			previewU = 0.62 / 1.20,
 			label = "Emerge Arch (0.62s/1.20s)",
 		},
+		{
+			name = "MonsterC_Hatch",
+			duration = 2.00,
+			looped = true,
+			priority = Enum.AnimationPriority.Idle,
+			transformsSampler = function(u: number): { [string]: CFrame }
+				return SampleHatchTransforms(tuckedCurl, u)
+			end,
+			previewU = 0.25,
+			label = "Hatch (2.00s)",
+		},
 	}
 
 	local basePivot = rig:GetPivot()
 	local logs: { string } = {}
 
-	-- 在原始模型前方 z + 14 排布 5 个静态预览模型 + 地面参考板
+	-- 在原始模型前方 z + 14 排布静态预览模型 + 地面参考板
 	local floorBoard = Instance.new("Part")
 	floorBoard.Name = "CrawlPreviewFloor"
 	floorBoard.Anchored = true
-	floorBoard.Size = Vector3.new(44, 0.4, 14)
+	floorBoard.Size = Vector3.new(52, 0.4, 14)
 	floorBoard.Color = Color3.fromRGB(48, 52, 62)
 	floorBoard.Material = Enum.Material.SmoothPlastic
-	floorBoard.CFrame = CFrame.new(basePivot.Position.X + 16, basePivot.Position.Y + FLOOR_Y - 0.2, basePivot.Position.Z + 14)
+	floorBoard.CFrame = CFrame.new(basePivot.Position.X + 20, basePivot.Position.Y + FLOOR_Y - 0.2, basePivot.Position.Z + 14)
 	floorBoard.Parent = posePreviewFolder
 
 	for idx, spec in ipairs(specs) do
-		local seq = CreateSequence(spec.name, spec.duration, spec.looped, spec.priority, motors, spec.sampler)
+		local seq: KeyframeSequence
+		local previewTransforms: { [string]: CFrame }
+		if spec.transformsSampler then
+			local tSampler = spec.transformsSampler
+			seq = BuildSequenceFromTransforms(spec.name, spec.duration, spec.looped, spec.priority, tSampler)
+			previewTransforms = tSampler(spec.previewU)
+		else
+			local fSampler = spec.sampler :: (number) -> FrameLimbTargets
+			seq = CreateSequence(spec.name, spec.duration, spec.looped, spec.priority, motors, fSampler)
+			previewTransforms = EvaluateFrameTransforms(motors, fSampler(spec.previewU))
+		end
 		seq.Parent = animOutFolder
 		local cloneSeq = seq:Clone()
 		cloneSeq.Parent = animSaves
@@ -846,8 +968,6 @@ local function RunInStudio(): string
 		previewModel:PivotTo(targetPivot)
 		previewModel.Parent = posePreviewFolder
 
-		local previewTargets = spec.sampler(spec.previewU)
-		local previewTransforms = EvaluateFrameTransforms(motors, previewTargets)
 		local minY, deltaFloor = ApplyTransformsToCloneEdit(previewModel, motors, previewTransforms)
 		local geomReport = InspectPoseGeometry(previewModel)
 		local hrp = previewModel:FindFirstChild("HumanoidRootPart")

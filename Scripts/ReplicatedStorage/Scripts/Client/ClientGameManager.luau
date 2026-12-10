@@ -23,6 +23,24 @@ type ClientSceneModule = {
 	new: () -> ClientSceneManager,
 }
 
+type CosmeticSpringState = {
+	character: Model,
+	prevVel: Vector3,
+	prevYaw: number,
+	stridePhase: number,
+	pitch: number,
+	pitchVel: number,
+	roll: number,
+	rollVel: number,
+	bounceY: number,
+	bounceVelY: number,
+	goggleY: number,
+	goggleVelY: number,
+	gogglePitch: number,
+	gogglePitchVel: number,
+	sleeping: boolean,
+}
+
 local LoadModule: (ModuleScript) -> any = require :: any
 local Manager = {}
 Manager.__index = Manager
@@ -34,9 +52,199 @@ export type Manager = typeof(setmetatable(
 		gui: ScreenGui?,
 		scene: ClientSceneManager?,
 		lastSync: number,
+		cosmeticSprings: { [Player]: CosmeticSpringState },
 	},
 	Manager
 ))
+
+local COSMETIC_FOLDER_NAME = "PermanentCosmetics"
+local COSMETIC_JOINT_NAME = "CosmeticMountWeld"
+local FAKE_PHYSICS_RANGE = 65
+local MAX_POUCH_PITCH_RAD = math.rad(20)
+local MAX_POUCH_ROLL_RAD = math.rad(17)
+local MAX_POUCH_BOUNCE_STUDS = 0.14
+local MAX_GOGGLE_PITCH_RAD = math.rad(5)
+local MAX_GOGGLE_BOUNCE_STUDS = 0.05
+
+local function ComputeYawAngle(cf: CFrame): number
+	local look = cf.LookVector
+	return math.atan2(-look.X, -look.Z)
+end
+
+local function WrapAngleDelta(delta: number): number
+	while delta > math.pi do
+		delta -= math.pi * 2
+	end
+	while delta < -math.pi do
+		delta += math.pi * 2
+	end
+	return delta
+end
+
+local function StepDampedSpring(pos: number, vel: number, target: number, stiffness: number, damping: number, dt: number): (number, number)
+	local force = (target - pos) * stiffness - vel * damping
+	local nextVel = vel + force * dt
+	local nextPos = pos + nextVel * dt
+	return nextPos, nextVel
+end
+
+local function ResetCosmeticTransforms(character: Model): ()
+	local folder = character:FindFirstChild(COSMETIC_FOLDER_NAME)
+	if not folder then
+		return
+	end
+	for _, item in folder:GetChildren() do
+		if item:IsA("Model") and item.PrimaryPart then
+			local joint = item.PrimaryPart:FindFirstChild(COSMETIC_JOINT_NAME)
+			if joint and joint:IsA("Motor6D") then
+				joint.Transform = CFrame.identity
+			end
+		end
+	end
+end
+
+local function StepCosmeticFakePhysics(self: Manager, dt: number): ()
+	local safeDt = math.clamp(dt, 1 / 240, 0.05)
+	local cam = workspace.CurrentCamera
+	local camPos = if cam then cam.CFrame.Position else nil
+	local phase = workspace:GetAttribute("HorrorPhase")
+	local isNight = phase == "Night" or phase == "DawnBlocked"
+	local goggleMult = if isNight then 0.25 else 1.0
+
+	local activePlayers: { [Player]: boolean } = {}
+	for _, player in Players:GetPlayers() do
+		activePlayers[player] = true
+		local character = player.Character
+		local folder = if character then character:FindFirstChild(COSMETIC_FOLDER_NAME) else nil
+		local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if not character or not folder or not hrp or not hrp:IsA("BasePart") then
+			self.cosmeticSprings[player] = nil
+			continue
+		end
+
+		local dist = if camPos then (hrp.Position - camPos).Magnitude else 0
+		if dist > FAKE_PHYSICS_RANGE then
+			local existing = self.cosmeticSprings[player]
+			if existing and not existing.sleeping then
+				ResetCosmeticTransforms(character)
+				existing.sleeping = true
+			end
+			continue
+		end
+
+		local vel = hrp.AssemblyLinearVelocity
+		local yaw = ComputeYawAngle(hrp.CFrame)
+		local cached = self.cosmeticSprings[player]
+		local state: CosmeticSpringState
+		if cached and cached.character == character then
+			state = cached
+		else
+			state = {
+				character = character,
+				prevVel = vel,
+				prevYaw = yaw,
+				stridePhase = 0,
+				pitch = 0,
+				pitchVel = 0,
+				roll = 0,
+				rollVel = 0,
+				bounceY = 0,
+				bounceVelY = 0,
+				goggleY = 0,
+				goggleVelY = 0,
+				gogglePitch = 0,
+				gogglePitchVel = 0,
+				sleeping = false,
+			}
+			self.cosmeticSprings[player] = state
+		end
+		state.sleeping = false
+
+		local rawAccel = (vel - state.prevVel) / safeDt
+		state.prevVel = vel
+		local localVel = hrp.CFrame:VectorToObjectSpace(vel)
+		local localAccel = hrp.CFrame:VectorToObjectSpace(rawAccel)
+
+		local forwardSpeed = math.clamp(-localVel.Z, -40, 40)
+		local rightSpeed = math.clamp(localVel.X, -40, 40)
+		local vertSpeed = math.clamp(localVel.Y, -60, 60)
+		local forwardAccel = math.clamp(-localAccel.Z, -55, 55)
+		local rightAccel = math.clamp(localAccel.X, -55, 55)
+		local vertAccel = math.clamp(localAccel.Y, -90, 90)
+
+		local yawDelta = WrapAngleDelta(yaw - state.prevYaw)
+		state.prevYaw = yaw
+		local yawRate = math.clamp(yawDelta / safeDt, -14, 14)
+
+		local horizSpeed = math.sqrt(forwardSpeed * forwardSpeed + rightSpeed * rightSpeed)
+		if horizSpeed > 1.2 and math.abs(vertSpeed) < 3.5 then
+			state.stridePhase = (state.stridePhase + safeDt * math.min(horizSpeed, 28) * 0.7) % (math.pi * 200)
+		end
+		local strideWave = if horizSpeed > 1.2 and math.abs(vertSpeed) < 3.5
+			then math.sin(state.stridePhase * 2) * math.clamp(horizSpeed / 18, 0, 1)
+			else 0
+
+		-- 挂件前后甩摆、横向离心外甩及上下弹性回弹目标
+		local targetPitch = math.clamp(
+			-forwardSpeed * 0.011 + forwardAccel * 0.0045 + math.abs(strideWave) * 0.06,
+			-MAX_POUCH_PITCH_RAD,
+			MAX_POUCH_PITCH_RAD
+		)
+		local targetRoll = math.clamp(
+			yawRate * 0.022 - rightAccel * 0.003 - rightSpeed * 0.004,
+			-MAX_POUCH_ROLL_RAD,
+			MAX_POUCH_ROLL_RAD
+		)
+		local targetBounceY = math.clamp(
+			-vertSpeed * 0.0022 - vertAccel * 0.0009 + strideWave * 0.048,
+			-MAX_POUCH_BOUNCE_STUDS,
+			MAX_POUCH_BOUNCE_STUDS
+		)
+
+		state.pitch, state.pitchVel = StepDampedSpring(state.pitch, state.pitchVel, targetPitch, 145, 13, safeDt)
+		state.roll, state.rollVel = StepDampedSpring(state.roll, state.rollVel, targetRoll, 150, 14, safeDt)
+		state.bounceY, state.bounceVelY = StepDampedSpring(state.bounceY, state.bounceVelY, targetBounceY, 185, 15, safeDt)
+
+		local targetGoggleY = math.clamp(targetBounceY * 0.36 * goggleMult, -MAX_GOGGLE_BOUNCE_STUDS, MAX_GOGGLE_BOUNCE_STUDS)
+		local targetGogglePitch = math.clamp(targetPitch * 0.24 * goggleMult, -MAX_GOGGLE_PITCH_RAD, MAX_GOGGLE_PITCH_RAD)
+		state.goggleY, state.goggleVelY = StepDampedSpring(state.goggleY, state.goggleVelY, targetGoggleY, 210, 17, safeDt)
+		state.gogglePitch, state.gogglePitchVel = StepDampedSpring(state.gogglePitch, state.gogglePitchVel, targetGogglePitch, 200, 17, safeDt)
+
+		local goldPouch = folder:FindFirstChild("Permanent_GoldPouch")
+		if goldPouch and goldPouch:IsA("Model") and goldPouch.PrimaryPart then
+			local joint = goldPouch.PrimaryPart:FindFirstChild(COSMETIC_JOINT_NAME)
+			if joint and joint:IsA("Motor6D") then
+				local pPitch = math.clamp(state.pitch + strideWave * 0.04, -MAX_POUCH_PITCH_RAD, MAX_POUCH_PITCH_RAD)
+				local pRoll = math.clamp(state.roll - math.abs(state.pitch) * 0.14, -MAX_POUCH_ROLL_RAD, MAX_POUCH_ROLL_RAD)
+				joint.Transform = CFrame.new(0, state.bounceY, 0) * CFrame.Angles(pPitch, 0, pRoll)
+			end
+		end
+
+		local miniWallet = folder:FindFirstChild("Permanent_MiniWallet")
+		if miniWallet and miniWallet:IsA("Model") and miniWallet.PrimaryPart then
+			local joint = miniWallet.PrimaryPart:FindFirstChild(COSMETIC_JOINT_NAME)
+			if joint and joint:IsA("Motor6D") then
+				local wPitch = math.clamp(state.pitch - strideWave * 0.04, -MAX_POUCH_PITCH_RAD, MAX_POUCH_PITCH_RAD)
+				local wRoll = math.clamp(state.roll + math.abs(state.pitch) * 0.14, -MAX_POUCH_ROLL_RAD, MAX_POUCH_ROLL_RAD)
+				joint.Transform = CFrame.new(0, state.bounceY * 0.92, 0) * CFrame.Angles(wPitch, 0, wRoll)
+			end
+		end
+
+		local goggles = folder:FindFirstChild("Permanent_NightGoggles")
+		if goggles and goggles:IsA("Model") and goggles.PrimaryPart then
+			local joint = goggles.PrimaryPart:FindFirstChild(COSMETIC_JOINT_NAME)
+			if joint and joint:IsA("Motor6D") then
+				joint.Transform = CFrame.new(0, state.goggleY, 0) * CFrame.Angles(state.gogglePitch, 0, 0)
+			end
+		end
+	end
+
+	for cachedPlayer in self.cosmeticSprings do
+		if not activePlayers[cachedPlayer] then
+			self.cosmeticSprings[cachedPlayer] = nil
+		end
+	end
+end
 
 local function ResolveSceneModuleScript(): ModuleScript?
 	local clientScripts = script.Parent
@@ -80,6 +288,7 @@ function Manager.new(): Manager
 		gui = nil,
 		scene = scene,
 		lastSync = -math.huge,
+		cosmeticSprings = {},
 	}, Manager)
 end
 
@@ -145,6 +354,10 @@ function Manager.Init(self: Manager): ()
 			Net.FireRequestPlayerInfoInit()
 		end
 	end))
+	-- 必须在 Stepped（Animator 评估之后）写入 Motor6D.Transform，避免被角色动画器每帧重置
+	self.scope:Connect(RunService.Stepped:Connect(function(_elapsed: number, dt: number): ()
+		StepCosmeticFakePhysics(self, dt)
+	end))
 	Net.FireRequestPlayerInfoInit()
 	self.lastSync = os.clock()
 end
@@ -157,6 +370,7 @@ function Manager.Destroy(self: Manager): ()
 	if self.scene then
 		self.scene:Destroy()
 	end
+	table.clear(self.cosmeticSprings)
 	self.gui = nil
 	UIManager.Destroy()
 	Sound.Destroy()

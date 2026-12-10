@@ -57,8 +57,56 @@ export type Context = {
 local PotionEconomyController = {}
 PotionEconomyController.PotionReserveName = "PotionReserve"
 local FacilityId = GameData.FacilityId
+local TrailRigPreviewSeconds = 2 -- 成功解锁跟随车后的亮相时长（秒）
 
-local function SyncCarryRig(character: Model, templateName: string, player: Player?, carryLevel: number?): ()
+local function BindTrailRigVisibility(rig: Model, character: Model, player: Player, bodyCount: number, preview: boolean): ()
+	local partTransparency: { [BasePart]: number } = {}
+	local decalTransparency: { [Decal]: number } = {}
+	for _, descendant in rig:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			partTransparency[descendant] = descendant.Transparency
+		elseif descendant:IsA("Decal") then
+			decalTransparency[descendant] = descendant.Transparency
+		end
+	end
+
+	local visible = true
+	local previewTask: thread? = nil
+	local function SetVisible(nextVisible: boolean): ()
+		if nextVisible == visible then return end
+		visible = nextVisible
+		for part, transparency in partTransparency do
+			part.Transparency = if visible then transparency else 1
+		end
+		for decal, transparency in decalTransparency do
+			decal.Transparency = if visible then transparency else 1
+		end
+	end
+
+	local function OnCarryBodyCountChanged(): ()
+		if rig.Parent ~= character or player.Character ~= character then return end
+		local count = (player:GetAttribute("CarryBodyCount") :: number?) or 0
+		SetVisible(previewTask ~= nil or count > 0)
+	end
+
+	SetVisible(preview or bodyCount > 0)
+	if preview then
+		previewTask = task.delay(TrailRigPreviewSeconds, function(): ()
+			previewTask = nil
+			OnCarryBodyCountChanged()
+		end)
+	end
+	local connection = player:GetAttributeChangedSignal("CarryBodyCount"):Connect(OnCarryBodyCountChanged)
+	rig.Destroying:Connect(function(): ()
+		connection:Disconnect()
+		if previewTask then
+			task.cancel(previewTask)
+			previewTask = nil
+		end
+	end)
+end
+
+local function SyncCarryRig(character: Model, templateName: string, player: Player, carryLevel: number, bodyCount: number, preview: boolean): ()
 	local function BindRigOwner(rig: Model, owner: Player?): ()
 		if not owner or not rig:IsDescendantOf(workspace) then
 			return
@@ -73,7 +121,7 @@ local function SyncCarryRig(character: Model, templateName: string, player: Play
 	end
 	local mounted = character:FindFirstChild("CarryBackRig")
 	if mounted and mounted:IsA("Model") and mounted:GetAttribute("TemplateName") == templateName then
-		mounted:SetAttribute("CarryToolLevel", carryLevel or 1)
+		mounted:SetAttribute("CarryToolLevel", carryLevel)
 		if mounted:GetAttribute("CarryMode") == "Trail" then
 			BindRigOwner(mounted, player)
 		end
@@ -104,7 +152,7 @@ local function SyncCarryRig(character: Model, templateName: string, player: Play
 		rig.Name = "CarryBackRig"
 		rig:SetAttribute("TemplateName", templateName)
 		rig:SetAttribute("CarryMode", "Trail")
-		rig:SetAttribute("CarryToolLevel", carryLevel or 1)
+		rig:SetAttribute("CarryToolLevel", carryLevel)
 		rig:PivotTo(hrp.CFrame * CFrame.new(0, -groundDrop + groundOffset, trailDist))
 		for _, part in rig:GetDescendants() do
 			if part:IsA("BasePart") then
@@ -148,6 +196,7 @@ local function SyncCarryRig(character: Model, templateName: string, player: Play
 		alignOri.Responsiveness = 18
 		alignOri.Parent = root
 
+		BindTrailRigVisibility(rig, character, player, bodyCount, preview)
 		rig.Parent = character
 		BindRigOwner(rig, player)
 		return
@@ -163,7 +212,7 @@ local function SyncCarryRig(character: Model, templateName: string, player: Play
 	rig.Name = "CarryBackRig"
 	rig:SetAttribute("TemplateName", templateName)
 	rig:SetAttribute("CarryMode", "Back")
-	rig:SetAttribute("CarryToolLevel", carryLevel or 1)
+	rig:SetAttribute("CarryToolLevel", carryLevel)
 	rig:PivotTo(torso.CFrame * offset)
 	for _, part in rig:GetDescendants() do
 		if part:IsA("BasePart") then
@@ -591,11 +640,11 @@ function PotionEconomyController.Submit(ctx: Context, player: Player): boolean
 	return true
 end
 
-function PotionEconomyController.SyncPersonal(ctx: Context, player: Player, levels: PersonalRules.Levels): ()
+function PotionEconomyController.SyncPersonal(ctx: Context, player: Player, levels: PersonalRules.Levels, previewCarryUpgrade: boolean?): ()
 	local character = player.Character
 	local tier = PersonalRules.GetCarryTier(levels.carryTool)
 	if character then
-		SyncCarryRig(character, tier.model, player, levels.carryTool)
+		SyncCarryRig(character, tier.model, player, levels.carryTool, ctx.carryCount(player), previewCarryUpgrade == true)
 		for category, level in levels do
 			character:SetAttribute("Upgrade_" .. category, level)
 		end
@@ -620,6 +669,10 @@ function PotionEconomyController.TryPersonalUpgrade(ctx: Context, player: Player
 	if category and level and cost and spend and spend(player, cost) then
 		levels[category] = level
 		if category == "weapon" then ctx.giveWeapon(player, level) end
+		if category == "carryTool" then
+			PotionEconomyController.SyncPersonal(ctx, player, levels, true)
+			return
+		end
 	end
 	ctx.syncPersonal(player)
 end

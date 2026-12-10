@@ -739,4 +739,53 @@ do
 	m:Destroy()
 end
 
+-- 打手商店在首个打手解锁后出现，重开后可再次解锁。
+do
+	local shop = R.Instance.new('Model')
+	shop.Name = 'BruteShop'
+	shop.Parent = Scene.AutomationLine
+	local facade = R.Instance.new('Part')
+	facade.Transparency = 0.25
+	facade.CanCollide = true
+	facade.Parent = shop
+	local anchor = R.Instance.new('Part')
+	anchor.Name = 'InteractionAnchor'
+	anchor.Transparency = 1
+	anchor.CanCollide = false
+	anchor.Parent = shop
+	local prompt = R.Instance.new('ProximityPrompt')
+	prompt.Name = 'ShopPrompt'
+	prompt.Enabled = true
+	prompt.Parent = anchor
+
+	local manager = makeTestManager()
+	local player, _, _, root = B.CreatePlayer(651, Scene.UnlockPads[F.FastChute].TriggerZone.Position)
+	player:SetAttribute('Coins', 10000)
+	manager:AddPlayer(player)
+	local function unlock(facilityId)
+		root.Position = Scene.UnlockPads[facilityId].TriggerZone.Position
+		root.CFrame = CFrame.new(root.Position)
+		check(manager:TryUnlockFacility(player, facilityId), 'unlock facility for BruteShop: ' .. facilityId)
+	end
+
+	manager:InitFacilityWorldState()
+	check(facade.Transparency == 1 and not facade.CanCollide and not prompt.Enabled, 'BruteShop starts hidden and disabled')
+	unlock(F.FastChute)
+	check(facade.Transparency == 1 and not prompt.Enabled, 'non-brute facility does not reveal BruteShop')
+	unlock(F.Brute1)
+	check(facade.Transparency == 0.25 and facade.CanCollide and prompt.Enabled, 'first brute restores BruteShop appearance and interaction')
+	check(anchor.Transparency == 1 and not anchor.CanCollide, 'revealing BruteShop preserves its invisible anchor')
+	unlock(F.Brute2)
+	check(facade.Transparency == 0.25 and prompt.Enabled, 'second brute keeps BruteShop visible')
+	local resetDoor = B.Door.Reset
+	B.Door.Reset = function() end
+	manager:ResetSession()
+	B.Door.Reset = resetDoor
+	check(facade.Transparency == 1 and not facade.CanCollide and not prompt.Enabled, 'reset hides and disables BruteShop again')
+	unlock(F.FastChute)
+	unlock(F.Brute1)
+	check(facade.Transparency == 0.25 and facade.CanCollide and prompt.Enabled, 'BruteShop can be unlocked again after reset')
+	shop:Destroy()
+end
+
 print('PASS: M4 automation checks =', checks)

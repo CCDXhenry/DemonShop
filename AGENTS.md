@@ -9,6 +9,7 @@
 - UI 设计、模板、文本拟合与适配：`.agents/skills/roblox-ui-system/SKILL.md`。
 - 明确要求优质模型、UI、VFX：`.agents/skills/quality-instance-workflow/SKILL.md`。
 - 音频：`.agents/skills/roblox-audio-workflow/SKILL.md`。
+- 本地化：`.agents/skills/roblox-localization-workflow/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit/Skills/roblox-localization-workflow`）。
 - 录屏：`.agents/skills/roblox-obs-capture/SKILL.md`。优先 Studio MCP 录像，不可用或失败再用 OBS。普通 MCP 截图不因此改走 OBS。
 - 分析报告速览与核对：全局 Skill `review-report-digest`（`~/.agents/skills/review-report-digest/SKILL.md`）。手动总结并实证核对 `每日代码分析报告/` 与 `每周架构分析报告/`，支持本地 `.cache/` 忽略/暂缓记忆。
 - 公共资产库：`.agents/skills/rdk-reuse/SKILL.md` / `.agents/skills/rdk-capture/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit`）。新建通用模块（UI 动效、物理、网络、角色、VFX、音频、交互等）前，先读取 `../Roblox-Development-Kit/CATALOG.json`；命中时使用 `rdk-reuse` 评估并适配接入。

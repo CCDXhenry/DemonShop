@@ -963,6 +963,8 @@ GameConfig.Horror = {
 		RepelPlayerRadius = 1.6, -- 玩家排开判定水平碰撞估算半径，studs
 		RepelSafetyMargin = 1.2, -- 尸蛋外侧额外排开安全余量，studs
 		SpawnPushbackSpeed = 16, -- 成蛋瞬间对滞留玩家的温和水平外推速度，studs/s
+		ShellHatchStartTransparency = 0.05, -- 怪物蛋开始孵化时的蛋壳起始透明度（0=完全不透明，1=完全透明；默认 0.05，前期近实心遮挡壳内怪物）
+		ShellHatchEndTransparency = 0.85, -- 怪物蛋临近破壳时的蛋壳目标透明度（0~1；默认 0.85，随孵化进度按 smoothstep 平滑过渡至此值以透出壳内怪物）
 	},
 	Monsters = {
 		PlayerCountHpScale = 0.35, -- 房间每多 1 名玩家，怪物与蛋血量的额外倍率增量（0 表示固定血量）

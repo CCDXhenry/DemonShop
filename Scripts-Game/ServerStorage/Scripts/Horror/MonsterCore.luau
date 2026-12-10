@@ -9,6 +9,7 @@ local ModelTemplates = require(Shared.ModelTemplates)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
+local BulletPassiveRules = require(Shared.BulletPassiveRules)
 local Door = require(script.Parent.Parent.Door)
 local QuickCommandService = require(script.Parent.Parent.QuickCommandService)
 local HorrorZoneService = require(script.Parent.HorrorZoneService)
@@ -1053,9 +1054,7 @@ local function GetMonsterFreezeMultiplier(entity: MonsterEntity, now: number): n
 		entity.freezeFactor = nil
 		return 1
 	end
-	local gun = (Config.Combat :: any).Gun
-	local passive = if gun then gun.Passive else nil
-	local defaultSlow = if passive and passive.Freeze then passive.Freeze.SlowFactor else 0.35
+	local defaultSlow = BulletPassiveRules.GetDefaultFreezeSlowFactor()
 	return math.clamp(entity.freezeFactor or defaultSlow, 0.05, 1)
 end
 

@@ -486,8 +486,8 @@ local function ApplyHitPassives(
 		end
 	end
 
-	local maxJumps, baseChainDamage, jumpRadius, decayPerJump = BulletPassiveRules.GetChainLightningParams(tier)
-	if maxJumps and baseChainDamage and jumpRadius and decayPerJump then
+	local maxJumps, baseChainDamage, jumpRadius, decayPerJump, minRatio = BulletPassiveRules.GetChainLightningParams(tier)
+	if maxJumps and baseChainDamage and jumpRadius and decayPerJump and minRatio then
 		local visited: { [string]: boolean } = { [primaryTargetId] = true }
 		local chainPoints: { Vector3 } = { hitPos }
 		local curPos = hitPos
@@ -536,7 +536,7 @@ local function ApplyHitPassives(
 				break
 			end
 			visited[bestId] = true
-			local jumpDamage = math.max(1, math.round(baseChainDamage * math.max(0.2, 1 - (jumpIndex - 1) * decayPerJump)))
+			local jumpDamage = math.max(1, math.round(baseChainDamage * math.max(minRatio, 1 - (jumpIndex - 1) * decayPerJump)))
 			if bestItem then
 				ApplyHitToItem(self, actorPlayer, actorUserId, bestItem, bestPos - curPos, false, jumpDamage, curPos, now, false)
 				anyItemChanged = true

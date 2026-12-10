@@ -12,6 +12,7 @@ local Physics = require(ReplicatedStorage.Scripts.Shared.PhysicsConfig)
 local Ground = require(script.Parent.GroundAuthority)
 local PersonalRules = require(ReplicatedStorage.Scripts.Shared.PersonalUpgradeRules)
 local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
+local BulletPassiveRules = require(ReplicatedStorage.Scripts.Shared.BulletPassiveRules)
 local StreetCrowd = require(script.Parent.StreetCrowd)
 local NPC = {}
 local random = Random.new()
@@ -43,10 +44,7 @@ local function ApplyFreezeSpeed(item: Types.Item, speed: number, now: number): n
 		item.freezeFactor = nil
 		return speed
 	end
-	local gun = (Config.Combat :: any).Gun
-	local passive = if gun then gun.Passive else nil
-	local defaultSlow = if passive and passive.Freeze then passive.Freeze.SlowFactor else 0.35
-	local factor = item.freezeFactor or defaultSlow
+	local factor = item.freezeFactor or BulletPassiveRules.GetDefaultFreezeSlowFactor()
 	return speed * math.clamp(factor, 0.05, 1)
 end
 

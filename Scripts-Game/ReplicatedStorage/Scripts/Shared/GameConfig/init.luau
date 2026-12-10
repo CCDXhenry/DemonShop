@@ -428,53 +428,6 @@ GameConfig.Combat = {
 		TouchCameraOffset = Vector3.new(2, 2, 0), -- 触屏持枪时角色相机的本地偏移，studs
 		SoundFadeOutSpeed = 5, -- 松手后循环枪声每秒衰减的初始音量倍数
 		ExplosionEffectScaleDivisor = 10, -- 榴弹爆炸特效基准缩放半径，studs
-		Passive = { -- 枪械子弹被动词条战斗参数
-			Fire = { -- 火焰灼烧效果
-				Duration = 4.0, -- 灼烧持续总时长，秒
-				TickInterval = 0.5, -- 灼烧伤害触发间隔，秒
-				DamageRatioByLevel = { -- 每跳灼烧伤害相对该武器单发基础伤害的倍率（按词条等级索引）
-					[1] = 0.2, -- 1级火焰每跳伤害倍率
-					[2] = 0.3, -- 2级火焰每跳伤害倍率
-					[3] = 0.45, -- 3级火焰每跳伤害倍率
-				},
-			},
-			Freeze = { -- 冰冻减速效果
-				Duration = 2.5, -- 冰冻减速持续时长，秒
-				SlowFactor = 0.35, -- 冰冻期间移动速度保留倍率（0.35 表示降至原速 35%）
-			},
-			ChainLightning = { -- 连锁闪电效果
-				MaxJumpsByLevel = { -- 每次命中后最多弹射额外目标数量（按词条等级索引）
-					[1] = 3, -- 1级链闪最大弹射目标数
-					[2] = 4, -- 2级链闪最大弹射目标数
-					[3] = 5, -- 3级链闪最大弹射目标数
-				},
-				JumpRadius = 18, -- 连锁闪电寻找下一跳目标的最大水平搜索半径，studs
-				DamageRatioByLevel = { -- 链闪第一跳相对该武器单发基础伤害的倍率（按词条等级索引）
-					[1] = 0.55, -- 1级链闪首跳伤害倍率
-					[2] = 0.7, -- 2级链闪首跳伤害倍率
-					[3] = 0.85, -- 3级链闪首跳伤害倍率
-				},
-				DecayPerJump = 0.15, -- 连锁闪电每多弹射一跳的伤害递减比例
-				BeamDuration = 0.2, -- 连锁闪电客户端光束特效保留时长，秒
-			},
-			Pierce = { -- 穿透效果
-				DamageDecayPerHit = 0.1, -- 普通穿透每穿透一个目标后的伤害递减比例
-				MinDamageRatio = 0.4, -- 穿透伤害衰减保底倍率（不低于基础伤害的 40%）
-			},
-			Overload = { -- 过载强化效果
-				FireRateBonus = 0.35, -- 过载射速提升倍率（实际发射间隔 = 基础间隔 / (1 + 该值)）
-				DamageBonus = 0.2, -- 过载子弹伤害提升倍率（在单发伤害上叠加 20%）
-				EffectDuration = 1.2, -- 客户端角色过载电弧视觉特效保持时长，秒
-			},
-			IonCannon = { -- 离子炮效果（自带无限穿透与大碰撞半径）
-				DamageMultiplierByLevel = { -- 离子炮伤害倍率（按词条等级索引）
-					[1] = 1.15, -- 1级离子炮伤害倍率
-					[2] = 1.25, -- 2级离子炮伤害倍率
-					[3] = 1.4, -- 3级离子炮伤害倍率
-				},
-				HitRadiusBonus = 0.8, -- 离子炮子弹额外碰撞半径加成，studs
-			},
-		},
 	},
 	Strafe = { -- 持枪横移与倒退步态参数
 		maxYawDegrees = 75, -- 下半身相对瞄准方向的最大水平偏转角，度
@@ -1010,6 +963,8 @@ GameConfig.Horror = {
 		RepelPlayerRadius = 1.6, -- 玩家排开判定水平碰撞估算半径，studs
 		RepelSafetyMargin = 1.2, -- 尸蛋外侧额外排开安全余量，studs
 		SpawnPushbackSpeed = 16, -- 成蛋瞬间对滞留玩家的温和水平外推速度，studs/s
+		ShellHatchStartTransparency = 0.05, -- 怪物蛋开始孵化时的蛋壳起始透明度（0=完全不透明，1=完全透明；默认 0.05，前期近实心遮挡壳内怪物）
+		ShellHatchEndTransparency = 0.85, -- 怪物蛋临近破壳时的蛋壳目标透明度（0~1；默认 0.85，随孵化进度按 smoothstep 平滑过渡至此值以透出壳内怪物）
 	},
 	Monsters = {
 		PlayerCountHpScale = 0.35, -- 房间每多 1 名玩家，怪物与蛋血量的额外倍率增量（0 表示固定血量）

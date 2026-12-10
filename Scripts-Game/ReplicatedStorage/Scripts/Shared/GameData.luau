@@ -102,11 +102,14 @@ export type BulletPassiveConfig = {
 	passiveType: string,
 	level: number,
 	duration: number,
+	effectDuration: number,
 	tickInterval: number,
 	damageRatio: number,
+	damageBonus: number,
 	slowFactor: number,
 	maxJumps: number,
 	jumpRadius: number,
+	hitRadiusBonus: number,
 	decayRate: number,
 	minRatio: number,
 	fireRateBonus: number,
@@ -512,11 +515,14 @@ for index, row in rawBulletPassives do
 		passiveType = passiveType,
 		level = level,
 		duration = AsNumber(row, "duration", context),
+		effectDuration = AsNumber(row, "effectDuration", context),
 		tickInterval = AsNumber(row, "tickInterval", context),
 		damageRatio = AsNumber(row, "damageRatio", context),
+		damageBonus = AsNumber(row, "damageBonus", context),
 		slowFactor = AsNumber(row, "slowFactor", context),
 		maxJumps = AsNonNegativeInt(row, "maxJumps", context),
 		jumpRadius = AsNumber(row, "jumpRadius", context),
+		hitRadiusBonus = AsNumber(row, "hitRadiusBonus", context),
 		decayRate = AsNumber(row, "decayRate", context),
 		minRatio = AsNumber(row, "minRatio", context),
 		fireRateBonus = AsNumber(row, "fireRateBonus", context),
@@ -529,6 +535,11 @@ for index, row in rawBulletPassives do
 	end
 	assert(byLevel[level] == nil, context .. " duplicate level for " .. passiveType)
 	byLevel[level] = item
+end
+local REQUIRED_BULLET_PASSIVE_TYPES = { "Fire", "Freeze", "ChainLightning", "Pierce", "Overload", "IonCannon" }
+for _, requiredType in REQUIRED_BULLET_PASSIVE_TYPES do
+	local byLevel = bulletPassivesByType[requiredType]
+	assert(byLevel ~= nil and byLevel[1] ~= nil, "BulletPassiveData missing required level-1 row for " .. requiredType)
 end
 table.freeze(bulletPassivesList)
 for _, byLevel in bulletPassivesByType do

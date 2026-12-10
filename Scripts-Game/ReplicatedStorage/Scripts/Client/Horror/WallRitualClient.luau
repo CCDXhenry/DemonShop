@@ -225,8 +225,16 @@ local function GetBaseBrushRadiusUV(self: View): number
 	return Config.Horror.WallRitual.BrushRadiusUV
 end
 
+local function HasMasterBrushByUser(uid: number?): boolean
+	if typeof(uid) ~= "number" then
+		return false
+	end
+	local target = Players:GetPlayerByUserId(uid)
+	return target ~= nil and target:GetAttribute("Perm_PERM03") == true
+end
+
 local function HasLocalMasterBrush(): boolean
-	return Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("Perm_PERM03") == true
+	return Players.LocalPlayer ~= nil and HasMasterBrushByUser(Players.LocalPlayer.UserId)
 end
 
 local function ResolveBrushTemplateByUser(uid: number?): string
@@ -259,6 +267,14 @@ local function GetGroundVisualScale(self: View): number
 		return math.clamp(span / math.max(0.1, Config.Horror.WallRitual.BaseSigilSpan), 0.4, 6.0)
 	end
 	return 1
+end
+
+local function GetBrushVisualScaleForUser(self: View, uid: number?): number
+	local base = GetGroundVisualScale(self)
+	if HasMasterBrushByUser(uid) then
+		return base * Config.PermanentTuning.MasterBrushRitualRadiusScale
+	end
+	return base
 end
 
 local function FindWallModel(wallId: string): Model?
@@ -709,6 +725,7 @@ local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?
 		return
 	end
 	local scale = GetGroundVisualScale(self)
+	local trailScale = GetBrushVisualScaleForUser(self, if Players.LocalPlayer then Players.LocalPlayer.UserId else nil)
 	local now = os.clock()
 	local needClear = not wt.lastPos
 		or (worldPos - (wt.lastPos :: Vector3)).Magnitude > WORLD_TRAIL_MAX_JUMP * scale
@@ -721,7 +738,7 @@ local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?
 	local n = if normal and normal.Magnitude > 1e-4 then normal.Unit else Vector3.zAxis
 	local lifted = worldPos + n * (0.06 * scale)
 	local ref = if math.abs(n.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
-	local side = n:Cross(ref).Unit * (0.075 * scale)
+	local side = n:Cross(ref).Unit * (0.075 * trailScale)
 	wt.att0.WorldPosition = lifted + side
 	wt.att1.WorldPosition = lifted - side
 	wt.trail.Enabled = true
@@ -2026,7 +2043,8 @@ local function EnsureWallSurface(
 	self.isGroundRitual = isGround
 	self.ritualCFrame = ritualCFrame
 	self.ritualSize = ritualSize
-	self.localBrush:SetScaleMultiplier(GetGroundVisualScale(self))
+	local localUid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
+	self.localBrush:SetScaleMultiplier(GetBrushVisualScaleForUser(self, localUid))
 
 	local attrTemplate = if wallModel then wallModel:GetAttribute(WallRitualPatternData.AttributeName) else nil
 	local template = WallRitualPatternData.GetTemplate(templateId or attrTemplate)
@@ -2361,8 +2379,8 @@ function WallRitualClient.ApplyRemoteBrush(self: View, notice: HorrorTypes.Horro
 		return
 	end
 	local entry = self.remoteBrushes[uid]
+	local brushScale = GetBrushVisualScaleForUser(self, uid)
 	if not entry then
-		local brushScale = GetGroundVisualScale(self)
 		entry = {
 			controller = PaintBrush3DView.new("RemoteWallBrush_" .. tostring(uid), BRUSH_STYLE_REMOTE, brushScale, ResolveBrushTemplateByUser(uid)),
 			lastSeenAt = os.clock(),
@@ -2370,6 +2388,7 @@ function WallRitualClient.ApplyRemoteBrush(self: View, notice: HorrorTypes.Horro
 		self.remoteBrushes[uid] = entry
 	else
 		entry.controller:SetTemplateName(ResolveBrushTemplateByUser(uid))
+		entry.controller:SetScaleMultiplier(brushScale)
 	end
 	entry.lastSeenAt = os.clock()
 	if notice.u and notice.v then
@@ -2732,6 +2751,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 			local normal = surface.CFrame.LookVector
 			local localUid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
 			self.localBrush:SetTemplateName(ResolveBrushTemplateByUser(localUid))
+			self.localBrush:SetScaleMultiplier(GetBrushVisualScaleForUser(self, localUid))
 			self.localBrush:SetLocalState(worldHit, normal, self.drawing, true, camRight, camUp)
 
 			if self.drawing then
