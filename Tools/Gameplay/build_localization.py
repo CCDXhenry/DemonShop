@@ -1367,6 +1367,725 @@ ENTRIES = [
             "id": "KRISTAL JIWA", "ar": "بلورات الأرواح"
         }
     ),
+
+    # --- 12. Permanent Shop & Lobby Display Stands (60) ---
+    (
+        "PermanentShop.PriceTag", "{1} R$", "", "",
+        {
+            "zh-hans": "{1} R$", "zh-hant": "{1} R$", "zh-cn": "{1} R$", "zh-tw": "{1} R$",
+            "ja": "{1} R$", "ko": "{1} R$", "es": "{1} R$", "fr": "{1} R$",
+            "de": "{1} R$", "it": "{1} R$", "pt": "{1} R$", "ru": "{1} R$",
+            "pl": "{1} R$", "tr": "{1} R$", "vi": "{1} R$", "th": "{1} R$",
+            "id": "{1} R$", "ar": "{1} R$"
+        }
+    ),
+    (
+        "PermanentShop.OrigPriceTag", "WAS {1} R$", "", "",
+        {
+            "zh-hans": "原价 {1} R$", "zh-hant": "原價 {1} R$", "zh-cn": "原价 {1} R$", "zh-tw": "原價 {1} R$",
+            "ja": "通常 {1} R$", "ko": "정가 {1} R$", "es": "ANTES {1} R$", "fr": "AU LIEU DE {1} R$",
+            "de": "STATT {1} R$", "it": "PRIMA {1} R$", "pt": "ERA {1} R$", "ru": "БЫЛО {1} R$",
+            "pl": "BYŁO {1} R$", "tr": "ESKİ {1} R$", "vi": "GIÁ GỐC {1} R$", "th": "เดิม {1} R$",
+            "id": "SEMULA {1} R$", "ar": "كان {1} R$"
+        }
+    ),
+    (
+        "PermanentShop.BuyAction", "BUY {1} R$", "", "",
+        {
+            "zh-hans": "购买 {1} R$", "zh-hant": "購買 {1} R$", "zh-cn": "购买 {1} R$", "zh-tw": "購買 {1} R$",
+            "ja": "購入 {1} R$", "ko": "구매 {1} R$", "es": "COMPRAR {1} R$", "fr": "ACHETER {1} R$",
+            "de": "KAUFEN {1} R$", "it": "ACQUISTA {1} R$", "pt": "COMPRAR {1} R$", "ru": "КУПИТЬ {1} R$",
+            "pl": "KUP {1} R$", "tr": "SATIN AL {1} R$", "vi": "MUA {1} R$", "th": "ซื้อ {1} R$",
+            "id": "BELI {1} R$", "ar": "شراء {1} R$"
+        }
+    ),
+    (
+        "PermanentShop.GiftAction", "GIFT {1} R$", "", "",
+        {
+            "zh-hans": "赠送 {1} R$", "zh-hant": "贈送 {1} R$", "zh-cn": "赠送 {1} R$", "zh-tw": "贈送 {1} R$",
+            "ja": "贈る {1} R$", "ko": "선물 {1} R$", "es": "REGALAR {1} R$", "fr": "OFFRIR {1} R$",
+            "de": "SCHENKEN {1} R$", "it": "REGALA {1} R$", "pt": "PRESENTEAR {1} R$", "ru": "ПОДАРИТЬ {1} R$",
+            "pl": "PODARUJ {1} R$", "tr": "HEDİYE ET {1} R$", "vi": "TẶNG {1} R$", "th": "มอบของขวัญ {1} R$",
+            "id": "HADIAHKAN {1} R$", "ar": "إهداء {1} R$"
+        }
+    ),
+    (
+        "PermanentShop.TalismanStock", "REVIVE TALISMAN STOCK: {1}", "", "",
+        {
+            "zh-hans": "替身护符库存：{1}", "zh-hant": "替身護符庫存：{1}", "zh-cn": "替身护符库存：{1}", "zh-tw": "替身護符庫存：{1}",
+            "ja": "身代わり護符の在庫：{1}", "ko": "부활 부적 보유량: {1}", "es": "TALISMANES DE REVIVIR: {1}", "fr": "STOCK DE TALISMANS : {1}",
+            "de": "BELEBUNGS-TALISMANE: {1}", "it": "TALISMANI RINASCITA: {1}", "pt": "TALISMÃS DE REVIVER: {1}", "ru": "ЗАПАС ТАЛИСМАНОВ: {1}",
+            "pl": "TALIZMANY WSKRZESZENIA: {1}", "tr": "DİRİLİŞ TILSIMI STOĞU: {1}", "vi": "BÙA HỒI SINH HIỆN CÓ: {1}", "th": "เครื่องรางฟื้นคืนชีพคงเหลือ: {1}",
+            "id": "STOK JIMAT BANGKIT: {1}", "ar": "مخزون تعويذة الإحياء: {1}"
+        }
+    ),
+    (
+        "PermanentShop.GiftReceived", "{1} GIFTED YOU {2}!", "", "",
+        {
+            "zh-hans": "{1} 赠送了你【{2}】！", "zh-hant": "{1} 贈送了你【{2}】！", "zh-cn": "{1} 赠送了你【{2}】！", "zh-tw": "{1} 贈送了你【{2}】！",
+            "ja": "{1} から【{2}】が贈られました！", "ko": "{1}님이 {2}을(를) 선물했습니다!", "es": "¡{1} TE REGALÓ {2}!", "fr": "{1} VOUS A OFFERT {2} !",
+            "de": "{1} HAT DIR {2} GESCHENKT!", "it": "{1} TI HA REGALATO {2}!", "pt": "{1} PRESENTEOU VOCÊ COM {2}!", "ru": "{1} ПОДАРИЛ ВАМ {2}!",
+            "pl": "{1} PODAROWAŁ CI {2}!", "tr": "{1} SANA {2} HEDİYE ETTİ!", "vi": "{1} ĐÃ TẶNG BẠN {2}!", "th": "{1} มอบ {2} ให้คุณ!",
+            "id": "{1} MEMBERIMU HADIAH {2}!", "ar": "أهداك {1} {2}!"
+        }
+    ),
+    (
+        "PermanentShop.GiftSent", "GIFT SENT TO {1}!", "", "",
+        {
+            "zh-hans": "已成功向 {1} 送出礼物！", "zh-hant": "已成功向 {1} 送出禮物！", "zh-cn": "已成功向 {1} 送出礼物！", "zh-tw": "已成功向 {1} 送出禮物！",
+            "ja": "{1} にギフトを贈りました！", "ko": "{1}님에게 선물을 보냈습니다!", "es": "¡REGALO ENVIADO A {1}!", "fr": "CADEAU ENVOYÉ À {1} !",
+            "de": "GESCHENK AN {1} GESENDET!", "it": "REGALO INVIATO A {1}!", "pt": "PRESENTE ENVIADO PARA {1}!", "ru": "ПОДАРОК ОТПРАВЛЕН {1}!",
+            "pl": "PREZENT WYSŁANY DO {1}!", "tr": "{1} OYUNCUSUNA HEDİYE GÖNDERİLDİ!", "vi": "ĐÃ GỬI QUÀ CHO {1}!", "th": "ส่งของขวัญให้ {1} แล้ว!",
+            "id": "HADIAH TERKIRIM KE {1}!", "ar": "تم إرسال الهدية إلى {1}!"
+        }
+    ),
+    (
+        "", "GIFT MODE: ON", "", "",
+        {
+            "zh-hans": "赠礼模式：开", "zh-hant": "贈禮模式：開", "zh-cn": "赠礼模式：开", "zh-tw": "贈禮模式：開",
+            "ja": "ギフトモード：オン", "ko": "선물 모드: 켜짐", "es": "MODO REGALO: SÍ", "fr": "MODE CADEAU : OUI",
+            "de": "GESCHENKMODUS: EIN", "it": "MODALITÀ REGALO: SÌ", "pt": "MODO PRESENTE: ON", "ru": "РЕЖИМ ПОДАРКА: ВКЛ",
+            "pl": "TRYB PREZENTU: WŁ.", "tr": "HEDİYE MODU: AÇIK", "vi": "CHẾ ĐỘ TẶNG: BẬT", "th": "โหมดของขวัญ: เปิด",
+            "id": "MODE HADIAH: AKTIF", "ar": "وضع الإهداء: تشغيل"
+        }
+    ),
+    (
+        "", "GIFT MODE: OFF", "", "",
+        {
+            "zh-hans": "赠礼模式：关", "zh-hant": "贈禮模式：關", "zh-cn": "赠礼模式：关", "zh-tw": "贈禮模式：關",
+            "ja": "ギフトモード：オフ", "ko": "선물 모드: 꺼짐", "es": "MODO REGALO: NO", "fr": "MODE CADEAU : NON",
+            "de": "GESCHENKMODUS: AUS", "it": "MODALITÀ REGALO: NO", "pt": "MODO PRESENTE: OFF", "ru": "РЕЖИМ ПОДАРКА: ВЫКЛ",
+            "pl": "TRYB PREZENTU: WYŁ.", "tr": "HEDİYE MODU: KAPALI", "vi": "CHẾ ĐỘ TẶNG: TẮT", "th": "โหมดของขวัญ: ปิด",
+            "id": "MODE HADIAH: NONAKTIF", "ar": "وضع الإهداء: إيقاف"
+        }
+    ),
+    (
+        "", "OWNED", "", "",
+        {
+            "zh-hans": "已拥有", "zh-hant": "已擁有", "zh-cn": "已拥有", "zh-tw": "已擁有",
+            "ja": "所持中", "ko": "보유 중", "es": "ADQUIRIDO", "fr": "POSSÉDÉ",
+            "de": "IM BESITZ", "it": "POSSEDUTO", "pt": "ADQUIRIDO", "ru": "КУПЛЕНО",
+            "pl": "POSIADANE", "tr": "SAHİP OLUNDU", "vi": "ĐÃ SỞ HỮU", "th": "มีอยู่แล้ว",
+            "id": "DIMILIKI", "ar": "مملوك"
+        }
+    ),
+    (
+        "", "NOT OWNED", "", "",
+        {
+            "zh-hans": "未拥有", "zh-hant": "未擁有", "zh-cn": "未拥有", "zh-tw": "未擁有",
+            "ja": "未所持", "ko": "미보유", "es": "NO ADQUIRIDO", "fr": "NON POSSÉDÉ",
+            "de": "NICHT IM BESITZ", "it": "NON POSSEDUTO", "pt": "NÃO ADQUIRIDO", "ru": "НЕ КУПЛЕНО",
+            "pl": "NIEPOSIADANE", "tr": "SAHİP DEĞİL", "vi": "CHƯA SỞ HỮU", "th": "ยังไม่มี",
+            "id": "BELUM DIMILIKI", "ar": "غير مملوك"
+        }
+    ),
+    (
+        "", "CROSS-MATCH PERMANENT", "", "",
+        {
+            "zh-hans": "账号永久 · 跨局生效", "zh-hant": "帳號永久 · 跨局生效", "zh-cn": "账号永久 · 跨局生效", "zh-tw": "帳號永久 · 跨局生效",
+            "ja": "アカウント永久・全試合有効", "ko": "계정 영구 · 모든 매치 적용", "es": "PERMANENTE ENTRE PARTIDAS", "fr": "PERMANENT INTER-PARTIES",
+            "de": "DAUERHAFT ÜBER ALLE MATCHES", "it": "PERMANENTE TRA LE PARTITE", "pt": "PERMANENTE ENTRE PARTIDAS", "ru": "НАВСЕГДА НА ВСЕХ МАТЧАХ",
+            "pl": "STAŁE MIĘDZY MECZAMI", "tr": "MAÇLAR ARASI KALICI", "vi": "VĨNH VIỄN QUA MỌI TRẬN", "th": "ถาวรข้ามแมตช์",
+            "id": "PERMANEN ANTAR PERTANDINGAN", "ar": "دائم عبر كل المباريات"
+        }
+    ),
+    (
+        "", "NO ELIGIBLE ONLINE TEAMMATE", "", "",
+        {
+            "zh-hans": "暂无可赠送的在线玩家", "zh-hant": "暫無可贈送的線上玩家", "zh-cn": "暂无可赠送的在线玩家", "zh-tw": "暫無可贈送的線上玩家",
+            "ja": "贈れるオンラインプレイヤーがいません", "ko": "선물할 온라인 팀원이 없습니다", "es": "NO HAY COMPAÑEROS ELEGIBLES", "fr": "AUCUN COÉQUIPIER ÉLIGIBLE",
+            "de": "KEIN PASSENDER MITSPIELER ONLINE", "it": "NESSUN COMPAGNO IDONEO ONLINE", "pt": "NENHUM COLEGA ELEGÍVEL ONLINE", "ru": "НЕТ ПОДХОДЯЩИХ ИГРОКОВ В СЕТИ",
+            "pl": "BRAK DOSTĘPNYCH GRACZY", "tr": "UYGUN ÇEVRİMİÇİ TAKIM ARKADAŞI YOK", "vi": "KHÔNG CÓ ĐỒNG ĐỘI PHÙ HỢP", "th": "ไม่มีเพื่อนร่วมทีมที่มอบให้ได้",
+            "id": "TIDAK ADA REKAN TIM YANG MEMENUHI SYARAT", "ar": "لا يوجد زميل مؤهل متصل"
+        }
+    ),
+    (
+        "", "NO OTHER PLAYER IN SERVER", "", "",
+        {
+            "zh-hans": "当前服务器内暂无其他玩家", "zh-hant": "目前伺服器內暫無其他玩家", "zh-cn": "当前服务器内暂无其他玩家", "zh-tw": "目前伺服器內暫無其他玩家",
+            "ja": "サーバー内に他のプレイヤーがいません", "ko": "서버에 다른 플레이어가 없습니다", "es": "NO HAY OTROS JUGADORES EN EL SERVIDOR", "fr": "AUCUN AUTRE JOUEUR SUR LE SERVEUR",
+            "de": "KEIN ANDERER SPIELER AUF DEM SERVER", "it": "NESSUN ALTRO GIOCATORE NEL SERVER", "pt": "NENHUM OUTRO JOGADOR NO SERVIDOR", "ru": "НА СЕРВЕРЕ НЕТ ДРУГИХ ИГРОКОВ",
+            "pl": "BRAK INNYCH GRACZY NA SERWERZE", "tr": "SUNUCUDA BAŞKA OYUNCU YOK", "vi": "KHÔNG CÓ NGƯỜI CHƠI KHÁC TRONG MÁY CHỦ", "th": "ไม่มีผู้เล่นอื่นในเซิร์ฟเวอร์",
+            "id": "TIDAK ADA PEMAIN LAIN DI SERVER", "ar": "لا يوجد لاعبون آخرون في الخادم"
+        }
+    ),
+    (
+        "", "VISIBLE", "", "",
+        {
+            "zh-hans": "显示中", "zh-hant": "顯示中", "zh-cn": "显示中", "zh-tw": "顯示中",
+            "ja": "表示中", "ko": "표시됨", "es": "VISIBLE", "fr": "VISIBLE",
+            "de": "SICHTBAR", "it": "VISIBILE", "pt": "VISÍVEL", "ru": "ВИДИМО",
+            "pl": "WIDOCZNE", "tr": "GÖRÜNÜR", "vi": "HIỆN", "th": "แสดงอยู่",
+            "id": "TERLIHAT", "ar": "مرئي"
+        }
+    ),
+    (
+        "", "HIDDEN", "", "",
+        {
+            "zh-hans": "已隐藏", "zh-hant": "已隱藏", "zh-cn": "已隐藏", "zh-tw": "已隱藏",
+            "ja": "非表示", "ko": "숨겨짐", "es": "OCULTO", "fr": "MASQUÉ",
+            "de": "VERSTECKT", "it": "NASCOSTO", "pt": "OCULTO", "ru": "СКРЫТО",
+            "pl": "UKRYTE", "tr": "GİZLİ", "vi": "ĐÃ ẨN", "th": "ซ่อนอยู่",
+            "id": "TERSEMBUNYI", "ar": "مخفي"
+        }
+    ),
+    (
+        "", "SHOW", "", "",
+        {
+            "zh-hans": "显示", "zh-hant": "顯示", "zh-cn": "显示", "zh-tw": "顯示",
+            "ja": "表示", "ko": "표시", "es": "MOSTRAR", "fr": "AFFICHER",
+            "de": "ZEIGEN", "it": "MOSTRA", "pt": "EXIBIR", "ru": "ПОКАЗАТЬ",
+            "pl": "POKAŻ", "tr": "GÖSTER", "vi": "HIỆN", "th": "แสดง",
+            "id": "TAMPILKAN", "ar": "إظهار"
+        }
+    ),
+    (
+        "", "HIDE", "", "",
+        {
+            "zh-hans": "隐藏", "zh-hant": "隱藏", "zh-cn": "隐藏", "zh-tw": "隱藏",
+            "ja": "非表示", "ko": "숨기기", "es": "OCULTAR", "fr": "MASQUER",
+            "de": "VERBERGEN", "it": "NASCONDI", "pt": "OCULTAR", "ru": "СКРЫТЬ",
+            "pl": "UKRYJ", "tr": "GİZLE", "vi": "ẨN", "th": "ซ่อน",
+            "id": "SEMBUNYIKAN", "ar": "إخفاء"
+        }
+    ),
+    (
+        "", "LOCKED", "", "",
+        {
+            "zh-hans": "未解锁", "zh-hant": "未解鎖", "zh-cn": "未解锁", "zh-tw": "未解鎖",
+            "ja": "未解放", "ko": "잠김", "es": "BLOQUEADO", "fr": "VERROUILLÉ",
+            "de": "GESPERRT", "it": "BLOCCATO", "pt": "BLOQUEADO", "ru": "ЗАБЛОКИРОВАНО",
+            "pl": "ZABLOKOWANE", "tr": "KİLİTLİ", "vi": "ĐÃ KHÓA", "th": "ล็อกอยู่",
+            "id": "TERKUNCI", "ar": "مقفل"
+        }
+    ),
+    (
+        "", "EQUIPPED", "", "",
+        {
+            "zh-hans": "使用中", "zh-hant": "使用中", "zh-cn": "使用中", "zh-tw": "使用中",
+            "ja": "装備中", "ko": "장착됨", "es": "EQUIPADO", "fr": "ÉQUIPÉ",
+            "de": "AUSGERÜSTET", "it": "EQUIPAGGIATO", "pt": "EQUIPADO", "ru": "НАДЕТО",
+            "pl": "WYPOSAŻONO", "tr": "KUŞANILDI", "vi": "ĐANG TRANG BỊ", "th": "สวมใส่อยู่",
+            "id": "TERPASANG", "ar": "مجهز"
+        }
+    ),
+    (
+        "", "EQUIP", "", "",
+        {
+            "zh-hans": "装备", "zh-hant": "裝備", "zh-cn": "装备", "zh-tw": "裝備",
+            "ja": "装備する", "ko": "장착", "es": "EQUIPAR", "fr": "ÉQUIPER",
+            "de": "AUSRÜSTEN", "it": "EQUIPAGGIA", "pt": "EQUIPAR", "ru": "НАДЕТЬ",
+            "pl": "WYPOSAŻ", "tr": "KUŞAN", "vi": "TRANG BỊ", "th": "สวมใส่",
+            "id": "PASANG", "ar": "تجهيز"
+        }
+    ),
+    (
+        "", "Product ID not configured yet.", "", "",
+        {
+            "zh-hans": "商品 ID 尚未配置。", "zh-hant": "商品 ID 尚未設定。", "zh-cn": "商品 ID 尚未配置。", "zh-tw": "商品 ID 尚未設定。",
+            "ja": "商品IDがまだ設定されていません。", "ko": "상품 ID가 아직 설정되지 않았습니다.", "es": "El ID del producto aún no está configurado.", "fr": "L'ID du produit n'est pas encore configuré.",
+            "de": "Produkt-ID ist noch nicht konfiguriert.", "it": "ID prodotto non ancora configurato.", "pt": "ID do produto ainda não configurado.", "ru": "ID товара ещё не настроен.",
+            "pl": "ID produktu nie jest jeszcze skonfigurowane.", "tr": "Ürün kimliği henüz yapılandırılmadı.", "vi": "ID sản phẩm chưa được cấu hình.", "th": "ยังไม่ได้ตั้งค่า ID สินค้า",
+            "id": "ID produk belum dikonfigurasi.", "ar": "لم يتم إعداد معرف المنتج بعد."
+        }
+    ),
+    (
+        "", "STANDARD RUNE BRUSH", "", "",
+        {
+            "zh-hans": "基础恶魔画笔", "zh-hant": "基礎惡魔畫筆", "zh-cn": "基础恶魔画笔", "zh-tw": "基礎惡魔畫筆",
+            "ja": "標準ルーンブラシ", "ko": "기본 룬 브러시", "es": "PINCEL RÚNICO ESTÁNDAR", "fr": "PINCEAU RUNIQUE STANDARD",
+            "de": "STANDARD-RUNENPINSEL", "it": "PENNELLO RUNICO STANDARD", "pt": "PINCEL RÚNICO PADRÃO", "ru": "ОБЫЧНАЯ РУНИЧЕСКАЯ КИСТЬ",
+            "pl": "ZWYKŁY PĘDZEL RUNICZNY", "tr": "STANDART RÜN FIRÇASI", "vi": "CỌ PHÙ VĂN CƠ BẢN", "th": "พู่กันรูนมาตรฐาน",
+            "id": "KUAS RUNE STANDAR", "ar": "فرشاة الرون القياسية"
+        }
+    ),
+    (
+        "", "BLOOD MOON BRUSH", "", "",
+        {
+            "zh-hans": "血月猩红刷", "zh-hant": "血月猩紅刷", "zh-cn": "血月猩红刷", "zh-tw": "血月猩紅刷",
+            "ja": "ブラッドムーンブラシ", "ko": "블러드 문 브러시", "es": "PINCEL LUNA DE SANGRE", "fr": "PINCEAU LUNE DE SANG",
+            "de": "BLUTMOND-PINSEL", "it": "PENNELLO LUNA DI SANGUE", "pt": "PINCEL LUA DE SANGUE", "ru": "КИСТЬ КРОВАВОЙ ЛУНЫ",
+            "pl": "PĘDZEL KRWAWEGO KSIĘŻYCA", "tr": "KANLI AY FIRÇASI", "vi": "CỌ TRĂNG MÁU", "th": "พู่กันจันทร์สีเลือด",
+            "id": "KUAS BULAN DARAH", "ar": "فرشاة قمر الدم"
+        }
+    ),
+    (
+        "", "MASTER ABYSS BRUSH", "", "",
+        {
+            "zh-hans": "深渊大师符文刷", "zh-hant": "深淵大師符文刷", "zh-cn": "深渊大师符文刷", "zh-tw": "深淵大師符文刷",
+            "ja": "マスターアビスブラシ", "ko": "마스터 어비스 브러시", "es": "PINCEL MAESTRO DEL ABISMO", "fr": "PINCEAU MAÎTRE DES ABYSSES",
+            "de": "MEISTER-ABGRUNDPINSEL", "it": "PENNELLO MAESTRO DELL'ABISSO", "pt": "PINCEL MESTRE DO ABISMO", "ru": "КИСТЬ МАСТЕРА БЕЗДНЫ",
+            "pl": "MISTRZOWSKI PĘDZEL OTCHŁANI", "tr": "USTA HİÇLİK FIRÇASI", "vi": "CỌ BẬC THẦY VỰC THẲM", "th": "พู่กันปรมาจารย์อเวจี",
+            "id": "KUAS MASTER ABYSS", "ar": "فرشاة سيد الهاوية"
+        }
+    ),
+    (
+        "", "STARTER GEAR BOX", "", "",
+        {
+            "zh-hans": "新手启程装备箱", "zh-hant": "新手啟程裝備箱", "zh-cn": "新手启程装备箱", "zh-tw": "新手啟程裝備箱",
+            "ja": "スターターギアボックス", "ko": "스타터 장비 상자", "es": "CAJA DE EQUIPO INICIAL", "fr": "COFFRET DE DÉPART",
+            "de": "STARTER-AUSRÜSTUNGSBOX", "it": "SCATOLA INIZIALE", "pt": "CAIXA DE EQUIPAMENTO INICIAL", "ru": "СТАРТОВЫЙ НАБОР",
+            "pl": "ZESTAW STARTOWY", "tr": "BAŞLANGIÇ EKİPMAN KUTUSU", "vi": "HỘP TRANG BỊ KHỞI ĐẦU", "th": "กล่องอุปกรณ์เริ่มต้น",
+            "id": "KOTAK PERLENGKAPAN PEMULA", "ar": "صندوق العتاد المبدئي"
+        }
+    ),
+    (
+        "", "BUNDLE: WALLET + BRUSH + 2 TALISMANS", "", "",
+        {
+            "zh-hans": "套装：零钱包 + 血月刷 + 2枚护符", "zh-hant": "套裝：零錢包 + 血月刷 + 2枚護符", "zh-cn": "套装：零钱包 + 血月刷 + 2枚护符", "zh-tw": "套裝：零錢包 + 血月刷 + 2枚護符",
+            "ja": "セット：財布 + ブラシ + 護符×2", "ko": "번들: 지갑 + 브러시 + 부적 2개", "es": "LOTE: MONEDERO + PINCEL + 2 TALISMANES", "fr": "PACK : BOURSE + PINCEAU + 2 TALISMANS",
+            "de": "PAKET: BÖRSE + PINSEL + 2 TALISMANE", "it": "PACCHETTO: BORSA + PENNELLO + 2 TALISMANI", "pt": "PACOTE: CARTEIRA + PINCEL + 2 TALISMÃS", "ru": "НАБОР: КОШЕЛЁК + КИСТЬ + 2 ТАЛИСМАНА",
+            "pl": "PAKIET: SAKIEWKA + PĘDZEL + 2 TALIZMANY", "tr": "PAKET: CÜZDAN + FIRÇA + 2 TILSIM", "vi": "GÓI: VÍ + CỌ + 2 BÙA HỘ MỆNH", "th": "ชุด: กระเป๋า + พู่กัน + เครื่องราง 2 ชิ้น",
+            "id": "PAKET: DOMPET + KUAS + 2 JIMAT", "ar": "حزمة: محفظة + فرشاة + تعويذتان"
+        }
+    ),
+    (
+        "", "Unlock Blood Moon Brush skin, start every match with +300 DC, and receive 2 Demon Revive Talismans (revive on spot with 5s invulnerability).", "", "",
+        {
+            "zh-hans": "永久解锁【血月猩红刷】外观，每局开局自带 +300 金币启动资金，并立即入库 2 枚【恶魔替身护符】（死亡原地满血复活并获 5 秒无敌）。",
+            "zh-hant": "永久解鎖【血月猩紅刷】外觀，每局開局自帶 +300 金幣啟動資金，並立即入庫 2 枚【惡魔替身護符】（死亡原地滿血復活並獲 5 秒無敵）。",
+            "zh-cn": "永久解锁【血月猩红刷】外观，每局开局自带 +300 金币启动资金，并立即入库 2 枚【恶魔替身护符】（死亡原地满血复活并获 5 秒无敌）。",
+            "zh-tw": "永久解鎖【血月猩紅刷】外觀，每局開局自帶 +300 金幣啟動資金，並立即入庫 2 枚【惡魔替身護符】（死亡原地滿血復活並獲 5 秒無敌）。",
+            "ja": "ブラッドムーンブラシを永久解放し、毎試合開始時に+300 DCを獲得。さらに悪魔の身代わり護符×2（その場でHP全快復活＋5秒無敵）を入手。",
+            "ko": "블러드 문 브러시 스킨 영구 해제, 매 경기 시작 시 +300 DC 지급, 악마 부활 부적 2개 획득(제자리 부활 및 5초 무적).",
+            "es": "Desbloquea el pincel Luna de Sangre, empieza cada partida con +300 DC y recibe 2 talismanes demoníacos (revive al instante con 5 s de invulnerabilidad).",
+            "fr": "Débloque le pinceau Lune de Sang, commence chaque partie avec +300 DC et octroie 2 talismans démoniaques (résurrection sur place avec 5 s d'invulnérabilité).",
+            "de": "Schaltet den Blutmond-Pinsel frei, startet jedes Match mit +300 DC und gewährt 2 Dämonen-Talismane (Wiederbelebung mit 5 s Unverwundbarkeit).",
+            "it": "Sblocca il pennello Luna di Sangue, inizia ogni partita con +300 DC e ottieni 2 talismani demoniaci (rinascita sul posto con 5 s di invulnerabilità).",
+            "pt": "Desbloqueia o pincel Lua de Sangue, começa cada partida com +300 DC e concede 2 talismãs demoníacos (revive no local com 5 s de invulnerabilidade).",
+            "ru": "Открывает скин кисти Кровавой Луны, даёт +300 DC в начале каждого матча и 2 демонических талисмана (возрождение на месте с неуязвимостью 5 с).",
+            "pl": "Odblokowuje skórkę pędzla Krwawego Księżyca, zapewnia +300 DC na start każdego meczu oraz 2 talizmany wskrzeszenia (5 s nietykalności).",
+            "tr": "Kanlı Ay Fırçası görünümünü açar, her maça +300 DC ile başlatır ve 2 Diriliş Tılsımı verir (5 sn dokunulmazlıkla yerinde dirilme).",
+            "vi": "Mở khóa cọ Trăng Máu, khởi đầu mỗi trận với +300 DC và nhận 2 Bùa Hồi Sinh (hồi sinh tại chỗ kèm 5 giây bất tử).",
+            "th": "ปลดล็อกสกินพู่กันจันทร์สีเลือด เริ่มเกมด้วย +300 DC ทุกแมตช์ และรับเครื่องรางฟื้นคืนชีพ 2 ชิ้น (ฟื้นทันทีพร้อมอมตะ 5 วินาที)",
+            "id": "Buka skin Kuas Bulan Darah, mulai setiap pertandingan dengan +300 DC, dan dapatkan 2 Jimat Bangkit Iblis (bangkit di tempat dengan kebal 5 dtk).",
+            "ar": "افتح مظهر فرشاة قمر الدم، وابدأ كل مباراة بـ +300 عملة، واحصل على تعويذتي إحياء (إحياء فوري مع مناعة 5 ثوانٍ)."
+        }
+    ),
+    (
+        "", "GOLDEN GREED POUCH", "", "",
+        {
+            "zh-hans": "聚宝黄金钱袋", "zh-hant": "聚寶黃金錢袋", "zh-cn": "聚宝黄金钱袋", "zh-tw": "聚寶黃金錢袋",
+            "ja": "強欲の黄金ポーチ", "ko": "황금 탐욕 주머니", "es": "BOLSA DE CODICIA DORADA", "fr": "BOURSE D'AVARICE DORÉE",
+            "de": "GOLDENER GIERBEUTEL", "it": "BORSA DELL'AVIDITÀ DORATA", "pt": "BOLSA DA GANÂNCIA DOURADA", "ru": "ЗОЛОТОЙ МЕШОЧЕК АЛЧНОСТИ",
+            "pl": "ZŁOTA SAKWA CHCIWOŚCI", "tr": "ALTIN AÇGÖZLÜLÜK KESESİ", "vi": "TÚI THAM LAM HOÀNG KIM", "th": "ถุงทองคำแห่งความโลภ",
+            "id": "KANTONG KESERAKAHAN EMAS", "ar": "جراب الجشع الذهبي"
+        }
+    ),
+    (
+        "", "WAIST ACCESSORY (NO HANDS USED)", "", "",
+        {
+            "zh-hans": "腰部穿戴挂件 · 不占双手", "zh-hant": "腰部穿戴掛件 · 不佔雙手", "zh-cn": "腰部穿戴挂件 · 不占双手", "zh-tw": "腰部穿戴掛件 · 不佔雙手",
+            "ja": "腰アクセサリ（両手フリー）", "ko": "허리 장신구 (양손 자유)", "es": "ACCESORIO DE CINTURA (MANOS LIBRES)", "fr": "ACCESSOIRE DE TAILLE (MAINS LIBRES)",
+            "de": "HÜFT-ACCESSOIRE (HÄNDE FREI)", "it": "ACCESSORIO DA VITA (MANI LIBERE)", "pt": "ACESSÓRIO DE CINTURA (MÃOS LIVRES)", "ru": "ПОЯСНОЙ АКСЕССУАР (РУКИ СВОБОДНЫ)",
+            "pl": "AKCESORIUM NA PAS (WOLNE RĘCE)", "tr": "BEL AKSESUARI (ELLER SERBEST)", "vi": "PHỤ KIỆN ĐEO HÔNG (KHÔNG CHIẾM TAY)", "th": "เครื่องประดับเอว (ไม่เปลืองช่องมือ)",
+            "id": "AKSESORI PINGGANG (BEBAS TANGAN)", "ar": "إكسسوار خصر (بدون إشغال اليدين)"
+        }
+    ),
+    (
+        "", "Permanent x2 independent coin multiplier on all potion sales (yours, teammates', or Auto Clerk).", "", "",
+        {
+            "zh-hans": "无论自己、队友还是自动售货员提交药水，持有者实得金币永久独立 ×2（与局内出售加成相乘）。",
+            "zh-hant": "無論自己、隊友還是自動售貨員提交藥水，持有者實得金幣永久獨立 ×2（與局內出售加成相乘）。",
+            "zh-cn": "无论自己、队友还是自动售货员提交药水，持有者实得金币永久独立 ×2（与局内出售加成相乘）。",
+            "zh-tw": "無論自己、隊友還是自動售貨員提交藥水，持有者實得金幣永久獨立 ×2（與局內出售加成相乘）。",
+            "ja": "自分・味方・自動店員のすべてのポーション売却で、獲得コインが永久に独立2倍（試合内倍率と乗算）。",
+            "ko": "본인, 팀원 또는 자동 점원이 포션을 판매할 때마다 획득 코인이 영구적으로 2배(인게임 배율과 곱연산) 적용됩니다.",
+            "es": "Multiplicador independiente permanente x2 en todas las ventas de pociones (tuyas, de tu equipo o del empleado automático).",
+            "fr": "Multiplicateur indépendant permanent x2 sur toutes les ventes de potions (les vôtres, celles des alliés ou de l'employé auto).",
+            "de": "Dauerhafter unabhängiger x2-Münzmultiplikator auf alle Trankverkäufe (eigene, von Teamkameraden oder vom Auto-Verkäufer).",
+            "it": "Moltiplicatore indipendente permanente x2 su tutte le vendite di pozioni (tue, dei compagni o del commesso automatico).",
+            "pt": "Multiplicador independente permanente x2 em todas as vendas de poções (suas, de aliados ou do vendedor automático).",
+            "ru": "Постоянный независимый множитель x2 на все продажи зелий (ваши, союзников или авто-продавца).",
+            "pl": "Stały niezależny mnożnik x2 monet za każdą sprzedaż mikstur (twoją, drużyny lub automatycznego sprzedawcy).",
+            "tr": "Tüm iksir satışlarında (sizin, takım arkadaşlarınızın veya Otomatik Tezgahtarın) kalıcı bağımsız x2 jeton çarpanı.",
+            "vi": "Nhân đôi (x2) vĩnh viễn độc lập số xu nhận được từ mọi lần bán thuốc (của bạn, đồng đội hoặc nhân viên tự động).",
+            "th": "ตัวคูณเหรียญ x2 แบบอิสระถาวรจากการขายยาทุกครั้ง (ของคุณ เพื่อนร่วมทีม หรือพนักงานอัตโนมัติ)",
+            "id": "Pengganda koin independen x2 permanen untuk semua penjualan ramuan (milikmu, rekan tim, atau Kasir Otomatis).",
+            "ar": "مضاعف عملات مستقل دائم ×2 على جميع مبيعات الجرعات (مبيعاتك أو زملائك أو الموظف الآلي)."
+        }
+    ),
+    (
+        "", "MASTER RUNE BRUSH", "", "",
+        {
+            "zh-hans": "大师级深渊符文刷", "zh-hant": "大師級深淵符文刷", "zh-cn": "大师级深渊符文刷", "zh-tw": "大師級深淵符文刷",
+            "ja": "マスタールーンブラシ", "ko": "마스터 룬 브러시", "es": "PINCEL RÚNICO MAESTRO", "fr": "PINCEAU RUNIQUE DE MAÎTRE",
+            "de": "MEISTER-RUNENPINSEL", "it": "PENNELLO RUNICO MAESTRO", "pt": "PINCEL RÚNICO MESTRE", "ru": "МАСТЕРСКАЯ РУНИЧЕСКАЯ КИСТЬ",
+            "pl": "MISTRZOWSKI PĘDZEL RUNICZNY", "tr": "USTA RÜN FIRÇASI", "vi": "CỌ PHÙ VĂN BẬC THẦY", "th": "พู่กันรูนระดับปรมาจารย์",
+            "id": "KUAS RUNE MASTER", "ar": "فرشاة الرون المتقنة"
+        }
+    ),
+    (
+        "", "AUTO BRUSH (TABLE & NIGHT RITUAL)", "", "",
+        {
+            "zh-hans": "画符/擦阵自动掏出 · 全外观通用", "zh-hant": "畫符/擦陣自動掏出 · 全外觀通用", "zh-cn": "画符/擦阵自动掏出 · 全外观通用", "zh-tw": "畫符/擦陣自動掏出 · 全外觀通用",
+            "ja": "自動装備ブラシ（作業台・夜の儀式）", "ko": "자동 브러시 (작업대 & 밤의 의식)", "es": "PINCEL AUTOMÁTICO (MESA Y RITUAL NOCTURNO)", "fr": "PINCEAU AUTO (TABLE ET RITUEL NOCTURNE)",
+            "de": "AUTO-PINSEL (TISCH & NACHTRITUAL)", "it": "PENNELLO AUTO (TAVOLO E RITUALE NOTTURNO)", "pt": "PINCEL AUTOMÁTICO (MESA E RITUAL NOTURNO)", "ru": "АВТО-КИСТЬ (СТОЛ И НОЧНОЙ РИТУАЛ)",
+            "pl": "AUTO-PĘDZEL (STÓŁ I NOCNY RYTUAŁ)", "tr": "OTOMATİK FIRÇA (MASA VE GECE AYİNİ)", "vi": "CỌ TỰ ĐỘNG (BÀN VẼ & NGHI LỄ ĐÊM)", "th": "พู่กันอัตโนมัติ (โต๊ะรูน & พิธีกรรมกลางคืน)",
+            "id": "KUAS OTOMATIS (MEJA & RITUAL MALAM)", "ar": "فرشاة تلقائية (الطاولة وطقوس الليل)"
+        }
+    ),
+    (
+        "", "+1 max bodies painted per batch (up to 6!) and +35% radius / +30% speed when erasing night rituals.", "", "",
+        {
+            "zh-hans": "手动画符台单次连画上限 +1（最高可连画 6 具！），黑夜擦除墙壁法阵时笔刷半径 +35%、擦除速度 +30%。",
+            "zh-hant": "手動畫符台單次連畫上限 +1（最高可連畫 6 具！），黑夜擦除牆壁法陣時筆刷半徑 +35%、擦除速度 +30%。",
+            "zh-cn": "手动画符台单次连画上限 +1（最高可连画 6 具！），黑夜擦除墙壁法阵时笔刷半径 +35%、擦除速度 +30%。",
+            "zh-tw": "手動畫符台單次連畫上限 +1（最高可連畫 6 具！），黑夜擦除牆壁法陣時筆刷半徑 +35%、擦除速度 +30%。",
+            "ja": "1回の作業で描ける人数上限+1（最大6人！）、夜の儀式消去時にブラシ幅+35%・消去速度+30%。",
+            "ko": "한 번에 그리는 최대 신체 수 +1(최대 6구!), 밤의 의식 제거 시 브러시 반경 +35% 및 속도 +30% 증가.",
+            "es": "+1 cuerpo máximo por tanda (¡hasta 6!) y +35 % de radio / +30 % de velocidad al borrar rituales nocturnos.",
+            "fr": "+1 corps max peint par série (jusqu'à 6 !) et +35 % de rayon / +30 % de vitesse pour effacer les rituels nocturnes.",
+            "de": "+1 Körper pro Durchgang (bis zu 6!) sowie +35 % Radius / +30 % Tempo beim Entfernen von Nachtritualen.",
+            "it": "+1 corpo massimo per sessione (fino a 6!) e +35% raggio / +30% velocità nel cancellare i rituali notturni.",
+            "pt": "+1 corpo máximo por vez (até 6!) e +35% de raio / +30% de velocidade ao apagar rituais noturnos.",
+            "ru": "+1 к макс. числу тел за раз (до 6!) и +35% к радиусу / +30% к скорости стирания ночных ритуалов.",
+            "pl": "+1 maks. ciało na serię (do 6!) oraz +35% promienia / +30% prędkości ścierania nocnych rytuałów.",
+            "tr": "Tek seferde çizilen maksimum gövde +1 (en fazla 6!) ve gece ayinlerini silerken +35% yarıçap / +30% hız.",
+            "vi": "+1 số thân thể vẽ tối đa mỗi lượt (tối đa 6!) và tăng +35% bán kính / +30% tốc độ khi xóa nghi lễ đêm.",
+            "th": "เพิ่มจำนวนร่างที่วาดต่อครั้ง +1 (สูงสุด 6 ร่าง!) และเพิ่มรัศมี +35% / ความเร็ว +30% เมื่อลบพิธีกรรมกลางคืน",
+            "id": "+1 batas tubuh yang dilukis per giliran (hingga 6!) dan +35% radius / +30% kecepatan saat menghapus ritual malam.",
+            "ar": "+1 للحد الأقصى للأجساد المرسومة في المرة (حتى 6!) و+35% لنصف القطر / +30% للسرعة عند مسح طقوس الليل."
+        }
+    ),
+    (
+        "", "HYPER MAGNET BELT & TURBO BOOTS", "", "",
+        {
+            "zh-hans": "超导磁吸腰带 & 涡轮靴", "zh-hant": "超導磁吸腰帶 & 渦輪靴", "zh-cn": "超导磁吸腰带 & 涡轮靴", "zh-tw": "超導磁吸腰帶 & 渦輪靴",
+            "ja": "超伝導マグネットベルト＆ターボブーツ", "ko": "초전도 자석 벨트 & 터보 부츠", "es": "CINTURÓN IMÁN Y BOTAS TURBO", "fr": "CEINTURE AIMANTÉE ET BOTTES TURBO",
+            "de": "HYPER-MAGNETGÜRTEL & TURBOSTIEFEL", "it": "CINTURA MAGNETICA E STIVALI TURBO", "pt": "CINTO MAGNÉTICO E BOTAS TURBO", "ru": "МАГНИТНЫЙ ПОЯС И ТУРБО-САПОГИ",
+            "pl": "PAS MAGNETYCZNY I BUTY TURBO", "tr": "HİPER MIKNATIS KEMER VE TURBO BOT", "vi": "ĐAI NAM CHÂM & ỦNG TURBO", "th": "เข็มขัดแม่เหล็ก & รองเท้าเทอร์โบ",
+            "id": "SABUK MAGNET HYPER & SEPATU TURBO", "ar": "حزام المغناطيس الخارق وأحذية التوربو"
+        }
+    ),
+    (
+        "", "WAIST + ANKLE ACCESSORY", "", "",
+        {
+            "zh-hans": "腰部磁环 + 脚踝喷焰涡轮靴", "zh-hant": "腰部磁環 + 腳踝噴焰渦輪靴", "zh-cn": "腰部磁环 + 脚踝喷焰涡轮靴", "zh-tw": "腰部磁環 + 腳踝噴焰渦輪靴",
+            "ja": "腰＋足首アクセサリ", "ko": "허리 + 발목 장신구", "es": "ACCESORIO DE CINTURA + TOBILLO", "fr": "ACCESSOIRE TAILLE + CHEVILLES",
+            "de": "HÜFT- + KNÖCHEL-ACCESSOIRE", "it": "ACCESSORIO VITA + CAVIGLIA", "pt": "ACESSÓRIO CINTURA + TORNOZELO", "ru": "АКСЕССУАР ДЛЯ ПОЯСА И НОГ",
+            "pl": "AKCESORIUM NA PAS I KOSTKI", "tr": "BEL + BİLEK AKSESUARI", "vi": "PHỤ KIỆN HÔNG + CỔ CHÂN", "th": "เครื่องประดับเอว + ข้อเท้า",
+            "id": "AKSESORI PINGGANG + PERGELANGAN KAKI", "ar": "إكسسوار الخصر والكاحل"
+        }
+    ),
+    (
+        "", "Auto-magnetize stunned bodies within 16 studs, cut pool/chute deposit time in half, and gain unlimited sprint stamina from Lv.1.", "", "",
+        {
+            "zh-hans": "自动磁吸周围 16 格内已击晕躯体，存放池与快速通道倒料耗时减半，且开局 Lv.1 即享永久无限耐力冲刺。",
+            "zh-hant": "自動磁吸周圍 16 格內已擊暈軀體，存放池與快速通道倒料耗時減半，且開局 Lv.1 即享永久無限耐力衝刺。",
+            "zh-cn": "自动磁吸周围 16 格内已击晕躯体，存放池与快速通道倒料耗时减半，且开局 Lv.1 即享永久无限耐力冲刺。",
+            "zh-tw": "自動磁吸周圍 16 格內已擊暈軀體，存放池與快速通道倒料耗時減半，且開局 Lv.1 即享永久無限耐力衝刺。",
+            "ja": "周囲16スタッド以内の気絶体を自動吸着し、プール／シュート投入時間を半減。さらにLv.1から無制限スプリントを獲得。",
+            "ko": "주변 16스터드 내 기절한 신체를 자동 흡입하고 보관소/슈트 투입 시간을 절반으로 단축하며 Lv.1부터 무제한 질주 스태미나를 얻습니다.",
+            "es": "Atrae automáticamente cuerpos aturdidos en 16 studs, reduce a la mitad el tiempo de depósito y otorga resistencia infinita al esprintar desde Nv.1.",
+            "fr": "Attire automatiquement les corps étourdis dans un rayon de 16 studs, réduit de moitié le temps de dépôt et offre un sprint illimité dès le Niv. 1.",
+            "de": "Zieht betäubte Körper im Umkreis von 16 Studs automatisch an, halbiert die Einwurfzeit und gewährt ab Lv. 1 unbegrenzte Sprint-Ausdauer.",
+            "it": "Attira automaticamente i corpi storditi entro 16 stud, dimezza il tempo di deposito e fornisce scatto infinito dal Liv. 1.",
+            "pt": "Atrai automaticamente corpos atordoados em 16 studs, reduz pela metade o tempo de depósito e concede corrida infinita desde o Nv. 1.",
+            "ru": "Автоматически притягивает оглушённые тела в радиусе 16 стадов, вдвое ускоряет сдачу и даёт бесконечную выносливость с 1 ур.",
+            "pl": "Automatycznie przyciąga ogłuszone ciała w promieniu 16 studów, skraca czas wrzucania o połowę i daje nieskończoną kondycję od poz. 1.",
+            "tr": "16 stud içindeki baygın gövdeleri otomatik çeker, havuz/oluk bırakma süresini yarıya indirir ve Sv.1'den itibaren sınırsız koşu dayanıklılığı sağlar.",
+            "vi": "Tự động hút thân thể bị choáng trong bán kính 16 stud, giảm một nửa thời gian nạp và chạy nhanh không giới hạn thể lực từ Cấp 1.",
+            "th": "ดูดร่างที่สลบอัตโนมัติในระยะ 16 สตัด ลดเวลาการใส่ลงบ่อ/รางลงครึ่งหนึ่ง และวิ่งสปรินต์ได้ไม่จำกัดตั้งแต่เลเวล 1",
+            "id": "Menarik otomatis tubuh pingsan dalam 16 stud, memotong separuh waktu setor, dan memberikan stamina lari tak terbatas sejak Lv.1.",
+            "ar": "يجذب الأجساد المغمى عليها تلقائياً ضمن 16 وحدة، ويقلص وقت الإيداع للنصف، ويمنح قدرة ركض لا نهائية من المستوى 1."
+        }
+    ),
+    (
+        "", "DEMON NIGHT GOGGLES", "", "",
+        {
+            "zh-hans": "恶魔夜视护目镜", "zh-hant": "惡魔夜視護目鏡", "zh-cn": "恶魔夜视护目镜", "zh-tw": "惡魔夜視護目鏡",
+            "ja": "悪魔のナイトゴーグル", "ko": "악마의 야간 투시경", "es": "GAFAS NOCTURNAS DEMONÍACAS", "fr": "LUNETTES NOCTURNES DÉMONIAQUES",
+            "de": "DÄMONEN-NACHTSICHTBRILLE", "it": "VISORE NOTTURNO DEMONIACO", "pt": "ÓCULOS NOTURNOS DEMONÍACOS", "ru": "ДЕМОНИЧЕСКИЕ ОЧКИ НОЧНОГО ВИДЕНИЯ",
+            "pl": "DEMONICZNE GOGLE NOKTOWIZYJNE", "tr": "ŞEYTAN GECE GÖRÜŞ GÖZLÜĞÜ", "vi": "KÍNH NHÌN ĐÊM ÁC QUỶ", "th": "แว่นมองกลางคืนปีศาจ",
+            "id": "KACAMATA MALAM IBLIS", "ar": "نظارات الرؤية الليلية الشيطانية"
+        }
+    ),
+    (
+        "", "HEAD ACCESSORY (AUTO DAY/NIGHT)", "", "",
+        {
+            "zh-hans": "头部穿戴 · 昼夜自动切换", "zh-hant": "頭部穿戴 · 晝夜自動切換", "zh-cn": "头部穿戴 · 昼夜自动切换", "zh-tw": "頭部穿戴 · 晝夜自動切換",
+            "ja": "頭アクセサリ（昼夜自動切替）", "ko": "머리 장신구 (낮/밤 자동 전환)", "es": "ACCESORIO DE CABEZA (DÍA/NOCHE AUTO)", "fr": "ACCESSOIRE DE TÊTE (JOUR/NUIT AUTO)",
+            "de": "KOPF-ACCESSOIRE (TAG/NACHT AUTO)", "it": "ACCESSORIO TESTA (GIORNO/NOTTE AUTO)", "pt": "ACESSÓRIO DE CABEÇA (DIA/NOITE AUTO)", "ru": "ГОЛОВНОЙ АКСЕССУАР (ДЕНЬ/НОЧЬ АВТО)",
+            "pl": "AKCESORIUM NA GŁOWĘ (AUTO DZIEŃ/NOC)", "tr": "BAŞ AKSESUARI (OTO GÜNDÜZ/GECE)", "vi": "PHỤ KIỆN ĐẦU (TỰ ĐỘNG NGÀY/ĐÊM)", "th": "เครื่องประดับศีรษะ (สลับกลางวัน/คืนอัตโนมัติ)",
+            "id": "AKSESORI KEPALA (SIANG/MALAM OTOMATIS)", "ar": "إكسسوار الرأس (تبديل نهاري/ليلي تلقائي)"
+        }
+    ),
+    (
+        "", "Increase first-floor fog visibility by +40% at night and highlight Fog Stalker in crimson outline.", "", "",
+        {
+            "zh-hans": "黑夜期间一楼浓雾可视距离 +40%，并为浓雾潜行者透出猩红高亮轮廓。",
+            "zh-hant": "黑夜期間一樓濃霧可視距離 +40%，並為濃霧潛行者透出猩紅高亮輪廓。",
+            "zh-cn": "黑夜期间一楼浓雾可视距离 +40%，并为浓雾潜行者透出猩红高亮轮廓。",
+            "zh-tw": "黑夜期間一樓濃霧可視距離 +40%，並為濃霧潛行者透出猩紅高亮輪廓。",
+            "ja": "夜間の1階濃霧での視認距離を+40%延長し、フォグストーカーの輪郭を真紅にハイライト表示します。",
+            "ko": "밤 시간 1층 안개 시야 거리를 +40% 늘리고 안개 추적자를 진홍색 윤곽선으로 강조 표시합니다.",
+            "es": "Aumenta un +40 % la visibilidad en la niebla del primer piso por la noche y resalta al Acechador de Niebla con un contorno carmesí.",
+            "fr": "Augmente la visibilité dans le brouillard du rez-de-chaussée de +40 % la nuit et surligne le Traqueur de Brume en rouge cramoisi.",
+            "de": "Erhöht nachts die Sichtweite im Nebel des Erdgeschosses um +40 % und hebt den Nebelpirscher mit purpurrotem Umriss hervor.",
+            "it": "Aumenta la visibilità nella nebbia al piano terra del +40% di notte ed evidenzia il Predatore della Nebbia in cremisi.",
+            "pt": "Aumenta a visibilidade na névoa do térreo em +40% à noite e destaca o Espreitador da Névoa com contorno carmesim.",
+            "ru": "Увеличивает видимость в ночном тумане первого этажа на +40% и подсвечивает Туманного Охотника алым контуром.",
+            "pl": "Zwiększa widoczność we mgle na parterze o +40% w nocy i podświetla Prześladowcę Mgły szkarłatnym konturem.",
+            "tr": "Gece birinci kattaki sis görüş mesafesini +%40 artırır ve Sis Takipçisini kızıl dış hatla vurgular.",
+            "vi": "Tăng tầm nhìn trong sương mù tầng 1 thêm +40% vào ban đêm và làm nổi bật Kẻ Rình Mò Sương Mù bằng viền đỏ thẫm.",
+            "th": "เพิ่มระยะการมองเห็นในหมอกชั้น 1 อีก +40% ในตอนกลางคืน และไฮไลต์นักล่าหมอกด้วยขอบสีแดงฉาน",
+            "id": "Meningkatkan jarak pandang kabut lantai satu +40% di malam hari dan menyorot Penguntit Kabut dengan garis merah tua.",
+            "ar": "تزيد الرؤية في ضباب الطابق الأول بنسبة +40% ليلاً وتبرز مطارد الضباب بإطار قرمزي."
+        }
+    ),
+    (
+        "", "PERMANENT SHOP", "", "",
+        {
+            "zh-hans": "永久道具商店", "zh-hant": "永久道具商店", "zh-cn": "永久道具商店", "zh-tw": "永久道具商店",
+            "ja": "永久ショップ", "ko": "영구 상점", "es": "TIENDA PERMANENTE", "fr": "BOUTIQUE PERMANENTE",
+            "de": "DAUERHAFTER SHOP", "it": "NEGOZIO PERMANENTE", "pt": "LOJA PERMANENTE", "ru": "ПОСТОЯННЫЙ МАГАЗИН",
+            "pl": "STAŁY SKLEP", "tr": "KALICI MAĞAZA", "vi": "CỬA HÀNG VĨNH VIỄN", "th": "ร้านค้าถาวร",
+            "id": "TOKO PERMANEN", "ar": "المتجر الدائم"
+        }
+    ),
+    (
+        "", "PERMANENT ITEMS", "", "",
+        {
+            "zh-hans": "永久实体道具", "zh-hant": "永久實體道具", "zh-cn": "永久实体道具", "zh-tw": "永久實體道具",
+            "ja": "永久アイテム", "ko": "영구 아이템", "es": "OBJETOS PERMANENTES", "fr": "OBJETS PERMANENTS",
+            "de": "DAUERHAFTE ITEMS", "it": "OGGETTI PERMANENTI", "pt": "ITENS PERMANENTES", "ru": "ПОСТОЯННЫЕ ПРЕДМЕТЫ",
+            "pl": "STAŁE PRZEDMIOTY", "tr": "KALICI EŞYALAR", "vi": "VẬT PHẨM VĨNH VIỄN", "th": "ไอเทมถาวร",
+            "id": "ITEM PERMANEN", "ar": "عناصر دائمة"
+        }
+    ),
+    (
+        "", "MY LOADOUT & BRUSHES", "", "",
+        {
+            "zh-hans": "我的装备库 & 刷子幻化", "zh-hant": "我的裝備庫 & 刷子幻化", "zh-cn": "我的装备库 & 刷子幻化", "zh-tw": "我的裝備庫 & 刷子幻化",
+            "ja": "装備＆ブラシ見た目", "ko": "내 장비 및 브러시", "es": "MI EQUIPO Y PINCELES", "fr": "MON ÉQUIPEMENT & PINCEAUX",
+            "de": "MEINE AUSRÜSTUNG & PINSEL", "it": "MIO EQUIPAGGIAMENTO E PENNELLI", "pt": "MEU EQUIPAMENTO E PINCÉIS", "ru": "МОЁ СНАРЯЖЕНИЕ И КИСТИ",
+            "pl": "MÓJ EKWIPUNEK I PĘDZLE", "tr": "EKİPMANIM VE FIRÇALAR", "vi": "TRANG BỊ & CỌ CỦA TÔI", "th": "อุปกรณ์และพู่กันของฉัน",
+            "id": "PERLENGKAPAN & KUAS SAYA", "ar": "عتادي والفرش"
+        }
+    ),
+    (
+        "", "ACCOUNT-BOUND  •  CROSS-MATCH  •  NO HANDS USED", "", "",
+        {
+            "zh-hans": "账号永久绑定  •  跨局自动生效  •  实体穿戴不占双手",
+            "zh-hant": "帳號永久綁定  •  跨局自動生效  •  實體穿戴不佔雙手",
+            "zh-cn": "账号永久绑定  •  跨局自动生效  •  实体穿戴不占双手",
+            "zh-tw": "帳號永久綁定  •  跨局自動生效  •  實體穿戴不佔雙手",
+            "ja": "アカウント固定  •  全試合有効  •  両手フリー装備",
+            "ko": "계정 귀속  •  모든 매치 적용  •  양손 자유 장착",
+            "es": "VINCULADO A CUENTA  •  ENTRE PARTIDAS  •  MANOS LIBRES",
+            "fr": "LIÉ AU COMPTE  •  INTER-PARTIES  •  MAINS LIBRES",
+            "de": "KONTOGEBUNDEN  •  ÜBER MATCHES  •  HÄNDE FREI",
+            "it": "LEGATO ALL'ACCOUNT  •  TRA PARTITE  •  MANI LIBERE",
+            "pt": "VINCULADO À CONTA  •  ENTRE PARTIDAS  •  MÃOS LIVRES",
+            "ru": "НА АККАУНТ  •  ВСЕ МАТЧИ  •  РУКИ СВОБОДНЫ",
+            "pl": "NA KONTO  •  MIĘDZY MECZAMI  •  WOLNE RĘCE",
+            "tr": "HESABA BAĞLI  •  MAÇLAR ARASI  •  ELLER SERBEST",
+            "vi": "GẮN TÀI KHOẢN  •  XUYÊN TRẬN  •  KHÔNG CHIẾM TAY",
+            "th": "ผูกกับบัญชี  •  ใช้ได้ทุกแมตช์  •  ไม่เปลืองช่องมือ",
+            "id": "TERIKAT AKUN  •  LINTAS LAGA  •  BEBAS TANGAN",
+            "ar": "مرتبط بالحساب  •  عبر المباريات  •  بدون إشغال اليدين"
+        }
+    ),
+    (
+        "", "GIFT", "", "",
+        {
+            "zh-hans": "赠送", "zh-hant": "贈送", "zh-cn": "赠送", "zh-tw": "贈送",
+            "ja": "贈る", "ko": "선물", "es": "REGALAR", "fr": "OFFRIR",
+            "de": "SCHENKEN", "it": "REGALA", "pt": "PRESENTEAR", "ru": "ПОДАРИТЬ",
+            "pl": "PODARUJ", "tr": "HEDİYE", "vi": "TẶNG", "th": "ส่งของขวัญ",
+            "id": "HADIAH", "ar": "إهداء"
+        }
+    ),
+    (
+        "", "GIFT TO A TEAMMATE", "", "",
+        {
+            "zh-hans": "赠送给同服队友", "zh-hant": "贈送給同服隊友", "zh-cn": "赠送给同服队友", "zh-tw": "贈送給同服隊友",
+            "ja": "チームメイトに贈る", "ko": "팀원에게 선물하기", "es": "REGALAR A UN COMPAÑERO", "fr": "OFFRIR À UN COÉQUIPIER",
+            "de": "AN MITSPIELER SCHENKEN", "it": "REGALA A UN COMPAGNO", "pt": "PRESENTEAR UM COLEGA", "ru": "ПОДАРИТЬ ИГРОКУ",
+            "pl": "PODARUJ GRACZOWI", "tr": "TAKIM ARKADAŞINA HEDİYE ET", "vi": "TẶNG CHO ĐỒNG ĐỘI", "th": "มอบของขวัญให้เพื่อนร่วมทีม",
+            "id": "HADIAHKAN KE REKAN TIM", "ar": "إهداء إلى زميل"
+        }
+    ),
+    (
+        "", "CLOSE", "", "",
+        {
+            "zh-hans": "关闭", "zh-hant": "關閉", "zh-cn": "关闭", "zh-tw": "關閉",
+            "ja": "閉じる", "ko": "닫기", "es": "CERRAR", "fr": "FERMER",
+            "de": "SCHLIESSEN", "it": "CHIUDI", "pt": "FECHAR", "ru": "ЗАКРЫТЬ",
+            "pl": "ZAMKNIJ", "tr": "KAPAT", "vi": "ĐÓNG", "th": "ปิด",
+            "id": "TUTUP", "ar": "إغلاق"
+        }
+    ),
+    (
+        "", "3D ACCESSORY VISIBILITY", "", "",
+        {
+            "zh-hans": "3D 挂件外观显隐开关", "zh-hant": "3D 掛件外觀顯隱開關", "zh-cn": "3D 挂件外观显隐开关", "zh-tw": "3D 掛件外觀顯隱開關",
+            "ja": "3Dアクセサリ表示設定", "ko": "3D 장신구 표시 설정", "es": "VISIBILIDAD DE ACCESORIOS 3D", "fr": "VISIBILITÉ DES ACCESSOIRES 3D",
+            "de": "3D-ACCESSOIRE-SICHTBARKEIT", "it": "VISIBILITÀ ACCESSORI 3D", "pt": "VISIBILIDADE DE ACESSÓRIOS 3D", "ru": "ВИДИМОСТЬ 3D-АКСЕССУАРОВ",
+            "pl": "WIDOCZNOŚĆ AKCESORIÓW 3D", "tr": "3D AKSESUAR GÖRÜNÜRLÜĞÜ", "vi": "HIỂN THỊ PHỤ KIỆN 3D", "th": "การแสดงผลเครื่องประดับ 3D",
+            "id": "VISIBILITAS AKSESORI 3D", "ar": "إظهار الإكسسوارات ثلاثية الأبعاد"
+        }
+    ),
+    (
+        "", "Hiding models keeps 100% of stat bonuses active.", "", "",
+        {
+            "zh-hans": "隐藏 3D 挂件模型不影响任何数值加成，属性保持 100% 生效。",
+            "zh-hant": "隱藏 3D 掛件模型不影響任何數值加成，屬性保持 100% 生效。",
+            "zh-cn": "隐藏 3D 挂件模型不影响任何数值加成，属性保持 100% 生效。",
+            "zh-tw": "隱藏 3D 掛件模型不影響任何數值加成，屬性保持 100% 生效。",
+            "ja": "モデルを非表示にしてもステータス効果は100%維持されます。",
+            "ko": "모델을 숨겨도 모든 능력치 보너스는 100% 유지됩니다.",
+            "es": "Ocultar los modelos mantiene el 100 % de las bonificaciones activas.",
+            "fr": "Masquer les modèles conserve 100 % des bonus de statistiques actifs.",
+            "de": "Das Ausblenden von Modellen behält 100 % aller Boni aktiv.",
+            "it": "Nascondere i modelli mantiene attivi il 100% dei bonus.",
+            "pt": "Ocultar modelos mantém 100% dos bônus de atributos ativos.",
+            "ru": "Скрытие моделей сохраняет 100% бонусов к характеристикам.",
+            "pl": "Ukrycie modeli zachowuje 100% premii do statystyk.",
+            "tr": "Modelleri gizlemek istatistik bonuslarının %100'ünü aktif tutar.",
+            "vi": "Ẩn mô hình vẫn giữ nguyên 100% chỉ số cộng thêm.",
+            "th": "การซ่อนโมเดลยังคงได้รับโบนัสค่าสถานะ 100%",
+            "id": "Menyembunyikan model tetap mengaktifkan 100% bonus statistik.",
+            "ar": "إخفاء النماذج يبقي 100% من مكافآت الإحصائيات نشطة."
+        }
+    ),
+    (
+        "", "Revive on spot with 5s invulnerability when knocked down at night.", "", "",
+        {
+            "zh-hans": "黑夜倒地时自动消耗 1 枚替身护符，原地满血复活并获得 5 秒无敌护盾。",
+            "zh-hant": "黑夜倒地時自動消耗 1 枚替身護符，原地滿血復活並獲得 5 秒無敵護盾。",
+            "zh-cn": "黑夜倒地时自动消耗 1 枚替身护符，原地满血复活并获得 5 秒无敌护盾。",
+            "zh-tw": "黑夜倒地時自動消耗 1 枚替身護符，原地滿血復活並獲得 5 秒無敵護盾。",
+            "ja": "夜間にダウンした際、その場で全快復活し5秒間の無敵を得ます。",
+            "ko": "밤에 쓰러졌을 때 5초 무적 상태로 제자리에서 부활합니다.",
+            "es": "Revive al instante con 5 s de invulnerabilidad al caer por la noche.",
+            "fr": "Ressuscite sur place avec 5 s d'invulnérabilité en cas de chute la nuit.",
+            "de": "Belebt nachts sofort mit 5 s Unverwundbarkeit wieder.",
+            "it": "Rinasci sul posto con 5 s di invulnerabilità quando cadi di notte.",
+            "pt": "Revive no local com 5 s de invulnerabilidade ao cair à noite.",
+            "ru": "Возрождает на месте с 5 с неуязвимости при падении ночью.",
+            "pl": "Wskrzesza na miejscu z 5 s nietykalności po powaleniu w nocy.",
+            "tr": "Gece yere düştüğünde 5 sn dokunulmazlıkla yerinde diriltir.",
+            "vi": "Hồi sinh tại chỗ kèm 5 giây bất tử khi bị hạ gục vào ban đêm.",
+            "th": "ฟื้นคืนชีพทันทีพร้อมอมตะ 5 วินาทีเมื่อถูกทำให้ล้มในตอนกลางคืน",
+            "id": "Bangkit di tempat dengan kebal 5 dtk saat tumbang di malam hari.",
+            "ar": "إحياء فوري مع مناعة لمدة 5 ثوانٍ عند السقوط ليلاً."
+        }
+    ),
+    (
+        "", "RUNE BRUSH SKINS", "", "",
+        {
+            "zh-hans": "符文刷外观幻化", "zh-hant": "符文刷外觀幻化", "zh-cn": "符文刷外观幻化", "zh-tw": "符文刷外觀幻化",
+            "ja": "ルーンブラシスキン", "ko": "룬 브러시 스킨", "es": "ASPECTOS DE PINCEL", "fr": "APPARENCES DE PINCEAU",
+            "de": "RUNENPINSEL-SKINS", "it": "SKIN PENNELLO RUNICO", "pt": "SKINS DE PINCEL", "ru": "СКИНЫ РУНИЧЕСКИХ КИСТЕЙ",
+            "pl": "SKÓRKI PĘDZLI RUNICZNYCH", "tr": "RÜN FIRÇASI GÖRÜNÜMLERİ", "vi": "TRANG PHỤC CỌ PHÙ VĂN", "th": "สกินพู่กันรูน",
+            "id": "SKIN KUAS RUNE", "ar": "مظاهر فرشاة الرون"
+        }
+    ),
+    (
+        "", "Master Rune Brush bonuses apply to all equipped skins.", "", "",
+        {
+            "zh-hans": "拥有【大师级深渊符文刷】后，画符上限 +1 与擦阵提速效果对所有已装备外观永久生效。",
+            "zh-hant": "擁有【大師級深淵符文刷】後，畫符上限 +1 與擦陣提速效果對所有已裝備外觀永久生效。",
+            "zh-cn": "拥有【大师级深渊符文刷】后，画符上限 +1 与擦阵提速效果对所有已装备外观永久生效。",
+            "zh-tw": "擁有【大師級深渊符文刷】後，畫符上限 +1 與擦陣提速效果對所有已裝備外觀永久生效。",
+            "ja": "マスタールーンブラシのボーナスは装備中のすべてのスキンに適用されます。",
+            "ko": "마스터 룬 브러시 보너스는 장착한 모든 스킨에 적용됩니다.",
+            "es": "Las bonificaciones del Pincel Maestro se aplican a todos los aspectos equipados.",
+            "fr": "Les bonus du Pinceau de Maître s'appliquent à toutes les apparences équipées.",
+            "de": "Boni des Meister-Runenpinsels gelten für alle ausgerüsteten Skins.",
+            "it": "I bonus del Pennello Maestro si applicano a tutte le skin equipaggiate.",
+            "pt": "Os bônus do Pincel Mestre valem para todas as skins equipadas.",
+            "ru": "Бонусы Мастерской кисти действуют на все надетые скины.",
+            "pl": "Premie Mistrzowskiego Pędzla działają ze wszystkimi założonymi skórkami.",
+            "tr": "Usta Rün Fırçası bonusları kuşanılan tüm görünümlerde geçerlidir.",
+            "vi": "Chỉ số cộng thêm của Cọ Bậc Thầy áp dụng cho mọi trang phục đang trang bị.",
+            "th": "โบนัสของพู่กันรูนปรมาจารย์จะส่งผลกับทุกสกินที่สวมใส่",
+            "id": "Bonus Kuas Rune Master berlaku untuk semua skin yang dipasang.",
+            "ar": "تنطبق مكافآت فرشاة الرون المتقنة على جميع المظاهر المجهزة."
+        }
+    ),
+    (
+        "", "PERM SHOP", "", "",
+        {
+            "zh-hans": "永久商城", "zh-hant": "永久商城", "zh-cn": "永久商城", "zh-tw": "永久商城",
+            "ja": "永久ショップ", "ko": "영구 상점", "es": "TIENDA PERM", "fr": "BOUTIQUE PERM",
+            "de": "PERM-SHOP", "it": "NEGOZIO PERM", "pt": "LOJA PERM", "ru": "МАГАЗИН",
+            "pl": "SKLEP", "tr": "MAĞAZA", "vi": "CỬA HÀNG", "th": "ร้านค้าถาวร",
+            "id": "TOKO PERM", "ar": "المتجر"
+        }
+    ),
+    (
+        "", "INSPECT", "", "",
+        {
+            "zh-hans": "查看详情", "zh-hant": "查看詳情", "zh-cn": "查看详情", "zh-tw": "查看詳情",
+            "ja": "詳しく見る", "ko": "자세히 보기", "es": "INSPECCIONAR", "fr": "EXAMINER",
+            "de": "ANSEHEN", "it": "ISPEZIONA", "pt": "INSPECIONAR", "ru": "ОСМОТРЕТЬ",
+            "pl": "ZOBACZ", "tr": "İNCELE", "vi": "XEM CHI TIẾT", "th": "ตรวจสอบ",
+            "id": "PERIKSA", "ar": "فحص"
+        }
+    ),
+    (
+        "", "MAGNET BELT & BOOTS", "", "",
+        {
+            "zh-hans": "磁吸腰带 & 涡轮靴", "zh-hant": "磁吸腰帶 & 渦輪靴", "zh-cn": "磁吸腰带 & 涡轮靴", "zh-tw": "磁吸腰帶 & 渦輪靴",
+            "ja": "マグネットベルト＆ブーツ", "ko": "자석 벨트 & 부츠", "es": "CINTURÓN IMÁN Y BOTAS", "fr": "CEINTURE AIMANT & BOTTES",
+            "de": "MAGNETGÜRTEL & STIEFEL", "it": "CINTURA MAGNETICA E STIVALI", "pt": "CINTO MAGNÉTICO E BOTAS", "ru": "МАГНИТНЫЙ ПОЯС И БОТИНКИ",
+            "pl": "PAS MAGNETYCZNY I BUTY", "tr": "MIKNATIS KEMER VE BOT", "vi": "ĐAI NAM CHÂM & ỦNG", "th": "เข็มขัดแม่เหล็ก & รองเท้า",
+            "id": "SABUK MAGNET & SEPATU", "ar": "حزام المغناطيس والأحذية"
+        }
+    ),
+    (
+        "", "300 DC + BRUSH + 2 TALISMANS", "", "",
+        {
+            "zh-hans": "300 金币 + 血月刷 + 2枚护符", "zh-hant": "300 金幣 + 血月刷 + 2枚護符", "zh-cn": "300 金币 + 血月刷 + 2枚护符", "zh-tw": "300 金幣 + 血月刷 + 2枚護符",
+            "ja": "300 DC + ブラシ + 護符×2", "ko": "300 DC + 브러시 + 부적 2개", "es": "300 DC + PINCEL + 2 TALISMANES", "fr": "300 DC + PINCEAU + 2 TALISMANS",
+            "de": "300 DC + PINSEL + 2 TALISMANE", "it": "300 DC + PENNELLO + 2 TALISMANI", "pt": "300 DC + PINCEL + 2 TALISMÃS", "ru": "300 DC + КИСТЬ + 2 ТАЛИСМАНА",
+            "pl": "300 DC + PĘDZEL + 2 TALIZMANY", "tr": "300 DC + FIRÇA + 2 TILSIM", "vi": "300 DC + CỌ + 2 BÙA", "th": "300 DC + พู่กัน + เครื่องราง 2",
+            "id": "300 DC + KUAS + 2 JIMAT", "ar": "300 عملة + فرشاة + تعويذتان"
+        }
+    ),
+    (
+        "", "PERMANENT x2 SALE PAYOUT", "", "",
+        {
+            "zh-hans": "售卖收益永久 ×2", "zh-hant": "售賣收益永久 ×2", "zh-cn": "售卖收益永久 ×2", "zh-tw": "售賣收益永久 ×2",
+            "ja": "売却報酬が永久2倍", "ko": "판매 수익 영구 2배", "es": "GANANCIA DE VENTA x2 PERMANENTE", "fr": "GAINS DE VENTE x2 PERMANENTS",
+            "de": "DAUERHAFT x2 VERKAUFSERLÖS", "it": "GUADAGNI DI VENDITA x2 PERMANENTI", "pt": "LUCRO DE VENDA x2 PERMANENTE", "ru": "ПОСТОЯННЫЙ ДОХОД С ПРОДАЖ x2",
+            "pl": "STAŁY ZAROBEK x2 ZE SPRZEDAŻY", "tr": "KALICI x2 SATIŞ KAZANCI", "vi": "TIỀN BÁN HÀNG VĨNH VIỄN x2", "th": "รายได้จากการขาย x2 ถาวร",
+            "id": "HASIL PENJUALAN x2 PERMANEN", "ar": "أرباح البيع ×2 بشكل دائم"
+        }
+    ),
+    (
+        "", "+1 RUNE BATCH & +30% RITUAL", "", "",
+        {
+            "zh-hans": "画符上限 +1 & 擦阵提速 30%", "zh-hant": "畫符上限 +1 & 擦陣提速 30%", "zh-cn": "画符上限 +1 & 擦阵提速 30%", "zh-tw": "畫符上限 +1 & 擦陣提速 30%",
+            "ja": "同時描画+1 & 儀式消去+30%", "ko": "동시 그리기 +1 & 의식 +30%", "es": "+1 TANDA RÚNICA Y +30% RITUAL", "fr": "+1 SÉRIE RUNE & +30% RITUEL",
+            "de": "+1 RUNEN-SERIE & +30% RITUAL", "it": "+1 GRUPPO RUNE E +30% RITUALE", "pt": "+1 LOTE RÚNICO E +30% RITUAL", "ru": "+1 ТЕЛО И +30% К РИТУАЛУ",
+            "pl": "+1 SERIA RUN I +30% RYTUAŁ", "tr": "+1 RÜN SERİSİ VE +%30 AYİN", "vi": "+1 LƯỢT VẼ & +30% NGHI LỄ", "th": "+1 ร่างต่อครั้ง & ลบพิธี +30%",
+            "id": "+1 LUKIS RUNE & +30% RITUAL", "ar": "+1 رسم رون و+30% طقوس"
+        }
+    ),
+    (
+        "", "AUTO MAGNET + UNLIMITED SPRINT", "", "",
+        {
+            "zh-hans": "自动磁吸 + 无限耐力冲刺", "zh-hant": "自動磁吸 + 無限耐力衝刺", "zh-cn": "自动磁吸 + 无限耐力冲刺", "zh-tw": "自動磁吸 + 無限耐力衝刺",
+            "ja": "自動吸着＋無制限スプリント", "ko": "자동 자석 + 무제한 질주", "es": "IMÁN AUTO + ESPRINT INFINITO", "fr": "AIMANT AUTO + SPRINT ILLIMITÉ",
+            "de": "AUTO-MAGNET + ENDLOS-SPRINT", "it": "CALAMITA AUTO + SCATTO INFINITO", "pt": "ÍMÃ AUTO + CORRIDA INFINITA", "ru": "АВТО-МАГНИТ + БЕЗЛИМ. СПРИНТ",
+            "pl": "AUTO-MAGNES + BEZLIMIT. SPRINT", "tr": "OTO MIKNATIS + SINIRSIZ KOŞU", "vi": "NAM CHÂM + CHẠY VÔ HẠN", "th": "ดูดอัตโนมัติ + วิ่งไม่จำกัด",
+            "id": "MAGNET OTOMATIS + LARI TAK TERBATAS", "ar": "مغناطيس تلقائي + ركض لا نهائي"
+        }
+    ),
+    (
+        "", "+40% FOG VISION & HIGHLIGHT", "", "",
+        {
+            "zh-hans": "浓雾视野 +40% & 怪物红框透视", "zh-hant": "濃霧視野 +40% & 怪物紅框透視", "zh-cn": "浓雾视野 +40% & 怪物红框透视", "zh-tw": "濃霧視野 +40% & 怪物紅框透視",
+            "ja": "濃霧視界+40%＆赤枠強調", "ko": "안개 시야 +40% & 붉은 강조", "es": "+40% VISIÓN EN NIEBLA Y CONTORNO", "fr": "+40% VISION BROUILLARD & CONTOUR",
+            "de": "+40% NEBELSICHT & UMRISS", "it": "+40% VISIBILITÀ NEBBIA E BORDO", "pt": "+40% VISÃO NA NÉVOA E CONTORNO", "ru": "+40% ОБЗОР В ТУМАНЕ И ПОДСВЕТКА",
+            "pl": "+40% WIDOCZNOŚĆ WE MGLE", "tr": "+%40 SİS GÖRÜŞÜ VE VURGU", "vi": "+40% TẦM NHÌN SƯƠNG & VIỀN ĐỎ", "th": "มองในหมอก +40% & ไฮไลต์สีแดง",
+            "id": "+40% JARAK PANDANG & SOROTAN", "ar": "+40% رؤية الضباب وتحديد العدو"
+        }
+    ),
 ]
 
 

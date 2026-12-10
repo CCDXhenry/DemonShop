@@ -18,6 +18,17 @@ local Info = {}
 local function NewSession(): Session
 	return { revision = 0, closing = false, saving = false, releasing = false }
 end
+local function SyncPermanentAttributes(player: Player, perm: Config.PermanentSaveData): ()
+	for _, itemId in Config.PermanentItemOrder do
+		local cfg = Config.PermanentItems[itemId]
+		if cfg then
+			player:SetAttribute(cfg.attributeName, ProfileRules.HasPermanentItem(perm, itemId))
+		end
+	end
+	player:SetAttribute("Perm_ReviveStock", perm.reviveTalismanStock)
+	player:SetAttribute("Perm_BrushSkin", perm.loadoutSettings.equippedBrushSkin)
+end
+
 local function Date(timestamp: number): Config.DateTimeTable
 	local date = os.date("!*t", timestamp)
 	return { Year = date.year, Month = date.month, Day = date.day, Hour = 0, Minute = 0, Second = 0, Millisecond = 0 }
@@ -54,7 +65,12 @@ function Info.SendPlayerInfo(player: Player): ()
 	end
 	Net.FireNotifyPlayerInfoInit(
 		player,
-		{ coins = info.coins, settingInfo = table.clone(info.settingInfo), ownedGamePassList = table.clone(info.ownedGamePassList) },
+		{
+			coins = info.coins,
+			settingInfo = table.clone(info.settingInfo),
+			ownedGamePassList = table.clone(info.ownedGamePassList),
+			permanentData = SaveRules.CopyPermanentData(info.permanentData),
+		},
 		others,
 		table.clone(info.playerConfigInfo)
 	)
@@ -102,6 +118,7 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 		lastOnlineDateUTC = oldDate,
 		settingInfo = table.clone(playerSaveInfo.settingInfo),
 		ownedGamePassList = table.clone(playerSaveInfo.ownedGamePassList),
+		permanentData = SaveRules.CopyPermanentData(playerSaveInfo.permanentData),
 		playerInfoChanged = false,
 		timeOfThisLogin = os.time(),
 		countryRegion = countryRegion,
@@ -113,11 +130,16 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 	info.lastOnlineDate = Date(info.lastOnlineDateUTC)
 	info.playerInfoChanged = info.loginDays ~= oldDays or info.lastOnlineDateUTC ~= oldDate
 	session.revision = 1
+	local perm = info.permanentData or Config.CreateDefaultPermanentData()
+	info.permanentData = perm
 	for _, id in info.ownedGamePassList do
 		info.ownedGamePassMap[id] = true
 	end
 	records[player] = info
 	player:SetAttribute("Coins", info.coins)
+	if info.permanentData then
+		SyncPermanentAttributes(player, info.permanentData)
+	end
 	ServerMsg.FirePlayerInfoInit(player)
 	Info.SendPlayerInfo(player)
 	Net.FireNotifyPlayersOtherPlayerInfoInit(player.UserId, {})
@@ -133,6 +155,7 @@ function Info.CreatePlayerSaveInfoByPlayerInfo(info: Config.PlayerInfo): Config.
 		lastOnlineDateUTC = info.lastOnlineDateUTC,
 		settingInfo = table.clone(info.settingInfo),
 		ownedGamePassList = table.clone(info.ownedGamePassList),
+		permanentData = SaveRules.CopyPermanentData(info.permanentData),
 	}
 end
 function Info.ChangePlayerLoginDays(player: Player, loginDays: number, date: Config.DateTimeTable): ()
@@ -207,6 +230,114 @@ function Info.SetPlayerGamePassAcquired(player: Player, id: number): boolean
 	info.ownedGamePassMap[id] = true
 	Info.MarkPlayerInfoChanged(player)
 	Net.FireNotifyPlayerAcquiredGamePass(player, id)
+	return true
+end
+
+local function EnsurePermanentData(info: PlayerInfo): Config.PermanentSaveData
+	local perm = info.permanentData
+	if not perm then
+		perm = Config.CreateDefaultPermanentData()
+		info.permanentData = perm
+	end
+	return perm :: Config.PermanentSaveData
+end
+
+local function NotifyPermanentChange(player: Player, perm: Config.PermanentSaveData, changedItemId: number?, noticeTextId: string?, noticeArgs: { string }?): ()
+	SyncPermanentAttributes(player, perm)
+	Info.MarkPlayerInfoChanged(player)
+	Net.FireNotifyPermanentDataUpdated(player, SaveRules.CopyPermanentData(perm), noticeTextId, noticeArgs)
+	ServerMsg.FirePlayerPermanentDataChanged(player, changedItemId)
+end
+
+function Info.HasPermanentItem(player: Player, itemId: number): boolean
+	local info = records[player]
+	return info ~= nil and ProfileRules.HasPermanentItem(info.permanentData, itemId)
+end
+
+function Info.GrantPermanentItem(
+	player: Player,
+	itemId: number,
+	source: "Purchase" | "Gift" | "Debug",
+	noticeTextId: string?,
+	noticeArgs: { string }?
+): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local perm = EnsurePermanentData(info)
+	if not ProfileRules.GrantPermanentItem(perm, itemId, source) then
+		return false
+	end
+	NotifyPermanentChange(player, perm, itemId, noticeTextId, noticeArgs)
+	return true
+end
+
+function Info.RevokePermanentItem(player: Player, itemId: number): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local perm = EnsurePermanentData(info)
+	if not ProfileRules.RevokePermanentItem(perm, itemId) then
+		return false
+	end
+	NotifyPermanentChange(player, perm, itemId)
+	return true
+end
+
+function Info.SetReviveTalismanStock(player: Player, stock: number): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info or stock < 0 or stock % 1 ~= 0 then
+		return false
+	end
+	local perm = EnsurePermanentData(info)
+	perm.reviveTalismanStock = stock
+	NotifyPermanentChange(player, perm, Config.PermanentItemId.StarterGearBox)
+	return true
+end
+
+function Info.TryConsumeReviveTalisman(player: Player): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local perm = EnsurePermanentData(info)
+	if not ProfileRules.ConsumeReviveTalisman(perm) then
+		return false
+	end
+	NotifyPermanentChange(player, perm, Config.PermanentItemId.StarterGearBox)
+	return true
+end
+
+function Info.UpdatePermanentLoadout(player: Player, key: string, value: unknown): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local perm = EnsurePermanentData(info)
+	if not ProfileRules.UpdatePermanentLoadout(perm, key, value) then
+		return false
+	end
+	NotifyPermanentChange(player, perm, nil)
+	return true
+end
+
+function Info.HasProcessedReceipt(player: Player, receiptId: string): boolean
+	local info = records[player]
+	return info ~= nil and ProfileRules.HasProcessedReceipt(info.permanentData, receiptId)
+end
+
+function Info.RecordProcessedReceipt(player: Player, receiptId: string): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local perm = EnsurePermanentData(info)
+	if not ProfileRules.RecordProcessedReceipt(perm, receiptId) then
+		return false
+	end
+	Info.MarkPlayerInfoChanged(player)
 	return true
 end
 function Info.Tick(player: Player, seconds: number): ()

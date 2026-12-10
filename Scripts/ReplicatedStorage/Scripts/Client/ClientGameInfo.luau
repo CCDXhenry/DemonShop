@@ -1,8 +1,11 @@
 -- 客户端基础资料视图：本地与其他玩家缓存、通行证查询映射、组队状态及离场清理
 --!strict
 local Config = require(script.Parent.Parent.Shared.GameConfig)
+local SaveRules = require(script.Parent.Parent.Shared.SaveRules)
+local ProfileRules = require(script.Parent.Parent.Shared.PlayerProfileRules)
 local ClientMsg = require(script.Parent.ClientMsg)
 local profile: Config.ClientLocalPlayerInfo? = nil
+local permanentData: Config.PermanentSaveData = Config.CreateDefaultPermanentData()
 local others: { [number]: Config.ClientOtherPlayerInfo } = {}
 local creatingTeamIndex: number? = nil
 local joinedTeamIndex: number? = nil
@@ -16,12 +19,14 @@ function Info.InitPlayerInfo(
 	for _, id in value.ownedGamePassList do
 		owned[id] = true
 	end
+	permanentData = SaveRules.CopyPermanentData(value.permanentData)
 	profile = {
 		coins = value.coins,
 		settingInfo = table.clone(value.settingInfo),
 		ownedGamePassList = table.clone(value.ownedGamePassList),
 		ownedGamePassMap = owned,
 		playerConfigInfo = table.clone(config or {}),
+		permanentData = permanentData,
 	}
 	table.clear(others)
 	local received: { [string]: Config.ClientOtherPlayerSyncInfo } = otherPlayers or {}
@@ -32,6 +37,7 @@ function Info.InitPlayerInfo(
 		end
 	end
 	ClientMsg.FireLocalPlayerInfoInit()
+	ClientMsg.FireLocalPermanentDataChanged()
 end
 function Info.InitOtherPlayerInfo(id: number, value: Config.ClientOtherPlayerSyncInfo): ()
 	others[id] = table.clone(value)
@@ -55,6 +61,22 @@ function Info.SetLocalPlayerGamePassAcquired(id: number): ()
 	current.ownedGamePassMap[id] = true
 	ClientMsg.FireLocalPlayerAcquiredGamePass(id)
 end
+
+function Info.GetPermanentData(): Config.PermanentSaveData
+	return permanentData
+end
+
+function Info.UpdatePermanentData(nextData: Config.PermanentSaveData): ()
+	permanentData = SaveRules.CopyPermanentData(nextData)
+	if profile then
+		profile.permanentData = permanentData
+	end
+	ClientMsg.FireLocalPermanentDataChanged()
+end
+
+function Info.HasPermanentItem(itemId: number): boolean
+	return ProfileRules.HasPermanentItem(permanentData, itemId)
+end
 function Info.SetCreatingTeamIndex(teamAreaIndex: number?): ()
 	creatingTeamIndex = teamAreaIndex
 end
@@ -73,6 +95,7 @@ end
 
 function Info.Destroy(): ()
 	profile = nil
+	permanentData = Config.CreateDefaultPermanentData()
 	creatingTeamIndex = nil
 	joinedTeamIndex = nil
 	table.clear(others)

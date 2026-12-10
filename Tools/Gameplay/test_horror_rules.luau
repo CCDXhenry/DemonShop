@@ -221,7 +221,7 @@ do
 		0,
 		0.01,
 		60,
-		{ { u = u1, v = v1 } },
+		{ { u = u1, v = v1, radiusScale = 1.35 } },
 		0.042,
 		sigilData.MicroGridSize,
 		sigilData.MicroMap,

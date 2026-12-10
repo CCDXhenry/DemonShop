@@ -5,9 +5,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
+local GameData = require(Shared.GameData)
 local Types = require(Shared.GameTypes)
 local Net = require(Shared.ProcessingNet)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
+local BulletPassiveRules = require(Shared.BulletPassiveRules)
 local NPC = require(script.Parent.NPC)
 
 local ServerGunCombat = {}
@@ -19,7 +21,21 @@ type PendingBullet = {
 	direction: Vector3,
 	scatterIndex: number,
 	firedAt: number,
+	pierceRemaining: number,
+	hitCount: number,
+	hitTargets: { [string]: boolean },
 	consumed: boolean,
+}
+
+type BurnEntry = {
+	targetId: string,
+	actorPlayer: Player?,
+	actorUserId: number,
+	damagePerTick: number,
+	tickInterval: number,
+	nextTickAt: number,
+	expiresAt: number,
+	weaponLevel: number,
 }
 
 type ToolBinding = {
@@ -49,7 +65,8 @@ export type Host = {
 	tell: (player: Player, textId: any, args: { string }?) -> (),
 	changed: () -> (),
 	getHorrorTarget: ((id: string) -> { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?)?,
-	damageHorrorTarget: ((player: Player, id: string, damage: number, hitPos: Vector3, weaponLevel: number) -> boolean)?,
+	damageHorrorTarget: ((player: Player?, id: string, damage: number, hitPos: Vector3, weaponLevel: number) -> boolean)?,
+	freezeHorrorTarget: ((id: string, duration: number, slowFactor: number) -> boolean)?,
 	getHorrorTargetsInRadius: ((center: Vector3, radius: number, heightTol: number) -> { HorrorTargetRef })?,
 }
 
@@ -57,6 +74,7 @@ export type Controller = typeof(setmetatable({} :: {
 	host: Host,
 	lastFireTimeByUser: { [number]: number },
 	pendingBulletsByUser: { [number]: { [number]: PendingBullet } },
+	activeBurns: { [string]: BurnEntry },
 	toolBindings: { [Tool]: ToolBinding },
 }, ServerGunCombat))
 
@@ -197,6 +215,7 @@ function ServerGunCombat.new(host: Host): Controller
 		host = host,
 		lastFireTimeByUser = {},
 		pendingBulletsByUser = {},
+		activeBurns = {},
 		toolBindings = {},
 	}, ServerGunCombat)
 end
@@ -294,10 +313,12 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 	local now = workspace:GetServerTimeNow()
 	local userId = player.UserId
 	local lastFire = self.lastFireTimeByUser[userId] or 0
-	local minInterval = tier.fireInterval * Config.Combat.Gun.FireIntervalTolerance
+	local effectiveInterval = BulletPassiveRules.GetEffectiveFireInterval(tier)
+	local minInterval = effectiveInterval * Config.Combat.Gun.FireIntervalTolerance
 	if now - lastFire < minInterval then
 		return
 	end
+	local pierceRemaining = BulletPassiveRules.GetPierceCount(tier)
 	local bucket = self.pendingBulletsByUser[userId]
 	local cutoff = now - Config.Combat.Gun.PendingLifetime
 	local pendingBatch: { [number]: PendingBullet } = {}
@@ -328,6 +349,9 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 			direction = unitDir,
 			scatterIndex = scatterIndex,
 			firedAt = now,
+			pierceRemaining = pierceRemaining,
+			hitCount = 0,
+			hitTargets = {},
 			consumed = false,
 		}
 		scatterIndices[scatterIndex] = true
@@ -359,7 +383,8 @@ end
 
 local function ApplyHitToItem(
 	self: Controller,
-	player: Player,
+	actorPlayer: Player?,
+	actorUserId: number,
 	item: Types.Item,
 	direction: Vector3,
 	applyKnockback: boolean,
@@ -374,7 +399,7 @@ local function ApplyHitToItem(
 	NPC.Hit(item, pushDir, damage, nil, attackerPos, self.host.items)
 	Net.Broadcast({
 		kind = "Hit",
-		actor = player.UserId,
+		actor = actorUserId,
 		id = item.id,
 		version = item.version,
 		hits = item.hits,
@@ -384,14 +409,153 @@ local function ApplyHitToItem(
 		direction = flatDirection or FlatDirection(hitPos - attackerPos) or Vector3.zero,
 		position = hitPos,
 	})
-	if showToast then
+	if showToast and actorPlayer then
 		if item.hits >= Config.Npc.Street.StunHits then
-			self.host.tell(player, "StunnedCarry", nil)
+			self.host.tell(actorPlayer, "StunnedCarry", nil)
 		else
-			self.host.tell(player, "HitCount", {
+			self.host.tell(actorPlayer, "HitCount", {
 				NumberExtension.FormatBigNumberAA(item.hits),
 				NumberExtension.FormatBigNumberAA(Config.Npc.Street.StunHits),
 			})
+		end
+	end
+end
+
+local function IsTargetAliveAfterHit(self: Controller, targetId: string, item: Types.Item?): boolean
+	if item then
+		return item.kind == "Body" and item.location == "Street" and item.hits < Config.Npc.Street.StunHits
+	end
+	if self.host.getHorrorTarget then
+		local ht = self.host.getHorrorTarget(targetId)
+		return ht ~= nil and ht.alive
+	end
+	return false
+end
+
+local function ApplyHitPassives(
+	self: Controller,
+	actorPlayer: Player?,
+	actorUserId: number,
+	tier: GameData.WeaponConfig,
+	primaryTargetId: string,
+	primaryItem: Types.Item?,
+	hitPos: Vector3,
+	now: number
+): ()
+	local stillAlive = IsTargetAliveAfterHit(self, primaryTargetId, primaryItem)
+	if stillAlive then
+		local dmgPerTick, tickInterval, burnDuration = BulletPassiveRules.GetFireBurnParams(tier)
+		if dmgPerTick and tickInterval and burnDuration then
+			self.activeBurns[primaryTargetId] = {
+				targetId = primaryTargetId,
+				actorPlayer = actorPlayer,
+				actorUserId = actorUserId,
+				damagePerTick = dmgPerTick,
+				tickInterval = tickInterval,
+				nextTickAt = now + tickInterval,
+				expiresAt = now + burnDuration,
+				weaponLevel = tier.level,
+			}
+			Net.Broadcast({
+				kind = "StatusEffect",
+				actor = actorUserId,
+				targetId = primaryTargetId,
+				statusKind = "Burn",
+				statusDuration = burnDuration,
+			})
+		end
+
+		local freezeDuration, slowFactor = BulletPassiveRules.GetFreezeParams(tier)
+		if freezeDuration and slowFactor then
+			local frozen = false
+			if primaryItem then
+				NPC.ApplyFreeze(primaryItem, freezeDuration, slowFactor, now)
+				frozen = true
+			elseif self.host.freezeHorrorTarget then
+				frozen = self.host.freezeHorrorTarget(primaryTargetId, freezeDuration, slowFactor)
+			end
+			if frozen then
+				Net.Broadcast({
+					kind = "StatusEffect",
+					actor = actorUserId,
+					targetId = primaryTargetId,
+					statusKind = "Freeze",
+					statusDuration = freezeDuration,
+				})
+			end
+		end
+	end
+
+	local maxJumps, baseChainDamage, jumpRadius, decayPerJump = BulletPassiveRules.GetChainLightningParams(tier)
+	if maxJumps and baseChainDamage and jumpRadius and decayPerJump then
+		local visited: { [string]: boolean } = { [primaryTargetId] = true }
+		local chainPoints: { Vector3 } = { hitPos }
+		local curPos = hitPos
+		local anyItemChanged = false
+		local radiusSq = jumpRadius * jumpRadius
+		for jumpIndex = 1, maxJumps do
+			local bestId: string? = nil
+			local bestItem: Types.Item? = nil
+			local bestPos: Vector3? = nil
+			local bestDistSq = radiusSq
+			for id, candidate in self.host.items do
+				if not visited[id] and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
+					local cPos = TargetPosition(candidate)
+					if cPos then
+						local dx = cPos.X - curPos.X
+						local dz = cPos.Z - curPos.Z
+						local dSq = dx * dx + dz * dz
+						if dSq <= bestDistSq and math.abs(cPos.Y - curPos.Y) <= Config.Combat.Gun.HitboxHeight then
+							if HasClearLineOfSight(curPos + Vector3.new(0, 0.5, 0), cPos, self.host.runtime) then
+								bestDistSq = dSq
+								bestId = id
+								bestItem = candidate
+								bestPos = cPos
+							end
+						end
+					end
+				end
+			end
+			if self.host.getHorrorTargetsInRadius then
+				local horrorList = self.host.getHorrorTargetsInRadius(curPos, jumpRadius, Config.Combat.Gun.HitboxHeight)
+				for _, hCand in horrorList do
+					if not visited[hCand.id] then
+						local dx = hCand.position.X - curPos.X
+						local dz = hCand.position.Z - curPos.Z
+						local dSq = dx * dx + dz * dz
+						if dSq <= bestDistSq and HasClearLineOfSight(curPos + Vector3.new(0, 0.5, 0), hCand.position, self.host.runtime) then
+							bestDistSq = dSq
+							bestId = hCand.id
+							bestItem = nil
+							bestPos = hCand.position
+						end
+					end
+				end
+			end
+			if not bestId or not bestPos then
+				break
+			end
+			visited[bestId] = true
+			local jumpDamage = math.max(1, math.round(baseChainDamage * math.max(0.2, 1 - (jumpIndex - 1) * decayPerJump)))
+			if bestItem then
+				ApplyHitToItem(self, actorPlayer, actorUserId, bestItem, bestPos - curPos, false, jumpDamage, curPos, now, false)
+				anyItemChanged = true
+			elseif self.host.damageHorrorTarget then
+				self.host.damageHorrorTarget(actorPlayer, bestId, jumpDamage, bestPos, tier.level)
+			end
+			table.insert(chainPoints, bestPos)
+			curPos = bestPos
+		end
+		if #chainPoints >= 2 then
+			Net.Broadcast({
+				kind = "ChainLightning",
+				actor = actorUserId,
+				chainPoints = chainPoints,
+				chainLevel = math.clamp(tier.passiveLightning, 1, 3),
+			})
+		end
+		if anyItemChanged then
+			self.host.changed()
 		end
 	end
 end
@@ -413,7 +577,11 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 	end
 	local bucket = self.pendingBulletsByUser[player.UserId]
 	local pending = if bucket then bucket[bulletId] else nil
-	if not pending or pending.consumed then
+	if not pending or pending.consumed or pending.hitTargets[targetId] then
+		return
+	end
+	if pending.pierceRemaining >= 0 and pending.hitCount > pending.pierceRemaining then
+		pending.consumed = true
 		return
 	end
 	local now = workspace:GetServerTimeNow()
@@ -458,19 +626,27 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 			return
 		end
 	end
-	pending.consumed = true
 
-	local damage = PersonalRules.GetBulletDamage(pending.weaponLevel, pending.scatterIndex)
+	local pierceHitIndex = pending.hitCount
+	pending.hitTargets[targetId] = true
+	pending.hitCount += 1
+	if pending.pierceRemaining >= 0 and pending.hitCount > pending.pierceRemaining then
+		pending.consumed = true
+	end
+
+	local damage = BulletPassiveRules.GetBulletHitDamage(tier, pending.scatterIndex, pierceHitIndex)
+	local hitPos = validRequestHit or targetPos
 	if item then
 		local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage) <= 0
-		ApplyHitToItem(self, player, item, pending.direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
+		ApplyHitToItem(self, player, player.UserId, item, pending.direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
 	elseif self.host.damageHorrorTarget then
-		local hitPos = validRequestHit or targetPos
 		self.host.damageHorrorTarget(player, targetId, damage, hitPos, pending.weaponLevel)
 	end
 
+	ApplyHitPassives(self, player, player.UserId, tier, targetId, item, hitPos, now)
+
 	if tier.explosionRadius > 0 then
-		local explosionCenter = validRequestHit or targetPos
+		local explosionCenter = hitPos
 		Net.Broadcast({
 			kind = "BulletExplosion",
 			actor = player.UserId,
@@ -495,7 +671,7 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		end
 		for _, aoeItem in aoeTargets do
 			local aoePos = TargetPosition(aoeItem) or explosionCenter
-			ApplyHitToItem(self, player, aoeItem, aoePos - explosionCenter, true, tier.damage, explosionCenter, now, false)
+			ApplyHitToItem(self, player, player.UserId, aoeItem, aoePos - explosionCenter, true, tier.damage, explosionCenter, now, false)
 		end
 		if self.host.getHorrorTargetsInRadius and self.host.damageHorrorTarget then
 			local horrorAoe = self.host.getHorrorTargetsInRadius(explosionCenter, tier.explosionRadius, Config.Combat.Gun.HitboxHeight)
@@ -508,6 +684,66 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 	end
 
 	if item then
+		self.host.changed()
+	end
+end
+
+function ServerGunCombat.ApplyBruteHitPassives(
+	self: Controller,
+	bruteActorId: number,
+	tier: GameData.WeaponConfig,
+	targetId: string,
+	item: Types.Item?,
+	hitPos: Vector3,
+	now: number
+): ()
+	if self.host.isClosing() then
+		return
+	end
+	ApplyHitPassives(self, nil, bruteActorId, tier, targetId, item, hitPos, now)
+end
+
+function ServerGunCombat.Step(self: Controller, now: number): ()
+	if self.host.isClosing() then
+		return
+	end
+	local toRemove: { string } = {}
+	local anyChanged = false
+	for targetId, entry in self.activeBurns do
+		if now >= entry.expiresAt then
+			table.insert(toRemove, targetId)
+			continue
+		end
+		local item = self.host.items[targetId]
+		local horrorTarget = if not item and self.host.getHorrorTarget then self.host.getHorrorTarget(targetId) else nil
+		if item then
+			if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+				table.insert(toRemove, targetId)
+				continue
+			end
+		elseif not horrorTarget or not horrorTarget.alive then
+			table.insert(toRemove, targetId)
+			continue
+		end
+		if now >= entry.nextTickAt then
+			entry.nextTickAt += entry.tickInterval
+			local actorPlayer = if entry.actorPlayer and entry.actorPlayer.Parent then entry.actorPlayer else nil
+			if item then
+				local pos = TargetPosition(item) or Vector3.zero
+				ApplyHitToItem(self, actorPlayer, entry.actorUserId, item, Vector3.zero, false, entry.damagePerTick, pos, now, false)
+				if item.hits >= Config.Npc.Street.StunHits then
+					anyChanged = true
+					table.insert(toRemove, targetId)
+				end
+			elseif horrorTarget and self.host.damageHorrorTarget then
+				self.host.damageHorrorTarget(actorPlayer, targetId, entry.damagePerTick, horrorTarget.position, entry.weaponLevel)
+			end
+		end
+	end
+	for _, targetId in toRemove do
+		self.activeBurns[targetId] = nil
+	end
+	if anyChanged then
 		self.host.changed()
 	end
 end

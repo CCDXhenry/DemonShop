@@ -9,7 +9,7 @@ local BodyPlacementMarkers = {}
 BodyPlacementMarkers.FolderName = "BodyPlacementMarkers"
 BodyPlacementMarkers.SlotAttribute = "PlacementSlot"
 BodyPlacementMarkers.MarkerAttribute = "BodyPlacementMarker"
-BodyPlacementMarkers.MaxSlots = 5
+BodyPlacementMarkers.MaxSlots = 6
 
 local OriginalSizeAttr = "TableOriginalSize"
 local OriginalRestPoseAttr = "TableOriginalRestPose"

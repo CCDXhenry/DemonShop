@@ -189,4 +189,60 @@ function Net.ConnectRequestReturnToLobby(callback: (Player) -> ()): RBXScriptCon
 	end)
 end
 
+-- 场外永久道具与同服赠礼网络事件（两侧 RemoteEvents 共享包同步）
+local RequestUpdatePermanentLoadout = folder:WaitForChild("RequestUpdatePermanentLoadout") :: RemoteEvent
+function Net.FireRequestUpdatePermanentLoadout(key: string, value: string | boolean): ()
+	RequestUpdatePermanentLoadout:FireServer(key, value)
+end
+function Net.ConnectRequestUpdatePermanentLoadout(callback: (Player, string, string | boolean) -> ()): RBXScriptConnection
+	return RequestUpdatePermanentLoadout.OnServerEvent:Connect(function(player: Player, key: unknown, value: unknown): ()
+		if type(key) ~= "string" or #key == 0 or #key > 32 then
+			return
+		end
+		if type(value) ~= "boolean" and (type(value) ~= "string" or #value > 32) then
+			return
+		end
+		callback(player, key, value :: (string | boolean))
+	end)
+end
+
+local RequestPrepareGiftPurchase = folder:WaitForChild("RequestPrepareGiftPurchase") :: RemoteEvent
+function Net.FireRequestPrepareGiftPurchase(targetUserId: number, itemId: number): ()
+	RequestPrepareGiftPurchase:FireServer(targetUserId, itemId)
+end
+function Net.ConnectRequestPrepareGiftPurchase(callback: (Player, number, number) -> ()): RBXScriptConnection
+	return RequestPrepareGiftPurchase.OnServerEvent:Connect(function(player: Player, targetUserId: unknown, itemId: unknown): ()
+		if type(targetUserId) ~= "number" or targetUserId ~= targetUserId or targetUserId % 1 ~= 0 or targetUserId == 0 then
+			return
+		end
+		if type(itemId) ~= "number" or itemId ~= itemId or itemId % 1 ~= 0 or not Config.PermanentItems[itemId] then
+			return
+		end
+		callback(player, targetUserId, itemId)
+	end)
+end
+
+local NotifyGiftPurchaseReady = folder:WaitForChild("NotifyGiftPurchaseReady") :: RemoteEvent
+function Net.FireNotifyGiftPurchaseReady(player: Player, productId: number, targetUserId: number, itemId: number): ()
+	NotifyGiftPurchaseReady:FireClient(player, productId, targetUserId, itemId)
+end
+function Net.ConnectNotifyGiftPurchaseReady(callback: (number, number, number) -> ()): RBXScriptConnection
+	return NotifyGiftPurchaseReady.OnClientEvent:Connect(callback)
+end
+
+local NotifyPermanentDataUpdated = folder:WaitForChild("NotifyPermanentDataUpdated") :: RemoteEvent
+function Net.FireNotifyPermanentDataUpdated(
+	player: Player,
+	permanentData: Config.PermanentSaveData,
+	noticeTextId: string?,
+	noticeArgs: { string }?
+): ()
+	NotifyPermanentDataUpdated:FireClient(player, permanentData, noticeTextId, noticeArgs)
+end
+function Net.ConnectNotifyPermanentDataUpdated(
+	callback: (Config.PermanentSaveData, string?, { string }?) -> ()
+): RBXScriptConnection
+	return NotifyPermanentDataUpdated.OnClientEvent:Connect(callback)
+end
+
 return Net

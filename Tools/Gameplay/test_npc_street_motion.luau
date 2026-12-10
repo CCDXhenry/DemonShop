@@ -33,6 +33,19 @@ local config = Luau.load("local GameConfig = {}\n" .. configSource:sub(cfgStart)
 		DateTimeExtension = {
 			GetDate = function() return { Year = 2026, Month = 1, Day = 1 } end,
 		},
+		script = { PermanentItemData = "PermanentItemData" },
+		require = function(mod)
+			if mod == "PermanentItemData" then
+				return Luau.load(FS.readFile("Scripts-Game/ReplicatedStorage/Scripts/Shared/GameConfig/PermanentItemData.luau"))()
+			end
+			return {}
+		end,
+		table = table,
+		string = string,
+		assert = assert,
+		tonumber = tonumber,
+		tostring = tostring,
+		typeof = typeof,
 	},
 })()
 local root = {Position = V.new(0, 3.2, 0), CFrame = C.new(0, 3.2, 0), AssemblyLinearVelocity = V.zero}

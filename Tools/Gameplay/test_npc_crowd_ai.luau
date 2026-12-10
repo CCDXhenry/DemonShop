@@ -106,6 +106,19 @@ local Config = Luau.load("local GameConfig = {}\n" .. configSource:sub(cfgStart)
 		DateTimeExtension = {
 			GetDate = function() return { Year = 2026, Month = 1, Day = 1 } end,
 		},
+		script = { PermanentItemData = "PermanentItemData" },
+		require = function(mod)
+			if mod == "PermanentItemData" then
+				return Luau.load(FS.readFile("Scripts-Game/ReplicatedStorage/Scripts/Shared/GameConfig/PermanentItemData.luau"))()
+			end
+			return {}
+		end,
+		table = table,
+		string = string,
+		assert = assert,
+		tonumber = tonumber,
+		tostring = tostring,
+		typeof = typeof,
 	},
 })()
 Config.Assets.Animations.R15.Walk = ""

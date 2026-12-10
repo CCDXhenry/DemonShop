@@ -11,6 +11,7 @@ local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
 local CollisionGroups = require(script.Parent.Parent.CollisionGroups)
 local ServerChat = require(script.Parent.Parent.ServerGameManager.ServerPlayerChatCommandManager)
+local ServerGameInfo = require(script.Parent.Parent.ServerGameInfo)
 local QuickCommandService = require(script.Parent.Parent.QuickCommandService)
 local HorrorZoneService = require(script.Parent.HorrorZoneService)
 local MonsterCore = require(script.Parent.MonsterCore)
@@ -156,6 +157,17 @@ function HorrorManager.new(host: Host): Manager
 			self.ritual:ExitPainterLocked(player, "Died")
 			host.releasePlayer(player)
 			self.fog:SyncStatesToViewer(player)
+		end,
+		hasReviveTalisman = function(player: Player): (boolean, number)
+			if not ServerGameInfo.HasPermanentItem(player, Config.PermanentItemId.StarterGearBox) then
+				return false, 0
+			end
+			local info = ServerGameInfo.GetPlayerInfo(player)
+			local stock = if info and info.permanentData then info.permanentData.reviveTalismanStock else 0
+			return stock > 0, stock
+		end,
+		consumeReviveTalisman = function(player: Player): boolean
+			return ServerGameInfo.TryConsumeReviveTalisman(player)
 		end,
 		onExecuteRoundReset = function(): ()
 			self.fog:StopNight(true)
@@ -304,6 +316,13 @@ function HorrorManager.new(host: Host): Manager
 			HorrorDebugService.Execute(self.debugHost, player, req.cmd, req.args or {})
 			return
 		end
+		if req.action == "ConfirmReviveTalisman" then
+			self.clock:HandleTalismanDecision(player, true, now)
+			return
+		elseif req.action == "DeclineReviveTalisman" then
+			self.clock:HandleTalismanDecision(player, false, now)
+			return
+		end
 		if self.clock:IsPlayerDead(player) then
 			return
 		end
@@ -386,8 +405,12 @@ function HorrorManager.GetCombatTarget(self: Manager, id: string): { position: V
 	return self.monsterCore:GetCombatTarget(id)
 end
 
-function HorrorManager.DamageCombatTarget(self: Manager, player: Player, id: string, damage: number, hitPos: Vector3, weaponLevel: number): boolean
+function HorrorManager.DamageCombatTarget(self: Manager, player: Player?, id: string, damage: number, hitPos: Vector3, weaponLevel: number): boolean
 	return self.monsterCore:DamageCombatTarget(player, id, damage, hitPos, weaponLevel)
+end
+
+function HorrorManager.ApplyFreezeToCombatTarget(self: Manager, id: string, duration: number, slowFactor: number): boolean
+	return self.monsterCore:ApplyFreeze(id, duration, slowFactor)
 end
 
 function HorrorManager.GetCombatTargetsInRadius(self: Manager, center: Vector3, radius: number, heightTol: number): { { id: string, position: Vector3 } }

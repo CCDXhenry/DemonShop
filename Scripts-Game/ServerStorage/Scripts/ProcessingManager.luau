@@ -13,6 +13,7 @@ local Types = require(Shared.GameTypes)
 local Net = require(Shared.ProcessingNet)
 local Lifecycle = require(Shared.LifecycleTool)
 local Info = require(script.Parent.ServerGameInfo)
+local ServerMsg = require(script.Parent.ServerMsg)
 local QuickCommandService = require(script.Parent.QuickCommandService)
 local Scene = require(script.Parent.Scene)
 local NPC = require(script.Parent.NPC)
@@ -70,6 +71,7 @@ type PlayerRecord = {
 	depositQueue: DepositBatch?,
 	levels: PersonalRules.Levels,
 	movement: PersonalMovement.State,
+	starterCoinsGranted: boolean?,
 	closing: boolean,
 }
 local PotionReserveName = "PotionReserve"
@@ -139,6 +141,7 @@ export type Manager = typeof(setmetatable(
 		nextSpawn: number,
 		nextUpdate: number,
 		nextCrowdStep: number,
+		nextMagnetScan: number,
 		nextToolbarOrder: number,
 		_cageCtx: StorageCageController.Context?,
 		_automationCtx: AutomationController.Context?,
@@ -235,6 +238,7 @@ function Manager.new(data: PlayerData?): Manager
 		nextSpawn = 0,
 		nextUpdate = 0,
 		nextCrowdStep = 0,
+		nextMagnetScan = 0,
 		nextToolbarOrder = 0,
 		_cageCtx = nil :: StorageCageController.Context?,
 		_automationCtx = nil :: AutomationController.Context?,
@@ -641,8 +645,11 @@ local function EnsureGunCombat(self: Manager): ServerGunCombat.Controller
 		getHorrorTarget = function(id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?
 			return if self.horror then self.horror:GetCombatTarget(id) else nil
 		end,
-		damageHorrorTarget = function(player: Player, id: string, damage: number, hitPos: Vector3, weaponLevel: number): boolean
+		damageHorrorTarget = function(player: Player?, id: string, damage: number, hitPos: Vector3, weaponLevel: number): boolean
 			return if self.horror then self.horror:DamageCombatTarget(player, id, damage, hitPos, weaponLevel) else false
+		end,
+		freezeHorrorTarget = function(id: string, duration: number, slowFactor: number): boolean
+			return if self.horror and self.horror.ApplyFreezeToCombatTarget then self.horror:ApplyFreezeToCombatTarget(id, duration, slowFactor) else false
 		end,
 		getHorrorTargetsInRadius = function(center: Vector3, radius: number, heightTol: number): { ServerGunCombat.HorrorTargetRef }
 			return if self.horror then self.horror:GetCombatTargetsInRadius(center, radius, heightTol) else {}
@@ -1155,7 +1162,7 @@ end
 function Manager.ReleasePlayer(self: Manager, player: Player): ()
 	CarryThrowController.ReleasePlayer(CarryCtx(self), player)
 end
-function Manager.GiveWeapon(self: Manager, player: Player, level: number): ()
+function Manager.GiveWeapon(self: Manager, player: Player, level: number, equipOnClient: boolean?): ()
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local backpack = player:FindFirstChild("Backpack")
@@ -1169,8 +1176,15 @@ function Manager.GiveWeapon(self: Manager, player: Player, level: number): ()
 			if child:IsA("Tool") and PersonalRules.WeaponLevel(child.Name) then child:Destroy() end
 		end
 	end
+	local canEquip = not self:Held(player) and not (self.paint and self.paint.player == player)
+	if canEquip and equipOnClient then
+		-- 出生时先复制到背包，等所属客户端准备好握持部位再装备，避免工具在握持焊接建立前下坠。
+		weapon:SetAttribute("AutoEquipOnSpawn", true)
+	end
 	weapon.Parent = backpack
-	if not self:Held(player) and not (self.paint and self.paint.player == player) then humanoid:EquipTool(weapon) end
+	if canEquip and not equipOnClient then
+		humanoid:EquipTool(weapon)
+	end
 end
 function Manager.OnCharacter(self: Manager, player: Player, character: Model): ()
 	local record = self.players[player]
@@ -1237,7 +1251,7 @@ function Manager.OnCharacter(self: Manager, player: Player, character: Model): (
 		local animator = Instance.new("Animator")
 		animator.Parent = humanoid
 	end
-	self:GiveWeapon(player, record.levels.weapon)
+	self:GiveWeapon(player, record.levels.weapon, true)
 	characterScope:Connect(humanoid.Died:Connect(function(): ()
 		self:ReleasePlayer(player)
 		if self.horror then
@@ -1245,6 +1259,22 @@ function Manager.OnCharacter(self: Manager, player: Player, character: Model): (
 		end
 	end))
 end
+local function GrantStarterCoinsForPlayer(self: Manager, player: Player): ()
+	local record = self.players[player]
+	if not record or record.closing or record.starterCoinsGranted or not self.data.IsActive(player) then
+		return
+	end
+	if player:GetAttribute("Perm_PERM01") ~= true then
+		return
+	end
+	local cfg = Config.PermanentItems[Config.PermanentItemId.StarterGearBox]
+	local bonus = if cfg and type(cfg.startBonusCoins) == "number" then cfg.startBonusCoins else 0
+	if bonus > 0 and self.data.CanAddCoins(player, bonus) and self.data.AddCoins(player, bonus) then
+		record.starterCoinsGranted = true
+		self:Tell(player, "CoinsAwarded", { NumberExtension.FormatBigNumberAA(bonus) })
+	end
+end
+
 function Manager.AddPlayer(self: Manager, player: Player): ()
 	if self.players[player] or self.closing then
 		return
@@ -1277,6 +1307,7 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 		end)
 	end
 	self:SyncPersonal(player, record)
+	GrantStarterCoinsForPlayer(self, player)
 	Net.FireNotify(player, { kind = "State", snapshot = self:Snapshot() })
 	if self.horror then
 		self.horror:AddPlayer(player)
@@ -1321,6 +1352,12 @@ function Manager.Update(self: Manager): ()
 					changedMotion = true
 				end
 			end
+		end
+	end
+	if CarryThrowController.StepMagnetPickup and now >= self.nextMagnetScan then
+		self.nextMagnetScan = now + Config.PermanentTuning.MagnetScanInterval
+		if CarryThrowController.StepMagnetPickup(CarryCtx(self), now) then
+			changedMotion = true
 		end
 	end
 	for _, item in self.items do
@@ -1398,6 +1435,9 @@ function Manager.Update(self: Manager): ()
 	end
 	if Manager.StepAutomationAgents and self:StepAutomationAgents(now) then
 		changedMotion = true
+	end
+	if self.gunCombat and self.gunCombat.Step then
+		self.gunCombat:Step(now)
 	end
 	if NPC and NPC.StepCrowd and now >= self.nextCrowdStep then
 		local interval = Config.Npc.Rvo.CrowdStepInterval or 0.05
@@ -1641,10 +1681,19 @@ function Manager.Init(self: Manager): ()
 		end,
 		resetSessionCoins = function(): ()
 			Info.ResetSessionCoins()
+			for activePlayer, rec in self.players do
+				rec.starterCoinsGranted = false
+				GrantStarterCoinsForPlayer(self, activePlayer)
+			end
 		end,
 	})
 	self.scope:Connect(Net.ConnectRequest(function(player: Player, request: Types.Request): ()
 		self:OnRequest(player, request)
+	end))
+	self.scope:Connect(ServerMsg.ConnectPlayerPermanentDataChanged(function(player: Player, changedItemId: number?): ()
+		if changedItemId == Config.PermanentItemId.StarterGearBox or changedItemId == nil then
+			GrantStarterCoinsForPlayer(self, player)
+		end
 	end))
 	self.scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
 		local now = workspace:GetServerTimeNow()
@@ -1653,7 +1702,7 @@ function Manager.Init(self: Manager): ()
 			if character and record.characterScope and not record.closing then
 				local locked = (self.paint ~= nil and self.paint.player == player)
 					or (self.horror ~= nil and (self.horror:IsPlayerWallLocked(player) or self.horror:IsPlayerDead(player)))
-				PersonalMovement.Step(record.movement, character, record.levels.moveSpeed, locked, now, dt)
+				PersonalMovement.Step(record.movement, character, record.levels.moveSpeed, locked, now, dt, player:GetAttribute("Perm_PERM04") == true)
 			end
 		end
 		if self.horror then
@@ -1918,6 +1967,12 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		payPotionSale = function(count: number, warnIfBlocked: boolean): boolean
 			return self:PayPotionSale(count, warnIfBlocked)
 		end,
+		applyBruteGunPassives = function(bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, stepNow: number): ()
+			local combat = EnsureGunCombat(self)
+			if combat.ApplyBruteHitPassives then
+				combat:ApplyBruteHitPassives(bruteActorId, tier, targetId, item, hitPos, stepNow)
+			end
+		end,
 		changed = function(): ()
 			self:Changed()
 		end,
@@ -1962,7 +2017,7 @@ PaintCtx = function(self: Manager): PaintSessionController.Context
 		end,
 		getPlayerRuneBatchLimit = function(player: Player): number
 			local record = self.players[player]
-			return if record then PersonalRules.GetRuneBatch(record.levels.runeBatch) else 1
+			return if record then PersonalRules.GetEffectiveRuneBatch(record.levels.runeBatch, player:GetAttribute("Perm_PERM03") == true) else 1
 		end,
 		getPlayerMoveSpeedLevel = function(player: Player): number
 			local record = self.players[player]

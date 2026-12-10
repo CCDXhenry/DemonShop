@@ -527,14 +527,14 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 		isAlive = function(): boolean
 			return not egg.resolved and self.activeEgg == egg
 		end,
-		onDamaged = function(attacker: Player, damage: number, hitPos: Vector3, _weaponLevel: number): boolean
+		onDamaged = function(attacker: Player?, damage: number, hitPos: Vector3, _weaponLevel: number): boolean
 			if egg.resolved or self.activeEgg ~= egg then
 				return false
 			end
 			egg.pendingDamage += math.max(0, damage)
 			local previewHp = math.max(0, egg.hp - egg.pendingDamage)
 			local attackerPos: Vector3? = nil
-			local char = attacker.Character
+			local char = if attacker then attacker.Character else nil
 			if char then
 				local aRoot = char:FindFirstChild("HumanoidRootPart")
 				if aRoot and aRoot:IsA("BasePart") then
@@ -546,7 +546,7 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 			HorrorNet.Broadcast({
 				kind = "HorrorHit",
 				targetId = combatId,
-				actorUserId = attacker.UserId,
+				actorUserId = if attacker then attacker.UserId else 0,
 				hp = previewHp,
 				maxHp = egg.maxHp,
 				hitPos = hitPos,

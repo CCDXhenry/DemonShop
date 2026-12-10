@@ -15,7 +15,7 @@ local function PreloadLobbyAssets(): ()
 	local targets: { Instance } = {}
 	local uiFolder = ReplicatedStorage:FindFirstChild("UI")
 	if uiFolder then
-		for _, name in { "GameScreenGui", "CreateTeamWindow", "LobbyFrame" } do
+		for _, name in { "GameScreenGui", "CreateTeamWindow", "LobbyFrame", "PermanentShopWindow" } do
 			local node = uiFolder:FindFirstChild(name)
 			if node then
 				table.insert(targets, node)

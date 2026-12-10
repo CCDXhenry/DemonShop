@@ -217,12 +217,40 @@ local function MakeTemplateCacheKey(template: WallRitualPatternData.Template, si
 	return template.id .. "|" .. sigil.TextureUri
 end
 
-local function GetBrushRadiusUV(self: View): number
+local function GetBaseBrushRadiusUV(self: View): number
 	local tpl = self.template
 	if tpl and tpl.tuning and tpl.tuning.brushRadiusUV then
 		return tpl.tuning.brushRadiusUV
 	end
 	return Config.Horror.WallRitual.BrushRadiusUV
+end
+
+local function HasLocalMasterBrush(): boolean
+	return Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("Perm_PERM03") == true
+end
+
+local function ResolveBrushTemplateByUser(uid: number?): string
+	if typeof(uid) == "number" then
+		local target = Players:GetPlayerByUserId(uid)
+		if target then
+			local skinId = target:GetAttribute("Perm_BrushSkin")
+			if typeof(skinId) == "string" then
+				local cfg = Config.PermanentBrushSkins[skinId]
+				if cfg then
+					return cfg.effectModelName
+				end
+			end
+		end
+	end
+	return "PaintBrush"
+end
+
+local function GetBrushRadiusUV(self: View): number
+	local baseRadius = GetBaseBrushRadiusUV(self)
+	if HasLocalMasterBrush() then
+		return baseRadius * Config.PermanentTuning.MasterBrushRitualRadiusScale
+	end
+	return baseRadius
 end
 
 local function GetGroundVisualScale(self: View): number
@@ -2294,12 +2322,13 @@ function WallRitualClient.ApplyDelta(self: View, notice: HorrorTypes.HorrorNotif
 		end
 	end
 	if notice.eraseDots and #notice.eraseDots > 0 then
-		local radius = GetBrushRadiusUV(self)
+		local baseRadius = GetBaseBrushRadiusUV(self)
 		local sigil = GetActiveSigil(self)
 		local gridSize = sigil.MicroGridSize
 		local microMap = sigil.MicroMap
 		for _, dot in notice.eraseDots do
-			local hits = HorrorRules.FindMicroCellsInRadius(dot.u, dot.v, radius, gridSize, microMap)
+			local dotRadius = baseRadius * math.clamp(dot.radiusScale or 1, 0.5, 2.0)
+			local hits = HorrorRules.FindMicroCellsInRadius(dot.u, dot.v, dotRadius, gridSize, microMap)
 			for _, mid in hits do
 				if self.litCells[mid] then
 					self.cellPurify[mid] = 1
@@ -2335,10 +2364,12 @@ function WallRitualClient.ApplyRemoteBrush(self: View, notice: HorrorTypes.Horro
 	if not entry then
 		local brushScale = GetGroundVisualScale(self)
 		entry = {
-			controller = PaintBrush3DView.new("RemoteWallBrush_" .. tostring(uid), BRUSH_STYLE_REMOTE, brushScale),
+			controller = PaintBrush3DView.new("RemoteWallBrush_" .. tostring(uid), BRUSH_STYLE_REMOTE, brushScale, ResolveBrushTemplateByUser(uid)),
 			lastSeenAt = os.clock(),
 		}
 		self.remoteBrushes[uid] = entry
+	else
+		entry.controller:SetTemplateName(ResolveBrushTemplateByUser(uid))
 	end
 	entry.lastSeenAt = os.clock()
 	if notice.u and notice.v then
@@ -2673,7 +2704,8 @@ function WallRitualClient.Update(self: View, dt: number): ()
 				return false
 			end
 			local prevDrawPt = self.drawPointer or screenPt
-			local speedScale = math.max(0.05, Config.Horror.WallRitual.EraseSpeedScale)
+			local masterSpeedScale = if HasLocalMasterBrush() then Config.PermanentTuning.MasterBrushRitualSpeedScale else 1
+			local speedScale = math.max(0.05, Config.Horror.WallRitual.EraseSpeedScale) * masterSpeedScale
 			local nextDrawPt = PaintBrushContact.StepPointer(prevDrawPt, screenPt, dt * speedScale, viewport, hasLitAt)
 			self.drawPointer = nextDrawPt
 			activeScreenPt = nextDrawPt
@@ -2698,6 +2730,8 @@ function WallRitualClient.Update(self: View, dt: number): ()
 			local camRight = if cam then cam.CFrame.RightVector else Vector3.xAxis
 			local camUp = if cam then cam.CFrame.UpVector else Vector3.yAxis
 			local normal = surface.CFrame.LookVector
+			local localUid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
+			self.localBrush:SetTemplateName(ResolveBrushTemplateByUser(localUid))
 			self.localBrush:SetLocalState(worldHit, normal, self.drawing, true, camRight, camUp)
 
 			if self.drawing then
@@ -2724,7 +2758,8 @@ function WallRitualClient.Update(self: View, dt: number): ()
 
 		if now - self.lastEraseSentAt >= Config.Horror.WallRitual.EraseBatchInterval and #self.pendingEraseDots > 0 then
 			self.lastEraseSentAt = now
-			local count = math.min(#self.pendingEraseDots, 24)
+			local maxBatch = if HasLocalMasterBrush() then Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket else 24
+			local count = math.min(#self.pendingEraseDots, maxBatch)
 			local batch: { HorrorTypes.WallRitualEraseDot } = table.move(self.pendingEraseDots, 1, count, 1, {})
 			self.pendingEraseDots = table.move(self.pendingEraseDots, count + 1, #self.pendingEraseDots, 1, {})
 			if #batch > 0 then

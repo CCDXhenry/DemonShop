@@ -43,6 +43,19 @@ export type Callbacks = {
 	requestPaintEnd: () -> (),
 }
 
+local function ResolveBrushTemplateByPlayer(targetPlayer: Player?): string
+	if targetPlayer then
+		local skinId = targetPlayer:GetAttribute("Perm_BrushSkin")
+		if typeof(skinId) == "string" then
+			local cfg = Config.PermanentBrushSkins[skinId]
+			if cfg then
+				return cfg.effectModelName
+			end
+		end
+	end
+	return "PaintBrush"
+end
+
 export type PaintState = {
 	ui: GameScreenGuiManager.Manager,
 	view: PaintView.View,
@@ -858,6 +871,7 @@ function ClientPaintController.EnterView(
 	state.paintReadyAt = readyAt
 	state.paintTotemId = totemId or (if item then item.totemId else nil) or TotemConfig.GetDefaultId()
 	if state.brush3D then
+		state.brush3D:SetTemplateName(ResolveBrushTemplateByPlayer(Players.LocalPlayer))
 		state.brush3D:SetStyle(TotemConfig.Get(state.paintTotemId).brush)
 	end
 	state.completeRitualEnds = nil
@@ -1157,6 +1171,7 @@ function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks,
 			and not state.visualClosing
 			and (not state.paintReadyAt or workspace:GetServerTimeNow() >= state.paintReadyAt)
 		if state.brush3D and pointerFor3D and camera and readyToShow then
+			state.brush3D:SetTemplateName(ResolveBrushTemplateByPlayer(Players.LocalPlayer))
 			local tipWorld, surfaceNormal = ResolveBrushAttachment(state, env, pointerFor3D)
 			local pressed = state.drawing and not state.presentation:IsFlipping()
 			local camFrame = camera.CFrame

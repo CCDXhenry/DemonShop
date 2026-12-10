@@ -22,6 +22,77 @@ Manager.__index = Manager
 export type Manager = typeof(setmetatable({} :: { scope: Lifecycle.Lifecycle? }, Manager))
 local DefaultAddCoinsAmount = 1000
 local horrorDebugHandler: ((Player, string) -> ())? = nil
+local function NormalizePermanentItemId(rawArg: string?): number?
+	if type(rawArg) ~= "string" or rawArg == "" then
+		return nil
+	end
+	local directNum = tonumber(rawArg)
+	if directNum and directNum % 1 == 0 and Config.PermanentItems[directNum] then
+		return directNum
+	end
+	local digits = string.match(rawArg, "(%d+)$")
+	if digits then
+		local parsed = tonumber(digits)
+		if parsed and parsed % 1 == 0 and Config.PermanentItems[parsed] then
+			return parsed
+		end
+	end
+	local upper = string.upper(rawArg)
+	for keyName, itemId in Config.PermanentItemId do
+		if string.upper(keyName) == upper and Config.PermanentItems[itemId] then
+			return itemId
+		end
+	end
+	return nil
+end
+
+local function HandlePermanentDebugChat(player: Player, unfilteredText: string): ()
+	local tokens: { string } = {}
+	for word in string.gmatch(unfilteredText, "%S+") do
+		table.insert(tokens, word)
+	end
+	local sub = string.lower(tokens[2] or "help")
+	local arg = tokens[3]
+	if sub == "grant" or sub == "gift" then
+		local source: "Debug" | "Gift" = if sub == "gift" then "Gift" else "Debug"
+		if arg and string.lower(arg) == "all" then
+			for _, itemId in Config.PermanentItemOrder do
+				Info.GrantPermanentItem(player, itemId, source)
+			end
+			print("[PermDebug] Granted all P0 permanent items to", player.Name)
+		else
+			local itemId = NormalizePermanentItemId(arg)
+			if itemId then
+				Info.GrantPermanentItem(player, itemId, source)
+				print("[PermDebug] Granted", itemId, "to", player.Name)
+			end
+		end
+	elseif sub == "revoke" or sub == "reset" then
+		if sub == "reset" or (arg and string.lower(arg) == "all") then
+			for _, itemId in Config.PermanentItemOrder do
+				Info.RevokePermanentItem(player, itemId)
+			end
+			Info.SetReviveTalismanStock(player, 0)
+			print("[PermDebug] Reset permanent items for", player.Name)
+		else
+			local itemId = NormalizePermanentItemId(arg)
+			if itemId then
+				Info.RevokePermanentItem(player, itemId)
+				print("[PermDebug] Revoked", itemId, "from", player.Name)
+			end
+		end
+	elseif sub == "talisman" then
+		local count = tonumber(arg or "")
+		if count and count >= 0 and count % 1 == 0 then
+			Info.SetReviveTalismanStock(player, count)
+			print("[PermDebug] Set talisman stock =", count, "for", player.Name)
+		end
+	elseif sub == "night" then
+		workspace:SetAttribute("HorrorPhase", "Night")
+	elseif sub == "day" then
+		workspace:SetAttribute("HorrorPhase", "Day")
+	end
+end
 function Manager.SetHorrorDebugHandler(handler: ((Player, string) -> ())?): ()
 	horrorDebugHandler = handler
 end
@@ -132,6 +203,18 @@ function Manager.Init(self: Manager): ()
 				end
 				if horrorDebugHandler then
 					horrorDebugHandler(player, unfilteredText)
+				end
+			end))
+		end
+		local permCommand = folder and folder:FindFirstChild("PermanentDebugCommand")
+		if permCommand and permCommand:IsA("TextChatCommand") then
+			scope:Connect(permCommand.Triggered:Connect(function(source: TextSource, unfilteredText: string): ()
+				if not CanUseAddCoins(source.UserId) then
+					return
+				end
+				local player = Players:GetPlayerByUserId(source.UserId)
+				if player then
+					HandlePermanentDebugChat(player, unfilteredText)
 				end
 			end))
 		end

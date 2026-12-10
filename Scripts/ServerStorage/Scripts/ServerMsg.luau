@@ -5,6 +5,7 @@ local ServerMsg = {}
 
 local bindableEventsFolder: Folder = serverStorage:FindFirstChild("BindableEvents") :: Folder
 local playerInfoInitEvent: BindableEvent = bindableEventsFolder:FindFirstChild("PlayerInfoInit") :: BindableEvent
+local playerPermanentDataChangedEvent: BindableEvent = (bindableEventsFolder:FindFirstChild("PlayerPermanentDataChanged") or Instance.new("BindableEvent")) :: BindableEvent
 
 --玩家信息初始化
 function ServerMsg.FirePlayerInfoInit(player: Player): ()
@@ -13,6 +14,15 @@ end
 
 function ServerMsg.ConnectPlayerInfoInit(callback: (player: Player) -> ()): RBXScriptConnection
 	return playerInfoInitEvent.Event:Connect(callback)
+end
+
+-- 玩家永久道具数据或穿戴设置变更事件（用于大厅与局内实时生效）
+function ServerMsg.FirePlayerPermanentDataChanged(player: Player, changedItemId: number?): ()
+	playerPermanentDataChangedEvent:Fire(player, changedItemId)
+end
+
+function ServerMsg.ConnectPlayerPermanentDataChanged(callback: (player: Player, changedItemId: number?) -> ()): RBXScriptConnection
+	return playerPermanentDataChangedEvent.Event:Connect(callback)
 end
 
 return ServerMsg

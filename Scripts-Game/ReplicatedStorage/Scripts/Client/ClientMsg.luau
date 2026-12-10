@@ -9,6 +9,7 @@ local openWindowEvent: BindableEvent = bindableEventsFolder:FindFirstChild("Open
 local localPlayerInfoInitEvent: BindableEvent = bindableEventsFolder:FindFirstChild("LocalPlayerInfoInit") :: BindableEvent
 local otherPlayerInfoInitEvent: BindableEvent = bindableEventsFolder:FindFirstChild("OtherPlayerInfoInit") :: BindableEvent
 local localPlayerAcquiredGamePassEvent: BindableEvent = bindableEventsFolder:FindFirstChild("LocalPlayerAcquiredGamePass") :: BindableEvent
+local localPermanentDataChangedEvent: BindableEvent = (bindableEventsFolder:FindFirstChild("LocalPermanentDataChanged") or Instance.new("BindableEvent")) :: BindableEvent
 
 --关闭窗口事件
 function ClientMsg.FireCloseWindow(windowName: string): ()
@@ -53,6 +54,15 @@ end
 
 function ClientMsg.ConnectLocalPlayerAcquiredGamePass(callback: (gamePassId: number) -> ()): RBXScriptConnection
 	return localPlayerAcquiredGamePassEvent.Event:Connect(callback)
+end
+
+-- 永久道具资料或穿戴配置变更事件
+function ClientMsg.FireLocalPermanentDataChanged(): ()
+	localPermanentDataChangedEvent:Fire()
+end
+
+function ClientMsg.ConnectLocalPermanentDataChanged(callback: () -> ()): RBXScriptConnection
+	return localPermanentDataChangedEvent.Event:Connect(callback)
 end
 
 return ClientMsg

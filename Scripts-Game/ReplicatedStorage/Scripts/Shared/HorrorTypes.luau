@@ -14,7 +14,7 @@ export type FogPlayerState = {
 	stage: DangerStage,
 }
 
-export type WallRitualEraseDot = { u: number, v: number }
+export type WallRitualEraseDot = { u: number, v: number, radiusScale: number? }
 
 export type WallRitualSnapshot = {
 	ritualId: string,
@@ -207,6 +207,9 @@ export type HorrorNotify = {
 	wipeState: string?,
 	wipeDuration: number?,
 	soloNoWipe: boolean?,
+	talismanPendingEndsAt: number?,
+	talismanStock: number?,
+	invulnerableUntil: number?,
 	showHitbox: boolean?,
 	debugMessage: string?,
 	debugPlayers: { DebugMonitorEntry }?,

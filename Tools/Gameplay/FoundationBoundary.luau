@@ -31,7 +31,19 @@ end
 B.Net.FireNotifyPlayersOtherPlayerInfoInit=function(id,info) B.otherNotices=(B.otherNotices or 0)+1;B.notify:Fire('OtherPlayerInfoInit',id,info) end
 B.Net.FireNotifyPlayerAcquiredGamePass=function(player,id) B.notify:Fire('GamePassAcquired',id) end
 B.Net.FireNotifyPlayerLeft=function(id) B.notify:Fire('PlayerLeft',id) end
-for name,kind in {NotifyPlayerInfoInit='PlayerInfoInit',NotifyPlayersOtherPlayerInfoInit='OtherPlayerInfoInit',NotifyPlayerAcquiredGamePass='GamePassAcquired',NotifyPlayerLeft='PlayerLeft'} do
+B.Net.ConnectRequestUpdatePermanentLoadout=function(cb)
+ return B.request:Connect(function(player,request) if request.action=='UpdatePermanentLoadout' then cb(player,request.key,request.value) end end)
+end
+B.Net.ConnectRequestPrepareGiftPurchase=function(cb)
+ return B.request:Connect(function(player,request) if request.action=='PrepareGiftPurchase' then cb(player,request.targetUserId,request.itemId) end end)
+end
+B.Net.FireNotifyGiftPurchaseReady=function(player,productId,targetUserId,itemId)
+ B.notify:Fire('GiftPurchaseReady',productId,targetUserId,itemId)
+end
+B.Net.FireNotifyPermanentDataUpdated=function(player,permanentData,noticeTextId,noticeArgs)
+ B.notify:Fire('PermanentDataUpdated',permanentData,noticeTextId,noticeArgs)
+end
+for name,kind in {NotifyPlayerInfoInit='PlayerInfoInit',NotifyPlayersOtherPlayerInfoInit='OtherPlayerInfoInit',NotifyPlayerAcquiredGamePass='GamePassAcquired',NotifyPlayerLeft='PlayerLeft',NotifyGiftPurchaseReady='GiftPurchaseReady',NotifyPermanentDataUpdated='PermanentDataUpdated'} do
  B.Net['Connect'..name]=function(callback)
   return B.notify:Connect(function(received,...) if received==kind then callback(...) end end)
  end
@@ -40,7 +52,7 @@ B.Net.ConnectRequestReturnToLobby=function(cb) return B.request:Connect(function
 B.Net.FireRequestReturnToLobby=function() B.request:Fire(B.player,{action='RequestReturnToLobby'}) end
 B.workspace={attributes={},SetAttribute=function(self,k,v) self.attributes[k]=v end,GetAttribute=function(self,k) return self.attributes[k] end,GetAttributeChangedSignal=function() return B.Signal() end}
 B.Context={Get=function()return 'unknown',{} end,ResolveConfig=function()return {} end}
-B.Players={PlayerAdded=B.Signal(),PlayerRemoving=B.Signal(),GetPlayers=function() return {} end}
+B.Players={PlayerAdded=B.Signal(),PlayerRemoving=B.Signal(),GetPlayers=function() return {} end,GetPlayerByUserId=function(_,id) if B.player and B.player.UserId==id then return B.player end return nil end}
 B.RunService={Heartbeat=B.Signal(),IsStudio=function() return true end}
 B.DataStoreService={GetDataStore=function() return B.db end}
 B.game={BindToClose=function() B.binds+=1 end}
@@ -50,15 +62,16 @@ B.Processing={new=function() return {
 } end}
 B.ClientToolbar={new=function() return {Init=function() end,Destroy=function() end} end}
 B.ClientProcessing={new=function() return {gui={},Init=function() B.clientStarts+=1 end,Destroy=function() end} end}
-B.UI={CreateGameScreenGui=function() B.uiStarts+=1;return {FindFirstChild=function() return nil end} end,Destroy=function() end}
+B.UI={CreateGameScreenGui=function() B.uiStarts+=1;return {FindFirstChild=function() return nil end} end,RegisterWindow=function() end,OpenWindow=function() end,FitMarkedRoot=function() end,Destroy=function() end}
 B.Sound={Init=function() B.soundStarts+=1 end,PlayBGM=function() end,SetBGMVolume=function(v) B.bgm=v end,
  SetSoundEffectVolume=function(v) B.sfx=v end,SetVibrationsOnOffState=function(v) B.vibration=v end,Destroy=function() end}
-B.MarketplaceService={PromptGamePassPurchaseFinished=B.Signal(),UserOwnsGamePassAsync=function() return false end}
-B.Analytics={Init=function() end,Destroy=function() end,AddPlayerEnterGameEvent=function() end,AddPlayerLeaveGameEvent=function() end,AddPassPurchaseEvent=function() end}
+B.MarketplaceService={PromptGamePassPurchaseFinished=B.Signal(),UserOwnsGamePassAsync=function() return false end,PromptProductPurchase=function() end}
+B.Analytics={Init=function() end,Destroy=function() end,AddPlayerEnterGameEvent=function() end,AddPlayerLeaveGameEvent=function() end,AddPassPurchaseEvent=function() end,AddProductPurchaseEvent=function() end}
 B.Chat={new=function() return {Init=function() end,Destroy=function() end} end}
+B.PermanentLoadout={new=function() return {Init=function() end,AddPlayer=function() end,RemovePlayer=function() end,Destroy=function() end} end}
 B.serverInit=B.Signal()
-B.ServerMsg={FirePlayerInfoInit=function(player) B.serverInit:Fire(player) end}
-B.ClientMsg={FireOtherPlayerInfoInit=function(id) B.lastOther=id end,FireLocalPlayerInfoInit=function() end,FireLocalPlayerAcquiredGamePass=function() B.grants=(B.grants or 0)+1 end}
+B.ServerMsg={FirePlayerInfoInit=function(player) B.serverInit:Fire(player) end,FirePlayerPermanentDataChanged=function() end,ConnectPlayerPermanentDataChanged=function() return {Connected=true,Disconnect=function() end} end}
+B.ClientMsg={FireOtherPlayerInfoInit=function(id) B.lastOther=id end,FireLocalPlayerInfoInit=function() end,FireLocalPermanentDataChanged=function() end,ConnectLocalPermanentDataChanged=function() return {Connected=true,Disconnect=function() end} end,FireLocalPlayerAcquiredGamePass=function() B.grants=(B.grants or 0)+1 end}
 function B.Player(id)
  local p={UserId=id,Parent=true,attributes={}}
  function p:SetAttribute(key,value) self.attributes[key]=value end

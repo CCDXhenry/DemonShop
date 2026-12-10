@@ -13,6 +13,7 @@ local BatchVerticalSpacing = 3.25
 local BatchOffsets = {
 	Vector3.zero, -Vector3.xAxis * BatchHorizontalSpacing, Vector3.xAxis * BatchHorizontalSpacing,
 	Vector3.zAxis * BatchVerticalSpacing, -Vector3.zAxis * BatchVerticalSpacing,
+	Vector3.new(BatchHorizontalSpacing * 0.55, 0, BatchVerticalSpacing),
 }
 
 function Rotation.BatchOffset(slot: number): Vector3

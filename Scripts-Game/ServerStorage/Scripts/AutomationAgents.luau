@@ -12,6 +12,7 @@ local ModelTemplates = require(Shared.ModelTemplates)
 local Physics = require(Shared.PhysicsConfig)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BruteRules = require(Shared.BruteUpgradeRules)
+local BulletPassiveRules = require(Shared.BulletPassiveRules)
 local MeleeHitbox = require(Shared.MeleeHitbox)
 local CarryLayoutRules = require(Shared.CarryLayoutRules)
 local NPC = require(script.Parent.NPC)
@@ -33,6 +34,7 @@ export type Host = {
 	payPotionSale: (count: number, warnIfBlocked: boolean) -> boolean,
 	pushChuteItem: (item: Types.Item) -> (),
 	stepAutomation: (now: number) -> boolean,
+	applyBruteGunPassives: ((bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, now: number) -> ())?,
 	changed: () -> (),
 }
 
@@ -1246,33 +1248,48 @@ local function ApplyBruteBulletHit(
 	})
 end
 
-local function FindNearestScatterTarget(
+local function CollectRayTargets(
 	host: Host,
 	state: State,
 	origin: Vector3,
 	rayDir: Vector3,
 	maxRange: number,
-	primaryItem: Types.Item
-): Types.Item?
-	local bestItem: Types.Item? = nil
-	local bestProj = math.huge
+	maxCount: number,
+	radiusBonus: number,
+	preferredPrimary: Types.Item?
+): { { item: Types.Item, pos: Vector3, proj: number } }
+	local band = 2.5 + radiusBonus
+	local hits: { { item: Types.Item, pos: Vector3, proj: number } } = {}
 	for _, candidate in host.items do
-		if candidate ~= primaryItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
+		if candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
 			local pos = TargetPosition(candidate)
 			if pos then
 				local toCandidate = pos - origin
 				local proj = toCandidate:Dot(rayDir)
 				if proj > 0 and proj <= maxRange then
-					local perpSq = (toCandidate - rayDir * proj).Magnitude
-					if perpSq <= 2.5 and proj < bestProj and HasClearLineOfSight(host, state, origin, pos) then
-						bestProj = proj
-						bestItem = candidate
+					local perpDist = (toCandidate - rayDir * proj).Magnitude
+					if perpDist <= band and HasClearLineOfSight(host, state, origin, pos) then
+						table.insert(hits, { item = candidate, pos = pos, proj = proj })
 					end
 				end
 			end
 		end
 	end
-	return bestItem
+	table.sort(hits, function(a, b): boolean
+		if a.item == preferredPrimary and b.item ~= preferredPrimary then
+			return true
+		end
+		if b.item == preferredPrimary and a.item ~= preferredPrimary then
+			return false
+		end
+		return a.proj < b.proj
+	end)
+	if maxCount >= 0 and #hits > maxCount then
+		for i = #hits, maxCount + 1, -1 do
+			table.remove(hits, i)
+		end
+	end
+	return hits
 end
 
 local function BruteMuzzlePosition(agent: BruteAgent): Vector3
@@ -1300,7 +1317,7 @@ local function FireBruteWeapon(
 	local muzzlePos = BruteMuzzlePosition(agent)
 	local aimVec = targetPos - muzzlePos
 	local baseDir = if aimVec.Magnitude > 0.001 then aimVec.Unit else agent.facing
-	agent.nextHitAt = now + tier.fireInterval
+	agent.nextHitAt = now + BulletPassiveRules.GetEffectiveFireInterval(tier)
 
 	if BruteRules.IsMeleeWeapon(agent.weaponLevel) then
 		if agent.tracks.slash then
@@ -1366,6 +1383,9 @@ local function FireBruteWeapon(
 
 	local halfCount = math.max(0, tier.pelletHalfCount)
 	local spreadRadians = math.rad(tier.spreadAngle)
+	local pierceCount = BulletPassiveRules.GetPierceCount(tier)
+	local maxHitsPerRay = if pierceCount < 0 then -1 else (1 + pierceCount)
+	local radiusBonus = BulletPassiveRules.GetBulletRadiusBonus(tier)
 	local bullets: { Types.FireBulletNetInfo } = {}
 	local scatterIndex = 0
 	for offset = -halfCount, halfCount do
@@ -1377,14 +1397,17 @@ local function FireBruteWeapon(
 			direction = dir,
 			scatterIndex = scatterIndex,
 		})
-		local hitTarget: Types.Item? = if offset == 0
-			then targetItem
-			else FindNearestScatterTarget(host, state, muzzlePos, dir, tier.range, targetItem)
-		if hitTarget then
-			local damage = BruteRules.GetBulletDamage(agent.weaponLevel, scatterIndex)
+		local preferred = if offset == 0 then targetItem else nil
+		local rayHits = CollectRayTargets(host, state, muzzlePos, dir, tier.range, maxHitsPerRay, radiusBonus, preferred)
+		for hitIdx, entry in rayHits do
+			local hitTarget = entry.item
+			local damage = BulletPassiveRules.GetBulletHitDamage(tier, scatterIndex, hitIdx - 1)
 			local willStun = PersonalRules.RemainingNpcHp(hitTarget.hp, hitTarget.hits, damage) <= 0
 			local knockDir: Vector3? = if tier.knockback > 0 or willStun then dir else nil
 			ApplyBruteBulletHit(host, hitTarget, knockDir, damage, agent.floorPos, now)
+			if host.applyBruteGunPassives then
+				host.applyBruteGunPassives(-agent.variant, tier, hitTarget.id, hitTarget, entry.pos, now)
+			end
 		end
 		scatterIndex += 1
 	end

@@ -107,7 +107,18 @@ Manifest.Tiers = {
 		},
 	},
 	High = {
-		effects = { "ThrowAim", "ExplosionEffect" },
+		effects = {
+			"ThrowAim",
+			"ExplosionEffect",
+			"BulletIce",
+			"BulletFire2",
+			"BulletLightningWithPiercement",
+			"IonCannon3",
+			"ChainLightning1",
+			"ChainLightning2",
+			"ChainLightning3",
+			"PlayerOverloadEffect",
+		},
 		ui = {
 			{ name = "PersonalShopFrame", groups = { Manifest.Groups.Shop } },
 			{ name = "BruteShopFrame", groups = { Manifest.Groups.Shop } },

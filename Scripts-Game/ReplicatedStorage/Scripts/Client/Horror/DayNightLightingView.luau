@@ -35,6 +35,8 @@ export type View = typeof(setmetatable({} :: {
 	atmosphere: Atmosphere?,
 	fogEmitterPart: BasePart?,
 	fogParticle: ParticleEmitter?,
+	baseFogTransparency: NumberSequence?,
+	gogglesFogActive: boolean,
 	outdoorLights: { OutdoorLightEntry },
 	outdoorLightsCollected: boolean,
 	currentClock: number,
@@ -104,6 +106,8 @@ local function EnsureFogEmitter(self: View): ()
 		self.fogEmitterPart = clone
 		local pe = clone:FindFirstChildWhichIsA("ParticleEmitter")
 		self.fogParticle = pe
+		self.baseFogTransparency = if pe then pe.Transparency else nil
+		self.gogglesFogActive = false
 	end
 end
 
@@ -233,6 +237,8 @@ function DayNightLightingView.new(): View
 		atmosphere = atmo,
 		fogEmitterPart = nil,
 		fogParticle = nil,
+		baseFogTransparency = nil,
+		gogglesFogActive = false,
 		outdoorLights = {},
 		outdoorLightsCollected = false,
 		currentClock = initClock,
@@ -292,10 +298,16 @@ function DayNightLightingView.Update(self: View, dt: number, serverNow: number?)
 
 	local targetBrightness, targetAmbient, targetOutdoor, targetDensity, targetHaze = SampleLightingKeyframes(self.currentClock)
 	local isNight = self.phase == "Night" or self.phase == "DawnBlocked"
+	local hasNightGoggles = Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("Perm_PERM05") == true
+	local gogglesActiveHere = false
 	if isNight and self.fogActive then
 		if IsLocalPlayerBasementSafe() then
 			targetDensity = Config.Horror.FogHunt.BasementAtmosphereDensity
 			targetHaze = Config.Horror.FogHunt.BasementAtmosphereHaze
+		elseif hasNightGoggles then
+			gogglesActiveHere = true
+			targetDensity = Config.PermanentTuning.NightGogglesAtmosphereDensity
+			targetHaze = Config.PermanentTuning.NightGogglesAtmosphereHaze
 		else
 			targetDensity = Config.Horror.FogHunt.FirstFloorAtmosphereDensity
 			targetHaze = Config.Horror.FogHunt.FirstFloorAtmosphereHaze
@@ -329,6 +341,19 @@ function DayNightLightingView.Update(self: View, dt: number, serverNow: number?)
 
 	if self.fogParticle then
 		self.fogParticle.Enabled = isNight and self.fogActive
+		if self.gogglesFogActive ~= gogglesActiveHere and self.baseFogTransparency then
+			self.gogglesFogActive = gogglesActiveHere
+			if gogglesActiveHere then
+				local offset = Config.PermanentTuning.NightGogglesFogParticleAlphaOffset
+				local shifted: { NumberSequenceKeypoint } = {}
+				for _, kp in self.baseFogTransparency.Keypoints do
+					table.insert(shifted, NumberSequenceKeypoint.new(kp.Time, math.clamp(kp.Value + offset, 0, 1), kp.Envelope))
+				end
+				self.fogParticle.Transparency = NumberSequence.new(shifted)
+			else
+				self.fogParticle.Transparency = self.baseFogTransparency
+			end
+		end
 	end
 end
 

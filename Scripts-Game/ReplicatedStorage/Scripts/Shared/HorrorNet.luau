@@ -2,6 +2,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Config = require(script.Parent.GameConfig)
 local HorrorTypes = require(script.Parent.HorrorTypes)
 
 local HorrorNet = {}
@@ -119,13 +120,14 @@ function HorrorNet.ValidateRequest(value: unknown): boolean
 		end
 		if typeof(r.eraseDots) == "table" then
 			local dots = r.eraseDots :: { unknown }
-			if #dots < 1 or #dots > 24 then
+			local maxDots = math.max(24, Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket)
+			if #dots < 1 or #dots > maxDots then
 				return false
 			end
 			local count = 0
 			for index, rawDot in dots do
 				count += 1
-				if count > 24 or typeof(index) ~= "number" or index < 1 or index > #dots or index % 1 ~= 0 then
+				if count > maxDots or typeof(index) ~= "number" or index < 1 or index > #dots or index % 1 ~= 0 then
 					return false
 				end
 				if typeof(rawDot) ~= "table" then
@@ -200,6 +202,8 @@ function HorrorNet.ValidateRequest(value: unknown): boolean
 			end
 			return count == #list
 		end
+		return true
+	elseif action == "ConfirmReviveTalisman" or action == "DeclineReviveTalisman" then
 		return true
 	end
 	return false

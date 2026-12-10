@@ -39,6 +39,14 @@ function Rules.GetRuneBatch(level: number): number
 	return GameData.GetRuneBatchTier(level).runeBatch
 end
 
+function Rules.GetEffectiveRuneBatch(level: number, hasMasterBrush: boolean?): number
+	local base = Rules.GetRuneBatch(level)
+	if hasMasterBrush then
+		return math.min(Config.PermanentTuning.MasterBrushMaxSlots, base + Config.PermanentTuning.MasterBrushBatchBonus)
+	end
+	return base
+end
+
 function Rules.GetSellBonus(level: number): number
 	return GameData.GetSellBonusTier(level).sellBonus
 end
@@ -107,8 +115,9 @@ function Rules.GetCarryTier(level: number): GameData.CarryToolConfig
 	return GameData.GetCarryToolByLevel(level)
 end
 
-function Rules.ComputePlayerPayout(baseTotal: number, sellLevel: number): number
-	return math.round(baseTotal * (1 + Rules.GetSellBonus(sellLevel)))
+function Rules.ComputePlayerPayout(baseTotal: number, sellLevel: number, hasGoldPouch: boolean?): number
+	local mult = if hasGoldPouch then Config.PermanentTuning.GoldPouchSaleMultiplier else 1
+	return math.round(baseTotal * (1 + Rules.GetSellBonus(sellLevel)) * mult)
 end
 
 function Rules.StepStamina(stamina: number, recoverDelay: number, sprinting: boolean, unlimited: boolean, dt: number): (number, number)

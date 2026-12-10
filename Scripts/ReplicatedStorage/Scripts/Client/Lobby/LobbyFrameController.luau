@@ -34,6 +34,7 @@ export type Controller = typeof(setmetatable({} :: {
 	noticeBannerText: TextLabel?,
 	coinsLabel: TextLabel?,
 	coinsShadow: TextLabel?,
+	shopButton: ImageButton?,
 	noticeToken: number,
 }, Controller))
 
@@ -77,6 +78,7 @@ function Controller.new(): Controller
 		noticeBannerText = nil,
 		coinsLabel = nil,
 		coinsShadow = nil,
+		shopButton = nil,
 		noticeToken = 0,
 	}, Controller)
 end
@@ -219,6 +221,42 @@ function Controller.Init(self: Controller, gui: ScreenGui): ()
 		self.coinsShadow = if shadowText and shadowText:IsA("TextLabel") then shadowText else nil
 	end
 
+	local shopBtn = lobbyFrame:FindFirstChild("PermanentShopButton")
+	self.shopButton = if shopBtn and shopBtn:IsA("ImageButton") then shopBtn else nil
+	if self.shopButton then
+		scope:Connect(self.shopButton.Activated:Connect(function(): ()
+			UIManager.SwitchWindowShowing(Config.WindowId.PermanentShop)
+		end))
+	end
+
+	scope:Connect(NetMsg.ConnectNotifyPermanentDataUpdated(function(_, noticeTextId: string?, noticeArgs: { string }?): ()
+		if not noticeTextId then
+			return
+		end
+		local entry = (GameTexts.GetEntry :: (string) -> GameTexts.Entry?)(noticeTextId)
+		if not entry then
+			return
+		end
+		local textLabel = self.noticeBannerText
+		local banner = self.noticeBanner
+		if not banner or not textLabel then
+			return
+		end
+		self.noticeToken += 1
+		local token = self.noticeToken
+		if noticeArgs then
+			TranslationTool.CustomAutoLocalizeTextLabel(textLabel, entry.source, entry.key, noticeArgs)
+		else
+			TranslationTool.CustomAutoLocalizeTextLabel(textLabel, entry.source)
+		end
+		banner.Visible = true
+		scope:Delay(3.0, function(): ()
+			if self.noticeToken == token and self.noticeBanner then
+				self.noticeBanner.Visible = false
+			end
+		end)
+	end))
+
 	scope:Connect(ClientMsg.ConnectLocalPlayerInfoInit(function(): ()
 		self:RefreshCoins()
 	end))
@@ -250,6 +288,7 @@ function Controller.Destroy(self: Controller): ()
 	self.noticeBannerText = nil
 	self.coinsLabel = nil
 	self.coinsShadow = nil
+	self.shopButton = nil
 end
 
 return Controller

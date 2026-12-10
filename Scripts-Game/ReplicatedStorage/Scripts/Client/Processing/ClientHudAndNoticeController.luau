@@ -1,11 +1,13 @@
 -- 客户端 HUD、背包药水与通知控制器：管理搬运/药水查询、快照同步与音效触发、10Hz 目标与提示刷新及祭坛动画步进
 --!strict
 local Players = game:GetService("Players")
+local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
+local ModelTemplates = require(Shared.ModelTemplates)
 local Types = require(Shared:WaitForChild("GameTypes"))
 local GameTexts = require(Shared.GameTexts)
 local Hints = require(Shared:WaitForChild("Hints"))
@@ -59,6 +61,22 @@ export type HudFrameState = {
 	canThrow: boolean,
 	windowOpen: boolean,
 }
+
+local function ResolveBrushTemplateByUserId(userId: number?): string
+	if typeof(userId) == "number" then
+		local targetPlayer = Players:GetPlayerByUserId(userId)
+		if targetPlayer then
+			local skinId = targetPlayer:GetAttribute("Perm_BrushSkin")
+			if typeof(skinId) == "string" then
+				local cfg = Config.PermanentBrushSkins[skinId]
+				if cfg then
+					return cfg.effectModelName
+				end
+			end
+		end
+	end
+	return "PaintBrush"
+end
 
 export type HudState = {
 	ui: GameScreenGuiManager.Manager,
@@ -377,6 +395,7 @@ function ClientHudAndNoticeController.HandleNotice(
 		end
 		if state.remoteBrush3D then
 			if notice.brushVisible then
+				state.remoteBrush3D:SetTemplateName(ResolveBrushTemplateByUserId(notice.actor))
 				local item = if notice.id then state.items[notice.id] else nil
 				local totemId = notice.totemId or (if item then item.totemId else nil)
 				state.remoteBrush3D:SetStyle(TotemConfig.Get(totemId).brush)
@@ -500,6 +519,61 @@ function ClientHudAndNoticeController.HandleNotice(
 			Sound.Play("CoinReward")
 		elseif notice.textId == "FacilityUnlocked" then
 			Sound.Play("PaintComplete")
+		end
+	elseif notice.kind == "MagnetPullVfx" and notice.actor and notice.position then
+		local targetPlayer = Players:GetPlayerByUserId(notice.actor)
+		local char = if targetPlayer then targetPlayer.Character else nil
+		local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if root and root:IsA("BasePart") then
+			local tpl = ModelTemplates.FindEffectInstance("MagnetPullBeamVfx")
+			if tpl then
+				local clone = tpl:Clone()
+				local originPart = clone:FindFirstChild("OriginPart", true)
+				local targetPart = clone:FindFirstChild("TargetPart", true)
+				if originPart and originPart:IsA("BasePart") then
+					originPart.Anchored = true
+					originPart.CanCollide = false
+					originPart.CFrame = CFrame.new(notice.position)
+				end
+				if targetPart and targetPart:IsA("BasePart") then
+					targetPart.Anchored = true
+					targetPart.CanCollide = false
+					targetPart.CFrame = CFrame.new(root.Position)
+				end
+				local startAtt = clone:FindFirstChild("StartAttachment", true)
+				if startAtt and startAtt:IsA("Attachment") then
+					startAtt.WorldPosition = notice.position
+				end
+				local endAtt = clone:FindFirstChild("EndAttachment", true)
+				if endAtt and endAtt:IsA("Attachment") then
+					endAtt.WorldPosition = root.Position
+				end
+				clone.Parent = workspace
+				Debris:AddItem(clone, 0.35)
+			end
+		end
+	elseif notice.kind == "GoldPouchSaleBurst" and notice.actor then
+		local targetPlayer = Players:GetPlayerByUserId(notice.actor)
+		local char = if targetPlayer then targetPlayer.Character else nil
+		local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if root and root:IsA("BasePart") then
+			local tpl = ModelTemplates.FindEffectInstance("GoldPouchBurstVfx")
+			if tpl then
+				local clone = tpl:Clone()
+				if clone:IsA("BasePart") then
+					clone.CFrame = root.CFrame
+				elseif clone:IsA("Model") then
+					clone:PivotTo(root.CFrame)
+				end
+				clone.Parent = workspace
+				for _, desc in clone:GetDescendants() do
+					if desc:IsA("ParticleEmitter") then
+						local rawCount = desc:GetAttribute("EmitCount")
+						desc:Emit(if typeof(rawCount) == "number" then rawCount else 18)
+					end
+				end
+				Debris:AddItem(clone, 1.4)
+			end
 		end
 	end
 end

@@ -460,7 +460,8 @@ function HorrorRules.StepWallRitualMicroFrame(
 	local addedCells: { number } = {}
 
 	for _, dot in pendingDots do
-		local hits = HorrorRules.FindMicroCellsInRadius(dot.u, dot.v, brushRadius, gridSize, microMap)
+		local effectiveRadius = brushRadius * math.clamp(dot.radiusScale or 1, 0.5, 2.0)
+		local hits = HorrorRules.FindMicroCellsInRadius(dot.u, dot.v, effectiveRadius, gridSize, microMap)
 		for _, mid in hits do
 			if litCells[mid] == true then
 				litCells[mid] = false

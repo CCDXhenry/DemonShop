@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Net = require(Shared.NetMsg)
 local Config = require(Shared.GameConfig)
@@ -121,6 +122,17 @@ function Manager.Init(self: Manager): ()
 		end
 	end))
 	self.scope:Connect(Net.ConnectNotifyPlayerAcquiredGamePass(Info.SetLocalPlayerGamePassAcquired))
+	self.scope:Connect(Net.ConnectNotifyPermanentDataUpdated(function(permanentData): ()
+		Info.UpdatePermanentData(permanentData)
+	end))
+	self.scope:Connect(Net.ConnectNotifyGiftPurchaseReady(function(productId: number): ()
+		local localPlayer = Players.LocalPlayer
+		if localPlayer and productId > 0 then
+			pcall(function(): ()
+				MarketplaceService:PromptProductPurchase(localPlayer, productId)
+			end)
+		end
+	end))
 	self.scope:Connect(Net.ConnectNotifyPlayerLeft(Info.RemoveOtherPlayerInfo))
 	local scene = self.scene
 	if scene and scene.Init then

@@ -36,6 +36,12 @@ export type View = typeof(setmetatable({} :: {
 	wipeOverlay: Frame?,
 	wipeTitleText: TextLabel?,
 	wipeSubText: TextLabel?,
+	talismanModal: Frame?,
+	talismanStockText: TextLabel?,
+	talismanCountdownText: TextLabel?,
+	talismanConfirmBtn: ImageButton?,
+	talismanDeclineBtn: ImageButton?,
+	talismanConns: { RBXScriptConnection },
 	alertEndsAt: number,
 	lastBannerPaintState: boolean?,
 	pulsePhase: number,
@@ -121,6 +127,13 @@ function HorrorHudView.new(gui: ScreenGui): View
 	local wipeTitleText = FindDescendantOfType(wipeOverlay, "WipeTitleText", "TextLabel") :: TextLabel?
 	local wipeSubText = FindDescendantOfType(wipeOverlay, "WipeSubText", "TextLabel") :: TextLabel?
 
+	local talismanModal = if horrorCanvas then horrorCanvas:FindFirstChild("ReviveTalismanModal") else nil
+	local talismanCard = if talismanModal then talismanModal:FindFirstChild("ModalCard") else nil
+	local talismanStockText = FindDescendantOfType(talismanCard, "StockText", "TextLabel") :: TextLabel?
+	local talismanCountdownText = FindDescendantOfType(talismanCard, "CountdownText", "TextLabel") :: TextLabel?
+	local talismanConfirmBtn = if talismanCard then talismanCard:FindFirstChild("ConfirmButton") else nil
+	local talismanDeclineBtn = if talismanCard then talismanCard:FindFirstChild("DeclineButton") else nil
+
 	if respawnTitleText then
 		texts:Bind(respawnTitleText, { textId = "HorrorRespawnTitle" })
 	end
@@ -154,6 +167,12 @@ function HorrorHudView.new(gui: ScreenGui): View
 		wipeOverlay = if wipeOverlay and wipeOverlay:IsA("Frame") then wipeOverlay else nil,
 		wipeTitleText = wipeTitleText,
 		wipeSubText = wipeSubText,
+		talismanModal = if talismanModal and talismanModal:IsA("Frame") then talismanModal else nil,
+		talismanStockText = talismanStockText,
+		talismanCountdownText = talismanCountdownText,
+		talismanConfirmBtn = if talismanConfirmBtn and talismanConfirmBtn:IsA("ImageButton") then talismanConfirmBtn else nil,
+		talismanDeclineBtn = if talismanDeclineBtn and talismanDeclineBtn:IsA("ImageButton") then talismanDeclineBtn else nil,
+		talismanConns = {},
 		alertEndsAt = 0,
 		lastBannerPaintState = nil,
 		pulsePhase = 0,
@@ -193,6 +212,36 @@ function HorrorHudView.SetWipeOverlay(self: View, visible: boolean): ()
 	end
 end
 
+function HorrorHudView.SetTalismanCallbacks(self: View, onConfirm: () -> (), onDecline: () -> ()): ()
+	for _, conn in self.talismanConns do
+		conn:Disconnect()
+	end
+	table.clear(self.talismanConns)
+	if self.talismanConfirmBtn then
+		table.insert(self.talismanConns, self.talismanConfirmBtn.Activated:Connect(onConfirm))
+	end
+	if self.talismanDeclineBtn then
+		table.insert(self.talismanConns, self.talismanDeclineBtn.Activated:Connect(onDecline))
+	end
+end
+
+function HorrorHudView.UpdateTalismanModal(self: View, pendingEndsAt: number?, stock: number, now: number, phase: HorrorTypes.PhaseKind): boolean
+	local show = pendingEndsAt ~= nil and now < pendingEndsAt and phase ~= "WipeResetting"
+	if self.talismanModal then
+		self.talismanModal.Visible = show
+		if show and pendingEndsAt then
+			local left = math.max(1, math.ceil(pendingEndsAt - now))
+			if self.talismanCountdownText then
+				self.talismanCountdownText.Text = string.format("%ds", left)
+			end
+			if self.talismanStockText then
+				self.texts:Bind(self.talismanStockText, { textId = "PermShopTalismanStock", args = { tostring(stock) } })
+			end
+		end
+	end
+	return show
+end
+
 function HorrorHudView.ClearTransientAlerts(self: View): ()
 	self.alertEndsAt = 0
 	if self.alertBanner then
@@ -215,6 +264,9 @@ function HorrorHudView.ClearTransientAlerts(self: View): ()
 	end
 	if self.respawnOverlay then
 		self.respawnOverlay.Visible = false
+	end
+	if self.talismanModal then
+		self.talismanModal.Visible = false
 	end
 end
 
@@ -402,6 +454,13 @@ function HorrorHudView.Destroy(self: View): ()
 	if self.wipeOverlay then
 		self.wipeOverlay.Visible = false
 	end
+	if self.talismanModal then
+		self.talismanModal.Visible = false
+	end
+	for _, conn in self.talismanConns do
+		conn:Disconnect()
+	end
+	table.clear(self.talismanConns)
 	self.texts:Destroy()
 end
 

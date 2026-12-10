@@ -33,10 +33,33 @@ else
 end
 
 --通行证id
-GameConfig.GamePassId = {} :: { [string]: number } -- 通行证内部名称到 Roblox 通行证 ID 的映射，空表表示当前无通行证
+GameConfig.GamePassId = {} :: { [string]: number } -- 基础通行证 ID 占位映射（场外永久道具统一走 ProductId）
 
 --通行证价格
 GameConfig.GamePassPrice = {} :: { [number]: number } -- 通行证 ID 到购买统计使用的价格映射，单位 Robux，空表表示未配置
+
+-- 永久道具穿戴显隐与幻化设置（仅控制 3D 外观，不影响属性生效）
+export type PermanentLoadoutSettings = {
+	equippedBrushSkin: string, -- 当前出战的符文刷皮肤 ID（"Default" | "BloodMoon" | "MasterAbyss" 等）
+	equippedCartSkin: string, -- P2 预留：当前出战的搬运车涂装 ID（默认 "Default"）
+	showGoldPouchModel: boolean, -- 是否显示聚宝黄金钱袋 3D 挂件
+	showStarterWalletModel: boolean, -- 是否显示恶魔零钱包 3D 挂件
+	showMagnetBeltModel: boolean, -- 是否显示超导磁吸腰带与涡轮靴 3D 挂件
+	showNightGogglesModel: boolean, -- 是否显示恶魔夜视护目镜 3D 挂件
+	showVipCrownModel: boolean, -- P1 预留：是否显示恶魔领主王冠 3D 挂件
+}
+
+-- 永久道具账号级持久化数据（含 P1/P2 扩展预留字段）
+export type PermanentSaveData = {
+	ownedItemIds: { number }, -- 通过 DeveloperProduct 自购校验拥有的永久道具整型 ID 列表
+	giftedItemIds: { number }, -- 通过同服队友赠送获得的永久道具整型 ID 列表
+	reviveTalismanStock: number, -- 账号可用【恶魔替身护符】库存枚数（非负整数）
+	unlockedBrushSkins: { string }, -- 已解锁的符文刷外观皮肤 ID 列表
+	unlockedCartSkins: { string }, -- P2 预留：已解锁的搬运车涂装 ID 列表
+	loadoutSettings: PermanentLoadoutSettings, -- 穿戴显隐与幻化设置
+	dailyVipCannonLastClaimedUtc: string, -- P1 预留：每日黄金派对礼炮上次领取日期（YYYY-MM-DD）
+	processedReceiptIds: { string }, -- 已处理过的 DeveloperProduct 订单 PurchaseId 幂等表
+}
 
 --玩家设置信息
 export type SettingInfo = {
@@ -69,6 +92,8 @@ export type PlayerSaveInfo = {
 	settingInfo: SettingInfo,
 	--已拥有的通行证列表
 	ownedGamePassList: { number },
+	--场外永久型道具存档数据（可兼容旧档缺省）
+	permanentData: PermanentSaveData?,
 }
 export type PlayerInfo = PlayerSaveInfo & {
 	--玩家信息是否发生变化
@@ -95,6 +120,28 @@ export type ReceiptInfo = {
 	CurrencyType: Enum.CurrencyType,
 }
 
+-- 默认永久道具账号存档构造（保留在表外作为纯数据工厂）
+function GameConfig.CreateDefaultPermanentData(): PermanentSaveData
+	return {
+		ownedItemIds = {}, -- 初始未拥有任何直购永久道具
+		giftedItemIds = {}, -- 初始未收到任何获赠永久道具
+		reviveTalismanStock = 0, -- 初始替身护符库存为 0 枚
+		unlockedBrushSkins = { "Default" }, -- 默认解锁标准基础符文刷外观
+		unlockedCartSkins = { "Default" }, -- P2 预留：默认解锁标准搬运车涂装
+		loadoutSettings = {
+			equippedBrushSkin = "Default", -- 默认出战基础符文刷外观
+			equippedCartSkin = "Default", -- P2 预留：默认搬运车涂装
+			showGoldPouchModel = true, -- 默认显示黄金钱袋挂件
+			showStarterWalletModel = true, -- 默认显示恶魔零钱包挂件
+			showMagnetBeltModel = true, -- 默认显示超导磁吸腰带与涡轮靴
+			showNightGogglesModel = true, -- 默认显示恶魔夜视护目镜
+			showVipCrownModel = true, -- P1 预留：默认显示领主王冠
+		},
+		dailyVipCannonLastClaimedUtc = "", -- P1 预留：尚未领取每日礼炮
+		processedReceiptIds = {}, -- 初始无已处理赠礼订单号
+	}
+end
+
 --默认玩家存档
 function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo -- now 可传 Unix 时间戳（秒），省略时取服务器当前时间
 	local timestamp = math.floor(now or os.time())
@@ -113,6 +160,7 @@ function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo --
 			vibrationOn = true, -- 新玩家是否默认启用振动
 		},
 		ownedGamePassList = {}, -- 已拥有的通行证 ID 列表，初始为空
+		permanentData = GameConfig.CreateDefaultPermanentData(), -- 场外永久型道具默认账号数据
 	}
 end
 
@@ -123,6 +171,8 @@ export type ClientLocalPlayerSaveInfo = {
 	settingInfo: SettingInfo,
 	--已拥有的通行证列表
 	ownedGamePassList: { number },
+	--场外永久型道具存档数据
+	permanentData: PermanentSaveData?,
 }
 export type ClientLocalPlayerInfo = ClientLocalPlayerSaveInfo & {
 	--已拥有的通行证映射
@@ -378,6 +428,53 @@ GameConfig.Combat = {
 		TouchCameraOffset = Vector3.new(2, 2, 0), -- 触屏持枪时角色相机的本地偏移，studs
 		SoundFadeOutSpeed = 5, -- 松手后循环枪声每秒衰减的初始音量倍数
 		ExplosionEffectScaleDivisor = 10, -- 榴弹爆炸特效基准缩放半径，studs
+		Passive = { -- 枪械子弹被动词条战斗参数
+			Fire = { -- 火焰灼烧效果
+				Duration = 4.0, -- 灼烧持续总时长，秒
+				TickInterval = 0.5, -- 灼烧伤害触发间隔，秒
+				DamageRatioByLevel = { -- 每跳灼烧伤害相对该武器单发基础伤害的倍率（按词条等级索引）
+					[1] = 0.2, -- 1级火焰每跳伤害倍率
+					[2] = 0.3, -- 2级火焰每跳伤害倍率
+					[3] = 0.45, -- 3级火焰每跳伤害倍率
+				},
+			},
+			Freeze = { -- 冰冻减速效果
+				Duration = 2.5, -- 冰冻减速持续时长，秒
+				SlowFactor = 0.35, -- 冰冻期间移动速度保留倍率（0.35 表示降至原速 35%）
+			},
+			ChainLightning = { -- 连锁闪电效果
+				MaxJumpsByLevel = { -- 每次命中后最多弹射额外目标数量（按词条等级索引）
+					[1] = 3, -- 1级链闪最大弹射目标数
+					[2] = 4, -- 2级链闪最大弹射目标数
+					[3] = 5, -- 3级链闪最大弹射目标数
+				},
+				JumpRadius = 18, -- 连锁闪电寻找下一跳目标的最大水平搜索半径，studs
+				DamageRatioByLevel = { -- 链闪第一跳相对该武器单发基础伤害的倍率（按词条等级索引）
+					[1] = 0.55, -- 1级链闪首跳伤害倍率
+					[2] = 0.7, -- 2级链闪首跳伤害倍率
+					[3] = 0.85, -- 3级链闪首跳伤害倍率
+				},
+				DecayPerJump = 0.15, -- 连锁闪电每多弹射一跳的伤害递减比例
+				BeamDuration = 0.2, -- 连锁闪电客户端光束特效保留时长，秒
+			},
+			Pierce = { -- 穿透效果
+				DamageDecayPerHit = 0.1, -- 普通穿透每穿透一个目标后的伤害递减比例
+				MinDamageRatio = 0.4, -- 穿透伤害衰减保底倍率（不低于基础伤害的 40%）
+			},
+			Overload = { -- 过载强化效果
+				FireRateBonus = 0.35, -- 过载射速提升倍率（实际发射间隔 = 基础间隔 / (1 + 该值)）
+				DamageBonus = 0.2, -- 过载子弹伤害提升倍率（在单发伤害上叠加 20%）
+				EffectDuration = 1.2, -- 客户端角色过载电弧视觉特效保持时长，秒
+			},
+			IonCannon = { -- 离子炮效果（自带无限穿透与大碰撞半径）
+				DamageMultiplierByLevel = { -- 离子炮伤害倍率（按词条等级索引）
+					[1] = 1.15, -- 1级离子炮伤害倍率
+					[2] = 1.25, -- 2级离子炮伤害倍率
+					[3] = 1.4, -- 3级离子炮伤害倍率
+				},
+				HitRadiusBonus = 0.8, -- 离子炮子弹额外碰撞半径加成，studs
+			},
+		},
 	},
 	Strafe = { -- 持枪横移与倒退步态参数
 		maxYawDegrees = 75, -- 下半身相对瞄准方向的最大水平偏转角，度
@@ -1098,6 +1195,7 @@ end
 -- 窗口标识表（由 UIManager 注册与打开）
 GameConfig.WindowId = {
 	CreateTeam = "CreateTeam", -- 大厅建队参数配置弹窗标识
+	PermanentShop = "PermanentShop", -- 跨场景永久道具商城与装备库弹窗标识
 }
 
 -- 大厅组队区域状态枚举（通过 TeamArea Model 的 State 属性同步给客户端）
@@ -1156,6 +1254,203 @@ export type GameTeleportData = {
 	startPlayerCount: number, -- 本次发车队伍预期进入游戏服的玩家总人数，人
 	teamLeaderUserId: number?, -- 队长 UserId（仅用于追踪与扩展）
 	teamMemberUserIds: { number }?, -- 队员 UserId 列表（仅用于追踪与扩展）
+}
+
+-- ============================================================================
+-- 13. PermanentItems（场外永久型道具配置、同服赠礼商品映射与数值调优）
+-- ============================================================================
+-- 永久道具基础定义类型
+export type PermanentItemConfig = {
+	id: number, -- 配表正整数主键（1..N，全端及存档唯一标识）
+	productId: number, -- 关联的 DeveloperProduct ID
+	priority: string, -- 优先级分组（"P0" / "P1" / "P2"）
+	sortOrder: number, -- 商城列表显示排序序号，升序
+	name_t: string, -- 道具标题源文案（配表驱动，供自动本地化）
+	slot_t: string, -- 槽位与形态源文案（配表驱动，供自动本地化）
+	desc_t: string, -- 效果说明源文案（配表驱动）
+	priceRobux: number, -- 当前售卖 Robux 价格
+	originalPriceRobux: number?, -- 划线原价（可选，用于限时折扣展示）
+	equipMode: string, -- 道具穿戴触发形态（"Bundle" | "Accessory" | "AutoBrush"）
+	previewModel: string, -- 商城 3D ViewportFrame 与展台使用的 Models.Previews 模型名
+	cosmeticModels: { string }, -- 角色身上挂载的 Models.Previews 模型名列表
+	toggleSettingKey: string?, -- 装备库显隐开关在 PermanentLoadoutSettings 中的字段名
+	unlockBrushSkinId: string?, -- 拥有该道具时同步解锁的符文刷皮肤 ID
+	startBonusCoins: number, -- 每局开局及重开时发放的启动金币，DC
+	grantTalismanCount: number, -- 首次获得该道具时入库的替身护符枚数
+	attributeName: string, -- 同步到 Player Instance Attribute 的布尔键名
+	accentColor: Color3, -- UI 卡片与展台主题强调色
+}
+
+-- 符文刷外观皮肤定义类型
+export type PermanentBrushSkinConfig = {
+	id: string, -- 皮肤唯一编码（"Default" | "BloodMoon" | "MasterAbyss"）
+	effectModelName: string, -- ReplicatedStorage.Models.Effects 下的 3D 悬浮画笔模板名
+	requiredItemId: number?, -- 关联直解道具整型 ID，nil 表示初始默认可用
+	accentColor: Color3, -- 装备库卡片高亮颜色
+}
+
+-- 永久道具整型主键语义常量（与《永久道具表.xlsx》id 列一一对应）
+GameConfig.PermanentItemId = table.freeze({
+	StarterGearBox = 1, -- 新手启程装备箱
+	GoldenGreedPouch = 2, -- 聚宝黄金钱袋
+	MasterRuneBrush = 3, -- 大师级深渊符文刷
+	HyperMagnetBelt = 4, -- 超导磁吸腰带与涡轮靴
+	DemonNightGoggles = 5, -- 恶魔夜视护目镜
+}) :: { [string]: number }
+
+local rawPermanentItems = require(script.PermanentItemData) :: { { [string]: unknown } }
+
+local function ParsePermanentHexColor(rawHex: unknown): Color3
+	if typeof(rawHex) ~= "string" then
+		return Color3.new(1, 1, 1)
+	end
+	local clean = string.gsub(rawHex, "^#", "")
+	if #clean ~= 6 then
+		return Color3.new(1, 1, 1)
+	end
+	local r = tonumber(string.sub(clean, 1, 2), 16)
+	local g = tonumber(string.sub(clean, 3, 4), 16)
+	local b = tonumber(string.sub(clean, 5, 6), 16)
+	if not r or not g or not b then
+		return Color3.new(1, 1, 1)
+	end
+	return Color3.fromRGB(r, g, b)
+end
+
+local function ParsePermanentStringList(rawValue: unknown): { string }
+	local out: { string } = {}
+	if typeof(rawValue) == "table" then
+		for _, entry in rawValue :: { unknown } do
+			if typeof(entry) == "string" and entry ~= "" then
+				table.insert(out, entry)
+			end
+		end
+	elseif typeof(rawValue) == "string" and rawValue ~= "" then
+		local trimmed = rawValue
+		if string.sub(trimmed, 1, 1) == "[" then
+			for quoted in string.gmatch(trimmed, '"([^"]+)"') do
+				if quoted ~= "" then
+					table.insert(out, quoted)
+				end
+			end
+		else
+			for token in string.gmatch(trimmed, "[^,]+") do
+				local item = string.match(token, "^%s*(.-)%s*$")
+				if item and item ~= "" then
+					table.insert(out, item)
+				end
+			end
+		end
+	end
+	return table.freeze(out) :: { string }
+end
+
+local permanentItemsMap: { [number]: PermanentItemConfig } = {}
+local permanentItemOrderList: { number } = {}
+local parsedPermanentRows: { PermanentItemConfig } = {}
+
+for index, row in rawPermanentItems do
+	local id = row.id
+	assert(typeof(id) == "number" and id >= 1 and id % 1 == 0, "PermanentItemData[" .. tostring(index) .. "].id must be positive int")
+	local productId = row.productId
+	assert(typeof(productId) == "number" and productId >= 0, "PermanentItemData[" .. tostring(index) .. "].productId must be number")
+	local sortOrder = if typeof(row.sortOrder) == "number" then row.sortOrder else id
+	local origPriceRaw = row.originalPriceRobux
+	local originalPrice: number? = if typeof(origPriceRaw) == "number" and origPriceRaw > 0 then origPriceRaw else nil
+	local toggleRaw = row.toggleSettingKey
+	local toggleKey: string? = if typeof(toggleRaw) == "string" and toggleRaw ~= "" then toggleRaw else nil
+	local skinRaw = row.unlockBrushSkinId
+	local unlockSkinId: string? = if typeof(skinRaw) == "string" and skinRaw ~= "" then skinRaw else nil
+
+	local entry: PermanentItemConfig = table.freeze({
+		id = id,
+		productId = productId,
+		priority = if typeof(row.priority) == "string" then row.priority else "P0",
+		sortOrder = sortOrder,
+		name_t = if typeof(row.name_t) == "string" then row.name_t else tostring(id),
+		slot_t = if typeof(row.slot_t) == "string" then row.slot_t else "",
+		desc_t = if typeof(row.desc_t) == "string" then row.desc_t else "",
+		priceRobux = if typeof(row.priceRobux) == "number" then row.priceRobux else 0,
+		originalPriceRobux = originalPrice,
+		equipMode = if typeof(row.equipMode) == "string" then row.equipMode else "Accessory",
+		previewModel = if typeof(row.previewModel) == "string" then row.previewModel else "",
+		cosmeticModels = ParsePermanentStringList(row.cosmeticModels),
+		toggleSettingKey = toggleKey,
+		unlockBrushSkinId = unlockSkinId,
+		startBonusCoins = if typeof(row.startBonusCoins) == "number" then row.startBonusCoins else 0,
+		grantTalismanCount = if typeof(row.grantTalismanCount) == "number" then row.grantTalismanCount else 0,
+		attributeName = if typeof(row.attributeName) == "string" then row.attributeName else "",
+		accentColor = ParsePermanentHexColor(row.accentColorHex),
+	})
+	assert(permanentItemsMap[id] == nil, "Duplicate permanent item id: " .. tostring(id))
+	permanentItemsMap[id] = entry
+	table.insert(parsedPermanentRows, entry)
+end
+
+table.sort(parsedPermanentRows, function(a: PermanentItemConfig, b: PermanentItemConfig): boolean
+	if a.sortOrder ~= b.sortOrder then
+		return a.sortOrder < b.sortOrder
+	end
+	return a.id < b.id
+end)
+for _, entry in parsedPermanentRows do
+	table.insert(permanentItemOrderList, entry.id)
+end
+
+-- 永久道具显示顺序（同时用于服务端枚举与客户端商城列表排序，源自 PermanentItemData 配表）
+GameConfig.PermanentItemOrder = table.freeze(permanentItemOrderList) :: { number }
+
+-- 永久道具配置主表（统一按正整数 id 索引，源自 PermanentItemData 配表）
+GameConfig.PermanentItems = table.freeze(permanentItemsMap) :: { [number]: PermanentItemConfig }
+
+-- 符文刷外观皮肤顺序与配置（P0 含 Default + BloodMoon + MasterAbyss，预留 P2 扩展）
+GameConfig.PermanentBrushSkinOrder = {
+	"Default",
+	"BloodMoon",
+	"MasterAbyss",
+} :: { string }
+
+GameConfig.PermanentBrushSkins = {
+	Default = {
+		id = "Default", -- 基础默认符文刷
+		effectModelName = "PaintBrush", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush
+		requiredItemId = nil, -- 无需购买默认拥有
+		accentColor = Color3.fromRGB(165, 130, 235),
+	},
+	BloodMoon = {
+		id = "BloodMoon", -- 血月猩红符文刷（StarterGearBox id=1 解锁）
+		effectModelName = "PaintBrush_BloodMoon", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_BloodMoon
+		requiredItemId = 1,
+		accentColor = Color3.fromRGB(255, 72, 92),
+	},
+	MasterAbyss = {
+		id = "MasterAbyss", -- 大师级深渊符文刷（MasterRuneBrush id=3 解锁）
+		effectModelName = "PaintBrush_MasterAbyss", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_MasterAbyss
+		requiredItemId = 3,
+		accentColor = Color3.fromRGB(255, 185, 65),
+	},
+} :: { [string]: PermanentBrushSkinConfig }
+
+-- 永久道具系统全局数值与安全调优参数
+GameConfig.PermanentTuning = {
+	MaxProcessedReceipts = 64, -- 账号存档保留的最近订单幂等号上限，防止存档体积无限膨胀
+	LoadoutUpdateInterval = 0.12, -- 客户端修改显隐/皮肤的最小请求间隔，秒
+	GiftSessionExpireSeconds = 180, -- 服务端待赠礼挂单的最大有效窗口时长，秒
+	TalismanConfirmSeconds = 6.0, -- 死亡后弹出替身护符复活确认窗并暂缓团灭的限时，秒
+	TalismanInvulnSeconds = 5.0, -- 替身护符原地复活后的无敌时长，秒
+	GoldPouchSaleMultiplier = 2.0, -- PERM-02 聚宝黄金钱袋出售金币独立乘区倍率
+	MasterBrushBatchBonus = 1, -- PERM-03 手动画符台每次连画额外人数加成，人
+	MasterBrushMaxSlots = 6, -- 手动画符台支持的最大并发白膜槽位数，具
+	MasterBrushRitualRadiusScale = 1.35, -- PERM-03 夜间法阵擦除判定半径倍率（+35%）
+	MasterBrushRitualSpeedScale = 1.30, -- PERM-03 夜间法阵擦除移动速度上限倍率（+30%）
+	MasterBrushRitualMaxDotsPerPacket = 32, -- 持有 PERM-03 时单次擦除包允许上报的最大采样点数
+	MagnetExtraRadiusStuds = 8, -- PERM-04 磁吸拾取在基础 Range 上额外增加的半径，studs（总 16）
+	MagnetScanInterval = 0.15, -- 服务端自动范围磁吸扫描周期，秒
+	MagnetMaxPullPerTick = 2, -- 单个玩家单次扫描最多同时吸入的白膜数，防单帧波动
+	MagnetDepositIntervalScale = 0.5, -- PERM-04 倒入牢笼/快速通道间隔倍率（耗时减半）
+	NightGogglesAtmosphereDensity = 0.45, -- PERM-05 夜间一楼浓雾目标密度（原 0.68，等效提升约 40% 可视距离）
+	NightGogglesAtmosphereHaze = 2.7, -- PERM-05 夜间一楼浓雾目标 Haze（原 4.5）
+	NightGogglesFogParticleAlphaOffset = 0.25, -- PERM-05 夜间减弱一楼雾粒子遮挡的不透明度增量
 }
 
 return GameConfig

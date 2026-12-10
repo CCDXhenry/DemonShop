@@ -11,8 +11,10 @@ local Info = require(ClientRoot.ClientGameInfo)
 local UIManager = require(ClientRoot.UIManager)
 local LobbyFolder = script.Parent
 local ClientLobbyTeamAreaManager = require(LobbyFolder.ClientLobbyTeamAreaManager)
+local ClientLobbyDisplayStandController = require(LobbyFolder.ClientLobbyDisplayStandController)
 local CreateTeamWindow = require(LobbyFolder.CreateTeamWindow)
 local LobbyFrameController = require(LobbyFolder.LobbyFrameController)
+local PermanentShopWindow = require(ClientRoot.UIManager.PermanentShopWindow)
 
 local Manager = {}
 Manager.__index = Manager
@@ -21,6 +23,7 @@ export type Manager = typeof(setmetatable(
 	{} :: {
 		scope: Lifecycle.Lifecycle,
 		teamAreaManager: ClientLobbyTeamAreaManager.Manager?,
+		displayStandController: ClientLobbyDisplayStandController.Controller?,
 		lobbyFrame: LobbyFrameController.Controller?,
 	},
 	Manager
@@ -30,6 +33,7 @@ function Manager.new(): Manager
 	return setmetatable({
 		scope = Lifecycle.new(),
 		teamAreaManager = nil,
+		displayStandController = nil,
 		lobbyFrame = nil,
 	}, Manager)
 end
@@ -42,6 +46,15 @@ local function RegisterLobbyWindows(): ()
 		openAnimation = "Scale",
 		newWindow = function(frame: Frame, windowId: string, uiActions)
 			return CreateTeamWindow.new(frame, windowId, uiActions)
+		end,
+	})
+	UIManager.RegisterWindow(Config.WindowId.PermanentShop, {
+		frameName = "PermanentShopWindow",
+		isModal = true,
+		modalContentRegions = { "PanelFrame" },
+		openAnimation = "Scale",
+		newWindow = function(frame: Frame, windowId: string, uiActions, launchParams: any)
+			return PermanentShopWindow.new(frame, windowId, uiActions, launchParams)
 		end,
 	})
 end
@@ -59,6 +72,10 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 	local lobbyFrame = LobbyFrameController.new()
 	self.lobbyFrame = lobbyFrame
 	lobbyFrame:Init(gui)
+
+	local displayStands = ClientLobbyDisplayStandController.new()
+	self.displayStandController = displayStands
+	displayStands:Init()
 
 	self.scope:Connect(Net.ConnectNotifyPlayerAllowTeamCreation(function(teamAreaIndex: number): ()
 		Info.SetCreatingTeamIndex(teamAreaIndex)
@@ -115,6 +132,10 @@ function Manager.Destroy(self: Manager): ()
 	if self.lobbyFrame then
 		self.lobbyFrame:Destroy()
 		self.lobbyFrame = nil
+	end
+	if self.displayStandController then
+		self.displayStandController:Destroy()
+		self.displayStandController = nil
 	end
 	if self.teamAreaManager then
 		self.teamAreaManager:Destroy()

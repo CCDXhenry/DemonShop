@@ -33,6 +33,31 @@ local function Flat(vector: Vector3): Vector3
 	return Vector3.new(vector.X, 0, vector.Z)
 end
 
+local function ApplyFreezeSpeed(item: Types.Item, speed: number, now: number): number
+	local freezeUntil = item.freezeUntil
+	if freezeUntil == nil then
+		return speed
+	end
+	if now >= freezeUntil then
+		item.freezeUntil = nil
+		item.freezeFactor = nil
+		return speed
+	end
+	local gun = (Config.Combat :: any).Gun
+	local passive = if gun then gun.Passive else nil
+	local defaultSlow = if passive and passive.Freeze then passive.Freeze.SlowFactor else 0.35
+	local factor = item.freezeFactor or defaultSlow
+	return speed * math.clamp(factor, 0.05, 1)
+end
+
+function NPC.ApplyFreeze(item: Types.Item, duration: number, slowFactor: number, now: number): ()
+	if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+		return
+	end
+	item.freezeUntil = math.max(item.freezeUntil or 0, now + math.max(0, duration))
+	item.freezeFactor = math.clamp(slowFactor, 0.05, 1)
+end
+
 local function StopTrack(track: AnimationTrack?, fadeSeconds: number?): ()
 	if track and track.IsPlaying then track:Stop(fadeSeconds or Config.Npc.Movement.MotionFadeSeconds) end
 end
@@ -119,6 +144,10 @@ function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
 	StopTrack(item.idleTrack)
 	StopTrack(item.runTrack)
 	if not keepStagger then StopTrack(item.staggerTrack, Config.Npc.Movement.HitStaggerFade or Config.Npc.Movement.MotionFadeSeconds) end
+	if item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+		item.freezeUntil = nil
+		item.freezeFactor = nil
+	end
 	item.staggerEnds = nil
 	item.fleeUntil = nil
 	item.fleeHeading = nil
@@ -349,7 +378,8 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 	end
 
 	local escaping = fleeing or panicking
-	local desiredMoveSpeed = if fleeing then Config.Npc.Movement.FleeSpeed elseif panicking then (Config.Npc.Rvo.PanicSpeed or 11.0) else Config.Npc.Movement.StrollSpeed
+	local baseMoveSpeed = if fleeing then Config.Npc.Movement.FleeSpeed elseif panicking then (Config.Npc.Rvo.PanicSpeed or 11.0) else Config.Npc.Movement.StrollSpeed
+	local desiredMoveSpeed = ApplyFreezeSpeed(item, baseMoveSpeed, now)
 
 	if not Scene.IsInStreetWalkZones(position) then
 		ClearPoi(item, now, false)
@@ -540,19 +570,20 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 	end
 
 	if item.walkTarget then
+		local strollSpeed = ApplyFreezeSpeed(item, Config.Npc.Movement.StrollSpeed, now)
 		return {
 			position = position,
 			velocity = velocity,
 			target = item.walkTarget,
-			desiredSpeed = Config.Npc.Movement.StrollSpeed,
-			maxSpeed = Config.Npc.Movement.StrollSpeed,
+			desiredSpeed = strollSpeed,
+			maxSpeed = strollSpeed,
 			priority = 0.50,
 			elevation = position.Y - RootHeight,
 			moving = true,
 		}, false
 	end
 
-	humanoid.WalkSpeed = Config.Npc.Movement.StrollSpeed
+	humanoid.WalkSpeed = ApplyFreezeSpeed(item, Config.Npc.Movement.StrollSpeed, now)
 	local walking = if item.motionState == "Walking" then speed > Config.Npc.Movement.WalkExitSpeed else speed > Config.Npc.Movement.WalkEnterSpeed
 	SetMotion(item, if walking then "Walking" else "Idle")
 	if walking then PlayLocomotion(item, speed, false, now) end
@@ -577,7 +608,7 @@ function NPC.Update(item: Types.Item, now: number): ()
 			PlayLocomotion(item, speed, true, now)
 		end
 	else
-		humanoid.WalkSpeed = Config.Npc.Movement.StrollSpeed
+		humanoid.WalkSpeed = ApplyFreezeSpeed(item, Config.Npc.Movement.StrollSpeed, now)
 	end
 end
 
@@ -737,6 +768,8 @@ function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundT
 		crowd:NotifyIncident(incidentPos, item.id, items, hitNow, random)
 	end
 	if item.hits >= Config.Npc.Street.StunHits then
+		item.freezeUntil = nil
+		item.freezeFactor = nil
 		SetMotion(item, "Down")
 		if Physics.GroundRootEnabled and root then
 			local axis = direction or root.CFrame.LookVector

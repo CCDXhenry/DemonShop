@@ -17,6 +17,7 @@ local Sound = require(Shared:WaitForChild("GameSoundTool"))
 local Lifecycle = require(Shared:WaitForChild("LifecycleTool"))
 local PersonalRules = require(Shared:WaitForChild("PersonalUpgradeRules"))
 local BruteRules = require(Shared:WaitForChild("BruteUpgradeRules"))
+local BulletPassiveRules = require(Shared:WaitForChild("BulletPassiveRules"))
 local ModelTemplates = require(Shared:WaitForChild("ModelTemplates"))
 local BulletHitbox = require(Shared:WaitForChild("BulletHitbox"))
 local GameScreenGuiManager = require(script.Parent.UIManager.GameScreenGuiManager)
@@ -59,6 +60,13 @@ type BulletState = {
 	previousPosition: Vector3,
 	radius: number,
 	weaponLevel: number,
+	pierceRemaining: number,
+	hitTargets: { [string]: boolean },
+}
+
+type StatusHighlightEntry = {
+	highlight: Highlight,
+	expiresAt: number,
 }
 
 export type Host = {
@@ -96,6 +104,9 @@ export type Controller = typeof(setmetatable({} :: {
 	reticleFrame: Frame?,
 	hitmarkerFrame: Frame?,
 	centerFrame: Frame?,
+	overloadEffect: Model?,
+	overloadExpiresAt: number,
+	statusHighlights: { [string]: StatusHighlightEntry },
 	destroyed: boolean,
 }, ClientGunController))
 
@@ -445,6 +456,9 @@ function ClientGunController.new(host: Host): Controller
 		reticleFrame = reticleFrame,
 		hitmarkerFrame = hitmarkerFrame,
 		centerFrame = centerFrame,
+		overloadEffect = nil,
+		overloadExpiresAt = 0,
+		statusHighlights = {},
 		destroyed = false,
 	}, ClientGunController)
 
@@ -631,6 +645,42 @@ function ClientGunController.SetFireHeld(self: Controller, held: boolean): ()
 	self.fireHeld = held
 end
 
+local function ClearOverloadEffect(self: Controller): ()
+	if self.overloadEffect then
+		if self.overloadEffect.Parent then
+			self.overloadEffect:Destroy()
+		end
+		self.overloadEffect = nil
+	end
+	self.overloadExpiresAt = 0
+end
+
+local function TriggerOverloadEffect(self: Controller, character: Model, root: BasePart, now: number): ()
+	local duration = BulletPassiveRules.GetOverloadEffectDuration()
+	self.overloadExpiresAt = now + duration
+	local existing = self.overloadEffect
+	if existing and existing.Parent == character then
+		return
+	end
+	ClearOverloadEffect(self)
+	self.overloadExpiresAt = now + duration
+	local template = ModelTemplates.FindEffect("PlayerOverloadEffect")
+	if not template then
+		return
+	end
+	local clone = template:Clone()
+	clone:PivotTo(root.CFrame)
+	for _, desc in clone:GetDescendants() do
+		if desc:IsA("WeldConstraint") then
+			desc.Part1 = root
+		elseif desc:IsA("ParticleEmitter") then
+			desc.Enabled = true
+		end
+	end
+	clone.Parent = character
+	self.overloadEffect = clone
+end
+
 function ClientGunController.StopAll(self: Controller): ()
 	if self.destroyed then
 		return
@@ -638,6 +688,7 @@ function ClientGunController.StopAll(self: Controller): ()
 	self.fireHeld = false
 	self:SyncShootingState(nil, false)
 	self:UpdateReticle(false)
+	ClearOverloadEffect(self)
 	local character = localPlayer.Character
 	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	if humanoid then
@@ -713,14 +764,16 @@ function ClientGunController.SpawnBulletVisual(
 	remainingLife: number,
 	isRemote: boolean,
 	bulletModelName: string,
-	weaponLevel: number
+	weaponLevel: number,
+	pierceRemaining: number?,
+	radiusBonus: number?
 ): BulletState?
 	local template = ModelTemplates.FindEffect(bulletModelName)
 	if not template then
 		return nil
 	end
 	local bulletModel = template:Clone()
-	local radius = SetupBulletModel(bulletModel)
+	local radius = SetupBulletModel(bulletModel) + (radiusBonus or 0)
 	bulletModel.Name = string.format("Bullet_%d", bulletId)
 	local unitDir = if direction.Magnitude > AimDirectionEpsilon then direction.Unit else Vector3.new(0, 0, -1)
 	local velocity = unitDir * Config.Combat.Gun.BulletSpeed
@@ -735,6 +788,8 @@ function ClientGunController.SpawnBulletVisual(
 		previousPosition = origin,
 		radius = radius,
 		weaponLevel = weaponLevel,
+		pierceRemaining = pierceRemaining or 0,
+		hitTargets = {},
 	}
 	table.insert(self.bulletStates, state)
 	return state
@@ -758,7 +813,8 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 		return
 	end
 	local tier = PersonalRules.GetWeaponTier(level)
-	self.nextFireTime = now + tier.fireInterval
+	local effectiveInterval = BulletPassiveRules.GetEffectiveFireInterval(tier)
+	self.nextFireTime = now + effectiveInterval
 
 	local muzzle = tool:FindFirstChild("MuzzleAttachment", true)
 	local origin = if muzzle and muzzle:IsA("Attachment") then muzzle.WorldPosition else root.Position + GetHorizontalDirection(self.aimDirX, self.aimDirZ) * 2
@@ -766,24 +822,31 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 	local candidates = self.host.getStreetTargets()
 	local direction = GetCorrectedFireDirection(origin, root.Position, aimDir, candidates)
 
+	if tier.passiveOverload > 0 then
+		TriggerOverloadEffect(self, character, root, now)
+	end
+
 	local weaponState = self.weaponStates[tool]
 	if weaponState then
 		if not weaponState.idleTrack or not weaponState.shootTrack then
 			LoadLocalAnimations(weaponState)
 		end
 		if weaponState.shootTrack then
-			local speed = math.max(weaponState.shootTrack.Length / tier.fireInterval, 1)
+			local speed = math.max(weaponState.shootTrack.Length / effectiveInterval, 1)
 			weaponState.shootTrack:Play(0, 1, speed)
 		end
 		PlayWeaponShootSound(weaponState, true)
 	end
 
 	local life = PersonalRules.GetBulletLifetime(level)
+	local bulletModelName = BulletPassiveRules.ResolveBulletModel(tier)
+	local pierceCount = BulletPassiveRules.GetPierceCount(tier)
+	local radiusBonus = BulletPassiveRules.GetBulletRadiusBonus(tier)
 	local netBullets: { Types.FireBulletNetInfo } = {}
 	local function EmitOne(dir: Vector3, scatterIndex: number): ()
 		local bulletId = self.nextBulletId
 		self.nextBulletId += 1
-		self:SpawnBulletVisual(origin, dir, bulletId, life, false, tier.bulletModel, level)
+		self:SpawnBulletVisual(origin, dir, bulletId, life, false, bulletModelName, level, pierceCount, radiusBonus)
 		table.insert(netBullets, {
 			bulletId = bulletId,
 			origin = origin,
@@ -846,13 +909,21 @@ function ClientGunController.UpdateBullets(self: Controller, dt: number): ()
 
 			if not bullet.isRemote then
 				local hits = BulletHitbox.QuerySegmentTargets(prevPos, stepEnd, bullet.radius, Config.Combat.Gun.HitboxHeight, candidates)
-				if #hits > 0 then
-					local hit = hits[1]
-					self:PlaySurfaceImpact("LivingOrganismImpact", hit.hitPosition, hit.hitNormal)
-					self:ShowHitmarker()
-					Net.FireBulletHit(bullet.bulletId, hit.id, hit.hitPosition)
-					keep = false
-				elseif wallHit then
+				for _, hit in hits do
+					if not bullet.hitTargets[hit.id] then
+						bullet.hitTargets[hit.id] = true
+						self:PlaySurfaceImpact("LivingOrganismImpact", hit.hitPosition, hit.hitNormal)
+						self:ShowHitmarker()
+						Net.FireBulletHit(bullet.bulletId, hit.id, hit.hitPosition)
+						if bullet.pierceRemaining == 0 then
+							keep = false
+							break
+						elseif bullet.pierceRemaining > 0 then
+							bullet.pierceRemaining -= 1
+						end
+					end
+				end
+				if keep and wallHit then
 					self:PlaySurfaceImpact("NonLivingThingImpact", wallHit.Position, wallHit.Normal)
 					keep = false
 				end
@@ -950,6 +1021,9 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 	end
 
 	self:UpdateBullets(dt)
+	if self.StepPassiveEffects then
+		self:StepPassiveEffects(now)
+	end
 end
 
 function ClientGunController.OnRemoteBulletsFired(self: Controller, notice: Types.Notice): ()
@@ -978,10 +1052,13 @@ function ClientGunController.OnRemoteBulletsFired(self: Controller, notice: Type
 			PlayWeaponShootSound(self.weaponStates[sTool], false)
 		end
 	end
+	local bulletModelName = BulletPassiveRules.ResolveBulletModel(tier)
+	local pierceCount = BulletPassiveRules.GetPierceCount(tier)
+	local radiusBonus = BulletPassiveRules.GetBulletRadiusBonus(tier)
 	for _, info in notice.bullets do
 		local dir = if info.direction.Magnitude > AimDirectionEpsilon then info.direction.Unit else Vector3.new(0, 0, -1)
 		local spawnPos = info.origin + dir * Config.Combat.Gun.BulletSpeed * elapsed
-		self:SpawnBulletVisual(spawnPos, dir, info.bulletId, remaining, true, tier.bulletModel, notice.weaponLevel)
+		self:SpawnBulletVisual(spawnPos, dir, info.bulletId, remaining, true, bulletModelName, notice.weaponLevel, pierceCount, radiusBonus)
 	end
 end
 
@@ -1024,6 +1101,93 @@ function ClientGunController.OnBulletExplosion(self: Controller, notice: Types.N
 	Debris:AddItem(clone, maxLife)
 end
 
+function ClientGunController.StepPassiveEffects(self: Controller, now: number): ()
+	if self.overloadEffect then
+		local char = localPlayer.Character
+		if now >= self.overloadExpiresAt or not char or self.overloadEffect.Parent ~= char then
+			ClearOverloadEffect(self)
+		end
+	end
+	local expiredKeys: { string } = {}
+	for key, entry in self.statusHighlights do
+		if now >= entry.expiresAt or not entry.highlight.Parent then
+			table.insert(expiredKeys, key)
+		end
+	end
+	for _, key in expiredKeys do
+		local entry = self.statusHighlights[key]
+		if entry and entry.highlight.Parent then
+			entry.highlight:Destroy()
+		end
+		self.statusHighlights[key] = nil
+	end
+end
+
+function ClientGunController.OnChainLightning(self: Controller, notice: Types.Notice): ()
+	if self.destroyed or not notice.chainPoints or #notice.chainPoints < 2 then
+		return
+	end
+	local points = notice.chainPoints
+	local level = math.clamp(math.floor(notice.chainLevel or 1), 1, 3)
+	local template = ModelTemplates.FindEffectInstance("ChainLightning" .. tostring(level))
+	if not template or not template:IsA("BasePart") then
+		return
+	end
+	local duration = BulletPassiveRules.GetChainBeamDuration()
+	for i = 1, #points - 1 do
+		local clone = template:Clone()
+		clone.Parent = workspace
+		local att1 = clone:FindFirstChild("Attachment1")
+		local att2 = clone:FindFirstChild("Attachment2")
+		if att1 and att1:IsA("Attachment") then
+			att1.WorldPosition = points[i]
+		end
+		if att2 and att2:IsA("Attachment") then
+			att2.WorldPosition = points[i + 1]
+		end
+		Debris:AddItem(clone, duration)
+	end
+end
+
+function ClientGunController.OnStatusEffect(self: Controller, notice: Types.Notice): ()
+	if self.destroyed or not notice.targetId or not notice.statusKind then
+		return
+	end
+	local model = self.host.getTargetModel(notice.targetId)
+	if not model or not model.Parent then
+		return
+	end
+	local key = notice.targetId .. ":" .. notice.statusKind
+	local duration = notice.statusDuration or 2.0
+	local expiresAt = os.clock() + duration
+	local existing = self.statusHighlights[key]
+	if existing and existing.highlight.Parent == model then
+		existing.expiresAt = math.max(existing.expiresAt, expiresAt)
+		return
+	end
+	if existing and existing.highlight.Parent then
+		existing.highlight:Destroy()
+	end
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "PassiveStatusHighlight_" .. notice.statusKind
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	highlight.FillTransparency = 0.6
+	highlight.OutlineTransparency = 0.15
+	if notice.statusKind == "Burn" then
+		highlight.FillColor = Color3.fromRGB(255, 110, 30)
+		highlight.OutlineColor = Color3.fromRGB(255, 200, 60)
+	else
+		highlight.FillColor = Color3.fromRGB(80, 200, 255)
+		highlight.OutlineColor = Color3.fromRGB(180, 240, 255)
+	end
+	highlight.Adornee = model
+	highlight.Parent = model
+	self.statusHighlights[key] = {
+		highlight = highlight,
+		expiresAt = expiresAt,
+	}
+end
+
 function ClientGunController.Destroy(self: Controller): ()
 	if self.destroyed then
 		return
@@ -1032,6 +1196,13 @@ function ClientGunController.Destroy(self: Controller): ()
 	self.fireHeld = false
 	self:SyncShootingState(nil, false)
 	self:UpdateReticle(false)
+	ClearOverloadEffect(self)
+	for _, entry in self.statusHighlights do
+		if entry.highlight.Parent then
+			entry.highlight:Destroy()
+		end
+	end
+	table.clear(self.statusHighlights)
 	local character = localPlayer.Character
 	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	if humanoid then

@@ -14,6 +14,200 @@ end
 function Rules.New(now: number?): Profile
 	return Config.CreateDefaultPlayerSaveInfo(now)
 end
+local function StringListValid(value: unknown, maxLen: number): boolean
+	if type(value) ~= "table" then
+		return false
+	end
+	local list = value :: { [unknown]: unknown }
+	local seen: { [string]: boolean } = {}
+	local count = 0
+	for index, entry in list do
+		if
+			not Integer(index)
+			or (index :: number) < 1
+			or (index :: number) > #list
+			or type(entry) ~= "string"
+			or #entry == 0
+			or #entry > maxLen
+			or seen[entry]
+		then
+			return false
+		end
+		seen[entry] = true
+		count += 1
+	end
+	return count == #list
+end
+
+local function PositiveIntListValid(value: unknown, maxCount: number): boolean
+	if type(value) ~= "table" then
+		return false
+	end
+	local list = value :: { [unknown]: unknown }
+	local seen: { [number]: boolean } = {}
+	local count = 0
+	for index, entry in list do
+		if
+			not Integer(index)
+			or (index :: number) < 1
+			or (index :: number) > #list
+			or not Integer(entry)
+			or (entry :: number) < 1
+			or seen[entry :: number]
+		then
+			return false
+		end
+		seen[entry :: number] = true
+		count += 1
+	end
+	return count == #list and count <= maxCount
+end
+
+local function PermanentDataValid(value: unknown): boolean
+	if type(value) ~= "table" then
+		return false
+	end
+	local perm = value :: { [string]: unknown }
+	if
+		not PositiveIntListValid(perm.ownedItemIds, 64)
+		or not PositiveIntListValid(perm.giftedItemIds, 64)
+		or not Integer(perm.reviveTalismanStock)
+		or not StringListValid(perm.unlockedBrushSkins, 32)
+		or not StringListValid(perm.unlockedCartSkins, 32)
+		or type(perm.dailyVipCannonLastClaimedUtc) ~= "string"
+		or #perm.dailyVipCannonLastClaimedUtc > 32
+		or not StringListValid(perm.processedReceiptIds, 128)
+	then
+		return false
+	end
+	if type(perm.loadoutSettings) ~= "table" then
+		return false
+	end
+	local loadout = perm.loadoutSettings :: { [string]: unknown }
+	if type(loadout.equippedBrushSkin) ~= "string" or #loadout.equippedBrushSkin > 32 or type(loadout.equippedCartSkin) ~= "string" or #loadout.equippedCartSkin > 32 then
+		return false
+	end
+	for _, flagKey in { "showGoldPouchModel", "showStarterWalletModel", "showMagnetBeltModel", "showNightGogglesModel", "showVipCrownModel" } do
+		if type(loadout[flagKey]) ~= "boolean" then
+			return false
+		end
+	end
+	return true
+end
+
+function Rules.CopyPermanentData(perm: Config.PermanentSaveData?): Config.PermanentSaveData
+	if not perm then
+		return Config.CreateDefaultPermanentData()
+	end
+	return {
+		ownedItemIds = table.clone(perm.ownedItemIds),
+		giftedItemIds = table.clone(perm.giftedItemIds),
+		reviveTalismanStock = perm.reviveTalismanStock,
+		unlockedBrushSkins = table.clone(perm.unlockedBrushSkins),
+		unlockedCartSkins = table.clone(perm.unlockedCartSkins),
+		loadoutSettings = table.clone(perm.loadoutSettings),
+		dailyVipCannonLastClaimedUtc = perm.dailyVipCannonLastClaimedUtc,
+		processedReceiptIds = table.clone(perm.processedReceiptIds),
+	}
+end
+
+local function StringListEqual(a: { string }, b: { string }): boolean
+	if #a ~= #b then
+		return false
+	end
+	for i, item in a do
+		if b[i] ~= item then
+			return false
+		end
+	end
+	return true
+end
+
+local function NumberListEqual(a: { number }, b: { number }): boolean
+	if #a ~= #b then
+		return false
+	end
+	for i, item in a do
+		if b[i] ~= item then
+			return false
+		end
+	end
+	return true
+end
+
+local function PermanentDataEqual(aRaw: Config.PermanentSaveData?, bRaw: Config.PermanentSaveData?): boolean
+	local a = aRaw or Config.CreateDefaultPermanentData()
+	local b = bRaw or Config.CreateDefaultPermanentData()
+	if
+		a.reviveTalismanStock ~= b.reviveTalismanStock
+		or a.dailyVipCannonLastClaimedUtc ~= b.dailyVipCannonLastClaimedUtc
+		or not NumberListEqual(a.ownedItemIds, b.ownedItemIds)
+		or not NumberListEqual(a.giftedItemIds, b.giftedItemIds)
+		or not StringListEqual(a.unlockedBrushSkins, b.unlockedBrushSkins)
+		or not StringListEqual(a.unlockedCartSkins, b.unlockedCartSkins)
+		or not StringListEqual(a.processedReceiptIds, b.processedReceiptIds)
+	then
+		return false
+	end
+	local la, lb = a.loadoutSettings, b.loadoutSettings
+	return la.equippedBrushSkin == lb.equippedBrushSkin
+		and la.equippedCartSkin == lb.equippedCartSkin
+		and la.showGoldPouchModel == lb.showGoldPouchModel
+		and la.showStarterWalletModel == lb.showStarterWalletModel
+		and la.showMagnetBeltModel == lb.showMagnetBeltModel
+		and la.showNightGogglesModel == lb.showNightGogglesModel
+		and la.showVipCrownModel == lb.showVipCrownModel
+end
+
+local function JsonSafe(value: unknown, depth: number): boolean
+	if depth > 12 then
+		return false
+	end
+	local valueType = type(value)
+	if valueType == "string" or valueType == "boolean" then
+		return true
+	elseif valueType == "number" then
+		return Finite(value)
+	elseif valueType ~= "table" then
+		return false
+	end
+	local tbl = value :: { [unknown]: unknown }
+	local stringCount = 0
+	local numberCount = 0
+	local maxInt = 0
+	for k, v in tbl do
+		local kType = type(k)
+		if kType == "string" then
+			stringCount += 1
+		elseif kType == "number" then
+			local num = k :: number
+			if not Finite(num) or num < 1 or num % 1 ~= 0 then
+				return false
+			end
+			numberCount += 1
+			if num > maxInt then
+				maxInt = num
+			end
+		else
+			return false
+		end
+		if stringCount > 0 and numberCount > 0 then
+			return false
+		end
+		if not JsonSafe(v, depth + 1) then
+			return false
+		end
+	end
+	if numberCount > 0 and maxInt ~= numberCount then
+		return false
+	end
+	return true
+end
+
+function Rules.IsJsonSafe(value: unknown): boolean
+	return JsonSafe(value, 0)
+end
+
 function Rules.Validate(value: unknown): (boolean, string?)
 	if type(value) ~= "table" then
 		return false, "invalidProfile"
@@ -66,12 +260,20 @@ function Rules.Validate(value: unknown): (boolean, string?)
 	if count ~= #passes then
 		return false, "invalidPasses"
 	end
+	-- 允许升级前的老测试存档缺少 permanentData，由 Copy 自动补齐默认值
+	if p.permanentData ~= nil and not PermanentDataValid(p.permanentData) then
+		return false, "invalidPermanentData"
+	end
+	if not JsonSafe(value, 0) then
+		return false, "invalidJsonStructure"
+	end
 	return true, nil
 end
 function Rules.Copy(profile: Profile): Profile
 	local result = table.clone(profile)
 	result.settingInfo = table.clone(profile.settingInfo)
 	result.ownedGamePassList = table.clone(profile.ownedGamePassList)
+	result.permanentData = Rules.CopyPermanentData(profile.permanentData)
 	return result
 end
 function Rules.Equal(a: Profile, b: Profile): boolean
@@ -95,6 +297,6 @@ function Rules.Equal(a: Profile, b: Profile): boolean
 			return false
 		end
 	end
-	return true
+	return PermanentDataEqual(a.permanentData, b.permanentData)
 end
 return Rules

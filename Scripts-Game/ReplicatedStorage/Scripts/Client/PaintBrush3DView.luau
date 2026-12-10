@@ -21,6 +21,7 @@ local MAX_DRAG_RAD = math.rad(22)
 
 export type Controller = typeof(setmetatable({} :: {
 	name: string,
+	templateName: string,
 	style: Config.RuneTotemBrush,
 	scaleMultiplier: number,
 	remote: boolean,
@@ -95,7 +96,7 @@ local function EnsureModel(self: Controller): Model?
 	if self.model then
 		return self.model
 	end
-	local template = ModelTemplates.FindEffect("PaintBrush")
+	local template = ModelTemplates.FindEffect(self.templateName) or ModelTemplates.FindEffect("PaintBrush")
 	if not template then
 		return nil
 	end
@@ -215,10 +216,12 @@ local function SetVisualAttached(self: Controller, attached: boolean): ()
 	end
 end
 
-function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush, scaleMultiplier: number?): Controller
+function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush, scaleMultiplier: number?, templateName: string?): Controller
 	local resolvedScale = math.clamp(scaleMultiplier or 1, 0.25, 4.0)
+	local resolvedTemplate = if templateName and templateName ~= "" then templateName else "PaintBrush"
 	local self = setmetatable({
 		name = name,
+		templateName = resolvedTemplate,
 		style = style,
 		scaleMultiplier = resolvedScale,
 		remote = false,
@@ -252,6 +255,29 @@ function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush, scaleM
 	}, PaintBrush3DView)
 	EnsureModel(self)
 	return self
+end
+
+function PaintBrush3DView.SetTemplateName(self: Controller, templateName: string?): ()
+	local resolved = if templateName and templateName ~= "" then templateName else "PaintBrush"
+	if self.templateName == resolved then
+		return
+	end
+	self.templateName = resolved
+	if self.model then
+		local wasAttached = self.model.Parent ~= nil
+		self.model:Destroy()
+		self.model = nil
+		self.tipLight = nil
+		self.tipBillboard = nil
+		self.glowCore = nil
+		self.tipSparkles = nil
+		self.flowTrail = nil
+		self.inkDrops = nil
+		EnsureModel(self)
+		if not wasAttached and self.model then
+			self.model.Parent = nil
+		end
+	end
 end
 
 function PaintBrush3DView.SetScaleMultiplier(self: Controller, scaleMultiplier: number): ()

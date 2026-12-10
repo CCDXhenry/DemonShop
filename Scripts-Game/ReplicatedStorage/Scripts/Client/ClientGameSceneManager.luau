@@ -13,6 +13,10 @@ local Processing = require(script.Parent.ClientProcessingManager)
 local Toolbar = require(script.Parent.ClientToolbar)
 local QuickCommandView = require(script.Parent.QuickCommandView)
 local PlayerHealthBarView = require(script.Parent.PlayerHealthBarView)
+local Info = require(script.Parent.ClientGameInfo)
+local ClientMsg = require(script.Parent.ClientMsg)
+local UIManager = require(script.Parent.UIManager)
+local PermanentShopWindow = require(script.Parent.UIManager.PermanentShopWindow)
 
 local Manager = {}
 Manager.__index = Manager
@@ -63,6 +67,15 @@ end
 
 function Manager.Start(self: Manager, gui: ScreenGui): ()
 	self.gui = gui
+	UIManager.RegisterWindow(Config.WindowId.PermanentShop, {
+		frameName = "PermanentShopWindow",
+		isModal = true,
+		modalContentRegions = { "PanelFrame" },
+		openAnimation = "Scale",
+		newWindow = function(frame: Frame, windowId: string, uiActions: any, launchParams: any)
+			return PermanentShopWindow.new(frame, windowId, uiActions, launchParams)
+		end,
+	})
 	local toolbar = Toolbar.new()
 	self.toolbar = toolbar
 	toolbar:Init(gui)
@@ -113,6 +126,38 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 			self.scope:Connect(Players.PlayerAdded:Connect(RefreshWaitingBanner))
 			self.scope:Connect(Players.PlayerRemoving:Connect(RefreshWaitingBanner))
 			RefreshWaitingBanner()
+		end
+		local permBtn = center:FindFirstChild("PermanentShopButton")
+		if permBtn and permBtn:IsA("GuiButton") then
+			UIManager.FitMarkedRoot(permBtn)
+			self.scope:Connect(permBtn.Activated:Connect(function(): ()
+				UIManager.OpenWindow(Config.WindowId.PermanentShop)
+			end))
+		end
+		local badgesFrame = center:FindFirstChild("ActivePermanentBadges")
+		if badgesFrame then
+			local function RefreshBadges(): ()
+				local perm = Info.GetPermanentData()
+				for _, itemId in Config.PermanentItemOrder do
+					local badgeName = string.format("Badge_PERM%02d", itemId)
+					local pill = badgesFrame:FindFirstChild(badgeName)
+					if pill and pill:IsA("GuiObject") then
+						local owned = Info.HasPermanentItem(itemId)
+						pill.Visible = owned
+						if owned and itemId == Config.PermanentItemId.StarterGearBox then
+							local txt = pill:FindFirstChild("BadgeText")
+							if txt and txt:IsA("TextLabel") then
+								txt.Text = "T" .. tostring(perm.reviveTalismanStock)
+							end
+						end
+						if owned then
+							UIManager.FitMarkedRoot(pill)
+						end
+					end
+				end
+			end
+			self.scope:Connect(ClientMsg.ConnectLocalPermanentDataChanged(RefreshBadges))
+			RefreshBadges()
 		end
 	end
 end

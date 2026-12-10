@@ -378,6 +378,9 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 		session.lastSequence = seq
 		session.lastEraseAt = now
 		if req.eraseDots then
+			local hasMasterBrush = player:GetAttribute("Perm_PERM03") == true
+			local maxDots = if hasMasterBrush then Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket else 24
+			local radiusScale: number? = if hasMasterBrush then Config.PermanentTuning.MasterBrushRitualRadiusScale else nil
 			local accepted = 0
 			for _, dot in req.eraseDots do
 				if typeof(dot.u) == "number" and typeof(dot.v) == "number"
@@ -386,9 +389,10 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 					table.insert(ritual.pendingDots, {
 						u = math.clamp(dot.u, 0, 1),
 						v = math.clamp(dot.v, 0, 1),
+						radiusScale = radiusScale,
 					})
 					accepted += 1
-					if accepted >= 24 then
+					if accepted >= maxDots then
 						break
 					end
 				end

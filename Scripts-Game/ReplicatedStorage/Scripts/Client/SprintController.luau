@@ -55,7 +55,8 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 		else
 			button.ImageColor3 = buttonColor
 		end
-		stamina.Visible = canSprint and energy ~= nil and not Rules.GetMoveTier(level or 1).unlimited
+		local unlimited = Rules.GetMoveTier(level or 1).unlimited or player:GetAttribute("Perm_PERM04") == true
+		stamina.Visible = canSprint and energy ~= nil and not unlimited
 			and (active or energy < Config.Player.Sprint.stamina)
 		fill.Size = UDim2.fromScale(math.clamp((energy or Config.Player.Sprint.stamina) / Config.Player.Sprint.stamina, 0, 1), 1)
 	end
@@ -107,6 +108,7 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 	scope:Connect(GuiService.MenuOpened:Connect(Refresh))
 	scope:Connect(GuiService.MenuClosed:Connect(Refresh))
 	scope:Connect(player:GetAttributeChangedSignal("Painting"):Connect(Refresh))
+	scope:Connect(player:GetAttributeChangedSignal("Perm_PERM04"):Connect(Refresh))
 	scope:Connect(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(OnPreferredInput))
 	ContextActionService:BindActionAtPriority(ActionName, OnSprintAction, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.LeftShift)
 	scope:Connect(UserInputService.WindowFocusReleased:Connect(Stop))

@@ -1,12 +1,14 @@
 -- 服务端搬运与投掷控制器：管理玩家背负叠放/溢出配额、拾取与投掷判定、批量丢入水池/滑道及角色死亡释放
 --!strict
 local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
 local GameData = require(Shared.GameData)
 local GameTexts = require(Shared.GameTexts)
 local Types = require(Shared.GameTypes)
+local Net = require(Shared.ProcessingNet)
 local Physics = require(Shared.PhysicsConfig)
 local Surface = require(Shared.PaintSurface)
 local ThrowArc = require(Shared.ThrowArc)
@@ -531,6 +533,7 @@ local function EnqueueDeposit(ctx: Context, player: Player, kind: "Pool" | "Chut
 		end
 		return true
 	end
+	local intervalScale = if player:GetAttribute("Perm_PERM04") == true then Config.PermanentTuning.MagnetDepositIntervalScale else 1
 	if existing then
 		existing.kind = kind
 		for _, id in depositIds do
@@ -538,11 +541,13 @@ local function EnqueueDeposit(ctx: Context, player: Player, kind: "Pool" | "Chut
 		end
 		existing.overflowRemaining += overflow
 		local total = #existing.itemIds + existing.overflowRemaining
-		existing.interval = math.clamp(Physics.BatchDepositMaxSeconds / math.max(1, total - 1), 0.05, Physics.BatchDepositInterval)
+		local baseInterval = math.clamp(Physics.BatchDepositMaxSeconds / math.max(1, total - 1), 0.05, Physics.BatchDepositInterval)
+		existing.interval = math.clamp(baseInterval * intervalScale, 0.025, Physics.BatchDepositInterval)
 		return true
 	end
 	local total = #depositIds + overflow
-	local interval = math.clamp(Physics.BatchDepositMaxSeconds / math.max(1, total - 1), 0.05, Physics.BatchDepositInterval)
+	local baseInterval = math.clamp(Physics.BatchDepositMaxSeconds / math.max(1, total - 1), 0.05, Physics.BatchDepositInterval)
+	local interval = math.clamp(baseInterval * intervalScale, 0.025, Physics.BatchDepositInterval)
 	ctx.setPlayerDepositQueue(player, {
 		kind = kind,
 		itemIds = depositIds,
@@ -754,6 +759,81 @@ function CarryThrowController.ReleasePlayer(ctx: Context, player: Player): ()
 		ctx.setPlayerCarryOverflowCount(player, 0)
 	end
 	ctx.changed()
+end
+
+function CarryThrowController.StepMagnetPickup(ctx: Context, _now: number): boolean
+	if ctx.isClosing() then
+		return false
+	end
+	local radius = Config.Player.Interaction.Range + Config.PermanentTuning.MagnetExtraRadiusStuds
+	local maxPull = Config.PermanentTuning.MagnetMaxPullPerTick
+	local changed = false
+	for _, player in Players:GetPlayers() do
+		if not ctx.isPlayerActive(player) or player:GetAttribute("Perm_PERM04") ~= true then
+			continue
+		end
+		if ctx.getPaintPlayer() == player or ctx.shoulderOccupied(player) then
+			continue
+		end
+		local playerRoot = ctx.root(player)
+		if not playerRoot then
+			continue
+		end
+		local carryCount = #ctx.carried(player) + ctx.getPlayerCarryOverflowCount(player)
+		if not CarryThrowController.HasCarrySpace(ctx, player, carryCount) then
+			continue
+		end
+		local candidates: { { item: Types.Item, dist: number, pos: Vector3 } } = {}
+		for _, item in ctx.items do
+			if item.kind ~= "Body" or item.holder ~= nil or item.poolToss ~= nil or item.altarToss ~= nil or item.stage == "Mutating" then
+				continue
+			end
+			local loc = item.location
+			local eligible = loc == "Ground" or (loc == "Street" and item.hits >= Config.Npc.Street.StunHits)
+			if not eligible then
+				continue
+			end
+			local primary = item.model.PrimaryPart
+			local torso = item.model:FindFirstChild("UpperTorso")
+			local pos = if torso and torso:IsA("BasePart")
+				then torso.Position
+				elseif primary then primary.Position
+				else nil
+			if not pos then
+				continue
+			end
+			local dist = (playerRoot.Position - pos).Magnitude
+			if dist <= radius then
+				table.insert(candidates, { item = item, dist = dist, pos = pos })
+			end
+		end
+		table.sort(candidates, function(a, b): boolean
+			return a.dist < b.dist
+		end)
+		local pulled = 0
+		for _, entry in candidates do
+			if pulled >= maxPull then
+				break
+			end
+			local currentCarry = #ctx.carried(player) + ctx.getPlayerCarryOverflowCount(player)
+			if not CarryThrowController.HasCarrySpace(ctx, player, currentCarry) then
+				break
+			end
+			if ctx.takeBody(player, entry.item) then
+				pulled += 1
+				changed = true
+				Net.Broadcast({
+					kind = "MagnetPullVfx",
+					actor = player.UserId,
+					position = entry.pos,
+				})
+			end
+		end
+	end
+	if changed then
+		ctx.changed()
+	end
+	return changed
 end
 
 return CarryThrowController

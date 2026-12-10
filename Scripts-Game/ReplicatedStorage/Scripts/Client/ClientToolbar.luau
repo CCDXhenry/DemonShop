@@ -36,6 +36,7 @@ export type Controller = typeof(setmetatable({} :: {
 	scope: Lifecycle.Lifecycle,
 	texts: ProcessingTextTool.Controller,
 	characterScope: Lifecycle.Lifecycle?,
+	autoEquipCharacter: Model?,
 	backpackScope: Lifecycle.Lifecycle?,
 	bar: Frame?,
 	template: ImageButton?,
@@ -196,6 +197,38 @@ function Toolbar.Select(self: Controller, tool: Tool): ()
 		humanoid:EquipTool(tool)
 	end
 end
+function Toolbar.EquipSpawnWeapon(self: Controller, tool: Tool?): ()
+	local character = player.Character
+	local scope = self.characterScope
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not tool or not character or not scope or not backpack
+		or self.autoEquipCharacter == character or not character:IsDescendantOf(workspace)
+		or tool.Parent ~= backpack or tool:GetAttribute("AutoEquipOnSpawn") ~= true
+	then
+		return
+	end
+
+	self.autoEquipCharacter = character
+	scope:Spawn(function(): ()
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		if not humanoid or not humanoid:IsA("Humanoid") then
+			return
+		end
+		local gripPartName = if humanoid.RigType == Enum.HumanoidRigType.R15 then "RightHand" else "Right Arm"
+		if not character:WaitForChild(gripPartName, 10) then
+			return
+		end
+		if tool.RequiresHandle and not tool:WaitForChild("Handle", 10) then
+			return
+		end
+		if scope.alive and player.Character == character and character:IsDescendantOf(workspace)
+			and backpack.Parent == player and tool.Parent == backpack
+			and not character:FindFirstChildOfClass("Tool")
+		then
+			self:Select(tool)
+		end
+	end)
+end
 function Toolbar.Create(self: Controller, tool: Tool): Slot
 	local template = self.template
 	local bar = self.bar
@@ -290,6 +323,7 @@ function Toolbar.Refresh(self: Controller): ()
 			slot.button:Destroy()
 		end
 	end
+	self:EquipSpawnWeapon(tools[1])
 	self:FinishRefresh()
 end
 function Toolbar.WatchContainer(self: Controller, container: Instance, kind: "character" | "backpack"): ()
@@ -300,6 +334,9 @@ function Toolbar.WatchContainer(self: Controller, container: Instance, kind: "ch
 	local scope = Lifecycle.new()
 	if kind == "character" then
 		self.characterScope = scope
+		scope:Connect(container.AncestryChanged:Connect(function(): ()
+			self:ScheduleRefresh()
+		end))
 	else
 		self.backpackScope = scope
 	end
@@ -361,6 +398,7 @@ function Toolbar.Destroy(self: Controller): ()
 		return
 	end
 	self.closed = true
+	self.autoEquipCharacter = nil
 	self.ready = false
 	self.refreshQueued = false
 	self.refreshAgain = false

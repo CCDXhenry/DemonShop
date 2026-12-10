@@ -63,21 +63,22 @@ local function CheckDisplacement(state: State, root: BasePart, speed: number, no
 	state.speed = speed
 end
 
-function Movement.Step(state: State, character: Model, level: number, painting: boolean, now: number, dt: number): ()
+function Movement.Step(state: State, character: Model, level: number, painting: boolean, now: number, dt: number, forceUnlimited: boolean?): ()
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if not humanoid or humanoid.Health <= 0 or not root or not root:IsA("BasePart") then
 		return
 	end
 	local tier = Rules.GetMoveTier(level)
+	local unlimited = tier.unlimited or forceUnlimited == true
 	if painting then
 		state.wanted = false
 	end
 	local canMove = not painting and not root.Anchored and not humanoid.SeatPart
-	local active = canMove and state.wanted and (tier.unlimited or not state.exhausted)
+	local active = canMove and state.wanted and (unlimited or not state.exhausted)
 	local velocity = root.AssemblyLinearVelocity
 	local moving = Vector3.new(velocity.X, 0, velocity.Z).Magnitude > 1
-	state.stamina, state.recoverDelay = Rules.StepStamina(state.stamina, state.recoverDelay, active and moving, tier.unlimited, math.min(dt, 0.25))
+	state.stamina, state.recoverDelay = Rules.StepStamina(state.stamina, state.recoverDelay, active and moving, unlimited, math.min(dt, 0.25))
 	if state.stamina <= 0 then
 		state.exhausted = true
 		active = false

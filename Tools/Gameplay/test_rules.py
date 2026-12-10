@@ -47,17 +47,16 @@ def verify_data_tables_primary_key():
             assert val not in seen, f"{json_path.name}[{idx}]: duplicate id {val}"
             seen.add(val)
         for cfg_root in ("Scripts", "Scripts-Game"):
-            lobby_luau_path = ROOT / cfg_root / "ReplicatedStorage/Scripts/Shared/GameConfig" / (json_path.stem + ".luau")
-            assert lobby_luau_path.exists(), f"Missing Luau module for {json_path.name}: {lobby_luau_path}"
-        luau_path = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Shared/GameConfig" / (json_path.stem + ".luau")
-        luau_text = luau_path.read_text(encoding="utf-8")
-        first_fields = re.findall(r"\[\d+\]\s*=\s*\{\s*\[\"([^\"]+)\"\]\s*=\s*([^,\n]+)", luau_text)
-        assert len(first_fields) == len(rows), f"{luau_path.name}: row count mismatch ({len(first_fields)} vs {len(rows)})"
-        for idx, ((field_name, field_val), json_row) in enumerate(zip(first_fields, rows), start=1):
-            assert field_name == "id", f"{luau_path.name}[{idx}]: first field must be 'id', got {field_name!r}"
-            assert field_val.strip() == str(json_row["id"]), (
-                f"{luau_path.name}[{idx}]: id mismatch ({field_val.strip()} vs {json_row['id']})"
-            )
+            luau_path = ROOT / cfg_root / "ReplicatedStorage/Scripts/Shared/GameConfig" / (json_path.stem + ".luau")
+            assert luau_path.exists(), f"Missing Luau module for {json_path.name}: {luau_path}"
+            luau_text = luau_path.read_text(encoding="utf-8")
+            first_fields = re.findall(r"\[\d+\]\s*=\s*\{\s*\[\"([^\"]+)\"\]\s*=\s*([^,\n]+)", luau_text)
+            assert len(first_fields) == len(rows), f"{cfg_root}/{luau_path.name}: row count mismatch ({len(first_fields)} vs {len(rows)})"
+            for idx, ((field_name, field_val), json_row) in enumerate(zip(first_fields, rows), start=1):
+                assert field_name == "id", f"{cfg_root}/{luau_path.name}[{idx}]: first field must be 'id', got {field_name!r}"
+                assert field_val.strip() == str(json_row["id"]), (
+                    f"{cfg_root}/{luau_path.name}[{idx}]: id mismatch ({field_val.strip()} vs {json_row['id']})"
+                )
     print(f"PASS: Data table primary key gate ({len(excel_files)} xlsx, {len(json_files)} json/luau)")
 
 verify_data_tables_primary_key()
@@ -68,22 +67,23 @@ shared=ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Shared"
 server=ROOT/"Scripts-Game/ServerStorage/Scripts"
 (OUT/"FoundationDateBoundary.luau").write_text((ROOT/"Tools/Gameplay/FoundationDateBoundary.luau").read_text(encoding="utf-8"),encoding="utf-8")
 (OUT/"GameConfig").mkdir(parents=True,exist_ok=True)
-for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData"):
+for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","PermanentItemData","BulletPassiveData"):
     (OUT/"GameConfig"/(data_name+".luau")).write_text((shared/"GameConfig"/(data_name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
-for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData","GunStrafeRules"):
+for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData","GunStrafeRules","BulletPassiveRules"):
     src_path=(shared/"GameConfig"/"init.luau") if name == "GameConfig" else (shared/(name+".luau"))
     text=src_path.read_text(encoding="utf-8")
     text=text.replace('require(game:GetService("ReplicatedStorage").Core.Scripts.Shared.NumberExtension)', "require('./NumberExtension')")
     text=text.replace("require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)", "require('./NumberExtension')")
-    for dep in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","VisualRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData"):
+    for dep in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","VisualRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData","BulletPassiveRules"):
         text=text.replace("require(script.Parent."+dep+")", "require('./"+dep+"')")
     if name == "GameData":
-        for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData"):
+        for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","BulletPassiveData"):
             text=text.replace("require(script.Parent.GameConfig."+data_name+")", "require('./GameConfig/"+data_name+"')")
     if name == "GameConfig":
         start=text.index('local replicatedStorage:')
         end=text.index('--游戏版本')
         text=text[:start]+"local D=require('./FoundationDateBoundary')\nlocal DateTimeExtension,DateTime=D.DateTimeExtension,D.DateTime\n"+text[end:]
+        text=text.replace("require(script.PermanentItemData)", "require('./GameConfig/PermanentItemData')")
         text="local Color3=require('@lune/roblox').Color3\nlocal Vector3=require('@lune/roblox').Vector3\nlocal game={GameId=0,PlaceId=0}\n"+text
     if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","GunStrafeRules"):
         text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame,Color3,Enum=roblox.Vector2,roblox.Vector3,roblox.CFrame,roblox.Color3,roblox.Enum\n"+text
@@ -201,6 +201,7 @@ local Surface = require('./PaintSurface')
 local ThrowArc = require('./ThrowArc')
 local PersonalRules = require('./PersonalUpgradeRules')
 local HttpService, ModelTemplates, BodyPlacementMarkers, Scene, NPC, Ragdoll = {}, {}, {}, {}, {}, {}
+local Players, Net = { GetPlayers = function() return {} end }, { Broadcast = function() end }
 local Random = { new = function() return {} end }
 """
     (OUT / "CarryThrowController.luau").write_text(
@@ -375,7 +376,7 @@ paint_session_prefix=(
 )
 (OUT/"PaintSessionController.luau").write_text(paint_session_prefix+paint_session_src[paint_session_src.index("export type Context ="):],encoding="utf-8")
 source=(server/"ProcessingManager.luau").read_text(encoding="utf-8")
-prefix="local CFrame=require('@lune/roblox').CFrame\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal Painting=require('./Painting')\nlocal PaintRotation=require('./PaintRotation')\nlocal Surface=require('./PaintSurface')\nlocal NumberExtension=require('./NumberExtension')\nlocal PersonalRules=require('./PersonalUpgradeRules')\nlocal AutomationAgents={New=function() return nil end,SyncUnlocked=function() end,Step=function() return false end,Destroy=function() end}\nlocal ServerGunCombat={new=function() return {BindWeaponTool=function() end,OnFireBullets=function() end,OnBulletHit=function() end,SetShootingState=function() end,OnPlayerRemoving=function() end} end}\nlocal HorrorManager={new=function() return {AddPlayer=function() end,RemovePlayer=function() end,OnCharacterAdded=function() end,OnPlayerDied=function() end,GetSpawnCFrame=function(_,_,d) return d end,IsPlayerDead=function() return false end,IsPlayerWallLocked=function() return false end,GetCombatTarget=function() return nil end,DamageCombatTarget=function() return false end,GetCombatTargetsInRadius=function() return {} end,ApplyMeleeHit=function() return false end,Step=function() end,Destroy=function() end} end}\nlocal StorageCageController={}\nlocal AutomationController={}\nlocal PotionEconomyController={}\nlocal CarryThrowController={}\nlocal PaintSessionController=require('./PaintSessionController')\nlocal B=require('./PaintRequestBoundary')\nlocal Net,workspace,Scene=B.Net,B.workspace,B.Scene\nlocal Random={new=function() return {} end}\n"
+prefix="local CFrame=require('@lune/roblox').CFrame\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal Painting=require('./Painting')\nlocal PaintRotation=require('./PaintRotation')\nlocal Surface=require('./PaintSurface')\nlocal NumberExtension=require('./NumberExtension')\nlocal PersonalRules=require('./PersonalUpgradeRules')\nlocal AutomationAgents={New=function() return nil end,SyncUnlocked=function() end,Step=function() return false end,Destroy=function() end}\nlocal ServerGunCombat={new=function() return {BindWeaponTool=function() end,OnFireBullets=function() end,OnBulletHit=function() end,SetShootingState=function() end,OnPlayerRemoving=function() end} end}\nlocal HorrorManager={new=function() return {AddPlayer=function() end,RemovePlayer=function() end,OnCharacterAdded=function() end,OnPlayerDied=function() end,GetSpawnCFrame=function(_,_,d) return d end,IsPlayerDead=function() return false end,IsPlayerWallLocked=function() return false end,GetCombatTarget=function() return nil end,DamageCombatTarget=function() return false end,GetCombatTargetsInRadius=function() return {} end,ApplyMeleeHit=function() return false end,Step=function() end,Destroy=function() end} end}\nlocal StorageCageController={}\nlocal AutomationController={}\nlocal PotionEconomyController={}\nlocal CarryThrowController={}\nlocal PaintSessionController=require('./PaintSessionController')\nlocal B=require('./PaintRequestBoundary')\nlocal Net,workspace,Scene=B.Net,B.workspace,B.Scene\nlocal ServerMsg={ConnectPlayerPermanentDataChanged=function() return {Disconnect=function() end} end}\nlocal Random={new=function() return {} end}\n"
 (OUT/"PaintRequestManager.luau").write_text(prefix+source[source.index('type PlayerData ='):],encoding="utf-8")
 for name in ("PaintRequestBoundary","test_paint_requests"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
@@ -460,7 +461,7 @@ paint_ctrl_prefix=(
     "local R=require('@lune/roblox')\n"
     "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
     "local B=require('./PaintClientBoundary')\n"
-    "local Players,workspace,os,UserInputService={LocalPlayer=B.player},B.workspace,B.os,B.UserInputService\n"
+    "local Players,workspace,os,UserInputService={LocalPlayer=B.player,GetPlayerByUserId=function() return nil end},B.workspace,B.os,B.UserInputService\n"
     "local GuiService={GetGuiInset=function() return Vector2.zero end}\n"
     "local RaycastParams={new=function() return {} end}\n"
     "local Config=require('./GameConfig')\n"
@@ -485,7 +486,7 @@ hud_ctrl_prefix=(
     "local R=require('@lune/roblox')\n"
     "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
     "local B=require('./PaintClientBoundary')\n"
-    "local Players,workspace,os,UserInputService={LocalPlayer=B.player},B.workspace,B.os,B.UserInputService\n"
+    "local Players,workspace,os,UserInputService={LocalPlayer=B.player,GetPlayerByUserId=function() return nil end},B.workspace,B.os,B.UserInputService\n"
     "local NumberExtension=require('./NumberExtension')\n"
     "local Config=require('./GameConfig')\n"
     "local Types=require('./GameTypes')\n"
@@ -498,6 +499,7 @@ hud_ctrl_prefix=(
     "local Net=require('./VisualNet')\n"
     "local Sound=B.Sound\n"
     "local HitRules=require('./HitFeedbackRules')\n"
+    "local Debris,ModelTemplates={AddItem=function() end},{FindEffectInstance=function() return nil end}\n"
     "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}\n"
 )
 (OUT/"ClientHudAndNoticeController.luau").write_text(hud_ctrl_prefix+hud_ctrl_src[hud_ctrl_src.index("export type Callbacks ="):],encoding="utf-8")
@@ -562,13 +564,13 @@ def foundation_module(name, source_path, marker, prefix):
     (OUT/(name+".luau")).write_text(prefix+source[source.index(marker):],encoding="utf-8")
 foundation_module("FoundationProtocol", "Scripts-Game/ReplicatedStorage/Scripts/Shared/FoundationNet.luau", "local Net =", "local requestEvent,notifyEvent={},{}\nlocal NetMsg={}\n")
 foundation_module("ServerGameInfo", "Scripts-Game/ServerStorage/Scripts/ServerGameInfo.luau", "export type PlayerInfo", "local Config=require('./GameConfig')\nlocal B=require('./FoundationBoundary')\nlocal SaveRules=require('./SaveRules')\nlocal ProfileRules=require('./PlayerProfileRules')\nlocal Config=require('./GameConfig')\nlocal Net=B.Net\nlocal Store=require('./ServerPlayerSaveStore')\nlocal ServerMsg=B.ServerMsg\nlocal task=require('@lune/task')\n")
-foundation_module("ClientGameInfo", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameInfo.luau", "local profile:", "local Config=require('./GameConfig')\nlocal SaveRules=require('./SaveRules')\nlocal ClientMsg=require('./FoundationBoundary').ClientMsg\n")
-foundation_module("ServerMarketplaceManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/ServerMarketplaceManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal MarketplaceService,Enum=B.MarketplaceService,B.Enum\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Info=require('./ServerGameInfo')\nlocal Analytics=B.Analytics\n")
+foundation_module("ClientGameInfo", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameInfo.luau", "local profile:", "local Config=require('./GameConfig')\nlocal SaveRules=require('./SaveRules')\nlocal ProfileRules=require('./PlayerProfileRules')\nlocal ClientMsg=require('./FoundationBoundary').ClientMsg\n")
+foundation_module("ServerMarketplaceManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/ServerMarketplaceManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players,MarketplaceService,Enum=B.Players,B.MarketplaceService,B.Enum\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Net=B.Net\nlocal ProfileRules=require('./PlayerProfileRules')\nlocal SaveRules=require('./SaveRules')\nlocal Info=require('./ServerGameInfo')\nlocal Analytics=B.Analytics\n")
 foundation_module("ServerPlayerSettingManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/ServerPlayerSettingManager.luau", "local Manager =", "local Net=require('./FoundationBoundary').Net\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Info=require('./ServerGameInfo')\n")
 foundation_module("ServerGameSceneManager", "Scripts-Game/ServerStorage/Scripts/ServerGameSceneManager.luau", "export type ServerSceneHost", "local B=require('./FoundationBoundary')\nlocal Players,RunService,workspace=B.Players,B.RunService,B.workspace\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal NetMsg,LobbyTeamRules=B.Net,require('./LobbyTeamRules')\nlocal TeleportTool={IsPlayerTeleporting=function() return false end,SafeTeleport=function() return true end}\nlocal Info=require('./ServerGameInfo')\nlocal Processing=B.Processing\nlocal QuickCommand={new=function() return {Init=function()end,AddPlayer=function()end,Destroy=function()end} end}\n")
-foundation_module("ServerGameManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/init.luau", "export type ServerSceneHost", "local B=require('./FoundationBoundary')\nlocal Players,RunService,DataStoreService,game,workspace=B.Players,B.RunService,B.DataStoreService,B.game,B.workspace\nlocal task=require('@lune/task')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal Info=require('./ServerGameInfo')\nlocal Store=require('./ServerPlayerSaveStore')\nlocal Analytics,Chat=B.Analytics,B.Chat\nlocal Settings=require('./ServerPlayerSettingManager')\nlocal Marketplace=require('./ServerMarketplaceManager')\nlocal Context=B.Context\nlocal script={Parent={FindFirstChild=function(_,name) if name=='ServerGameSceneManager' then return 'ServerGameSceneManager' end return nil end}}\nlocal function requireDynamic(mod) if mod=='ServerGameSceneManager' then return require('./ServerGameSceneManager') end return nil end\n")
-foundation_module("ClientGameSceneManager", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameSceneManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players,RunService=B.Players,B.RunService\nlocal TranslationTool={CustomAutoLocalizeTextLabel=function() end}\nlocal Net,Config,UIManager,Processing=B.Net,require('./GameConfig'),B.UI,B.ClientProcessing\nlocal GameTexts=require('./GameTexts')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Toolbar=B.ClientToolbar\nlocal QuickCommandNet={ConnectNotify=function() return nil end}\nlocal QuickCommandView={new=function() return {SetEnabled=function()end,ShowFeedback=function()end,Destroy=function()end} end}\nlocal PlayerHealthBarView={new=function() return {Update=function()end,Destroy=function()end} end}\n")
-foundation_module("ClientGameManager", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameManager.luau", "export type ClientSceneManager", "local B=require('./FoundationBoundary')\nlocal Players=B.Players\nlocal StarterGui,Enum=B.StarterGui,B.Enum\nlocal Config=require('./GameConfig')\nlocal RunService,Net,Sound,UIManager=B.RunService,B.Net,B.Sound,B.UI\nlocal Lifecycle=require('./LifecycleTool')\nlocal SaveRules=require('./SaveRules')\nlocal Info=require('./ClientGameInfo')\nlocal script={Parent={FindFirstChild=function(_,name) if name=='ClientGameSceneManager' then return 'ClientGameSceneManager' end return nil end}}\nlocal function requireDynamic(mod) if mod=='ClientGameSceneManager' then return require('./ClientGameSceneManager') end return nil end\n")
+foundation_module("ServerGameManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/init.luau", "export type ServerSceneHost", "local B=require('./FoundationBoundary')\nlocal Players,RunService,DataStoreService,game,workspace=B.Players,B.RunService,B.DataStoreService,B.game,B.workspace\nlocal task=require('@lune/task')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal Info=require('./ServerGameInfo')\nlocal Store=require('./ServerPlayerSaveStore')\nlocal Analytics,Chat=B.Analytics,B.Chat\nlocal Settings=require('./ServerPlayerSettingManager')\nlocal Marketplace=require('./ServerMarketplaceManager')\nlocal PermanentLoadout=B.PermanentLoadout\nlocal Context=B.Context\nlocal script={Parent={FindFirstChild=function(_,name) if name=='ServerGameSceneManager' then return 'ServerGameSceneManager' end return nil end}}\nlocal function requireDynamic(mod) if mod=='ServerGameSceneManager' then return require('./ServerGameSceneManager') end return nil end\n")
+foundation_module("ClientGameSceneManager", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameSceneManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players,RunService=B.Players,B.RunService\nlocal TranslationTool={CustomAutoLocalizeTextLabel=function() end}\nlocal Net,Config,UIManager,Processing=B.Net,require('./GameConfig'),B.UI,B.ClientProcessing\nlocal GameTexts=require('./GameTexts')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Toolbar=B.ClientToolbar\nlocal QuickCommandNet={ConnectNotify=function() return nil end}\nlocal QuickCommandView={new=function() return {SetEnabled=function()end,ShowFeedback=function()end,Destroy=function()end} end}\nlocal PlayerHealthBarView={new=function() return {Update=function()end,Destroy=function()end} end}\nlocal Info=require('./ClientGameInfo')\nlocal ClientMsg=B.ClientMsg\nlocal PermanentShopWindow={new=function() return {Destroy=function()end} end}\n")
+foundation_module("ClientGameManager", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameManager.luau", "export type ClientSceneManager", "local B=require('./FoundationBoundary')\nlocal Players=B.Players\nlocal StarterGui,MarketplaceService,Enum=B.StarterGui,B.MarketplaceService,B.Enum\nlocal Config=require('./GameConfig')\nlocal RunService,Net,Sound,UIManager=B.RunService,B.Net,B.Sound,B.UI\nlocal Lifecycle=require('./LifecycleTool')\nlocal SaveRules=require('./SaveRules')\nlocal Info=require('./ClientGameInfo')\nlocal script={Parent={FindFirstChild=function(_,name) if name=='ClientGameSceneManager' then return 'ClientGameSceneManager' end return nil end}}\nlocal function requireDynamic(mod) if mod=='ClientGameSceneManager' then return require('./ClientGameSceneManager') end return nil end\n")
 foundation_module("PlayerSaveInfoVersionUpdateTool", "Scripts-Game/ServerStorage/Scripts/PlayerSaveInfoVersionUpdateTool/init.luau", "local Tool =", "local Config=require('./GameConfig')\nlocal Rules=require('./SaveRules')\n")
 # ServerGameSceneManager & ClientGameSceneManager 需在 Lune 测试中替换 LoadModule 与 IsA
 for mod_name in ("ServerGameManager", "ClientGameManager"):
@@ -715,6 +717,7 @@ agents_prefix = (
     "local Physics=require('./PhysicsConfig')\n"
     "local PersonalRules=require('./PersonalUpgradeRules')\n"
     "local BruteRules=require('./BruteUpgradeRules')\n"
+    "local BulletPassiveRules=require('./BulletPassiveRules')\n"
     "local MeleeHitbox=require('./MeleeHitbox')\n"
     "local CarryLayoutRules=require('./CarryLayoutRules')\n"
     "local Lifecycle=require('./LifecycleTool')\n"
@@ -849,6 +852,7 @@ carry_prefix = (
     "local ModelTemplates=require('./StationModelTemplates')\n"
     "local BodyPlacementMarkers=require('./BodyPlacementMarkers')\n"
     "local Scene,Carry,NPC,Ragdoll,Ground=require('./StationScene'),B.Carry,B.NPC,B.Ragdoll,B.Ground\n"
+    "local Players,Net={GetPlayers=function() return {} end},{Broadcast=function() end}\n"
 )
 (OUT / "CarryThrowController.luau").write_text(carry_prefix + carry_body, encoding="utf-8")
 pm_src = (server / "ProcessingManager.luau").read_text(encoding="utf-8")
@@ -928,6 +932,7 @@ pm_prefix = (
     "local PaintSessionController=require('./PaintSessionController')\n"
     "local PotionEconomyController=require('./PotionEconomyController')\n"
     "local CarryThrowController=require('./CarryThrowController')\n"
+    "local ServerMsg={ConnectPlayerPermanentDataChanged=function() return {Disconnect=function() end} end}\n"
     "local Random={new=function() return B.Random end}\n"
 )
 (OUT / "StationProcessingManager.luau").write_text(pm_prefix + pm_body, encoding="utf-8")
@@ -968,6 +973,7 @@ hud_station_prefix = (
     "local Net=B.Net\n"
     "local Sound=B.SoundMock\n"
     "local HitRules=require('./HitFeedbackRules')\n"
+    "local Debris,ModelTemplates={AddItem=function() end},{FindEffectInstance=function() return nil end}\n"
     "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}\n"
 )
 (OUT / "ClientHudAndNoticeController.luau").write_text(

@@ -540,15 +540,25 @@ end
 function PotionEconomyController.PayPotionSale(ctx: Context, count: number, warnIfBlocked: boolean): boolean
 	local paid = false
 	local blocked: { Player } = {}
+	local burstTargets: { Player } = {}
 	for _, other in Players:GetPlayers() do
 		if ctx.data.IsActive(other) then
-			local amount = PersonalRules.ComputePlayerPayout(count * Config.Player.Economy.PotionReward, ctx.getPlayerSellBonusLevel(other))
+			local hasGoldPouch = other:GetAttribute("Perm_PERM02") == true
+			local amount = PersonalRules.ComputePlayerPayout(count * Config.Player.Economy.PotionReward, ctx.getPlayerSellBonusLevel(other), hasGoldPouch)
 			if ctx.data.CanAddCoins(other, amount) and ctx.data.AddCoins(other, amount) then
 				ctx.tell(other, "CoinsAwarded", { NumberExtension.FormatBigNumberAA(amount) })
 				paid = true
+				if hasGoldPouch then
+					table.insert(burstTargets, other)
+				end
 			else
 				table.insert(blocked, other)
 			end
+		end
+	end
+	if #burstTargets > 0 then
+		for _, burstPlayer in burstTargets do
+			Net.FireNotify(burstPlayer, { kind = "GoldPouchSaleBurst", actor = burstPlayer.UserId })
 		end
 	end
 	if paid or warnIfBlocked then

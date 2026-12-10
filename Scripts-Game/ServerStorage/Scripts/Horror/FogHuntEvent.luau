@@ -163,17 +163,19 @@ function FogHuntEvent.StartNight(self: Event, dayIndex: number, playerCount: num
 		enablePatrolPause = true,
 		spawnCFrame = CFrame.new(spawnPos + Vector3.new(0, 1.5, 0)),
 		patrolPoints = pts,
-		onDamaged = function(attacker: Player, _damage: number, newHp: number, maxHp: number): ()
+		onDamaged = function(attacker: Player?, _damage: number, newHp: number, maxHp: number): ()
 			local now = workspace:GetServerTimeNow()
-			local char = attacker.Character
-			local aRoot = if char then char:FindFirstChild("HumanoidRootPart") else nil
-			if not self.isPlayerDead(attacker) and aRoot and aRoot:IsA("BasePart") then
-				local az = HorrorZoneService.ClassifyPosition(aRoot.Position)
-				if az == "FirstFloor" then
-					self.aggroTarget = attacker
-					self.aggroUntil = now + Config.Horror.FogHunt.HitAggroDuration
-					self.lastSeenPos = aRoot.Position
-					self.searchUntil = now + Config.Horror.FogHunt.SearchDuration
+			if attacker then
+				local char = attacker.Character
+				local aRoot = if char then char:FindFirstChild("HumanoidRootPart") else nil
+				if not self.isPlayerDead(attacker) and aRoot and aRoot:IsA("BasePart") then
+					local az = HorrorZoneService.ClassifyPosition(aRoot.Position)
+					if az == "FirstFloor" then
+						self.aggroTarget = attacker
+						self.aggroUntil = now + Config.Horror.FogHunt.HitAggroDuration
+						self.lastSeenPos = aRoot.Position
+						self.searchUntil = now + Config.Horror.FogHunt.SearchDuration
+					end
 				end
 			end
 			if maxHp > 0 and (newHp / maxHp) <= Config.Horror.FogHunt.EnrageHpRatio and not self.enragedTriggered then

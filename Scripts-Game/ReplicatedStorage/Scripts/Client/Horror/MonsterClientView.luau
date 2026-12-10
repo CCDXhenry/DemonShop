@@ -691,6 +691,14 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 			target.OutlineTransparency = 0.1 + 0.35 * (1 - pulse)
 		end
 		target.Enabled = true
+	elseif entry.view.kind == "MonsterA" and Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("Perm_PERM05") == true then
+		local target = if hl and hl:IsA("Highlight") then hl else EnsureMonsterHighlight(model)
+		target.DepthMode = Enum.HighlightDepthMode.Occluded
+		target.FillColor = Color3.fromRGB(210, 40, 60)
+		target.FillTransparency = 0.88
+		target.OutlineColor = Color3.fromRGB(235, 55, 75)
+		target.OutlineTransparency = 0.25
+		target.Enabled = true
 	elseif hl and hl:IsA("Highlight") then
 		hl.Enabled = false
 	end

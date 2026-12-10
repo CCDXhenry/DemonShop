@@ -7,6 +7,7 @@ local rawBruteWeapons = require(script.Parent.GameConfig.BruteWeaponData) :: { {
 local rawBruteCarryTools = require(script.Parent.GameConfig.BruteCarryToolData) :: { { [string]: unknown } }
 local rawAbilities = require(script.Parent.GameConfig.PersonalAbilityData) :: { { [string]: unknown } }
 local rawFacilities = require(script.Parent.GameConfig.AutomationFacilityData) :: { { [string]: unknown } }
+local rawBulletPassives = require(script.Parent.GameConfig.BulletPassiveData) :: { { [string]: unknown } }
 
 export type UpgradeCategory = "moveSpeed" | "runeBatch" | "sellBonus" | "weapon" | "carryTool"
 export type BruteUpgradeCategory = "weapon" | "carryTool"
@@ -27,6 +28,12 @@ export type WeaponConfig = {
 	spreadAngle: number,
 	extraDamageRatio: number,
 	explosionRadius: number,
+	passiveFire: number,
+	passiveFreeze: number,
+	passiveLightning: number,
+	passivePierce: number,
+	passiveOverload: number,
+	passiveIonCannon: number,
 	idleAnim: string,
 	shootAnim: string,
 	equipSound: string,
@@ -90,6 +97,21 @@ export type AutomationFacilityConfig = {
 	padName: string,
 }
 
+export type BulletPassiveConfig = {
+	id: number,
+	passiveType: string,
+	level: number,
+	duration: number,
+	tickInterval: number,
+	damageRatio: number,
+	slowFactor: number,
+	maxJumps: number,
+	jumpRadius: number,
+	decayRate: number,
+	minRatio: number,
+	fireRateBonus: number,
+}
+
 local GameData = {}
 
 GameData.FacilityId = table.freeze({
@@ -129,6 +151,15 @@ end
 local function AsNonNegativeInt(row: { [string]: unknown }, key: string, context: string): number
 	local value = AsNumber(row, key, context)
 	assert(value >= 0 and value % 1 == 0, context .. "." .. key .. " must be a non-negative integer")
+	return value
+end
+
+local function AsOptionalNonNegativeInt(row: { [string]: unknown }, key: string, context: string): number
+	local value = row[key]
+	if value == nil then
+		return 0
+	end
+	assert(typeof(value) == "number" and value == value and value >= 0 and value % 1 == 0, context .. "." .. key .. " must be a non-negative integer")
 	return value
 end
 
@@ -227,6 +258,12 @@ local function BuildWeaponTable(rawTable: { { [string]: unknown } }, label: stri
 			spreadAngle = AsNumber(row, "spreadAngle", context),
 			extraDamageRatio = AsNumber(row, "extraDamageRatio", context),
 			explosionRadius = AsNumber(row, "explosionRadius", context),
+			passiveFire = AsOptionalNonNegativeInt(row, "passiveFire", context),
+			passiveFreeze = AsOptionalNonNegativeInt(row, "passiveFreeze", context),
+			passiveLightning = AsOptionalNonNegativeInt(row, "passiveLightning", context),
+			passivePierce = AsOptionalNonNegativeInt(row, "passivePierce", context),
+			passiveOverload = AsOptionalNonNegativeInt(row, "passiveOverload", context),
+			passiveIonCannon = AsOptionalNonNegativeInt(row, "passiveIonCannon", context),
 			idleAnim = idleAnim,
 			shootAnim = shootAnim,
 			equipSound = equipSound,
@@ -459,6 +496,46 @@ table.freeze(facilitiesList)
 table.freeze(facilitiesById)
 table.freeze(facilityOrder)
 
+local bulletPassivesList: { BulletPassiveConfig } = {}
+local bulletPassivesByType: { [string]: { [number]: BulletPassiveConfig } } = {}
+local bulletPassiveIds: { [number]: boolean } = {}
+for index, row in rawBulletPassives do
+	local context = "BulletPassiveData[" .. tostring(index) .. "]"
+	local id = AsPositiveInt(row, "id", context)
+	assert(bulletPassiveIds[id] == nil, context .. ".id duplicate")
+	bulletPassiveIds[id] = true
+	local passiveType = AsString(row, "passiveType", context)
+	assert(passiveType ~= "", context .. ".passiveType must not be empty")
+	local level = AsPositiveInt(row, "level", context)
+	local item: BulletPassiveConfig = table.freeze({
+		id = id,
+		passiveType = passiveType,
+		level = level,
+		duration = AsNumber(row, "duration", context),
+		tickInterval = AsNumber(row, "tickInterval", context),
+		damageRatio = AsNumber(row, "damageRatio", context),
+		slowFactor = AsNumber(row, "slowFactor", context),
+		maxJumps = AsNonNegativeInt(row, "maxJumps", context),
+		jumpRadius = AsNumber(row, "jumpRadius", context),
+		decayRate = AsNumber(row, "decayRate", context),
+		minRatio = AsNumber(row, "minRatio", context),
+		fireRateBonus = AsNumber(row, "fireRateBonus", context),
+	})
+	table.insert(bulletPassivesList, item)
+	local byLevel = bulletPassivesByType[passiveType]
+	if not byLevel then
+		byLevel = {}
+		bulletPassivesByType[passiveType] = byLevel
+	end
+	assert(byLevel[level] == nil, context .. " duplicate level for " .. passiveType)
+	byLevel[level] = item
+end
+table.freeze(bulletPassivesList)
+for _, byLevel in bulletPassivesByType do
+	table.freeze(byLevel)
+end
+table.freeze(bulletPassivesByType)
+
 function GameData.GetPersonalUpgradeOrder(): { UpgradeCategory }
 	return personalUpgradeOrder
 end
@@ -575,6 +652,31 @@ end
 
 function GameData.IsMeleeWeapon(tier: WeaponConfig): boolean
 	return tier.weaponType == "Melee"
+end
+
+function GameData.GetBulletPassive(passiveType: string, level: number): BulletPassiveConfig?
+	local byLevel = bulletPassivesByType[passiveType]
+	if not byLevel then
+		return nil
+	end
+	local clamped = math.max(1, math.floor(level))
+	local exact = byLevel[clamped]
+	if exact then
+		return exact
+	end
+	local bestLevel = 0
+	local bestRow: BulletPassiveConfig? = nil
+	for lv, row in byLevel do
+		if lv <= clamped and lv > bestLevel then
+			bestLevel = lv
+			bestRow = row
+		end
+	end
+	return bestRow
+end
+
+function GameData.GetAllBulletPassives(): { BulletPassiveConfig }
+	return bulletPassivesList
 end
 
 table.freeze(GameData)

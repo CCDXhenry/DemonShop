@@ -735,7 +735,7 @@ do
 	continuing.paintSamples = {{}}
 	B.workspace.CurrentCamera = {}
 	local arrival = B.time + 0.8
-	continuing.brush3D = { SetStyle = function(brush, style) brush.style = style end }
+	continuing.brush3D = { SetTemplateName = function() end, SetStyle = function(brush, style) brush.style = style end }
 	continuing:OnNotice({kind = 'BeginPaint', id = 'next', session = 'next-session', readyAt = arrival, paintBatch = {'follower'}, totemId = 'BloodMoon'})
 	local selected = require('./RuneTotemConfig').Get('BloodMoon')
 	check(continuing.brush3D.style ~= nil and continuing.brush3D.style == selected.brush,
@@ -761,6 +761,7 @@ do
 	local observer = client()
 	local styleApplied
 	observer.remoteBrush3D = {
+		SetTemplateName = function() end,
 		SetStyle = function(_, style) styleApplied = style end,
 		SetRemoteState = function(_, _, _, _, visible, glow)
 			check(visible and glow and styleApplied ~= nil and styleApplied == require('./RuneTotemConfig').Get('FrostRift').brush,

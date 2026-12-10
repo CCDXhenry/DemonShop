@@ -1,5 +1,6 @@
 -- 基础框架回归：正式存档、资料、设置、商城与双端装配，边界服务使用替身
 local R=require('@lune/roblox')
+local serde=require('@lune/serde')
 local task=require('@lune/task')
 local B=require('./FoundationBoundary')
 local Save=require('./SaveRules')
@@ -111,6 +112,27 @@ check(B.processingRemoves==2 and Info.GetPlayerInfo(B.player)==nil and B.player.
 server:AddPlayer(B.player)
 check(Info.GetPlayerInfo(B.player).coins==421 and not Info.GetPlayerInfo(B.player).settingInfo.vibrationOn,'rejoin restores coins and settings')
 check(Info.GetPlayerInfo(B.player).loginDays==1,'same UTC day rejoin keeps login count')
+-- 自购 DeveloperProduct 挂单与 ProcessReceipt 幂等及防重复购买校验 + 配表装载校验
+check(#Config.PermanentItemOrder==5 and Config.PermanentItems[1].id==1 and Config.PermanentItems[1].name_t=='STARTER GEAR BOX' and Config.PermanentItems[1].productId==3742241085,'PermanentItems table data loaded with integer id')
+B.request:Fire(B.player,{action='PrepareGiftPurchase',targetUserId=1001,itemId=1})
+check(Market.ProcessReceipt({PlayerId=1001,ProductId=3742241085,PurchaseId='self-1'})==R.Enum.ProductPurchaseDecision.PurchaseGranted,'self purchase DevProduct granted')
+check(Info.HasPermanentItem(B.player,1) and Info.GetPlayerInfo(B.player).permanentData.reviveTalismanStock==2,'self purchase grants item and starter talismans')
+check(Market.ProcessReceipt({PlayerId=1001,ProductId=3742241085,PurchaseId='self-1'})==R.Enum.ProductPurchaseDecision.PurchaseGranted,'replayed PurchaseId is idempotent')
+check(Info.GetPlayerInfo(B.player).permanentData.reviveTalismanStock==2,'replayed PurchaseId does not duplicate talismans')
+check(Market.ProcessReceipt({PlayerId=1001,ProductId=3742241085,PurchaseId='self-2'})==R.Enum.ProductPurchaseDecision.NotProcessedYet,'already owned item rejects second PurchaseId')
+check(Info.GetPlayerInfo(B.player).permanentData.reviveTalismanStock==2,'rejected duplicate purchase keeps talisman stock at 2')
+-- 存档 JSON 键结构门禁：验证对象键全为 string、紧密数组及真实 JSON 往返一致性
+local jsonSave=Info.CreatePlayerSaveInfoByPlayerInfo(Info.GetPlayerInfo(B.player))
+check(Save.IsJsonSafe(jsonSave) and Save.Validate(jsonSave),'permanent save snapshot is strictly JSON safe')
+local encodedSave=serde.encode('json',jsonSave)
+local decodedSave=serde.decode('json',encodedSave)
+check(Save.Validate(decodedSave) and Save.Equal(jsonSave,decodedSave),'JSON round-trip preserves permanent save snapshot cleanly')
+check(not Save.IsJsonSafe({[1]=true,[5]=true}),'sparse numeric-key dictionary is rejected by JSON gate')
+check(not Save.IsJsonSafe({a=1,[1]=2}),'mixed string and numeric table keys are rejected by JSON gate')
+check(not Save.IsJsonSafe({[1]=1,[3]=2}),'gapped array is rejected by JSON gate')
+local dirtySave=Save.Copy(jsonSave)
+dirtySave[99]=true
+check(not Save.Validate(dirtySave),'extra numeric key on PlayerSaveInfo is rejected by SaveRules.Validate')
 -- 保存失败不能污染已存数据；异步旧快照不能覆盖保存期间的新金币。
 local Mock=require('./Mock')
 B.db.fail=true

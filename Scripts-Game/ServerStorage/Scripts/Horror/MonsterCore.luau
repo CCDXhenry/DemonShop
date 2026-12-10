@@ -144,7 +144,7 @@ export type CombatTarget = {
 	getHitBounds: (() -> (number, number))?,
 	getHp: () -> (number, number),
 	isAlive: () -> boolean,
-	onDamaged: (attacker: Player, damage: number, hitPos: Vector3, weaponLevel: number) -> boolean,
+	onDamaged: (attacker: Player?, damage: number, hitPos: Vector3, weaponLevel: number) -> boolean,
 }
 
 export type MonsterSpec = {
@@ -168,7 +168,7 @@ export type MonsterSpec = {
 	emergePeakHeight: number?,
 	spawnCFrame: CFrame,
 	patrolPoints: { Vector3 },
-	onDamaged: ((attacker: Player, damage: number, newHp: number, maxHp: number) -> ())?,
+	onDamaged: ((attacker: Player?, damage: number, newHp: number, maxHp: number) -> ())?,
 	onKilled: ((attacker: Player?, monsterId: string) -> ())?,
 	onDespawned: ((reason: string, monsterId: string) -> ())?,
 }
@@ -187,6 +187,8 @@ export type MonsterEntity = {
 	alive: boolean,
 	enraged: boolean,
 	chaseSpeedMultiplier: number,
+	freezeUntil: number?,
+	freezeFactor: number?,
 	state: string, -- "Patrol" | "PatrolPause" | "Approach" | "Search" | "Chase" | "Attack"
 	targetPlayer: Player?,
 	approachPoint: Vector3?,
@@ -579,7 +581,7 @@ end
 
 function MonsterCore.DamageCombatTarget(
 	self: Core,
-	attacker: Player,
+	attacker: Player?,
 	id: string,
 	damage: number,
 	hitPos: Vector3,
@@ -590,6 +592,17 @@ function MonsterCore.DamageCombatTarget(
 		return false
 	end
 	return target.onDamaged(attacker, damage, hitPos, weaponLevel)
+end
+
+function MonsterCore.ApplyFreeze(self: Core, id: string, duration: number, slowFactor: number): boolean
+	local entity = self.monsters[id]
+	if not entity or not entity.alive then
+		return false
+	end
+	local now = workspace:GetServerTimeNow()
+	entity.freezeUntil = math.max(entity.freezeUntil or 0, now + math.max(0, duration))
+	entity.freezeFactor = math.clamp(slowFactor, 0.05, 1)
+	return true
 end
 
 function MonsterCore.ApplyMeleeHit(
@@ -693,6 +706,8 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		alive = true,
 		enraged = false,
 		chaseSpeedMultiplier = 1,
+		freezeUntil = nil,
+		freezeFactor = nil,
 		state = if emergeDur > 0 then "Emerging" else "Patrol",
 		targetPlayer = nil,
 		approachPoint = nil,
@@ -760,7 +775,7 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		isAlive = function(): boolean
 			return entity.alive
 		end,
-		onDamaged = function(attacker: Player, damage: number, hitPos: Vector3, _weaponLevel: number): boolean
+		onDamaged = function(attacker: Player?, damage: number, hitPos: Vector3, _weaponLevel: number): boolean
 			if not entity.alive then
 				return false
 			end
@@ -769,7 +784,7 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 			HorrorNet.Broadcast({
 				kind = "HorrorHit",
 				targetId = id,
-				actorUserId = attacker.UserId,
+				actorUserId = if attacker then attacker.UserId else 0,
 				hp = entity.hp,
 				maxHp = entity.maxHp,
 				hitPos = hitPos,
@@ -957,6 +972,10 @@ local function ResolveActiveAttackHits(self: Core, entity: MonsterEntity): ()
 		if not HasAttackLineOfSight(self, entity, anchorPos, tRoot.Position) then
 			continue
 		end
+		local invulnUntil = player:GetAttribute("InvulnerableUntil")
+		if typeof(invulnUntil) == "number" and workspace:GetServerTimeNow() < invulnUntil then
+			continue
+		end
 		entity.attackHitPlayers[player] = true
 		local lethal = entity.spec.lethal == true
 		local damage = entity.spec.attackDamage
@@ -1024,11 +1043,27 @@ local function BeginMonsterAttack(entity: MonsterEntity, target: Player, now: nu
 	BroadcastMonsterState(entity)
 end
 
-local function StepWindupLunge(self: Core, entity: MonsterEntity, tRoot: BasePart, safeDt: number): ()
+local function GetMonsterFreezeMultiplier(entity: MonsterEntity, now: number): number
+	local freezeUntil = entity.freezeUntil
+	if freezeUntil == nil then
+		return 1
+	end
+	if now >= freezeUntil then
+		entity.freezeUntil = nil
+		entity.freezeFactor = nil
+		return 1
+	end
+	local gun = (Config.Combat :: any).Gun
+	local passive = if gun then gun.Passive else nil
+	local defaultSlow = if passive and passive.Freeze then passive.Freeze.SlowFactor else 0.35
+	return math.clamp(entity.freezeFactor or defaultSlow, 0.05, 1)
+end
+
+local function StepWindupLunge(self: Core, entity: MonsterEntity, tRoot: BasePart, safeDt: number, now: number): ()
 	if entity.attackCfg.windupMoveFactor <= 0 then
 		return
 	end
-	local lungeSpeed = entity.spec.chaseSpeed * entity.chaseSpeedMultiplier * entity.attackCfg.windupMoveFactor
+	local lungeSpeed = entity.spec.chaseSpeed * entity.chaseSpeedMultiplier * entity.attackCfg.windupMoveFactor * GetMonsterFreezeMultiplier(entity, now)
 	local stopDist = entity.closeStopDistance
 	local flatDistToTarget = Vector3.new(tRoot.Position.X - entity.logicalPos.X, 0, tRoot.Position.Z - entity.logicalPos.Z).Magnitude
 	if flatDistToTarget <= stopDist then
@@ -1085,7 +1120,7 @@ local function StepActiveAttack(self: Core, entity: MonsterEntity, safeDt: numbe
 			if tRoot and tRoot:IsA("BasePart") then
 				local desired = FlatUnit(tRoot.Position - entity.logicalPos, entity.logicalFacing)
 				entity.logicalFacing = SmoothFacing(entity.logicalFacing, desired, safeDt, Config.Horror.Monsters.AttackWindupTurnRate)
-				StepWindupLunge(self, entity, tRoot, safeDt)
+				StepWindupLunge(self, entity, tRoot, safeDt, now)
 			end
 		end
 	elseif nextPhase == "Active" then
@@ -1353,7 +1388,8 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 			local moveTarget = entity.waypoints[entity.waypointIndex] or targetGoal
 			local flatDelta = Vector3.new(moveTarget.X - entity.logicalPos.X, 0, moveTarget.Z - entity.logicalPos.Z)
 			if flatDelta.Magnitude > 0.05 then
-				local stepDist = math.min(flatDelta.Magnitude, speed * safeDt)
+				local effectiveSpeed = speed * GetMonsterFreezeMultiplier(entity, now)
+				local stepDist = math.min(flatDelta.Magnitude, effectiveSpeed * safeDt)
 				local dir = flatDelta.Unit
 				local candidatePos = entity.logicalPos + dir * stepDist
 				local floorY = ComputeFloorY(self, candidatePos, entity.rootHeight)

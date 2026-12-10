@@ -12,6 +12,7 @@ local Analytics = require(script.Parent.AnalyticsTool)
 local Settings = require(script.ServerPlayerSettingManager)
 local Marketplace = require(script.ServerMarketplaceManager)
 local Chat = require(script.ServerPlayerChatCommandManager)
+local PermanentLoadout = require(script.ServerPermanentLoadoutManager)
 local Context = require(script.Parent.PlayerContextTool)
 
 export type ServerSceneHost = {
@@ -48,6 +49,7 @@ export type Manager = typeof(setmetatable(
 		marketplaceManager: Marketplace.Manager,
 		playerSettingManager: Settings.Manager,
 		playerChatCommandManager: Chat.Manager,
+		permanentLoadoutManager: PermanentLoadout.Manager,
 		settings: Settings.Manager,
 		marketplace: Marketplace.Manager,
 		chat: Chat.Manager,
@@ -101,6 +103,7 @@ function Manager.new(): Manager
 		settings = Settings.new(),
 		marketplace = Marketplace.new(),
 		chat = Chat.new(),
+		permanentLoadoutManager = PermanentLoadout.new(),
 		players = {},
 		loading = {},
 		removing = {},
@@ -178,6 +181,7 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	Info.InitPlayerInfo(player, playerSaveInfo, region, config)
 	self.loading[player] = nil
 	self.players[player] = true
+	self.permanentLoadoutManager:AddPlayer(player)
 	if self.scene then
 		self.scene:AddPlayer(player)
 	end
@@ -210,6 +214,8 @@ function Manager.RemovePlayer(self: Manager, player: Player): ()
 	if self.scene then
 		self.scene:RemovePlayer(player)
 	end
+	self.permanentLoadoutManager:RemovePlayer(player)
+	self.marketplace:RemovePlayer(player)
 	self.settings:RemovePlayer(player)
 	Analytics.RemovePlayer(player)
 	self:SavePlayer(player)
@@ -294,6 +300,7 @@ function Manager.Init(self: Manager): ()
 	self.settings:Init()
 	self.marketplace:Init()
 	self.chat:Init()
+	self.permanentLoadoutManager:Init()
 	if self.scene then
 		self.scene:Init()
 	end
@@ -336,6 +343,7 @@ function Manager.Destroy(self: Manager): ()
 	self.settings:Destroy()
 	self.marketplace:Destroy()
 	self.chat:Destroy()
+	self.permanentLoadoutManager:Destroy()
 	Analytics.Destroy()
 	self.scope:Destroy()
 	if not next(self.players) and not next(self.loading) then

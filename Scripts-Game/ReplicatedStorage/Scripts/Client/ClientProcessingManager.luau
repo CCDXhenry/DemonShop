@@ -423,6 +423,18 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		end
 		return
 	end
+	if notice.kind == "ChainLightning" then
+		if self.gun then
+			self.gun:OnChainLightning(notice)
+		end
+		return
+	end
+	if notice.kind == "StatusEffect" then
+		if self.gun then
+			self.gun:OnStatusEffect(notice)
+		end
+		return
+	end
 	if notice.kind == "AttackResult" then
 		ClientCombatController.HandleAttackResult(AsCombatState(self), notice)
 		return

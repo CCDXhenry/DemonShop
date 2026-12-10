@@ -16,6 +16,10 @@ export type PlayerLifeState = {
 	dead: boolean,
 	respawnAt: number?,
 	respawnInBasement: boolean,
+	pendingTalismanUntil: number?,
+	deathCFrame: CFrame?,
+	reviveInPlaceCFrame: CFrame?,
+	invulnerableUntil: number?,
 }
 
 export type Callbacks = {
@@ -26,6 +30,8 @@ export type Callbacks = {
 	onEnterDawnBlocked: (dayIndex: number, reasons: { HorrorTypes.BlockReason }, now: number) -> (),
 	onPlayerDied: (player: Player) -> (),
 	onExecuteRoundReset: () -> (),
+	hasReviveTalisman: ((player: Player) -> (boolean, number))?,
+	consumeReviveTalisman: ((player: Player) -> boolean)?,
 }
 
 export type Clock = typeof(setmetatable({} :: {
@@ -53,6 +59,7 @@ function DayNightClock.new(callbacks: Callbacks): Clock
 	local now = workspace:GetServerTimeNow()
 	local initialPhase: HorrorTypes.PhaseKind = if Config.Horror.Cycle.InitialPhase == "Night" then "Night" else "Day"
 	local duration = if initialPhase == "Night" then Config.Horror.Cycle.NightDuration else Config.Horror.Cycle.DayDuration
+	workspace:SetAttribute("HorrorPhase", initialPhase)
 	return setmetatable({
 		started = false,
 		dayIndex = 1,
@@ -112,6 +119,11 @@ end
 
 function DayNightClock.GetSpawnCFrame(self: Clock, player: Player, defaultSpawn: CFrame): CFrame
 	local life = self.playerLife[player]
+	if life and life.reviveInPlaceCFrame then
+		local cf = life.reviveInPlaceCFrame
+		life.reviveInPlaceCFrame = nil
+		return cf
+	end
 	if life and life.respawnInBasement then
 		life.respawnInBasement = false
 		return HorrorZoneService.GetBasementRespawnCFrame()
@@ -145,6 +157,7 @@ function DayNightClock.RemovePlayer(self: Clock, player: Player): ()
 end
 
 function DayNightClock.BroadcastPhase(self: Clock, now: number, reason: string?): ()
+	workspace:SetAttribute("HorrorPhase", self.phase)
 	local blocked = self.callbacks.getBlockedReasons()
 	HorrorNet.Broadcast({
 		kind = "DayNightState",
@@ -157,6 +170,23 @@ function DayNightClock.BroadcastPhase(self: Clock, now: number, reason: string?)
 	})
 end
 
+local function FinalizeNormalDeath(self: Clock, player: Player, now: number): ()
+	local life = self.playerLife[player]
+	if not life or not life.dead then
+		return
+	end
+	life.pendingTalismanUntil = nil
+	life.respawnAt = now + Config.Horror.Respawn.DelaySeconds
+	life.respawnInBasement = true
+	HorrorNet.Broadcast({
+		kind = "PlayerRespawnState",
+		userId = player.UserId,
+		dead = true,
+		respawnEndsAt = life.respawnAt,
+	})
+	self:CheckWipe(now)
+end
+
 function DayNightClock.CheckWipe(self: Clock, now: number): boolean
 	if self.phase == "WipeResetting" then
 		return true
@@ -166,6 +196,9 @@ function DayNightClock.CheckWipe(self: Clock, now: number): boolean
 	for _, player in active do
 		local life = self.playerLife[player]
 		if not life or not life.dead then
+			aliveCount += 1
+		elseif life.pendingTalismanUntil and now < life.pendingTalismanUntil then
+			-- 等待护符复活确认期间暂缓团灭结算
 			aliveCount += 1
 		end
 	end
@@ -181,11 +214,16 @@ function DayNightClock.TriggerWipe(self: Clock, now: number): ()
 		return
 	end
 	self.phase = "WipeResetting"
+	workspace:SetAttribute("HorrorPhase", self.phase)
 	self.phaseEndsAt = now + Config.Horror.Respawn.WipeBannerSeconds
 	self.wipeEndsAt = self.phaseEndsAt
-	for _, life in self.playerLife do
+	for player, life in self.playerLife do
 		life.respawnAt = nil
 		life.respawnInBasement = false
+		life.pendingTalismanUntil = nil
+		life.reviveInPlaceCFrame = nil
+		life.invulnerableUntil = nil
+		player:SetAttribute("InvulnerableUntil", nil)
 	end
 	HorrorNet.Broadcast({
 		kind = "RoundReset",
@@ -193,6 +231,44 @@ function DayNightClock.TriggerWipe(self: Clock, now: number): ()
 		wipeDuration = Config.Horror.Respawn.WipeBannerSeconds,
 	})
 	self:BroadcastPhase(now, "Wipe")
+end
+
+function DayNightClock.HandleTalismanDecision(self: Clock, player: Player, confirm: boolean, now: number): ()
+	local life = self.playerLife[player]
+	if self.phase == "WipeResetting" or not life or not life.dead or not life.pendingTalismanUntil then
+		return
+	end
+	life.pendingTalismanUntil = nil
+	if confirm and self.callbacks.consumeReviveTalisman and self.callbacks.consumeReviveTalisman(player) then
+		life.dead = false
+		life.respawnAt = nil
+		life.respawnInBasement = false
+		life.reviveInPlaceCFrame = life.deathCFrame
+		local invulnEnds = now + Config.PermanentTuning.TalismanInvulnSeconds
+		life.invulnerableUntil = invulnEnds
+		player:SetAttribute("InvulnerableUntil", invulnEnds)
+		HorrorNet.Broadcast({
+			kind = "PlayerRespawnState",
+			userId = player.UserId,
+			dead = false,
+			respawnEndsAt = nil,
+		})
+		local revivePos = if life.reviveInPlaceCFrame then life.reviveInPlaceCFrame.Position else Vector3.zero
+		HorrorNet.Broadcast({
+			kind = "TalismanRevived",
+			userId = player.UserId,
+			position = revivePos,
+			invulnerableUntil = invulnEnds,
+		})
+		task.spawn(function(): ()
+			local curPhase: string = self.phase
+			if player.Parent and curPhase ~= "WipeResetting" then
+				player:LoadCharacter()
+			end
+		end)
+		return
+	end
+	FinalizeNormalDeath(self, player, now)
 end
 
 function DayNightClock.OnPlayerDied(self: Clock, player: Player): ()
@@ -208,31 +284,73 @@ function DayNightClock.OnPlayerDied(self: Clock, player: Player): ()
 		return
 	end
 	local now = workspace:GetServerTimeNow()
+	local character = player.Character
+	local deathCf: CFrame? = nil
+	if character then
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			deathCf = root.CFrame
+		else
+			deathCf = character:GetPivot()
+		end
+	end
 	life.dead = true
-	life.respawnAt = now + Config.Horror.Respawn.DelaySeconds
-	life.respawnInBasement = true
+	life.deathCFrame = deathCf
+	life.reviveInPlaceCFrame = nil
 	self.callbacks.onPlayerDied(player)
 
-	HorrorNet.Broadcast({
-		kind = "PlayerRespawnState",
-		userId = player.UserId,
-		dead = true,
-		respawnEndsAt = life.respawnAt,
-	})
-	self:CheckWipe(now)
+	if self.callbacks.hasReviveTalisman then
+		local hasTalisman, stock = self.callbacks.hasReviveTalisman(player)
+		if hasTalisman and stock > 0 then
+			local endsAt = now + Config.PermanentTuning.TalismanConfirmSeconds
+			life.pendingTalismanUntil = endsAt
+			life.respawnAt = nil
+			life.respawnInBasement = false
+			HorrorNet.Broadcast({
+				kind = "PlayerRespawnState",
+				userId = player.UserId,
+				dead = true,
+				respawnEndsAt = nil,
+			})
+			HorrorNet.FireNotify(player, {
+				kind = "TalismanPrompt",
+				talismanPendingEndsAt = endsAt,
+				talismanStock = stock,
+			})
+			return
+		end
+	end
+
+	FinalizeNormalDeath(self, player, now)
 end
 
 function DayNightClock.OnCharacterAdded(self: Clock, player: Player): ()
 	local life = self.playerLife[player]
-	if life and life.dead then
-		life.dead = false
-		life.respawnAt = nil
-		HorrorNet.Broadcast({
-			kind = "PlayerRespawnState",
-			userId = player.UserId,
-			dead = false,
-			respawnEndsAt = nil,
-		})
+	if life then
+		if life.dead then
+			life.dead = false
+			life.respawnAt = nil
+			life.pendingTalismanUntil = nil
+			HorrorNet.Broadcast({
+				kind = "PlayerRespawnState",
+				userId = player.UserId,
+				dead = false,
+				respawnEndsAt = nil,
+			})
+		end
+		local remainingInvuln = if life.invulnerableUntil then life.invulnerableUntil - workspace:GetServerTimeNow() else 0
+		local char = player.Character
+		if remainingInvuln > 0 and char then
+			local ff = Instance.new("ForceField")
+			ff.Name = "ReviveTalismanShield"
+			ff.Visible = true
+			ff.Parent = char
+			task.delay(remainingInvuln, function(): ()
+				if ff.Parent then
+					ff:Destroy()
+				end
+			end)
+		end
 	end
 end
 
@@ -310,8 +428,15 @@ function DayNightClock.Step(self: Clock, now: number): ()
 		return
 	end
 
-	-- 2. 10 秒倒计时地下室复活检查
+	-- 2. 护符复活决策超时 & 10 秒倒计时地下室复活检查 & 无敌期清理
 	for player, life in self.playerLife do
+		if life.invulnerableUntil and now >= life.invulnerableUntil then
+			life.invulnerableUntil = nil
+			player:SetAttribute("InvulnerableUntil", nil)
+		end
+		if life.dead and life.pendingTalismanUntil and now >= life.pendingTalismanUntil then
+			FinalizeNormalDeath(self, player, now)
+		end
 		if life.dead and life.respawnAt and now >= life.respawnAt then
 			life.respawnAt = nil
 			if player.Parent then

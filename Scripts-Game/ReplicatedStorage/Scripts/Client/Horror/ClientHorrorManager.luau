@@ -1,10 +1,12 @@
 -- 客户端恐怖事件总控：维护全量恐怖状态快照、驱动昼夜光照/HUD/法阵/蛋/怪物视图，并向武器系统提供可击杀目标
 --!strict
 local Players = game:GetService("Players")
+local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
+local ModelTemplates = require(Shared.ModelTemplates)
 local Lifecycle = require(Shared.LifecycleTool)
 local BulletHitbox = require(Shared.BulletHitbox)
 local Sound = require(Shared.GameSoundTool)
@@ -56,6 +58,8 @@ export type Manager = typeof(setmetatable({} :: {
 	deadUserIds: { [number]: boolean },
 	activeEgg: HorrorTypes.CorpseEggSnapshot?,
 	respawnEndsAt: number?,
+	talismanPendingEndsAt: number?,
+	talismanStock: number,
 	dead: boolean,
 	canUseDebug: boolean,
 	lastWarnedStage: HorrorTypes.DangerStage,
@@ -127,6 +131,8 @@ function ClientHorrorManager.new(
 		deadUserIds = {},
 		activeEgg = nil :: HorrorTypes.CorpseEggSnapshot?,
 		respawnEndsAt = nil :: number?,
+		talismanPendingEndsAt = nil :: number?,
+		talismanStock = 0,
 		dead = false,
 		canUseDebug = false,
 		lastWarnedStage = "Safe" :: HorrorTypes.DangerStage,
@@ -137,6 +143,13 @@ function ClientHorrorManager.new(
 
 	self.monstersView:SetOnMonsterBRitualReady(function(): ()
 		self.wallRitual:NotifyMonsterBReady()
+	end)
+	self.hud:SetTalismanCallbacks(function(): ()
+		self.talismanPendingEndsAt = nil
+		HorrorNet.FireRequest({ action = "ConfirmReviveTalisman" })
+	end, function(): ()
+		self.talismanPendingEndsAt = nil
+		HorrorNet.FireRequest({ action = "DeclineReviveTalisman" })
 	end)
 
 	self.spectator = SpectatorCamera.CreateController({
@@ -270,6 +283,8 @@ local function ResetClientHorrorState(self: Manager): ()
 	table.clear(self.enragedMonsters)
 	self.dead = false
 	self.respawnEndsAt = nil
+	self.talismanPendingEndsAt = nil
+	self.talismanStock = 0
 	self.spectator:Exit(false)
 	self.spectatorView:Update(false, nil, nil)
 	SyncAmbience(self)
@@ -542,6 +557,33 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		if string.sub(notice.targetId, 1, 10) == "Horror:Egg" and not notice.killed then
 			self.corpseEgg:OnEggHit(notice.hp or 0, notice.maxHp or 1, notice.hitPos, notice.attackerPos)
 		end
+	elseif kind == "TalismanPrompt" then
+		self.talismanPendingEndsAt = notice.talismanPendingEndsAt
+		self.talismanStock = notice.talismanStock or 0
+	elseif kind == "TalismanRevived" then
+		local localUserId = if Players.LocalPlayer then Players.LocalPlayer.UserId else 0
+		if notice.userId == localUserId then
+			self.talismanPendingEndsAt = nil
+		end
+		if notice.position then
+			local tpl = ModelTemplates.FindEffectInstance("ReviveTalismanShatterVfx")
+			if tpl then
+				local clone = tpl:Clone()
+				if clone:IsA("BasePart") then
+					clone.CFrame = CFrame.new(notice.position)
+				elseif clone:IsA("Model") then
+					clone:PivotTo(CFrame.new(notice.position))
+				end
+				clone.Parent = workspace
+				for _, desc in clone:GetDescendants() do
+					if desc:IsA("ParticleEmitter") then
+						local rawCount = desc:GetAttribute("EmitCount")
+						desc:Emit(if typeof(rawCount) == "number" then rawCount else 24)
+					end
+				end
+				Debris:AddItem(clone, 1.8)
+			end
+		end
 	elseif kind == "PlayerRespawnState" then
 		if notice.userId ~= nil then
 			if notice.dead == true then
@@ -555,6 +597,9 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			local wasDead = self.dead
 			self.dead = notice.dead == true
 			self.respawnEndsAt = if self.dead then notice.respawnEndsAt else nil
+			if not self.dead or self.respawnEndsAt ~= nil then
+				self.talismanPendingEndsAt = nil
+			end
 			if self.dead then
 				self.wallRitual:SetLocked(false)
 			end
@@ -609,6 +654,7 @@ end
 
 function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	local serverNow = workspace:GetServerTimeNow() + self.serverOffset
+	local talismanVisible = self.hud:UpdateTalismanModal(self.talismanPendingEndsAt, self.talismanStock, serverNow, self.phase)
 	local displayFogState, isSpectatingTarget, targetName = ResolveEffectiveFogState(self)
 	self.lighting:Update(dt, serverNow)
 	self.hud:Update(
@@ -621,7 +667,7 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 		displayFogState,
 		self.fogActive,
 		self.respawnEndsAt,
-		isSpectatingTarget,
+		isSpectatingTarget or talismanVisible,
 		self.wallRitual:GetLockedPressure()
 	)
 	local respawnRem = if self.respawnEndsAt ~= nil then math.max(0, self.respawnEndsAt - serverNow) else nil

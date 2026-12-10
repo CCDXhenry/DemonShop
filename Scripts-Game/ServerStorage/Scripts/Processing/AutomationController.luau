@@ -89,6 +89,7 @@ export type Context = {
 	takeAutoPaintedOverflow: () -> (),
 	markAutoPaintedAppearance: (item: Types.Item) -> (),
 	payPotionSale: (count: number, warnIfBlocked: boolean) -> boolean,
+	applyBruteGunPassives: ((bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, now: number) -> ())?,
 	changed: () -> (),
 }
 
@@ -754,6 +755,7 @@ function AutomationController.EnsureAgents(ctx: Context): AutomationAgents.State
 		stepAutomation = function(now: number): boolean
 			return AutomationController.StepAutomation(ctx, now)
 		end,
+		applyBruteGunPassives = ctx.applyBruteGunPassives,
 		changed = function(): ()
 			ctx.changed()
 		end,
