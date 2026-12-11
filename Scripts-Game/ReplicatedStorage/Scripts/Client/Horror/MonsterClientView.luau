@@ -676,6 +676,8 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 	local hl = model:FindFirstChild("MonsterHighlight")
 	local isFlashing = entry.flashUntil > 0 and now < entry.flashUntil
 	local isEnragedA = entry.view.kind == "MonsterA" and entry.view.enraged == true
+	local isPatrollingA = entry.view.kind == "MonsterA"
+		and (entry.view.state == "Patrol" or entry.view.state == "PatrolPause")
 	local isEmerging = entry.view.state == "Emerging"
 	if isFlashing then
 		local target = if hl and hl:IsA("Highlight") then hl else EnsureMonsterHighlight(model)
@@ -710,7 +712,7 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 			target.OutlineTransparency = 0.1 + 0.35 * (1 - pulse)
 		end
 		target.Enabled = true
-	elseif HasPassiveStatusHighlight(model) then
+	elseif isPatrollingA or HasPassiveStatusHighlight(model) then
 		if hl and hl:IsA("Highlight") then
 			hl.Enabled = false
 		end

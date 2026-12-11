@@ -435,7 +435,7 @@ local function SpawnMonsterB(self: Event, wall: HorrorZoneService.WallMarker, da
 	local entity = self.monsterCore:Spawn({
 		kind = "MonsterB",
 		modelName = "MonsterB_Ritual",
-		allowedZones = { BasementSafe = true, Stair = true },
+		allowedZones = HorrorRules.IndoorHuntZones,
 		patrolSpeed = Config.Horror.Monsters.MonsterB.PatrolSpeed,
 		chaseSpeed = Config.Horror.Monsters.MonsterB.ChaseSpeed,
 		maxHp = scaledHp,
@@ -618,7 +618,7 @@ function WallRitualEvent.Step(self: Event, dt: number, now: number, dayIndex: nu
 				local root = player.Character:FindFirstChild("HumanoidRootPart")
 				if root and root:IsA("BasePart") then
 					local zone = HorrorZoneService.ClassifyPosition(root.Position)
-					if zone == "BasementSafe" or zone == "Stair" then
+					if entity.spec.allowedZones[zone] then
 						local d = (root.Position - entity.logicalPos).Magnitude
 						if d < bestDist then
 							bestDist = d

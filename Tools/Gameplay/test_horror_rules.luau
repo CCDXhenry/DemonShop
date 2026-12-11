@@ -81,7 +81,7 @@ do
 	assert(HorrorRules.PickCrisisKind(0.10, 50, 50, true) == "WallRitual", "Low roll should pick WallRitual")
 end
 
--- 3. 浓雾 4 区域规则（1F/门内/楼梯均累加，地下室安全区满 10s 重置，未满保留）
+-- 3. 门外累积危险，门内、楼梯与地下室共用连续躲藏计时
 do
 	local fogCfg: HorrorRules.FogConfig = {
 		WarnSeconds = 20,
@@ -93,22 +93,20 @@ do
 	st = HorrorRules.StepFogPlayer(st, "FirstFloor", 20, fogCfg)
 	assert(st.dangerSeconds == 20 and st.stage == "Warn", "1F 20s should reach Warn")
 
-	st = HorrorRules.StepFogPlayer(st, "FirstFloorDoor", 15, fogCfg)
-	assert(st.dangerSeconds == 35 and st.stage == "Approach", "1F door must keep accumulating to Approach")
+	st = HorrorRules.StepFogPlayer(st, "FirstFloor", 30, fogCfg)
+	assert(st.dangerSeconds == 50 and st.stage == "Chase", "Outdoors should accumulate to Chase")
 
-	st = HorrorRules.StepFogPlayer(st, "Stair", 15, fogCfg)
-	assert(st.dangerSeconds == 50 and st.stage == "Chase", "Stair must keep accumulating to Chase")
+	st = HorrorRules.StepFogPlayerWithRate(st, "FirstFloorDoor", 3, fogCfg, 2.5)
+	assert(st.dangerSeconds == 50 and st.safeHideSeconds == 3, "Crossing the door must pause danger even at the chase rate")
+	st = HorrorRules.StepFogPlayer(st, "Stair", 4, fogCfg)
+	assert(st.dangerSeconds == 50 and st.safeHideSeconds == 7, "Stairs must continue the door hide timer")
+	local cleared = HorrorRules.StepFogPlayer(st, "BasementSafe", 3, fogCfg)
+	assert(cleared.dangerSeconds == 0 and cleared.stage == "Safe", "10s across all indoor zones must clear danger")
 
-	-- 地下室躲藏 6s 未满 10s，回到楼梯保留原危险
-	st = HorrorRules.StepFogPlayer(st, "BasementSafe", 6, fogCfg)
-	assert(st.dangerSeconds == 50 and st.safeHideSeconds == 6, "Under 10s in basement pauses without resetting")
-
-	st = HorrorRules.StepFogPlayer(st, "Stair", 1, fogCfg)
-	assert(st.dangerSeconds == 51 and st.safeHideSeconds == 0, "Returning to stair resets hide timer and keeps danger")
-
-	-- 连续地下室躲藏满 10s 清零
-	st = HorrorRules.StepFogPlayer(st, "BasementSafe", 10, fogCfg)
-	assert(st.dangerSeconds == 0 and st.stage == "Safe", "10s in BasementSafe resets danger")
+	st = HorrorRules.StepFogPlayer(st, "FirstFloor", 1, fogCfg)
+	assert(st.dangerSeconds == 51 and st.safeHideSeconds == 0 and st.stage == "Chase", "Going outside early must resume the chase and reset the hide timer")
+	st = HorrorRules.StepFogPlayer(st, "FirstFloorDoor", 1, fogCfg)
+	assert(st.dangerSeconds == 51 and st.safeHideSeconds == 1, "Re-entering must start a fresh hide timer")
 end
 
 -- 4. 墙面法阵 96 格拓扑、多人去重擦除与边界竞争唯一结果

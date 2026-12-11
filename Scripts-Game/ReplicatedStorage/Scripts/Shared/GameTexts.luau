@@ -199,7 +199,7 @@ local GameTexts = {
 		HorrorFogCleared = { source = "FOG MONSTER SLAIN — FIRST FLOOR CLEAR TONIGHT", key = "Horror.FogCleared" },
 		HorrorFogWarn = { source = "DANGER RISING — RETURN TO BASEMENT TO RESET", key = "Horror.FogWarn" },
 		HorrorFogApproach = { source = "SOMETHING IN THE FOG IS APPROACHING!", key = "Horror.FogApproach" },
-		HorrorFogChase = { source = "HUNTED! RUN TO THE BASEMENT NOW!", key = "Horror.FogChase" },
+		HorrorFogChase = { source = "RUN THROUGH THE FIRST-FLOOR DOOR!", key = "Horror.FogChaseEnterDoor" },
 		HorrorFogDangerSafe = { source = "FOG DANGER  {1}%", key = "Horror.FogDangerSafe" },
 		HorrorFogDangerWarn = { source = "STALKER SENSING  {1}%", key = "Horror.FogDangerWarn" },
 		HorrorFogDangerApproach = { source = "STALKER CLOSING IN  {1}%", key = "Horror.FogDangerApproach" },

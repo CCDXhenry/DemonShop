@@ -632,6 +632,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			self.playerFogStates[targetFogUid] = updatedState
 		end
 		local isLocalUpdate = targetFogUid == localUserId
+		local wasHiding = self.myFogState.safeHideSeconds > 0
 		if isLocalUpdate then
 			self.myFogState = updatedState
 		end
@@ -639,7 +640,8 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		if self.fogClearedByKill and not wasCleared then
 			self.hud:ShowAlert("HorrorFogCleared", Color3.fromRGB(110, 240, 175), 4.0, Audio.Cue("FogCleared", Config.Horror.Sounds.DayStart))
 		elseif isLocalUpdate then
-			if self.myFogState.stage ~= self.lastWarnedStage then
+			local resumedChase = wasHiding and updatedState.safeHideSeconds == 0 and updatedState.stage == "Chase"
+			if updatedState.stage ~= self.lastWarnedStage or resumedChase then
 				self.lastWarnedStage = self.myFogState.stage
 				if self.myFogState.stage == "Warn" then
 					self.hud:ShowAlert("HorrorFogWarn", Color3.fromRGB(255, 195, 85), 3.0, Audio.Cue("FogWarn", Config.Horror.Sounds.WarnCue))

@@ -100,7 +100,8 @@ local markers = ReplaceChild(district, "HorrorMarkers", function(): Instance
 	local doorZone = Instance.new("Folder")
 	doorZone.Name = "FirstFloorDoorZone"
 	doorZone.Parent = zones
-	MakeZonePart("DoorHouseLandingBox", Vector3.new(-76.0, 25.2, -33.5), Vector3.new(13.4, 11.6, 11.4)).Parent = doorZone
+	-- 以门槛为外缘，覆盖整个一楼楼梯房，并与下方楼梯区重叠。
+	MakeZonePart("DoorHouseLandingBox", Vector3.new(-76.0, 25.2, -21.5), Vector3.new(13.4, 11.6, 34.3)).Parent = doorZone
 
 	local basementZone = Instance.new("Folder")
 	basementZone.Name = "BasementSafeZone"

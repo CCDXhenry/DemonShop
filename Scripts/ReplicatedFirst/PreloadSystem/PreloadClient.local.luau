@@ -104,8 +104,8 @@ local gui = if arrivingGui and ReadScreen(arrivingGui) then arrivingGui else tem
 local screen = assert(ReadScreen(gui))
 screen.stage.Text = teleportScreen.stage.Text
 screen.stage.AutoLocalize = true
+screen.tip.AutoLocalize = false
 screen.tip.Text = teleportScreen.tip.Text
-screen.tip.AutoLocalize = true
 screen.percent.Text = "0%"
 screen.fill.Size = UDim2.fromScale(0, 1)
 screen.fill.Visible = false
@@ -199,9 +199,9 @@ local function UpdateText(label: TextLabel, key: string): ()
 	if not entry or closed then
 		return
 	end
+	label.AutoLocalize = false
 	local translate = localize
 	if translate then
-		label.AutoLocalize = false
 		-- 无占位符的键同样传入空参数表，让 TranslationTool 使用 FormatByKey。
 		translate(label, entry.source, entry.key, {})
 	else

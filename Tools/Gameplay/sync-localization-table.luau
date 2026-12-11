@@ -279,11 +279,11 @@ local entries: { Entry } = {
 		Values = {["ar"] = "شيء ما في الضباب يقترب!", ["de"] = "ETWAS IM NEBEL NÄHERT SICH!", ["es"] = "¡ALGO EN LA NIEBLA SE ACERCA!", ["fr"] = "QUELQUE CHOSE APPROCHE DANS LE BROUILLARD !", ["id"] = "SESUATU DI DALAM KABUT MENDEKAT!", ["it"] = "QUALCOSA NELLA NEBBIA SI AVVICINA!", ["ja"] = "霧の中の何かが近づいている！", ["ko"] = "안개 속 무언가가 다가오고 있습니다!", ["pl"] = "COŚ WE MGLE SIĘ ZBLIŻA!", ["pt"] = "ALGO NA NÉVOA ESTÁ SE APROXIMANDO!", ["ru"] = "ЧТО-ТО В ТУМАНЕ ПРИБЛИЖАЕТСЯ!", ["th"] = "บางสิ่งในหมอกกำลังคืบคลานเข้ามา!", ["tr"] = "SİSİN İÇİNDE BİR ŞEY YAKLAŞIYOR!", ["vi"] = "CÓ THỨ GÌ ĐÓ TRONG SƯƠNG ĐANG LẠI GẦN!", ["zh-cn"] = "黑雾中有东西正在靠近！", ["zh-hans"] = "黑雾中有东西正在靠近！", ["zh-hant"] = "黑霧中有東西正在靠近！", ["zh-tw"] = "黑霧中有東西正在靠近！"},
 	},
 	{
-		Key = "Horror.FogChase",
-		Source = "HUNTED! RUN TO THE BASEMENT NOW!",
+		Key = "Horror.FogChaseEnterDoor",
+		Source = "RUN THROUGH THE FIRST-FLOOR DOOR!",
 		Context = "",
 		Example = "",
-		Values = {["ar"] = "مُطارَد! اهرب إلى القبو الآن!", ["de"] = "GEJAGT! LAUF JETZT IN DEN KELLER!", ["es"] = "¡CAZADO! ¡CORRE AL SÓTANO AHORA!", ["fr"] = "TRAQUÉ ! COUREZ AU SOUS-SOL !", ["id"] = "DIBURU! LARI KE BASEMENT SEKARANG!", ["it"] = "BRACCATO! CORRI AL SEMINTERRATO!", ["ja"] = "狙われている！今すぐ地下へ逃げろ！", ["ko"] = "추격당하고 있습니다! 지금 지하실로 뛰세요!", ["pl"] = "ŚCIGANY! UCIEKAJ DO PIWNICY!", ["pt"] = "CAÇADO! CORRA PARA O PORÃO AGORA!", ["ru"] = "ПОГОНЯ! БЕГИТЕ В ПОДВАЛ!", ["th"] = "ถูกล่า! รีบวิ่งลงชั้นใต้ดินเดี๋ยวนี้!", ["tr"] = "AVLANDIN! HEMEN BODRUMA KOŞ!", ["vi"] = "BỊ SĂN ĐUỔI! CHẠY XUỐNG HẦM NGAY!", ["zh-cn"] = "正在被追猎！快逃回地下室！", ["zh-hans"] = "正在被追猎！快逃回地下室！", ["zh-hant"] = "正在被追獵！快逃回地下室！", ["zh-tw"] = "正在被追獵！快逃回地下室！"},
+		Values = {["ar"] = "اركض إلى الداخل عبر باب الطابق الأول!", ["de"] = "LAUF DURCH DIE TÜR IM ERDGESCHOSS!", ["es"] = "¡ENTRA CORRIENDO POR LA PUERTA DE LA PLANTA BAJA!", ["fr"] = "ENTREZ EN COURANT PAR LA PORTE DU REZ-DE-CHAUSSÉE !", ["id"] = "LARI MASUK LEWAT PINTU LANTAI SATU!", ["it"] = "CORRI DENTRO DALLA PORTA AL PIANO TERRA!", ["ja"] = "1階のドアから中へ走れ！", ["ko"] = "1층 문 안으로 뛰어들어가세요!", ["pl"] = "WBIEGNIJ DO ŚRODKA PRZEZ DRZWI NA PARTERZE!", ["pt"] = "ENTRE CORRENDO PELA PORTA DO TÉRREO!", ["ru"] = "БЕГИТЕ ВНУТРЬ ЧЕРЕЗ ДВЕРЬ НА ПЕРВОМ ЭТАЖЕ!", ["th"] = "วิ่งเข้าประตูชั้นหนึ่ง!", ["tr"] = "ZEMİN KATTAKİ KAPIDAN İÇERİ KOŞ!", ["vi"] = "CHẠY VÀO TRONG QUA CỬA TẦNG MỘT!", ["zh-cn"] = "跑进一楼门内", ["zh-hans"] = "跑进一楼门内", ["zh-hant"] = "跑進一樓門內", ["zh-tw"] = "跑進一樓門內"},
 	},
 	{
 		Key = "Horror.FogDangerSafe",

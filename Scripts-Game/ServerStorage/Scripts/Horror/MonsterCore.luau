@@ -1117,9 +1117,12 @@ local function StepActiveAttack(self: Core, entity: MonsterEntity, safeDt: numbe
 			local char = target.Character
 			local tRoot = if char then char:FindFirstChild("HumanoidRootPart") else nil
 			if tRoot and tRoot:IsA("BasePart") then
-				local desired = FlatUnit(tRoot.Position - entity.logicalPos, entity.logicalFacing)
-				entity.logicalFacing = SmoothFacing(entity.logicalFacing, desired, safeDt, Config.Horror.Monsters.AttackWindupTurnRate)
-				StepWindupLunge(self, entity, tRoot, safeDt, now)
+				local targetZone = HorrorZoneService.ClassifyPosition(tRoot.Position)
+				if entity.spec.allowedZones[targetZone] then
+					local desired = FlatUnit(tRoot.Position - entity.logicalPos, entity.logicalFacing)
+					entity.logicalFacing = SmoothFacing(entity.logicalFacing, desired, safeDt, Config.Horror.Monsters.AttackWindupTurnRate)
+					StepWindupLunge(self, entity, tRoot, safeDt, now)
+				end
 			end
 		end
 	elseif nextPhase == "Active" then

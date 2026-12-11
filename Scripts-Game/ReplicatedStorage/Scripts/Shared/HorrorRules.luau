@@ -4,6 +4,12 @@ local HorrorTypes = require(script.Parent.HorrorTypes)
 
 local HorrorRules = {}
 
+HorrorRules.IndoorHuntZones = table.freeze({
+	BasementSafe = true,
+	Stair = true,
+	FirstFloorDoor = true,
+} :: { [string]: boolean })
+
 export type FogConfig = {
 	WarnSeconds: number,
 	ApproachSeconds: number,
@@ -113,13 +119,13 @@ function HorrorRules.StepFogPlayerWithRate(
 	local rate = math.max(0, dangerRateMultiplier or 1)
 	local danger = state.dangerSeconds
 	local safeHide = state.safeHideSeconds
-	if zone == "BasementSafe" then
-		safeHide += step
+	if HorrorRules.IndoorHuntZones[zone] then
+		safeHide = math.min(safeHide + step, cfg.BasementResetSeconds)
 		if safeHide >= cfg.BasementResetSeconds then
 			danger = 0
 		end
 	else
-		-- FirstFloor / FirstFloorDoor / Stair 均持续累计个人危险并打断安全区重置计时
+		-- 离开门内连续安全区时，保留危险值并重新开始累积。
 		safeHide = 0
 		danger += step * rate
 	end

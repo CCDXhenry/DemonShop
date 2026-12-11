@@ -385,7 +385,8 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 
 		local progressChanged = math.floor(nextState.dangerSeconds * 4) ~= math.floor(prev.dangerSeconds * 4)
 			or math.floor(nextState.safeHideSeconds * 4) ~= math.floor(prev.safeHideSeconds * 4)
-		if nextState.stage ~= prev.stage or progressChanged or triggerVisionAlert then
+		local crossedSafetyBoundary = (nextState.safeHideSeconds > 0) ~= (prev.safeHideSeconds > 0)
+		if nextState.stage ~= prev.stage or crossedSafetyBoundary or progressChanged or triggerVisionAlert then
 			FireFogStateToTargets(self, player, nextState, triggerVisionAlert)
 		end
 

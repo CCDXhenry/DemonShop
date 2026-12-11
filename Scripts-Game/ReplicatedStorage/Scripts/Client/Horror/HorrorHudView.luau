@@ -50,6 +50,7 @@ export type View = typeof(setmetatable({} :: {
 	talismanDeclineBtn: ImageButton?,
 	talismanConns: { RBXScriptConnection },
 	alertEndsAt: number,
+	alertTextId: GameTexts.TextId?,
 	lastBannerPaintState: boolean?,
 	pulsePhase: number,
 	fogRedIntensity: number,
@@ -377,6 +378,7 @@ function HorrorHudView.new(gui: ScreenGui): View
 		talismanDeclineBtn = if talismanDeclineBtn and talismanDeclineBtn:IsA("ImageButton") then talismanDeclineBtn else nil,
 		talismanConns = {},
 		alertEndsAt = 0,
+		alertTextId = nil,
 		lastBannerPaintState = nil,
 		pulsePhase = 0,
 		fogRedIntensity = 0,
@@ -394,6 +396,7 @@ function HorrorHudView.ShowAlert(self: View, textId: GameTexts.TextId, color: Co
 		self.alertBanner.ImageColor3 = Color3.new(1, 1, 1):Lerp(color, 0.35)
 		self.alertBanner.Visible = true
 		self.alertEndsAt = os.clock() + duration
+		self.alertTextId = textId
 	end
 	if soundName and soundName ~= "" then
 		Sound.Play(soundName, nil, nil, false)
@@ -449,6 +452,7 @@ end
 
 function HorrorHudView.ClearTransientAlerts(self: View): ()
 	self.alertEndsAt = 0
+	self.alertTextId = nil
 	self.fogRedIntensity = 0
 	self.fogPulsePhase = 0
 	if self.alertBanner then
@@ -560,9 +564,9 @@ function HorrorHudView.Update(
 		self.fogDangerFrame.Visible = fogActive
 		if fogActive then
 			self.fogDangerFrame.Position = UDim2.fromOffset(330, nextY)
-			local isResetting = fogState.safeHideSeconds > 0 and fogState.dangerSeconds > 0
+			local resetWindow = Config.Horror.FogHunt.BasementResetSeconds
+			local isResetting = fogState.safeHideSeconds > 0 and fogState.safeHideSeconds < resetWindow
 			if isResetting then
-				local resetWindow = math.max(1, Config.Horror.FogHunt.BasementResetSeconds)
 				local resetRatio = math.clamp(1 - fogState.safeHideSeconds / resetWindow, 0, 1)
 				local remSec = math.max(1, math.ceil(resetWindow - fogState.safeHideSeconds))
 				if self.dangerBarFill then
@@ -617,8 +621,10 @@ function HorrorHudView.Update(
 
 	if self.alertBanner and self.alertBanner.Visible then
 		SyncAlertBannerPosition(self)
-		if os.clock() >= self.alertEndsAt then
+		local escapedChase = self.alertTextId == "HorrorFogChase" and fogState.safeHideSeconds > 0
+		if escapedChase or os.clock() >= self.alertEndsAt then
 			self.alertBanner.Visible = false
+			self.alertTextId = nil
 		end
 	end
 

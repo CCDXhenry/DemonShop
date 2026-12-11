@@ -657,7 +657,7 @@ local function SpawnMonsterC(self: Event, spawnPos: Vector3, dayIndex: number, p
 	local entity = self.monsterCore:Spawn({
 		kind = "MonsterC",
 		modelName = "MonsterC_Hatch",
-		allowedZones = { BasementSafe = true, Stair = true },
+		allowedZones = HorrorRules.IndoorHuntZones,
 		patrolSpeed = Config.Horror.Monsters.MonsterC.PatrolSpeed,
 		chaseSpeed = Config.Horror.Monsters.MonsterC.ChaseSpeed,
 		maxHp = scaledHp,
@@ -958,7 +958,7 @@ function CorpseEggEvent.Step(self: Event, dt: number, now: number, dayIndex: num
 				local root = player.Character:FindFirstChild("HumanoidRootPart")
 				if root and root:IsA("BasePart") then
 					local zone = HorrorZoneService.ClassifyPosition(root.Position)
-					if zone == "BasementSafe" or zone == "Stair" then
+					if entity.spec.allowedZones[zone] then
 						local d = (root.Position - entity.logicalPos).Magnitude
 						if d < bestDist then
 							bestDist = d
