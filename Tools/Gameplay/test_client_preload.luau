@@ -231,7 +231,14 @@ sharedImage.Parent = Boundary.ReplicatedStorage.UI.GameScreenGui
 
 local parent = Boundary.template.Parent
 local promoted = false
+local player = Boundary.Players.LocalPlayer
+local sawIntermediateProgress = false
+local previousCriticalProgress = 0
 Boundary.onFetch = function()
+	local progress = player:GetAttribute("PreloadCriticalProgress")
+	Check(type(progress) == "number" and progress >= previousCriticalProgress and progress <= 1, "opening progress is monotonic")
+	previousCriticalProgress = progress
+	sawIntermediateProgress = sawIntermediateProgress or (progress > 0 and progress < 1)
 	if not promoted then
 		promoted = true
 		Manager.Promote("Shop")
@@ -248,6 +255,9 @@ pants.Parent = Boundary.template
 Boundary.failures[failedModelTexture] = 2
 Manager.PrepareGame()
 
+Check(sawIntermediateProgress, "opening progress is reported before completion")
+Check(player:GetAttribute("PreloadCriticalProgress") == 1 and player:GetAttribute("PreloadCriticalDone") == true,
+	"opening assets reach the terminal state")
 Check(Boundary.template.Parent == parent, "warmup keeps the source template parent")
 Check(#Boundary.workspace:GetChildren() == 0, "warmup releases all world instances")
 Check(#Boundary.playerGui:GetChildren() == 0, "warmup releases all GUI instances")
@@ -306,7 +316,18 @@ local stats = Manager.GetStats()
 Check(stats[3].failed == 1 and stats[3].downloaded > 0, "download totals report failure and success")
 Check(stats[1].warmups == stats[1].warmed and stats[1].warmups > 0, "opening warmup totals")
 Manager.Cancel()
+Check(player:GetAttribute("PreloadCriticalProgress") == nil and player:GetAttribute("PreloadCriticalDone") == nil,
+	"cancellation clears opening status")
 pants:Destroy()
+
+Boundary.Reset()
+local sawCriticalDoneDuringBackground = false
+Boundary.onFetch = function()
+	sawCriticalDoneDuringBackground = sawCriticalDoneDuringBackground or player:GetAttribute("PreloadCriticalDone") == true
+end
+Manager.PrepareGame()
+Check(sawCriticalDoneDuringBackground, "opening completion is reported before background downloads finish when no critical assets need retries")
+Manager.Cancel()
 
 Boundary.Reset()
 Boundary.onFetch = function()

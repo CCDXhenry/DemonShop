@@ -193,6 +193,13 @@ end
 
 local characterAdded = NewSignal()
 local localPlayer = { Character = nil, CharacterAdded = characterAdded }
+local playerAttributes = {}
+function localPlayer:SetAttribute(name, value)
+	playerAttributes[name] = value
+end
+function localPlayer:GetAttribute(name)
+	return playerAttributes[name]
+end
 function Boundary.Equip(name)
 	local character = { ChildAdded = NewSignal(), GetChildren = function()
 		return {}

@@ -311,6 +311,7 @@ function Manager.OnPlayerInfo(
 		self.scene:Start(gui)
 	end
 	self.started = true
+	Players.LocalPlayer:SetAttribute("PreloadHudReady", true)
 	Sound.PlayBGM()
 end
 
@@ -366,6 +367,7 @@ function Manager.Destroy(self: Manager): ()
 	if not self.initialized then
 		return
 	end
+	Players.LocalPlayer:SetAttribute("PreloadHudReady", nil)
 	self.scope:Destroy()
 	if self.scene then
 		self.scene:Destroy()

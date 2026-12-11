@@ -1,8 +1,7 @@
--- 大厅组队区客户端表现管理器：同步三色指示灯、头顶人数/倒计时/仅好友看板及视口缩放
+-- 大厅组队区客户端表现管理器：同步三色指示灯、头顶人数/倒计时/仅好友看板
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local Shared = ReplicatedStorage.Scripts.Shared
@@ -22,9 +21,6 @@ local BlockedTextColor = Color3.fromRGB(255, 92, 92)
 type TeamAreaView = {
 	index: number,
 	model: Model,
-	gui: BillboardGui,
-	teamFrame: Frame,
-	uiScale: UIScale,
 	stateText: TextLabel,
 	playerCountText: TextLabel,
 	friendsOnlyText: TextLabel,
@@ -109,19 +105,6 @@ local function RefreshAreaFriendsOnly(area: TeamAreaView): ()
 	end
 end
 
-local function UpdateAreaBillboardScale(area: TeamAreaView): ()
-	local baseW = area.teamFrame.Size.X.Offset
-	local baseH = area.teamFrame.Size.Y.Offset
-	if baseW <= 0 or baseH <= 0 then
-		return
-	end
-	local abs = area.gui.AbsoluteSize
-	if abs.X <= 0 or abs.Y <= 0 then
-		return
-	end
-	area.uiScale.Scale = math.min(abs.X / baseW, abs.Y / baseH)
-end
-
 function Manager.new(): Manager
 	return setmetatable({
 		scope = nil,
@@ -163,7 +146,6 @@ function Manager.Init(self: Manager): ()
 		local attachment = if rangePart then rangePart:FindFirstChild("GuiAttachment") else nil
 		local gui = if attachment then attachment:FindFirstChild("BillboardGui") else nil
 		local teamFrame = if gui then gui:FindFirstChild("TeamFrame") else nil
-		local uiScale = if teamFrame then teamFrame:FindFirstChild("UIScale") else nil
 		local stateText = if teamFrame then teamFrame:FindFirstChild("StateText") else nil
 		local playerCountText = if teamFrame then teamFrame:FindFirstChild("PlayerCountText") else nil
 		local friendsOnlyText = if teamFrame then teamFrame:FindFirstChild("FriendsOnlyText") else nil
@@ -173,8 +155,6 @@ function Manager.Init(self: Manager): ()
 			or not gui:IsA("BillboardGui")
 			or not teamFrame
 			or not teamFrame:IsA("Frame")
-			or not uiScale
-			or not uiScale:IsA("UIScale")
 			or not stateText
 			or not stateText:IsA("TextLabel")
 			or not playerCountText
@@ -195,9 +175,6 @@ function Manager.Init(self: Manager): ()
 		local view: TeamAreaView = {
 			index = index,
 			model = areaModel,
-			gui = gui,
-			teamFrame = teamFrame,
-			uiScale = uiScale,
 			stateText = stateText,
 			playerCountText = playerCountText,
 			friendsOnlyText = friendsOnlyText,
@@ -229,14 +206,7 @@ function Manager.Init(self: Manager): ()
 		RefreshAreaStateText(view)
 		RefreshAreaEnterableVisuals(view)
 		RefreshAreaFriendsOnly(view)
-		UpdateAreaBillboardScale(view)
 	end
-
-	scope:Connect(RunService.RenderStepped:Connect(function(): ()
-		for _, view in self.areas do
-			UpdateAreaBillboardScale(view)
-		end
-	end))
 end
 
 function Manager.Destroy(self: Manager): ()

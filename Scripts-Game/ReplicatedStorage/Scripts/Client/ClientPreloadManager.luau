@@ -139,6 +139,11 @@ function Manager.Cancel(): ()
 	if not run then
 		return
 	end
+	local player = Players.LocalPlayer
+	if player then
+		player:SetAttribute("PreloadCriticalProgress", nil)
+		player:SetAttribute("PreloadCriticalDone", nil)
+	end
 	if run.toolConnection then
 		run.toolConnection:Disconnect()
 		run.toolConnection = nil
@@ -155,10 +160,30 @@ function Manager.PrepareGame(): ()
 	if session then
 		Manager.Cancel()
 	end
+	local player = Players.LocalPlayer
+	if player then
+		player:SetAttribute("PreloadCriticalDone", false)
+		player:SetAttribute("PreloadCriticalProgress", 0)
+	end
 	local warmup = AssetWarmup.new()
 	local unitWarmups: { [Instance]: UnitWarmupKind } = {}
 
+	local criticalDone = false
+	local function ReportCritical(snapshot: AssetPreloader.ProgressSnapshot): ()
+		if not player or criticalDone then
+			return
+		end
+		local critical = snapshot.byPriority[1]
+		local progress = if critical and critical.total > 0 then critical.completed / critical.total else 1
+		player:SetAttribute("PreloadCriticalProgress", progress)
+		if progress == 1 then
+			criticalDone = true
+			player:SetAttribute("PreloadCriticalDone", true)
+		end
+	end
+
 	local preloader = AssetPreloader.new({
+		onProgress = ReportCritical,
 		onUriReady = function(uri: string, kind: AssetPreloader.AssetKind, success: boolean, groups: { [string]: boolean }, priority: number)
 			if not success or not WarmupUriKinds[kind] then
 				return
@@ -205,6 +230,8 @@ function Manager.PrepareGame(): ()
 	session = run
 
 	RegisterBusinessAssets(run)
+	-- 注册结束后才计算分母；没有 P1 下载时直接完成该阶段。
+	ReportCritical(preloader:GetProgress())
 	BindEquipment(run)
 	warmup:Start()
 	preloader:Start()
