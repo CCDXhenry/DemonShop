@@ -2536,6 +2536,16 @@ function WallRitualClient.GetSoundPosition(self: View): Vector3?
 	return if surface and surface.Parent then surface.Position else nil
 end
 
+function WallRitualClient.GetTensionProgress(self: View): number
+	if self.ritualId == nil or self.outcome == "Cleared" then
+		return 0
+	end
+	if self.outcome == "Summoned" then
+		return 1
+	end
+	return math.clamp(self.progress, 0, 1)
+end
+
 function WallRitualClient.GetLockedPressure(self: View): number
 	local lockedP = if self.locked and self.ritualId and not self.outcome then math.clamp(self.progress, 0, 1) else 0
 	local burstP = 0

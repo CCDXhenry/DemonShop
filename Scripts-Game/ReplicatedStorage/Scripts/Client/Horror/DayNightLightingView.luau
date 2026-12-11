@@ -27,12 +27,33 @@ type LightingKeyframe = {
 	AtmosphereHaze: number,
 }
 
+export type SummonFogOverlay = {
+	fogStart: number,
+	fogEnd: number,
+	fogColor: Color3,
+}
+
 export type View = typeof(setmetatable({} :: {
 	phase: HorrorTypes.PhaseKind,
 	phaseEndsAt: number,
 	fogActive: boolean,
 	needsSnap: boolean,
 	atmosphere: Atmosphere?,
+	capturedBaseAtmo: boolean,
+	baseAtmoColor: Color3,
+	baseAtmoDecay: Color3,
+	baseAtmoOffset: number,
+	currentAtmoColor: Color3,
+	currentAtmoDecay: Color3,
+	currentAtmoOffset: number,
+	baseFogStart: number,
+	baseFogEnd: number,
+	baseFogColor: Color3,
+	classicFogActive: boolean,
+	currentFogStart: number,
+	currentFogEnd: number,
+	currentFogColor: Color3,
+	summonFogOverlay: SummonFogOverlay?,
 	fogEmitterPart: BasePart?,
 	fogParticle: ParticleEmitter?,
 	baseFogTransparency: NumberSequence?,
@@ -46,6 +67,9 @@ export type View = typeof(setmetatable({} :: {
 	currentDensity: number,
 	currentHaze: number,
 }, DayNightLightingView))
+
+local DEFAULT_ATMO_COLOR = Color3.fromRGB(199, 170, 107)
+local DEFAULT_ATMO_DECAY = Color3.fromRGB(92, 60, 13)
 
 local function PointInBox(part: BasePart, pos: Vector3): boolean
 	local lp = part.CFrame:PointToObjectSpace(pos)
@@ -229,12 +253,39 @@ function DayNightLightingView.new(): View
 	local initClock = HorrorRules.ComputeWorldClockTime(initPhase, initDur, cycle.DayDuration, cycle.NightDuration, cycle)
 	local b, amb, outAmb, den, haze = SampleLightingKeyframes(initClock)
 
+	local staleCC = Lighting:FindFirstChild("SummonFogColorCorrection")
+	if staleCC then
+		staleCC:Destroy()
+	end
+
+	local baseAtmoColor = if atmo then atmo.Color else DEFAULT_ATMO_COLOR
+	local baseAtmoDecay = if atmo then atmo.Decay else DEFAULT_ATMO_DECAY
+	local baseAtmoOffset = if atmo then atmo.Offset else 0.25
+	local baseFogStart = Lighting.FogStart
+	local baseFogEnd = Lighting.FogEnd
+	local baseFogColor = Lighting.FogColor
+
 	local view = setmetatable({
 		phase = initPhase,
 		phaseEndsAt = workspace:GetServerTimeNow() + initDur,
 		fogActive = false,
 		needsSnap = true,
 		atmosphere = atmo,
+		capturedBaseAtmo = atmo ~= nil,
+		baseAtmoColor = baseAtmoColor,
+		baseAtmoDecay = baseAtmoDecay,
+		baseAtmoOffset = baseAtmoOffset,
+		currentAtmoColor = baseAtmoColor,
+		currentAtmoDecay = baseAtmoDecay,
+		currentAtmoOffset = baseAtmoOffset,
+		baseFogStart = baseFogStart,
+		baseFogEnd = baseFogEnd,
+		baseFogColor = baseFogColor,
+		classicFogActive = false,
+		currentFogStart = baseFogStart,
+		currentFogEnd = baseFogEnd,
+		currentFogColor = baseFogColor,
+		summonFogOverlay = nil :: SummonFogOverlay?,
 		fogEmitterPart = nil,
 		fogParticle = nil,
 		baseFogTransparency = nil,
@@ -268,6 +319,10 @@ function DayNightLightingView.SetState(
 	if snapClock then
 		self.needsSnap = true
 	end
+end
+
+function DayNightLightingView.SetSummonFogOverlay(self: View, overlay: SummonFogOverlay?): ()
+	self.summonFogOverlay = overlay
 end
 
 function DayNightLightingView.Update(self: View, dt: number, serverNow: number?): ()
@@ -323,18 +378,63 @@ function DayNightLightingView.Update(self: View, dt: number, serverNow: number?)
 	self.currentOutdoor = self.currentOutdoor:Lerp(targetOutdoor, alpha)
 	self.currentDensity += (targetDensity - self.currentDensity) * fogAlpha
 	self.currentHaze += (targetHaze - self.currentHaze) * fogAlpha
+	self.currentAtmoColor = self.currentAtmoColor:Lerp(self.baseAtmoColor, fogAlpha)
+	self.currentAtmoDecay = self.currentAtmoDecay:Lerp(self.baseAtmoDecay, fogAlpha)
+	self.currentAtmoOffset += (self.baseAtmoOffset - self.currentAtmoOffset) * fogAlpha
 
 	Lighting.ClockTime = self.currentClock
 	Lighting.Brightness = self.currentBrightness
 	Lighting.Ambient = self.currentAmbient
 	Lighting.OutdoorAmbient = self.currentOutdoor
 
-	if not self.atmosphere or not self.atmosphere.Parent then
+	if not self.classicFogActive and (not self.atmosphere or not self.atmosphere.Parent) then
 		self.atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+		if self.atmosphere and not self.capturedBaseAtmo then
+			self.capturedBaseAtmo = true
+			self.baseAtmoColor = self.atmosphere.Color
+			self.baseAtmoDecay = self.atmosphere.Decay
+			self.baseAtmoOffset = self.atmosphere.Offset
+			self.currentAtmoColor = self.baseAtmoColor
+			self.currentAtmoDecay = self.baseAtmoDecay
+			self.currentAtmoOffset = self.baseAtmoOffset
+		end
 	end
-	if self.atmosphere then
-		self.atmosphere.Density = self.currentDensity
-		self.atmosphere.Haze = self.currentHaze
+
+	local summonOverlay = self.summonFogOverlay
+	if summonOverlay then
+		if not self.classicFogActive then
+			self.classicFogActive = true
+			self.currentFogStart = Config.Horror.SummonFog.ClearFogStart
+			self.currentFogEnd = Config.Horror.SummonFog.ClearFogEnd
+			self.currentFogColor = summonOverlay.fogColor
+			if self.atmosphere and self.atmosphere.Parent == Lighting then
+				self.atmosphere.Parent = nil
+			end
+		end
+		local classicAlpha = 1 - math.exp(-math.min(dt, 0.2) * 5.0)
+		self.currentFogStart += (summonOverlay.fogStart - self.currentFogStart) * classicAlpha
+		self.currentFogEnd += (summonOverlay.fogEnd - self.currentFogEnd) * classicAlpha
+		self.currentFogColor = self.currentFogColor:Lerp(summonOverlay.fogColor, classicAlpha)
+		Lighting.FogStart = self.currentFogStart
+		Lighting.FogEnd = self.currentFogEnd
+		Lighting.FogColor = self.currentFogColor
+	else
+		if self.classicFogActive then
+			self.classicFogActive = false
+			Lighting.FogStart = self.baseFogStart
+			Lighting.FogEnd = self.baseFogEnd
+			Lighting.FogColor = self.baseFogColor
+			if self.atmosphere and self.atmosphere.Parent == nil then
+				self.atmosphere.Parent = Lighting
+			end
+		end
+		if self.atmosphere then
+			self.atmosphere.Density = self.currentDensity
+			self.atmosphere.Haze = self.currentHaze
+			self.atmosphere.Color = self.currentAtmoColor
+			self.atmosphere.Decay = self.currentAtmoDecay
+			self.atmosphere.Offset = self.currentAtmoOffset
+		end
 	end
 
 	ApplyOutdoorLights(self, self.currentClock)
@@ -363,9 +463,23 @@ function DayNightLightingView.Destroy(self: View): ()
 	Lighting.Brightness = day.Brightness
 	Lighting.Ambient = day.Ambient
 	Lighting.OutdoorAmbient = day.OutdoorAmbient
+	Lighting.FogStart = self.baseFogStart
+	Lighting.FogEnd = self.baseFogEnd
+	Lighting.FogColor = self.baseFogColor
+	self.classicFogActive = false
 	if self.atmosphere then
+		if self.atmosphere.Parent == nil then
+			self.atmosphere.Parent = Lighting
+		end
 		self.atmosphere.Density = day.AtmosphereDensity
 		self.atmosphere.Haze = day.AtmosphereHaze
+		self.atmosphere.Color = self.baseAtmoColor
+		self.atmosphere.Decay = self.baseAtmoDecay
+		self.atmosphere.Offset = self.baseAtmoOffset
+	end
+	local staleCC = Lighting:FindFirstChild("SummonFogColorCorrection")
+	if staleCC then
+		staleCC:Destroy()
 	end
 	for _, entry in self.outdoorLights do
 		if entry.light.Parent then

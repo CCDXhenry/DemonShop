@@ -19,6 +19,10 @@ MonsterClientView.__index = MonsterClientView
 local POSE_SNAP_DIST = 14
 local POSE_POS_RATE = 26
 local POSE_ROT_RATE = 22
+local DEFAULT_OUTLINE_FILL_COLOR = Color3.fromRGB(210, 40, 60)
+local DEFAULT_OUTLINE_FILL_TRANSPARENCY = 0.88
+local DEFAULT_OUTLINE_COLOR = Color3.fromRGB(235, 55, 75)
+local DEFAULT_OUTLINE_TRANSPARENCY = 0.25
 
 type TargetBar = {
 	billboard: BillboardGui,
@@ -656,6 +660,18 @@ local function EnsureMonsterHighlight(model: Model): Highlight
 	return hl
 end
 
+local function HasPassiveStatusHighlight(model: Model): boolean
+	local burn = model:FindFirstChild("PassiveStatusHighlight_Burn")
+	if burn and burn:IsA("Highlight") then
+		return true
+	end
+	local freeze = model:FindFirstChild("PassiveStatusHighlight_Freeze")
+	if freeze and freeze:IsA("Highlight") then
+		return true
+	end
+	return false
+end
+
 local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: number): ()
 	local hl = model:FindFirstChild("MonsterHighlight")
 	local isFlashing = entry.flashUntil > 0 and now < entry.flashUntil
@@ -663,6 +679,7 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 	local isEmerging = entry.view.state == "Emerging"
 	if isFlashing then
 		local target = if hl and hl:IsA("Highlight") then hl else EnsureMonsterHighlight(model)
+		target.DepthMode = Enum.HighlightDepthMode.Occluded
 		target.FillColor = Color3.new(1, 1, 1)
 		target.FillTransparency = 0.25
 		target.OutlineColor = Color3.new(1, 0.92, 0.92)
@@ -671,6 +688,7 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 	elseif isEnragedA then
 		local target = if hl and hl:IsA("Highlight") then hl else EnsureMonsterHighlight(model)
 		local pulse = 0.5 + 0.5 * math.sin(now * 8)
+		target.DepthMode = Enum.HighlightDepthMode.Occluded
 		target.FillColor = Color3.fromRGB(255, 35, 55)
 		target.FillTransparency = 0.80 + 0.12 * (1 - pulse)
 		target.OutlineColor = Color3.fromRGB(255, 55, 80)
@@ -679,6 +697,7 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 	elseif isEmerging then
 		local target = if hl and hl:IsA("Highlight") then hl else EnsureMonsterHighlight(model)
 		local pulse = 0.5 + 0.5 * math.sin(now * 14)
+		target.DepthMode = Enum.HighlightDepthMode.Occluded
 		if entry.view.kind == "MonsterB" then
 			target.FillColor = Color3.fromRGB(220, 24, 34)
 			target.FillTransparency = 0.42 + 0.28 * (1 - pulse)
@@ -691,16 +710,18 @@ local function SyncMonsterHighlight(entry: MonsterRuntime, model: Model, now: nu
 			target.OutlineTransparency = 0.1 + 0.35 * (1 - pulse)
 		end
 		target.Enabled = true
-	elseif entry.view.kind == "MonsterA" and Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("Perm_PERM05") == true then
+	elseif HasPassiveStatusHighlight(model) then
+		if hl and hl:IsA("Highlight") then
+			hl.Enabled = false
+		end
+	else
 		local target = if hl and hl:IsA("Highlight") then hl else EnsureMonsterHighlight(model)
 		target.DepthMode = Enum.HighlightDepthMode.Occluded
-		target.FillColor = Color3.fromRGB(210, 40, 60)
-		target.FillTransparency = 0.88
-		target.OutlineColor = Color3.fromRGB(235, 55, 75)
-		target.OutlineTransparency = 0.25
+		target.FillColor = DEFAULT_OUTLINE_FILL_COLOR
+		target.FillTransparency = DEFAULT_OUTLINE_FILL_TRANSPARENCY
+		target.OutlineColor = DEFAULT_OUTLINE_COLOR
+		target.OutlineTransparency = DEFAULT_OUTLINE_TRANSPARENCY
 		target.Enabled = true
-	elseif hl and hl:IsA("Highlight") then
-		hl.Enabled = false
 	end
 end
 
@@ -1390,6 +1411,46 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 		end
 	end
 	UpdateDebugHitboxes(self)
+end
+
+function MonsterClientView.GetTensionSources(self: View, refPos: Vector3?): (number?, boolean)
+	local nearestMonsterADist: number? = nil
+	local hasBasementMonster = false
+	for id, entry in self.monsters do
+		if self.resolved[id] or entry.view.hp <= 0 then
+			continue
+		end
+		local kind = entry.view.kind
+		if kind == "MonsterA" then
+			if refPos then
+				local d = (entry.renderCFrame.Position - refPos).Magnitude
+				if nearestMonsterADist == nil or d < nearestMonsterADist then
+					nearestMonsterADist = d
+				end
+			end
+		elseif kind == "MonsterB" or kind == "MonsterC" then
+			hasBasementMonster = true
+		end
+	end
+	return nearestMonsterADist, hasBasementMonster
+end
+
+function MonsterClientView.GetAliveMonsterAnchor(self: View, kind: HorrorTypes.MonsterKind): Vector3?
+	for id, entry in self.monsters do
+		if not self.resolved[id] and entry.view.hp > 0 and entry.view.kind == kind then
+			return entry.renderCFrame.Position
+		end
+	end
+	return nil
+end
+
+function MonsterClientView.GetAliveMonsterHp(self: View, kind: HorrorTypes.MonsterKind): (number?, number?)
+	for id, entry in self.monsters do
+		if not self.resolved[id] and entry.view.state ~= "Despawned" and entry.view.hp > 0 and entry.view.kind == kind then
+			return entry.view.hp, entry.view.maxHp
+		end
+	end
+	return nil, nil
 end
 
 function MonsterClientView.ResetForRound(self: View): ()

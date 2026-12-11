@@ -3,5 +3,12 @@
   "icon_day_sun": "rbxassetid://96548204001949",
   "icon_night_moon": "rbxassetid://100968094380358",
   "icon_anomaly_warn": "rbxassetid://83186524130584",
-  "icon_skull_emblem": "rbxassetid://100390769278736"
+  "icon_skull_emblem": "rbxassetid://100390769278736",
+  "icon_wipe_cartoon_skull": "rbxassetid://101867494399926",
+  "icon_event_monster_a": "rbxassetid://125823120305631",
+  "icon_event_wall_ritual": "rbxassetid://101868192295474",
+  "icon_event_monster_b": "rbxassetid://110243012577481",
+  "icon_event_mutating_corpse": "rbxassetid://95303758206925",
+  "icon_event_monster_egg": "rbxassetid://100224465851967",
+  "icon_event_monster_c": "rbxassetid://80333521810363"
 }

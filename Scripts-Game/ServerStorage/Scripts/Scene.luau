@@ -18,14 +18,14 @@ local ChuteFallbackLanding = Vector3.new(-58.29, 1.65, -27.19)
 local ChuteSpawnSpread = 1.8
 local ChuteEdgeClearance = 2.5
 local ChuteFallTolerance = 4
-local ShelfPivotOffset = -0.35 -- 相对符文托位下调瓶身枢轴，studs
+local ShelfPivotOffset = -0.125 -- 相对符文托位下调瓶身枢轴（1.5倍大瓶贴合托盘表面），studs
 local ShelfSlotOffsets = {
-	Vector3.new(0, ShelfPivotOffset, 0.75),
-	Vector3.new(-1.05, ShelfPivotOffset, 0.75),
-	Vector3.new(1.05, ShelfPivotOffset, 0.75),
-	Vector3.new(0.35, ShelfPivotOffset, -0.45),
-	Vector3.new(-0.70, ShelfPivotOffset, -0.45),
-	Vector3.new(1.15, ShelfPivotOffset, -0.45),
+	Vector3.new(0, ShelfPivotOffset, 0.80),
+	Vector3.new(-1.30, ShelfPivotOffset, 0.80),
+	Vector3.new(1.30, ShelfPivotOffset, 0.80),
+	Vector3.new(0.02, ShelfPivotOffset, -0.65),
+	Vector3.new(-1.26, ShelfPivotOffset, -0.65),
+	Vector3.new(1.30, ShelfPivotOffset, -0.65),
 }
 local function Part(root: Instance, name: string): BasePart
 	local p = root:WaitForChild(name)
@@ -753,7 +753,7 @@ function Scene.AutoShelfPose(slot: number): CFrame
 		return CFrame.new(9.50, 8.905, -29.50)
 	end
 	local point = autoPotionPoints[math.clamp(slot, 1, #autoPotionPoints)]
-	return point.CFrame * CFrame.new(0, 0.345, 0)
+	return point.CFrame * CFrame.new(0, 0.57, 0)
 end
 function Scene.SafePose(position: Vector3, fallback: Vector3, ignored: { Instance }): CFrame
 	local params = RaycastParams.new()

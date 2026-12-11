@@ -11,10 +11,12 @@ local Lifecycle = require(Shared.LifecycleTool)
 local BulletHitbox = require(Shared.BulletHitbox)
 local Sound = require(Shared.GameSoundTool)
 local HorrorTypes = require(Shared.HorrorTypes)
+local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
 local SpectatorCamera = require(Shared.SpectatorCamera)
 local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
 local DayNightLightingView = require(script.Parent.DayNightLightingView)
+local SummonFogView = require(script.Parent.SummonFogView)
 local HorrorHudView = require(script.Parent.HorrorHudView)
 local HorrorSpectatorView = require(script.Parent.HorrorSpectatorView)
 local WallRitualClient = require(script.Parent.WallRitualClient)
@@ -32,6 +34,9 @@ export type Manager = typeof(setmetatable({} :: {
 	ui: GameScreenGuiManager.Manager,
 	scope: Lifecycle.Lifecycle,
 	lighting: DayNightLightingView.View,
+	summonFog: SummonFogView.View,
+	lastRitualOrigin: Vector3?,
+	lastEggOrigin: Vector3?,
 	hud: HorrorHudView.View,
 	spectatorView: HorrorSpectatorView.View,
 	spectator: SpectatorCamera.Controller,
@@ -50,6 +55,7 @@ export type Manager = typeof(setmetatable({} :: {
 	ambience: Audio.Loop?,
 	fogAudio: Audio.Loop?,
 	chaseAudio: Audio.Loop?,
+	heartbeatIntensity: number,
 	eggEscapePlayed: string?,
 	resolvedEggId: string?,
 	fogClearedByKill: boolean,
@@ -64,6 +70,7 @@ export type Manager = typeof(setmetatable({} :: {
 	canUseDebug: boolean,
 	lastWarnedStage: HorrorTypes.DangerStage,
 	enragedMonsters: { [string]: boolean },
+	hasNightGoggles: boolean,
 	onRoundReset: ((wipeState: string) -> ())?,
 	onEnterSpectate: (() -> ())?,
 }, ClientHorrorManager))
@@ -92,9 +99,211 @@ local function SyncAmbience(self: Manager): ()
 	local ambience = if enabled then (if self.phase == "Day" then "DayAmbience" else "NightAmbience") else nil
 	self.ambience = Audio.SyncLoop(self.ambience, ambience)
 	self.fogAudio = Audio.SyncLoop(self.fogAudio, if enabled and self.fogActive then "FogAmbience" else nil)
-	local effectiveFog, isSpectatingTarget = ResolveEffectiveFogState(self)
-	local chaseActive = enabled and self.fogActive and effectiveFog.stage == "Chase" and (not self.dead or isSpectatingTarget)
-	self.chaseAudio = Audio.SyncLoop(self.chaseAudio, if chaseActive then "ChaseHeartbeat" else nil)
+	if not enabled then
+		self.heartbeatIntensity = 0
+		self.chaseAudio = Audio.SyncLoop(self.chaseAudio, nil)
+	end
+end
+
+local function PointInBox(part: BasePart, pos: Vector3): boolean
+	local lp = part.CFrame:PointToObjectSpace(pos)
+	local h = part.Size * 0.5
+	return math.abs(lp.X) <= h.X and math.abs(lp.Y) <= h.Y and math.abs(lp.Z) <= h.Z
+end
+
+type CachedZoneParts = {
+	zonesFolder: Instance?,
+	basement: { BasePart },
+	stair: { BasePart },
+	firstFloorDoor: { BasePart },
+	basementBoundsMin: Vector3?,
+	basementBoundsMax: Vector3?,
+}
+
+local cachedZones: CachedZoneParts = {
+	zonesFolder = nil,
+	basement = {},
+	stair = {},
+	firstFloorDoor = {},
+	basementBoundsMin = nil,
+	basementBoundsMax = nil,
+}
+
+local function ComputePartsWorldBounds(parts: { BasePart }): (Vector3?, Vector3?)
+	local minX, minY, minZ = math.huge, math.huge, math.huge
+	local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+	local found = false
+	for _, part in parts do
+		if part.Parent then
+			found = true
+			local cf = part.CFrame
+			local half = part.Size * 0.5
+			local r = cf.RightVector
+			local u = cf.UpVector
+			local l = cf.LookVector
+			local ex = math.abs(r.X) * half.X + math.abs(u.X) * half.Y + math.abs(l.X) * half.Z
+			local ey = math.abs(r.Y) * half.X + math.abs(u.Y) * half.Y + math.abs(l.Y) * half.Z
+			local ez = math.abs(r.Z) * half.X + math.abs(u.Z) * half.Y + math.abs(l.Z) * half.Z
+			local pos = cf.Position
+			minX = math.min(minX, pos.X - ex)
+			minY = math.min(minY, pos.Y - ey)
+			minZ = math.min(minZ, pos.Z - ez)
+			maxX = math.max(maxX, pos.X + ex)
+			maxY = math.max(maxY, pos.Y + ey)
+			maxZ = math.max(maxZ, pos.Z + ez)
+		end
+	end
+	if not found then
+		return nil, nil
+	end
+	return Vector3.new(minX, minY, minZ), Vector3.new(maxX, maxY, maxZ)
+end
+
+local function CollectZoneParts(zones: Instance, folderName: string): { BasePart }
+	local list: { BasePart } = {}
+	local folder = zones:FindFirstChild(folderName)
+	if not folder then
+		return list
+	end
+	for _, child in folder:GetChildren() do
+		if child:IsA("BasePart") then
+			table.insert(list, child)
+		end
+	end
+	return list
+end
+
+local function GetCachedZones(): CachedZoneParts?
+	local existing = cachedZones.zonesFolder
+	if existing and existing.Parent then
+		return cachedZones
+	end
+	local district = workspace:FindFirstChild("NeonContractDistrict")
+	local markers = if district then district:FindFirstChild("HorrorMarkers") else nil
+	local zones = if markers then markers:FindFirstChild("Zones") else nil
+	if not zones then
+		return nil
+	end
+	cachedZones.zonesFolder = zones
+	cachedZones.basement = CollectZoneParts(zones, "BasementSafeZone")
+	cachedZones.stair = CollectZoneParts(zones, "StairZone")
+	cachedZones.firstFloorDoor = CollectZoneParts(zones, "FirstFloorDoorZone")
+	local bMin, bMax = ComputePartsWorldBounds(cachedZones.basement)
+	cachedZones.basementBoundsMin = bMin
+	cachedZones.basementBoundsMax = bMax
+	return cachedZones
+end
+
+local function IsPointInPartList(parts: { BasePart }, pos: Vector3): boolean
+	for _, p in parts do
+		if p.Parent and PointInBox(p, pos) then
+			return true
+		end
+	end
+	return false
+end
+
+local function IsPositionInBasement(pos: Vector3): boolean
+	local zones = GetCachedZones()
+	if zones then
+		if IsPointInPartList(zones.stair, pos) then
+			return false
+		end
+		if IsPointInPartList(zones.firstFloorDoor, pos) then
+			return false
+		end
+		if IsPointInPartList(zones.basement, pos) then
+			return true
+		end
+	end
+	return pos.Y <= 11.5
+end
+
+local function IsPositionInBasementOrStair(pos: Vector3): boolean
+	local zones = GetCachedZones()
+	if zones then
+		if IsPointInPartList(zones.firstFloorDoor, pos) then
+			return false
+		end
+		if IsPointInPartList(zones.basement, pos) or IsPointInPartList(zones.stair, pos) then
+			return true
+		end
+	end
+	return pos.Y <= 16.5
+end
+
+local function ResolveObservedPosition(self: Manager, isSpectatingTarget: boolean): Vector3?
+	if not self.dead then
+		local lp = Players.LocalPlayer
+		local char = if lp then lp.Character else nil
+		local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		return if root and root:IsA("BasePart") then root.Position else nil
+	end
+	if isSpectatingTarget then
+		local specState = self.spectator:GetState()
+		local target = specState.currentTarget
+		if target and target.rootPart and target.rootPart.Parent then
+			return target.rootPart.Position
+		end
+	end
+	return nil
+end
+
+local function ComputeTargetHorrorTension(self: Manager, isSpectatingTarget: boolean): number
+	if self.phase == "WipeResetting" or (self.dead and not isSpectatingTarget) then
+		return 0
+	end
+	local obsPos = ResolveObservedPosition(self, isSpectatingTarget)
+	if not obsPos then
+		return 0
+	end
+	local cfg = Config.Horror.FogHunt
+	local inBasement = IsPositionInBasement(obsPos)
+	local monsterADist, hasBasementMonster = self.monstersView:GetTensionSources(obsPos)
+	local ritualProgress = self.wallRitual:GetTensionProgress()
+	local eggHatchProgress = 0
+	if self.activeEgg ~= nil and self.activeEgg.state == "EggActive" then
+		eggHatchProgress = math.clamp(self.activeEgg.hatchElapsed / math.max(0.1, self.activeEgg.hatchDuration), 0, 1)
+	end
+	local _, curved = HorrorRules.ComputeHorrorTension(
+		inBasement,
+		monsterADist,
+		cfg.MonsterAHeartbeatStartDistance,
+		cfg.MonsterAHeartbeatMaxDistance,
+		ritualProgress,
+		eggHatchProgress,
+		hasBasementMonster,
+		cfg.HeartbeatCurveExponent
+	)
+	return curved
+end
+
+local function UpdateHorrorHeartbeatAudio(self: Manager, dt: number, targetTension: number): ()
+	local cfg = Config.Horror.FogHunt
+	local targetIntensity = if self.audioReady and self.phase ~= "WipeResetting"
+		then math.clamp(targetTension, 0, 1)
+		else 0
+	self.heartbeatIntensity = HorrorRules.StepSmoothIntensity(
+		self.heartbeatIntensity,
+		targetIntensity,
+		dt,
+		cfg.HeartbeatFadeInSeconds,
+		cfg.HeartbeatFadeOutSeconds
+	)
+	if self.audioReady and self.phase ~= "WipeResetting" and self.heartbeatIntensity > 0.005 then
+		self.chaseAudio = Audio.SyncLoop(self.chaseAudio, "ChaseHeartbeat")
+		local speed, volume = HorrorRules.ComputeFogHeartbeatTuning(
+			self.heartbeatIntensity,
+			cfg.HeartbeatMinSpeed,
+			cfg.HeartbeatMaxSpeed,
+			cfg.HeartbeatMinVolume,
+			cfg.HeartbeatMaxVolume
+		)
+		Audio.SetLoopTuning(self.chaseAudio, speed, volume)
+	else
+		self.heartbeatIntensity = 0
+		self.chaseAudio = Audio.SyncLoop(self.chaseAudio, nil)
+	end
 end
 
 function ClientHorrorManager.new(
@@ -110,6 +319,9 @@ function ClientHorrorManager.new(
 		ui = ui,
 		scope = scope,
 		lighting = DayNightLightingView.new(),
+		summonFog = SummonFogView.new(),
+		lastRitualOrigin = nil :: Vector3?,
+		lastEggOrigin = nil :: Vector3?,
 		hud = HorrorHudView.new(gui),
 		spectatorView = nil :: any,
 		spectator = nil :: any,
@@ -125,6 +337,7 @@ function ClientHorrorManager.new(
 		blockedReasons = {},
 		fogActive = false,
 		audioReady = false,
+		heartbeatIntensity = 0,
 		fogClearedByKill = false,
 		myFogState = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" :: HorrorTypes.DangerStage },
 		playerFogStates = {},
@@ -137,9 +350,17 @@ function ClientHorrorManager.new(
 		canUseDebug = false,
 		lastWarnedStage = "Safe" :: HorrorTypes.DangerStage,
 		enragedMonsters = {},
+		hasNightGoggles = Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("Perm_PERM05") == true,
 		onRoundReset = onRoundReset,
 		onEnterSpectate = onEnterSpectate,
 	}, ClientHorrorManager) :: Manager
+
+	local localPlayer = Players.LocalPlayer
+	if localPlayer then
+		scope:Connect(localPlayer:GetAttributeChangedSignal("Perm_PERM05"):Connect(function(): ()
+			self.hasNightGoggles = localPlayer:GetAttribute("Perm_PERM05") == true
+		end))
+	end
 
 	self.monstersView:SetOnMonsterBRitualReady(function(): ()
 		self.wallRitual:NotifyMonsterBReady()
@@ -272,6 +493,7 @@ local function ResetClientHorrorState(self: Manager): ()
 	table.clear(self.blockedReasons)
 	self.fogActive = false
 	self.audioReady = false
+	self.heartbeatIntensity = 0
 	self.eggEscapePlayed = nil
 	self.resolvedEggId = nil
 	self.fogClearedByKill = false
@@ -280,6 +502,8 @@ local function ResetClientHorrorState(self: Manager): ()
 	table.clear(self.deadUserIds)
 	self.lastWarnedStage = "Safe" :: HorrorTypes.DangerStage
 	self.activeEgg = nil
+	self.lastRitualOrigin = nil
+	self.lastEggOrigin = nil
 	table.clear(self.enragedMonsters)
 	self.dead = false
 	self.respawnEndsAt = nil
@@ -294,6 +518,8 @@ local function ResetClientHorrorState(self: Manager): ()
 	self.monstersView:ResetForRound()
 	self.damageView:Reset()
 	self.hud:ClearTransientAlerts()
+	self.summonFog:Reset()
+	self.lighting:SetSummonFogOverlay(nil)
 	self.lighting:SetState("Day", false, nil, true)
 	Sound.StopAllEffects()
 end
@@ -331,7 +557,9 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		if snap.phase == "WipeResetting" then Sound.StopBGM() else Sound.PlayBGM(snap.phase ~= "Day") end
 		self.lighting:SetState(snap.phase, snap.fogActive, snap.phaseEndsAt, true)
 		self.wallRitual:ApplySnapshot(snap.activeRitual)
+		self.lastRitualOrigin = if snap.activeRitual then self.wallRitual:GetSoundPosition() else nil
 		self.activeEgg = snap.activeEgg
+		self.lastEggOrigin = if snap.activeEgg and snap.activeEgg.state == "EggActive" then snap.activeEgg.position else nil
 		self.corpseEgg:ApplyState(snap.activeEgg)
 		self.monstersView:ApplyMonstersList(snap.monsters)
 		self.monstersView:SyncEggBar(snap.activeEgg)
@@ -367,6 +595,10 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			or notice.reason == "DebugNight"
 			or notice.reason == "DebugTime"
 			or notice.reason == "RoundReset"
+		if self.phase == "Day" or self.phase == "WipeResetting" then
+			self.lastRitualOrigin = nil
+			self.lastEggOrigin = nil
+		end
 		self.lighting:SetState(self.phase, self.fogActive, self.phaseEndsAt, snapClock)
 		if self.phase == "WipeResetting" then
 			Sound.StopBGM()
@@ -425,6 +657,13 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		local prevRitual = self.wallRitual.ritualId
 		local oldPosition = self.wallRitual:GetSoundPosition()
 		self.wallRitual:ApplyState(notice)
+		if notice.reason == "Reset" or notice.ritualState == "Cleared" then
+			self.lastRitualOrigin = nil
+		elseif notice.ritualState == "Active" then
+			self.lastRitualOrigin = self.wallRitual:GetSoundPosition() or self.lastRitualOrigin
+		elseif notice.ritualState == "Summoned" then
+			self.lastRitualOrigin = oldPosition or self.wallRitual:GetSoundPosition() or self.lastRitualOrigin
+		end
 		if notice.reason ~= "Reset" then
 			if notice.ritualState == "Active" and prevRitual ~= notice.ritualId then
 				self.hud:ShowAlert("HorrorWallPromptObject", Color3.fromRGB(255, 100, 155), 3.5)
@@ -465,6 +704,11 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			self.resolvedEggId = snap.eggId
 			self.activeEgg = nil
 			local silentReset = notice.reason == "Reset"
+			if snap.state == "Broken" or silentReset then
+				self.lastEggOrigin = nil
+			elseif snap.position ~= Vector3.zero then
+				self.lastEggOrigin = snap.position
+			end
 			self.corpseEgg:ApplyState(snap, silentReset)
 			self.monstersView:SyncEggBar(nil)
 			if not silentReset then
@@ -478,6 +722,9 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			end
 		else
 			self.activeEgg = snap
+			if snap.state == "EggActive" then
+				self.lastEggOrigin = snap.position
+			end
 			self.corpseEgg:ApplyState(snap)
 			self.monstersView:SyncEggBar(snap)
 			local isMutating = snap.state == "Mutating"
@@ -652,11 +899,158 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 	SyncAmbience(self)
 end
 
+local function BuildBasementEventHudState(self: Manager): HorrorTypes.BasementEventHudState?
+	if self.phase == "WipeResetting" then
+		return nil
+	end
+
+	local cHp, cMaxHp = self.monstersView:GetAliveMonsterHp("MonsterC")
+	if cHp ~= nil and cMaxHp ~= nil then
+		local ratio = math.clamp(cHp / math.max(1, cMaxHp), 0, 1)
+		local pct = math.clamp(math.round(ratio * 100), 0, 100)
+		return {
+			kind = "MonsterC",
+			ratio = ratio,
+			valueText = tostring(pct),
+			urgent = true,
+		}
+	end
+
+	local bHp, bMaxHp = self.monstersView:GetAliveMonsterHp("MonsterB")
+	if bHp ~= nil and bMaxHp ~= nil then
+		local ratio = math.clamp(bHp / math.max(1, bMaxHp), 0, 1)
+		local pct = math.clamp(math.round(ratio * 100), 0, 100)
+		return {
+			kind = "MonsterB",
+			ratio = ratio,
+			valueText = tostring(pct),
+			urgent = true,
+		}
+	end
+
+	local egg = self.activeEgg
+	if egg then
+		if egg.state == "EggActive" then
+			local dur = math.max(0.1, egg.hatchDuration)
+			local ratio = math.clamp(egg.hatchElapsed / dur, 0, 1)
+			local remSec = math.max(0, math.ceil(dur - egg.hatchElapsed))
+			return {
+				kind = "MonsterEgg",
+				ratio = ratio,
+				valueText = tostring(remSec),
+				urgent = egg.warning or ratio >= 0.75,
+			}
+		elseif egg.state == "Mutating" then
+			if egg.mutatingPhase == "Cocooning" then
+				local ratio = math.clamp(egg.mutatingProgress or 0, 0, 1)
+				local pct = math.clamp(math.round(ratio * 100), 0, 100)
+				return {
+					kind = "MutatingCorpse",
+					ratio = ratio,
+					valueText = tostring(pct),
+					urgent = ratio >= 0.75,
+					mutatingPhase = egg.mutatingPhase,
+				}
+			end
+			return {
+				kind = "MutatingCorpse",
+				ratio = 1,
+				urgent = true,
+				mutatingPhase = egg.mutatingPhase,
+			}
+		end
+	end
+
+	local ritualOutcome = self.wallRitual.outcome
+	if self.wallRitual.ritualId ~= nil and ritualOutcome ~= "Cleared" and ritualOutcome ~= "Summoned" then
+		local ratio = math.clamp(self.wallRitual:GetTensionProgress(), 0, 1)
+		local pct = math.clamp(math.round(ratio * 100), 0, 100)
+		return {
+			kind = "WallRitual",
+			ratio = ratio,
+			valueText = tostring(pct),
+			urgent = ratio >= 0.75,
+		}
+	end
+
+	return nil
+end
+
 function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	local serverNow = workspace:GetServerTimeNow() + self.serverOffset
 	local talismanVisible = self.hud:UpdateTalismanModal(self.talismanPendingEndsAt, self.talismanStock, serverNow, self.phase)
 	local displayFogState, isSpectatingTarget, targetName = ResolveEffectiveFogState(self)
+	local targetTension = ComputeTargetHorrorTension(self, isSpectatingTarget)
+	UpdateHorrorHeartbeatAudio(self, dt, targetTension)
+
+	local ritualOutcome = self.wallRitual.outcome
+	local ritualActive = ritualOutcome == "Summoned"
+		or (self.wallRitual.ritualId ~= nil and ritualOutcome ~= "Cleared")
+	local monsterBPos = self.monstersView:GetAliveMonsterAnchor("MonsterB")
+	local eggActive = self.activeEgg ~= nil and self.activeEgg.state == "EggActive"
+	local monsterCPos = self.monstersView:GetAliveMonsterAnchor("MonsterC")
+
+	if not ritualActive and monsterBPos == nil then
+		self.lastRitualOrigin = nil
+	end
+	if not eggActive and monsterCPos == nil then
+		self.lastEggOrigin = nil
+	end
+
+	local fogTheme: SummonFogView.ThemeKind? = nil
+	local fogOrigin: Vector3? = nil
+	local fogTargetProgress = 0
+	if self.phase ~= "WipeResetting" then
+		if ritualActive then
+			fogTheme = "Ritual"
+			fogOrigin = self.wallRitual:GetSoundPosition() or self.lastRitualOrigin
+			if fogOrigin then
+				self.lastRitualOrigin = fogOrigin
+			end
+			fogTargetProgress = if self.wallRitual.outcome == "Summoned" then 1 else self.wallRitual:GetTensionProgress()
+		elseif monsterBPos ~= nil then
+			fogTheme = "Ritual"
+			if self.lastRitualOrigin == nil then
+				self.lastRitualOrigin = monsterBPos
+			end
+			fogOrigin = self.lastRitualOrigin
+			fogTargetProgress = 1
+		elseif eggActive and self.activeEgg ~= nil then
+			fogTheme = "Egg"
+			fogOrigin = self.activeEgg.position
+			self.lastEggOrigin = fogOrigin
+			fogTargetProgress = math.clamp(self.activeEgg.hatchElapsed / math.max(0.1, self.activeEgg.hatchDuration), 0, 1)
+		elseif monsterCPos ~= nil then
+			fogTheme = "Egg"
+			if self.lastEggOrigin == nil then
+				self.lastEggOrigin = monsterCPos
+			end
+			fogOrigin = self.lastEggOrigin
+			fogTargetProgress = 1
+		end
+	end
+
+	local obsPos = ResolveObservedPosition(self, isSpectatingTarget)
+	local inBasementOrStair = if obsPos then IsPositionInBasementOrStair(obsPos) else false
+	local zones = GetCachedZones()
+	local summonFogOverlay = self.summonFog:Update(dt, {
+		theme = fogTheme,
+		origin = fogOrigin,
+		targetProgress = fogTargetProgress,
+		lockedErase = self.wallRitual.locked,
+		hasNightGoggles = self.hasNightGoggles,
+		inBasementOrStair = inBasementOrStair,
+		observerPos = obsPos,
+		basementBoundsMin = if zones then zones.basementBoundsMin else nil,
+		basementBoundsMax = if zones then zones.basementBoundsMax else nil,
+	})
+	self.lighting:SetSummonFogOverlay(summonFogOverlay)
 	self.lighting:Update(dt, serverNow)
+	if self.activeEgg and self.activeEgg.state == "EggActive" then
+		self.activeEgg.hatchElapsed = math.min(self.activeEgg.hatchDuration, self.activeEgg.hatchElapsed + dt)
+		self.monstersView:SyncEggBar(self.activeEgg)
+	end
+	local basementEvent = BuildBasementEventHudState(self)
 	self.hud:Update(
 		dt,
 		serverNow,
@@ -668,16 +1062,14 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 		self.fogActive,
 		self.respawnEndsAt,
 		isSpectatingTarget or talismanVisible,
-		self.wallRitual:GetLockedPressure()
+		self.wallRitual:GetLockedPressure(),
+		targetTension,
+		basementEvent
 	)
 	local respawnRem = if self.respawnEndsAt ~= nil then math.max(0, self.respawnEndsAt - serverNow) else nil
 	self.spectatorView:Update(isSpectatingTarget, targetName, respawnRem)
 	self.wallRitual:Update(dt)
 	self.corpseEgg:Update(dt)
-	if self.activeEgg and self.activeEgg.state == "EggActive" then
-		self.activeEgg.hatchElapsed = math.min(self.activeEgg.hatchDuration, self.activeEgg.hatchElapsed + dt)
-		self.monstersView:SyncEggBar(self.activeEgg)
-	end
 	self.monstersView:Update(dt)
 	self.damageView:Update(dt)
 
@@ -696,6 +1088,7 @@ function ClientHorrorManager.Destroy(self: Manager): ()
 	SyncAmbience(self)
 	Sound.StopBGM()
 	self.scope:Destroy()
+	self.summonFog:Destroy()
 	self.lighting:Destroy()
 	self.hud:Destroy()
 	self.wallRitual:Destroy()

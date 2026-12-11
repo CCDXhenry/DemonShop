@@ -928,6 +928,7 @@ ReplaceChild(effectsFolder, "FogOverlayEmitter", function(): Instance
 	holder.Size = Vector3.new(120, 2, 70)
 	local fog = Instance.new("ParticleEmitter")
 	fog.Name = "FloorFog"
+	fog.Texture = "rbxassetid://129551074014559"
 	fog.Enabled = false
 	fog.Rate = 18
 	fog.Lifetime = NumberRange.new(3.5, 6.0)
@@ -958,6 +959,13 @@ local UI_ASSETS = {
 	icon_night_moon = "rbxassetid://100968094380358",
 	icon_anomaly_warn = "rbxassetid://83186524130584",
 	icon_skull_emblem = "rbxassetid://100390769278736",
+	icon_wipe_cartoon_skull = "rbxassetid://101867494399926",
+	icon_event_monster_a = "rbxassetid://125823120305631",
+	icon_event_wall_ritual = "rbxassetid://101868192295474",
+	icon_event_monster_b = "rbxassetid://110243012577481",
+	icon_event_mutating_corpse = "rbxassetid://95303758206925",
+	icon_event_monster_egg = "rbxassetid://100224465851967",
+	icon_event_monster_c = "rbxassetid://80333521810363",
 }
 
 local function AddTextStroke(label: TextLabel, thickness: number?, color: Color3?): UIStroke
@@ -1146,7 +1154,7 @@ ReplaceChild(screenGui, "HorrorOverlayCanvas", function(): Instance
 	wSkull.Position = UDim2.fromOffset(420, 14)
 	wSkull.Size = UDim2.fromOffset(250, 250)
 	wSkull.BackgroundTransparency = 1
-	wSkull.Image = UI_ASSETS.icon_skull_emblem
+	wSkull.Image = UI_ASSETS.icon_wipe_cartoon_skull
 	wSkull.ScaleType = Enum.ScaleType.Fit
 	wSkull.ZIndex = 994
 	wSkull.Parent = wCard
@@ -1289,11 +1297,109 @@ ReplaceChild(centerFrame, "DayNightTopFrame", function(): Instance
 	blockedLabel.Text = "BLOCKED: WALL RITUAL"
 	blockedLabel.Parent = blockedBox
 
+	local eventBox = Instance.new("Frame")
+	eventBox.Name = "BasementEventFrame"
+	eventBox.AnchorPoint = Vector2.new(1, 0)
+	eventBox.Position = UDim2.fromOffset(330, 74)
+	eventBox.Size = UDim2.fromOffset(330, 42)
+	eventBox.BackgroundColor3 = Color3.fromRGB(20, 14, 30)
+	eventBox.BackgroundTransparency = 0.25
+	eventBox.BorderSizePixel = 0
+	eventBox.ZIndex = 21
+	eventBox.Visible = false
+	eventBox:SetAttribute("WallRitualIcon", UI_ASSETS.icon_event_wall_ritual)
+	eventBox:SetAttribute("MonsterBIcon", UI_ASSETS.icon_event_monster_b)
+	eventBox:SetAttribute("MutatingCorpseIcon", UI_ASSETS.icon_event_mutating_corpse)
+	eventBox:SetAttribute("MonsterEggIcon", UI_ASSETS.icon_event_monster_egg)
+	eventBox:SetAttribute("MonsterCIcon", UI_ASSETS.icon_event_monster_c)
+	eventBox.Parent = f
+
+	local eventCorner = Instance.new("UICorner")
+	eventCorner.CornerRadius = UDim.new(0, 8)
+	eventCorner.Parent = eventBox
+	local eventStroke = AddContainerStroke(eventBox, 0.04, Color3.fromRGB(235, 65, 95))
+	eventStroke.Name = "CardStroke"
+	eventStroke.Transparency = 0.25
+
+	local function MakeCircleBadge(parentBox: Frame, iconName: string, defaultImg: string, strokeColor: Color3)
+		local badge = Instance.new("Frame")
+		badge.Name = "IconBadge"
+		badge.AnchorPoint = Vector2.new(0, 0.5)
+		badge.Position = UDim2.fromOffset(-8, 21)
+		badge.Size = UDim2.fromOffset(48, 48)
+		badge.BackgroundColor3 = Color3.fromRGB(8, 5, 13)
+		badge.BackgroundTransparency = 0
+		badge.BorderSizePixel = 0
+		badge.ZIndex = 25
+		badge.Parent = parentBox
+
+		local badgeCorner = Instance.new("UICorner")
+		badgeCorner.CornerRadius = UDim.new(1, 0)
+		badgeCorner.Parent = badge
+
+		local badgeStroke = Instance.new("UIStroke")
+		badgeStroke.Name = "BadgeStroke"
+		badgeStroke.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
+		badgeStroke.Thickness = 0.055
+		badgeStroke.Color = strokeColor
+		badgeStroke.Transparency = 0.08
+		badgeStroke.LineJoinMode = Enum.LineJoinMode.Round
+		badgeStroke.Parent = badge
+
+		local img = Instance.new("ImageLabel")
+		img.Name = iconName
+		img.AnchorPoint = Vector2.new(0.5, 0.5)
+		img.Position = UDim2.fromScale(0.5, 0.5)
+		img.Size = UDim2.fromOffset(40, 40)
+		img.BackgroundTransparency = 1
+		img.Image = defaultImg
+		img.ScaleType = Enum.ScaleType.Fit
+		img.AutoLocalize = false
+		img.ZIndex = 26
+		img.Parent = badge
+	end
+
+	MakeCircleBadge(eventBox, "EventIcon", UI_ASSETS.icon_event_wall_ritual, Color3.fromRGB(245, 85, 115))
+
+	local eventBg = Instance.new("Frame")
+	eventBg.Name = "EventBarBg"
+	eventBg.Position = UDim2.fromOffset(46, 7)
+	eventBg.Size = UDim2.fromOffset(276, 28)
+	eventBg.BackgroundColor3 = Color3.fromRGB(14, 10, 22)
+	eventBg.BackgroundTransparency = 0.2
+	eventBg.BorderSizePixel = 0
+	eventBg.ClipsDescendants = true
+	eventBg.ZIndex = 22
+	eventBg.Parent = eventBox
+
+	local eventBgCorner = Instance.new("UICorner")
+	eventBgCorner.CornerRadius = UDim.new(0, 6)
+	eventBgCorner.Parent = eventBg
+
+	local eventFill = Instance.new("Frame")
+	eventFill.Name = "EventBarFill"
+	eventFill.Size = UDim2.fromScale(0, 1)
+	eventFill.BackgroundColor3 = Color3.fromRGB(235, 65, 95)
+	eventFill.BorderSizePixel = 0
+	eventFill.ZIndex = 23
+	eventFill.Parent = eventBg
+
+	local eventFillCorner = Instance.new("UICorner")
+	eventFillCorner.CornerRadius = UDim.new(0, 6)
+	eventFillCorner.Parent = eventFill
+
+	local eventLabel = MakeSingleLineLabel("EventStatusText", 18, UDim2.fromOffset(268, 26), UDim2.fromOffset(4, 1), Color3.fromRGB(245, 248, 255))
+	eventLabel.TextXAlignment = Enum.TextXAlignment.Center
+	eventLabel.AutoLocalize = false
+	eventLabel.ZIndex = 24
+	eventLabel.Text = ""
+	eventLabel.Parent = eventBg
+
 	local dangerBox = Instance.new("Frame")
 	dangerBox.Name = "FogDangerFrame"
 	dangerBox.AnchorPoint = Vector2.new(1, 0)
 	dangerBox.Position = UDim2.fromOffset(330, 74)
-	dangerBox.Size = UDim2.fromOffset(330, 38)
+	dangerBox.Size = UDim2.fromOffset(330, 42)
 	dangerBox.BackgroundColor3 = Color3.fromRGB(20, 14, 30)
 	dangerBox.BackgroundTransparency = 0.25
 	dangerBox.BorderSizePixel = 0
@@ -1304,12 +1410,14 @@ ReplaceChild(centerFrame, "DayNightTopFrame", function(): Instance
 	local dangerCorner = Instance.new("UICorner")
 	dangerCorner.CornerRadius = UDim.new(0, 10)
 	dangerCorner.Parent = dangerBox
-	AddContainerStroke(dangerBox, 0.03, Color3.fromRGB(165, 200, 255))
+	AddContainerStroke(dangerBox, 0.04, Color3.fromRGB(165, 200, 255))
+
+	MakeCircleBadge(dangerBox, "FogMonsterIcon", UI_ASSETS.icon_event_monster_a, Color3.fromRGB(255, 115, 72))
 
 	local dangerBg = Instance.new("Frame")
 	dangerBg.Name = "DangerBarBg"
-	dangerBg.Position = UDim2.fromOffset(8, 5)
-	dangerBg.Size = UDim2.fromOffset(314, 28)
+	dangerBg.Position = UDim2.fromOffset(46, 7)
+	dangerBg.Size = UDim2.fromOffset(276, 28)
 	dangerBg.BackgroundColor3 = Color3.fromRGB(14, 10, 22)
 	dangerBg.BackgroundTransparency = 0.2
 	dangerBg.BorderSizePixel = 0
@@ -1333,7 +1441,7 @@ ReplaceChild(centerFrame, "DayNightTopFrame", function(): Instance
 	dangerFillCorner.CornerRadius = UDim.new(0, 7)
 	dangerFillCorner.Parent = dangerFill
 
-	local dangerLabel = MakeSingleLineLabel("DangerStatusText", 18, UDim2.fromOffset(304, 26), UDim2.fromOffset(5, 1), Color3.fromRGB(245, 248, 255))
+	local dangerLabel = MakeSingleLineLabel("DangerStatusText", 18, UDim2.fromOffset(268, 26), UDim2.fromOffset(4, 1), Color3.fromRGB(245, 248, 255))
 	dangerLabel.TextXAlignment = Enum.TextXAlignment.Center
 	dangerLabel.AutoLocalize = false
 	dangerLabel.ZIndex = 24

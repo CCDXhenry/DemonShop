@@ -1,0 +1,236 @@
+{
+  "icon_event_wall_ritual": {
+    "sha256": "c83fdfe319ec441b92d1d6660f7ce634b3c17ddd5d3606e2cb0ead5fae34c132",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/3e647b21-1601-4466-aaa7-f8d8c9f3f64e",
+    "decalAssetId": "113937009912591",
+    "imageAssetId": "101868192295474",
+    "result": {
+      "path": "operations/3e647b21-1601-4466-aaa7-f8d8c9f3f64e",
+      "operationId": "3e647b21-1601-4466-aaa7-f8d8c9f3f64e",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/33c568cd-ee0a-4c8b-a405-48b0de693f66"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/113937009912591",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:22:58.319Z",
+        "assetId": "113937009912591",
+        "displayName": "DemonShop_HudIcon_WallRitual_v1",
+        "description": "HUD icon for basement wall ritual event",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_event_mutating_corpse": {
+    "sha256": "7d845b9d6466d7ee6a2431bef107e6dca64d267963ddeb635c40e94827c6e3b1",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/2454783e-962d-4776-9f2e-860f2d5c8e9d",
+    "decalAssetId": "118829520087654",
+    "imageAssetId": "95303758206925",
+    "result": {
+      "path": "operations/2454783e-962d-4776-9f2e-860f2d5c8e9d",
+      "operationId": "2454783e-962d-4776-9f2e-860f2d5c8e9d",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/0fb317c6-f0c3-4d99-821e-df66041a030a"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/118829520087654",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:23:25.790Z",
+        "assetId": "118829520087654",
+        "displayName": "DemonShop_HudIcon_MutatingCorpse_v1",
+        "description": "HUD icon for basement mutating corpse event",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_event_monster_egg": {
+    "sha256": "2a9a22850e6b57d2b05cbeaf4396775c5cc4761f761524ef5b3c8971b37c85ec",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/a0893ace-6707-4313-b366-4c3ab69aacf0",
+    "decalAssetId": "91284259428382",
+    "imageAssetId": "100224465851967",
+    "result": {
+      "path": "operations/a0893ace-6707-4313-b366-4c3ab69aacf0",
+      "operationId": "a0893ace-6707-4313-b366-4c3ab69aacf0",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/5bbe2384-d032-4f47-968e-33b8160b6de3"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/91284259428382",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:23:52.610Z",
+        "assetId": "91284259428382",
+        "displayName": "DemonShop_HudIcon_MonsterEgg_v1",
+        "description": "HUD icon for basement monster egg event",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_event_monster_a": {
+    "sha256": "9c9e7c117d17a451a45669f8ebfce4f1aefdc62eba9e0d85870e919dd8591ea9",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/1ce882bf-d4fc-4428-909b-2bcd32681ecc",
+    "decalAssetId": "108910987861253",
+    "imageAssetId": "125823120305631",
+    "result": {
+      "path": "operations/1ce882bf-d4fc-4428-909b-2bcd32681ecc",
+      "operationId": "1ce882bf-d4fc-4428-909b-2bcd32681ecc",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/99ddf257-e815-466c-ad54-416ac2e4c74b"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/108910987861253",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:24:19.665Z",
+        "assetId": "108910987861253",
+        "displayName": "DemonShop_HudIcon_MonsterA_v1",
+        "description": "HUD icon for 1F Fog Stalker (Monster A)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_event_monster_b": {
+    "sha256": "18f9abfd4df30fd8a2ade2c4b722d90248a6b99c8edb8584fbc11df92770612c",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/be1b4820-e53d-417c-9397-24187877b14b",
+    "decalAssetId": "79593097309505",
+    "imageAssetId": "110243012577481",
+    "result": {
+      "path": "operations/be1b4820-e53d-417c-9397-24187877b14b",
+      "operationId": "be1b4820-e53d-417c-9397-24187877b14b",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/93d542ab-6869-4563-8d6e-d34ac2a045e8"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/79593097309505",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:24:43.904Z",
+        "assetId": "79593097309505",
+        "displayName": "DemonShop_HudIcon_MonsterB_v1",
+        "description": "HUD icon for basement Ritual Fiend (Monster B)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_event_monster_c": {
+    "sha256": "6281ccdacbd92372e3cb4f59a71b1c259fc91a759fba1ca2544232778ee7d0f0",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/5a0fd7fc-1ccf-4ee4-a9d1-f211fbea259a",
+    "decalAssetId": "110708173784413",
+    "imageAssetId": "80333521810363",
+    "result": {
+      "path": "operations/5a0fd7fc-1ccf-4ee4-a9d1-f211fbea259a",
+      "operationId": "5a0fd7fc-1ccf-4ee4-a9d1-f211fbea259a",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/c9d5d809-2b44-43b1-8e98-154e51b0ace3"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/110708173784413",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:25:10.855Z",
+        "assetId": "110708173784413",
+        "displayName": "DemonShop_HudIcon_MonsterC_v1",
+        "description": "HUD icon for Abyssal Hatchling (Monster C)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

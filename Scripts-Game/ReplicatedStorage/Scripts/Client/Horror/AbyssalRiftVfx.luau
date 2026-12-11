@@ -68,7 +68,7 @@ local function SetParticlesEnabled(self: Controller, mistRate: number, locked: b
 	local mist = self.viscousMist
 	if mist and mist.Parent then
 		-- 锁定俯拍模式下大幅降低黑雾上升遮挡，改由外围低贴地氛围衬托
-		mist.Rate = if locked then mistRate * 0.35 else mistRate
+		mist.Rate = if locked then mistRate * 0.30 else mistRate
 	end
 end
 
@@ -298,7 +298,7 @@ function AbyssalRiftVfx.UpdateActive(
 		self.shockwaveRing.part.Transparency = 1
 	end
 
-	local mistRate = 6 + p * 20 + dangerFactor * 14
+	local mistRate = 3 + p * 7 + dangerFactor * 4
 	SetParticlesEnabled(self, mistRate, locked)
 
 	if self.abyssLight then
@@ -329,7 +329,7 @@ function AbyssalRiftVfx.TriggerBurst(self: Controller): ()
 		self.abyssDebris:Emit(36)
 	end
 	if self.viscousMist then
-		self.viscousMist:Emit(24)
+		self.viscousMist:Emit(10)
 	end
 end
 

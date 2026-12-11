@@ -605,4 +605,117 @@ do
 	), "Target fleeing out of block front edge with lead must miss")
 end
 
+-- 14. 浓雾危险进度驱动心跳调优、平滑升降与红框渐浓/安全区淡出
+do
+	local r0, c0 = HorrorRules.ComputeFogTension(0, 50, 0, 1.45)
+	assert(r0 == 0 and c0 == 0, "Zero danger must yield zero tension")
+	local rSafe, cSafe = HorrorRules.ComputeFogTension(40, 50, 0.2, 1.45)
+	assert(rSafe == 0 and cSafe == 0, "Basement safeHideSeconds > 0 must immediately drop tension target to zero")
+
+	local rMid, cMid = HorrorRules.ComputeFogTension(25, 50, 0, 1.45)
+	local rMax, cMax = HorrorRules.ComputeFogTension(50, 50, 0, 1.45)
+	assert(math.abs(rMid - 0.5) < 1e-6 and cMid > 0 and cMid < rMid, "Mid tension curve must stay positive and below linear ratio")
+	assert(rMax == 1 and cMax == 1 and cMax > cMid, "Max danger must reach 1.0 tension")
+
+	local sp0, vol0 = HorrorRules.ComputeFogHeartbeatTuning(0, 0.75, 1.75, 0.25, 1.40)
+	assert(sp0 == 0.75 and vol0 == 0, "Zero intensity must mute heartbeat")
+	local spLow, volLow = HorrorRules.ComputeFogHeartbeatTuning(0.2, 0.75, 1.75, 0.25, 1.40)
+	local spHigh, volHigh = HorrorRules.ComputeFogHeartbeatTuning(0.8, 0.75, 1.75, 0.25, 1.40)
+	assert(spLow < spHigh and volLow < volHigh, "Higher intensity must increase heartbeat speed and volume")
+	local spMax, volMax = HorrorRules.ComputeFogHeartbeatTuning(1, 0.75, 1.75, 0.25, 1.40)
+	assert(math.abs(spMax - 1.75) < 1e-6 and math.abs(volMax - 1.40) < 1e-6)
+
+	local up1 = HorrorRules.StepSmoothIntensity(0, 0.8, 0.1, 0.25, 0.65)
+	assert(math.abs(up1 - 0.4) < 1e-6, "Intensity must ramp up smoothly according to fadeInSec")
+	local up2 = HorrorRules.StepSmoothIntensity(up1, 0.8, 0.5, 0.25, 0.65)
+	assert(math.abs(up2 - 0.8) < 1e-6, "Intensity must clamp at target")
+	local down1 = HorrorRules.StepSmoothIntensity(0.8, 0, 0.325, 0.25, 0.65)
+	assert(math.abs(down1 - 0.3) < 1e-6, "Intensity must ramp down smoothly according to fadeOutSec")
+	local down2 = HorrorRules.StepSmoothIntensity(down1, 0, 0.5, 0.25, 0.65)
+	assert(down2 == 0, "Intensity must clamp at zero after fade out")
+
+	local roblox = require("@lune/roblox")
+	local Instance = roblox.Instance
+	local HudMod = require("./HorrorHudView")
+	local gui = Instance.new("ScreenGui")
+	local fogBackdrop = Instance.new("ImageLabel")
+	fogBackdrop.Name = "FogVignetteBackdrop"
+	fogBackdrop.Visible = false
+	fogBackdrop.Parent = gui
+
+	local hud = HudMod.View.new(gui)
+	for _ = 1, 10 do
+		hud:Update(0.1, 100, 1, "Night", 120, {}, { dangerSeconds = 10, safeHideSeconds = 0, stage = "Safe" }, true, nil)
+	end
+	assert(fogBackdrop.Visible == true, "Danger > 0% must show red vignette even in Safe stage")
+	local lowR = fogBackdrop.ImageColor3.R
+	local lowAlpha = fogBackdrop.ImageTransparency
+
+	for _ = 1, 10 do
+		hud:Update(0.1, 101, 1, "Night", 120, {}, { dangerSeconds = 50, safeHideSeconds = 0, stage = "Chase" }, true, nil)
+	end
+	assert(fogBackdrop.Visible == true)
+	assert(fogBackdrop.ImageColor3.R > lowR, "Higher danger must produce redder ImageColor3.R")
+	assert(fogBackdrop.ImageTransparency < lowAlpha, "Higher danger must produce more opaque red vignette")
+
+	-- 进入地下室安全区后应平滑淡出并最终隐藏
+	hud:Update(0.2, 102, 1, "Night", 120, {}, { dangerSeconds = 50, safeHideSeconds = 0.2, stage = "Chase" }, true, nil)
+	assert(fogBackdrop.Visible == true, "Fading out in basement should stay visible before reaching zero")
+	hud:Update(0.6, 102.6, 1, "Night", 120, {}, { dangerSeconds = 50, safeHideSeconds = 0.8, stage = "Chase" }, true, nil)
+	assert(fogBackdrop.Visible == false, "Red vignette must hide after fade out in basement safe zone")
+end
+
+-- 15. 怪物 A 距离进度、地下室怪物 B/C 召唤孵化与出场 100% 进度联动
+do
+	assert(HorrorRules.ComputeMonsterADistanceRatio(nil, 60, 10) == 0, "Missing MonsterA must yield 0")
+	assert(HorrorRules.ComputeMonsterADistanceRatio(75, 60, 10) == 0, "Distance >= start must yield 0")
+	assert(math.abs(HorrorRules.ComputeMonsterADistanceRatio(35, 60, 10) - 0.5) < 1e-6, "Mid distance must yield 0.5")
+	assert(HorrorRules.ComputeMonsterADistanceRatio(10, 60, 10) == 1, "Distance <= max must yield 1")
+	assert(HorrorRules.ComputeMonsterADistanceRatio(4, 60, 10) == 1, "Closer than max must clamp to 1")
+
+	-- 非地下室仅受怪物 A 距离影响，忽略地下室法阵/蛋/怪物 B/C
+	local upRaw0, upCurved0 = HorrorRules.ComputeHorrorTension(false, 80, 60, 10, 0.9, 0.9, true, 1.45)
+	assert(upRaw0 == 0 and upCurved0 == 0, "Upstairs must ignore basement ritual/egg/monsters")
+	local upRawMid, upCurvedMid = HorrorRules.ComputeHorrorTension(false, 35, 60, 10, 0, 0, false, 1.45)
+	assert(math.abs(upRawMid - 0.5) < 1e-6 and upCurvedMid > 0 and upCurvedMid < 0.5)
+	local upRawFull, upCurvedFull = HorrorRules.ComputeHorrorTension(false, 8, 60, 10, 0, 0, false, 1.45)
+	assert(upRawFull == 1 and upCurvedFull == 1)
+
+	-- 地下室屏蔽怪物 A 距离，按召唤与孵化进度较大值递增，怪物 B/C 出来后保持 100%
+	local baseRaw0, baseCurved0 = HorrorRules.ComputeHorrorTension(true, 5, 60, 10, 0, 0, false, 1.45)
+	assert(baseRaw0 == 0 and baseCurved0 == 0, "Basement must ignore MonsterA distance")
+	local baseRawMix, baseCurvedMix = HorrorRules.ComputeHorrorTension(true, 5, 60, 10, 0.3, 0.7, false, 1.45)
+	assert(math.abs(baseRawMix - 0.7) < 1e-6 and baseCurvedMix > 0 and baseCurvedMix < 0.7)
+	local baseRawSpawned, baseCurvedSpawned = HorrorRules.ComputeHorrorTension(true, 100, 60, 10, 0, 0, true, 1.45)
+	assert(baseRawSpawned == 1 and baseCurvedSpawned == 1, "Active MonsterB/C in basement must lock 100% tension")
+
+	-- HorrorHudView 显式传入 horrorTension 时应按传入紧张度渲染红框并支持归零淡出
+	local roblox = require("@lune/roblox")
+	local Instance = roblox.Instance
+	local HudMod = require("./HorrorHudView")
+	local gui = Instance.new("ScreenGui")
+	local fogBackdrop = Instance.new("ImageLabel")
+	fogBackdrop.Name = "FogVignetteBackdrop"
+	fogBackdrop.Visible = false
+	fogBackdrop.Parent = gui
+
+	local hud = HudMod.View.new(gui)
+	for _ = 1, 10 do
+		hud:Update(0.1, 200, 1, "Day", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil, false, 0, 0.25)
+	end
+	assert(fogBackdrop.Visible == true, "horrorTension > 0 must show red vignette even without fogActive")
+	local lowR = fogBackdrop.ImageColor3.R
+	local lowAlpha = fogBackdrop.ImageTransparency
+
+	for _ = 1, 10 do
+		hud:Update(0.1, 201, 1, "Night", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil, false, 0, 1.0)
+	end
+	assert(fogBackdrop.ImageColor3.R > lowR and fogBackdrop.ImageTransparency < lowAlpha, "horrorTension = 1.0 must produce redder and stronger vignette")
+
+	for _ = 1, 8 do
+		hud:Update(0.1, 202, 1, "Night", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil, false, 0, 0)
+	end
+	assert(fogBackdrop.Visible == false, "horrorTension = 0 must smoothly fade out and hide vignette")
+end
+
 print("PASS: Horror rules unit suite")

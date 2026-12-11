@@ -175,6 +175,95 @@ function HorrorRules.ComputeFogDangerRatio(dangerSeconds: number, chaseSeconds: 
 	return math.clamp(dangerSeconds / math.max(1, chaseSeconds), 0, 1)
 end
 
+function HorrorRules.ComputeFogTension(
+	dangerSeconds: number,
+	chaseSeconds: number,
+	safeHideSeconds: number,
+	curveExponent: number?
+): (number, number)
+	if dangerSeconds <= 0 or safeHideSeconds > 0 then
+		return 0, 0
+	end
+	local rawRatio = HorrorRules.ComputeFogDangerRatio(dangerSeconds, chaseSeconds)
+	if rawRatio <= 0 then
+		return 0, 0
+	end
+	local curved = rawRatio ^ math.max(0.1, curveExponent or 1.45)
+	return rawRatio, math.clamp(curved, 0, 1)
+end
+
+function HorrorRules.ComputeMonsterADistanceRatio(
+	distanceStuds: number?,
+	startDist: number,
+	maxDist: number
+): number
+	if distanceStuds == nil then
+		return 0
+	end
+	local lo = math.max(0, maxDist)
+	local hi = math.max(lo + 0.01, startDist)
+	return math.clamp((hi - distanceStuds) / (hi - lo), 0, 1)
+end
+
+function HorrorRules.ComputeHorrorTension(
+	inBasement: boolean,
+	monsterADistance: number?,
+	monsterAStartDist: number,
+	monsterAMaxDist: number,
+	ritualProgress: number?,
+	eggHatchProgress: number?,
+	hasBasementMonster: boolean,
+	curveExponent: number?
+): (number, number)
+	local raw = 0
+	if inBasement then
+		if hasBasementMonster then
+			raw = 1
+		else
+			raw = math.clamp(math.max(ritualProgress or 0, eggHatchProgress or 0), 0, 1)
+		end
+	else
+		raw = HorrorRules.ComputeMonsterADistanceRatio(monsterADistance, monsterAStartDist, monsterAMaxDist)
+	end
+	if raw <= 0 then
+		return 0, 0
+	end
+	local curved = raw ^ math.max(0.1, curveExponent or 1.45)
+	return raw, math.clamp(curved, 0, 1)
+end
+
+function HorrorRules.ComputeFogHeartbeatTuning(
+	intensity: number,
+	minSpeed: number,
+	maxSpeed: number,
+	minVol: number,
+	maxVol: number
+): (number, number)
+	local t = math.clamp(intensity, 0, 1)
+	if t <= 0 then
+		return minSpeed, 0
+	end
+	return minSpeed + (maxSpeed - minSpeed) * t, minVol + (maxVol - minVol) * t
+end
+
+function HorrorRules.StepSmoothIntensity(
+	current: number,
+	target: number,
+	dt: number,
+	fadeInSec: number,
+	fadeOutSec: number
+): number
+	local cur = math.clamp(current, 0, 1)
+	local tgt = math.clamp(target, 0, 1)
+	local stepDt = math.max(0, dt)
+	if tgt > cur then
+		return math.min(tgt, cur + stepDt / math.max(0.01, fadeInSec))
+	elseif tgt < cur then
+		return math.max(tgt, cur - stepDt / math.max(0.01, fadeOutSec))
+	end
+	return tgt
+end
+
 function HorrorRules.ResolveDayNightTransition(
 	phase: HorrorTypes.PhaseKind,
 	remainingSeconds: number,
@@ -931,6 +1020,88 @@ function HorrorRules.IsTargetInPredictedAttackVolumeHit(
 ): boolean
 	local leadDx, leadDz = HorrorRules.ComputeTargetLeadOffset(targetVel, pingSeconds, cfg, leadScale or 1.0)
 	return HorrorRules.IsPointInAttackVolume(anchorCFrame, volume, targetPos + Vector3.new(leadDx, 0, leadDz))
+end
+
+function HorrorRules.ComputeSummonFogMetrics(
+	progress: number,
+	minRadius: number,
+	maxRadius: number,
+	radiusExp: number,
+	densityExp: number
+): (number, number)
+	local p = math.clamp(progress, 0, 1)
+	if p <= 0.0001 then
+		return 0, 0
+	end
+	local radius = minRadius + (maxRadius - minRadius) * (p ^ math.max(0.1, radiusExp))
+	local density = p ^ math.max(0.1, densityExp)
+	return radius, density
+end
+
+function HorrorRules.ComputeSummonFogDistanceWeight(
+	playerPos: Vector3,
+	originPos: Vector3,
+	fogRadius: number,
+	outerFalloffRatio: number,
+	verticalTolerance: number,
+	globalFloorWeight: number?
+): number
+	if fogRadius <= 0.001 then
+		return 0
+	end
+	if math.abs(playerPos.Y - originPos.Y) > math.max(1, verticalTolerance) then
+		return 0
+	end
+	local floorWeight = if globalFloorWeight ~= nil then math.clamp(globalFloorWeight, 0, 1) else 0
+	local dx = playerPos.X - originPos.X
+	local dz = playerPos.Z - originPos.Z
+	local horizDist = math.sqrt(dx * dx + dz * dz)
+	local outerR = fogRadius * math.max(1, outerFalloffRatio)
+	if horizDist >= outerR then
+		return floorWeight
+	end
+	local t = math.clamp(1 - horizDist / outerR, 0, 1)
+	local radialWeight = t * t * (3 - 2 * t)
+	return math.max(radialWeight, floorWeight)
+end
+
+function HorrorRules.ComputeSummonFogGlobalFloor(
+	progress: number,
+	startProgress: number,
+	maxFloorWeight: number
+): number
+	local p = math.clamp(progress, 0, 1)
+	local startP = math.clamp(startProgress, 0, 0.99)
+	if p <= startP then
+		return 0
+	end
+	local t = math.clamp((p - startP) / (1 - startP), 0, 1)
+	local smooth = t * t * (3 - 2 * t)
+	return smooth * math.clamp(maxFloorWeight, 0, 1)
+end
+
+function HorrorRules.ComputeSummonFogNearFade(
+	playerPos: Vector3,
+	originPos: Vector3,
+	startDist: number,
+	endDist: number,
+	minFactor: number
+): number
+	local clampedMin = math.clamp(minFactor, 0, 1)
+	local hi = math.max(0.01, startDist)
+	local lo = math.clamp(endDist, 0, hi)
+	local dx = playerPos.X - originPos.X
+	local dz = playerPos.Z - originPos.Z
+	local horizDist = math.sqrt(dx * dx + dz * dz)
+	if horizDist >= hi then
+		return 1
+	end
+	if horizDist <= lo or hi - lo <= 0.001 then
+		return clampedMin
+	end
+	local t = math.clamp((horizDist - lo) / (hi - lo), 0, 1)
+	local smooth = t * t * (3 - 2 * t)
+	return clampedMin + (1 - clampedMin) * smooth
 end
 
 return HorrorRules

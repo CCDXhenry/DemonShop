@@ -30,6 +30,10 @@ local BubbleTransparency = 0.3
 local BurstStart = 0.78
 local PopTime = 0.9
 local SurfaceLift = 0.06
+local PortalIdleTransparency = 1 -- 祭坛闲置时 Portal 贴图透明度
+local PortalActiveTransparency = 0.6 -- 祭坛炼制时 Portal 贴图目标透明度
+local PortalFadeSeconds = 1.0 -- Portal 透明度淡入与淡出各自耗时，秒
+local PortalRotationSpeed = 30 -- Portal 缓慢旋转速度，度/秒
 
 type Flight = {
 	ids: { string },
@@ -56,6 +60,7 @@ type SeaState = {
 	sea: BasePart,
 	mesh: SpecialMesh?,
 	texture: Texture?,
+	portal: Texture?,
 	steam: ParticleEmitter?,
 	bubbleFolder: Folder,
 	bubbles: { BubbleInfo },
@@ -72,6 +77,10 @@ type SeaState = {
 	initialOffsetU: number,
 	initialOffsetV: number,
 	initialTextureTransparency: number,
+	initialPortalTransparency: number,
+	initialPortalRotation: number,
+	portalTransparency: number,
+	portalRotation: number,
 	seaElapsed: number,
 }
 
@@ -218,6 +227,9 @@ local function CreateSeaState(folder: Folder, sea: BasePart): SeaState
 	local mesh = sea:FindFirstChildWhichIsA("SpecialMesh")
 	local textureNode = sea:FindFirstChild("Texture")
 	local texture = if textureNode and textureNode:IsA("Texture") then textureNode else nil
+	local portalNode = sea:FindFirstChild("Portal")
+	local portal = if portalNode and portalNode:IsA("Texture") then portalNode else nil
+	local initialPortalRotation = if portal then ((portal :: any).Rotation :: number? or 0) else 0
 	local steamNode = sea:FindFirstChild("Steam")
 	local steam = if steamNode and steamNode:IsA("ParticleEmitter") then steamNode else nil
 	local settings = sea:FindFirstChild("Settings")
@@ -234,6 +246,7 @@ local function CreateSeaState(folder: Folder, sea: BasePart): SeaState
 		sea = sea,
 		mesh = mesh,
 		texture = texture,
+		portal = portal,
 		steam = steam,
 		bubbleFolder = bubbleFolder,
 		bubbles = {},
@@ -250,11 +263,18 @@ local function CreateSeaState(folder: Folder, sea: BasePart): SeaState
 		initialOffsetU = if texture then texture.OffsetStudsU else 0,
 		initialOffsetV = if texture then texture.OffsetStudsV else 0,
 		initialTextureTransparency = if texture then texture.Transparency else 0,
+		initialPortalTransparency = if portal then portal.Transparency else PortalIdleTransparency,
+		initialPortalRotation = initialPortalRotation,
+		portalTransparency = PortalIdleTransparency,
+		portalRotation = initialPortalRotation,
 		seaElapsed = 0,
 	}
 
 	if texture then
 		texture.Transparency = state.waterTransparency
+	end
+	if portal then
+		portal.Transparency = PortalIdleTransparency
 	end
 
 	local function SyncAttributes(): ()
@@ -386,7 +406,7 @@ local function DrawFurnace(self: View, earliest: number?, pulse: number, flare: 
 	self.light.Brightness = 0.55 * visibility + gathering * 0.95 + pulse * 1.35 + flare * 1.6
 end
 
-local function StepSea(self: View, dt: number, intensity: number): ()
+local function StepSea(self: View, dt: number, intensity: number, brewing: boolean): ()
 	local state = self.seaState
 	if not state or not state.sea:IsDescendantOf(workspace) then return end
 
@@ -395,6 +415,22 @@ local function StepSea(self: View, dt: number, intensity: number): ()
 		local amp = SeaAmplitude * (0.75 + math.min(intensity, 1.5) * 0.35)
 		state.texture.OffsetStudsU = math.sin(state.seaElapsed) * amp
 		state.texture.OffsetStudsV = math.cos(state.seaElapsed * 0.7) * amp
+	end
+
+	if state.portal then
+		local portal: any = state.portal
+		local targetTransparency = if brewing then PortalActiveTransparency else PortalIdleTransparency
+		local fadeStep = (PortalIdleTransparency - PortalActiveTransparency) / PortalFadeSeconds * dt
+		if state.portalTransparency > targetTransparency then
+			state.portalTransparency = math.max(targetTransparency, state.portalTransparency - fadeStep)
+		elseif state.portalTransparency < targetTransparency then
+			state.portalTransparency = math.min(targetTransparency, state.portalTransparency + fadeStep)
+		end
+		state.portal.Transparency = state.portalTransparency
+		if brewing or state.portalTransparency < PortalIdleTransparency - 1e-4 then
+			state.portalRotation = (state.portalRotation + dt * PortalRotationSpeed) % 360
+			portal.Rotation = state.portalRotation
+		end
 	end
 
 	if state.steam then
@@ -525,7 +561,7 @@ function View.Step(self: View, items: { [string]: Types.ItemView }, earliest: nu
 	local pulse = ConsumeIntakes(self, items, now)
 	local pulseWeight, flare, gathering, intensity = ComputeFurnaceState(self, earliest, now)
 	DrawFurnace(self, earliest, pulseWeight, flare, gathering)
-	StepSea(self, dt, intensity)
+	StepSea(self, dt, intensity, earliest ~= nil)
 	StepOutput(self, slots, now)
 	return pulse
 end
@@ -545,6 +581,11 @@ function View.Destroy(self: View): ()
 			state.texture.OffsetStudsU = state.initialOffsetU
 			state.texture.OffsetStudsV = state.initialOffsetV
 			state.texture.Transparency = state.initialTextureTransparency
+		end
+		if state.portal then
+			local portal: any = state.portal
+			state.portal.Transparency = state.initialPortalTransparency
+			portal.Rotation = state.initialPortalRotation
 		end
 	end
 	self.folder:Destroy()

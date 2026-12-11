@@ -181,8 +181,21 @@ local function Anchor(station: string, name: string): BasePart
 end
 local submitAnchor = district:WaitForChild("SummoningSubmitAnchor") :: BasePart
 local altarModel = district:WaitForChild("SoulConversionAltar")
-local altarSeaNode = altarModel:FindFirstChild("Sea", true)
-local altarSea: BasePart? = if altarSeaNode and altarSeaNode:IsA("BasePart") then altarSeaNode else nil
+local function FindAltarSea(root: Instance): BasePart?
+	local fallback: BasePart? = nil
+	for _, descendant in root:GetDescendants() do
+		if descendant.Name == "Sea" and descendant:IsA("BasePart") then
+			if descendant:FindFirstChild("Portal") or descendant:FindFirstChild("Texture") or descendant:FindFirstChild("Steam") then
+				return descendant
+			end
+			if not fallback then
+				fallback = descendant
+			end
+		end
+	end
+	return fallback
+end
+local altarSea: BasePart? = FindAltarSea(altarModel)
 local furnaceMouth = Anchor("SoulConversionAltar", "BodyRest"):WaitForChild("FurnaceMouth") :: Attachment
 local displayModel = district:WaitForChild("SoulCrystalDisplay")
 local shelfSign = (displayModel:FindFirstChild("StationPlaque") or displayModel:WaitForChild("StockPickupAnchor")) :: BasePart

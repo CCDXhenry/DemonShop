@@ -23,8 +23,15 @@ export type View = typeof(setmetatable({} :: {
 	blockedBannerFrame: GuiObject?,
 	blockedBannerText: TextLabel?,
 	fogDangerFrame: GuiObject?,
+	fogBadgeStroke: UIStroke?,
 	dangerBarFill: Frame?,
 	dangerStatusText: TextLabel?,
+	basementEventFrame: GuiObject?,
+	basementEventStroke: UIStroke?,
+	basementBadgeStroke: UIStroke?,
+	basementEventIcon: ImageLabel?,
+	basementEventBarFill: Frame?,
+	basementEventStatusText: TextLabel?,
 	alertBanner: ImageLabel?,
 	alertText: TextLabel?,
 	fogBackdrop: ImageLabel?,
@@ -45,6 +52,8 @@ export type View = typeof(setmetatable({} :: {
 	alertEndsAt: number,
 	lastBannerPaintState: boolean?,
 	pulsePhase: number,
+	fogRedIntensity: number,
+	fogPulsePhase: number,
 }, HorrorHudView))
 
 local function BlockReasonSource(reason: string): string?
@@ -60,6 +69,179 @@ local function BlockReasonSource(reason: string): string?
 		return GameTexts.Horror.HorrorBlockMonsterC.source
 	end
 	return nil
+end
+
+local function BasementEventIconAttr(kind: HorrorTypes.BasementEventKind): string
+	if kind == "WallRitual" then
+		return "WallRitualIcon"
+	elseif kind == "MonsterB" then
+		return "MonsterBIcon"
+	elseif kind == "MutatingCorpse" then
+		return "MutatingCorpseIcon"
+	elseif kind == "MonsterEgg" then
+		return "MonsterEggIcon"
+	end
+	return "MonsterCIcon"
+end
+
+local function FormatEntryText(label: TextLabel, entry: GameTexts.Entry, args: { string }?): string
+	if args ~= nil and #args > 0 then
+		local formatFn = (TranslationTool :: any).FormatByKey
+		if type(formatFn) == "function" then
+			return formatFn(entry.source, entry.key, args)
+		end
+		local out = entry.source
+		for i, val in args do
+			out = string.gsub(out, "{" .. tostring(i) .. "}", val)
+		end
+		return out
+	end
+	return TranslationTool.Translate(label, entry.source)
+end
+
+local function BindBasementEventText(
+	texts: ProcessingText.Controller,
+	label: TextLabel,
+	eventState: HorrorTypes.BasementEventHudState,
+	isDawnBlocked: boolean
+): ()
+	local kind = eventState.kind
+	if isDawnBlocked then
+		local entry: GameTexts.Entry
+		local args: { string }? = nil
+		if kind == "WallRitual" then
+			entry = GameTexts.Horror.HorrorHudWallRitual
+			args = { eventState.valueText or "0" }
+		elseif kind == "MonsterB" then
+			entry = GameTexts.Horror.HorrorHudMonsterB
+			args = { eventState.valueText or "100" }
+		elseif kind == "MutatingCorpse" then
+			if eventState.mutatingPhase == "Cocooning" then
+				entry = GameTexts.Horror.HorrorHudCocooning
+				args = { eventState.valueText or "0" }
+			else
+				entry = GameTexts.Horror.HorrorHudMutating
+			end
+		elseif kind == "MonsterEgg" then
+			entry = GameTexts.Horror.HorrorHudMonsterEgg
+			args = { eventState.valueText or "0" }
+		else
+			entry = GameTexts.Horror.HorrorHudMonsterC
+			args = { eventState.valueText or "100" }
+		end
+		texts:Bind(label, {
+			textId = "HorrorHudDawnBlockedWrap",
+			args = { FormatEntryText(label, entry, args) },
+		})
+		return
+	end
+
+	if kind == "WallRitual" then
+		texts:Bind(label, { textId = "HorrorHudWallRitual", args = { eventState.valueText or "0" } })
+	elseif kind == "MonsterB" then
+		texts:Bind(label, { textId = "HorrorHudMonsterB", args = { eventState.valueText or "100" } })
+	elseif kind == "MutatingCorpse" then
+		if eventState.mutatingPhase == "Cocooning" then
+			texts:Bind(label, { textId = "HorrorHudCocooning", args = { eventState.valueText or "0" } })
+		else
+			texts:Bind(label, { textId = "HorrorHudMutating" })
+		end
+	elseif kind == "MonsterEgg" then
+		texts:Bind(label, { textId = "HorrorHudMonsterEgg", args = { eventState.valueText or "0" } })
+	else
+		texts:Bind(label, { textId = "HorrorHudMonsterC", args = { eventState.valueText or "100" } })
+	end
+end
+
+local function ResolveBasementEventColors(
+	eventState: HorrorTypes.BasementEventHudState,
+	pulsePhase: number
+): (Color3, Color3)
+	local pulse = 0.5 + 0.5 * math.sin(pulsePhase * 2.1)
+	local kind = eventState.kind
+	if kind == "WallRitual" then
+		local base = Color3.fromRGB(220, 52, 86)
+		local barColor = if eventState.urgent then base:Lerp(Color3.fromRGB(255, 95, 118), pulse) else base
+		return barColor, Color3.fromRGB(245, 85, 115)
+	elseif kind == "MonsterB" then
+		local barColor = Color3.fromRGB(205, 36, 62):Lerp(Color3.fromRGB(255, 76, 98), pulse)
+		return barColor, Color3.fromRGB(255, 70, 95)
+	elseif kind == "MutatingCorpse" then
+		if eventState.mutatingPhase == "Cocooning" then
+			local base = Color3.fromRGB(178, 72, 238)
+			local barColor = if eventState.urgent then base:Lerp(Color3.fromRGB(225, 125, 255), pulse) else base
+			return barColor, Color3.fromRGB(210, 115, 255)
+		end
+		local barColor = Color3.fromRGB(155, 52, 225):Lerp(Color3.fromRGB(215, 105, 255), pulse)
+		return barColor, Color3.fromRGB(205, 95, 255)
+	elseif kind == "MonsterEgg" then
+		local base = Color3.fromRGB(228, 68, 165)
+		local barColor = if eventState.urgent then base:Lerp(Color3.fromRGB(255, 72, 112), pulse) else base
+		return barColor, Color3.fromRGB(255, 95, 195)
+	end
+	local barColor = Color3.fromRGB(225, 34, 78):Lerp(Color3.fromRGB(255, 88, 125), pulse)
+	return barColor, Color3.fromRGB(255, 70, 115)
+end
+
+local function UpdateBasementEventCard(
+	self: View,
+	basementEvent: HorrorTypes.BasementEventHudState?,
+	isDawnBlocked: boolean,
+	showBasementEvent: boolean,
+	nextY: number
+): number
+	local frame = self.basementEventFrame
+	if not frame then
+		return nextY
+	end
+	frame.Visible = showBasementEvent
+	if not showBasementEvent or not basementEvent then
+		return nextY
+	end
+
+	frame.Position = UDim2.fromOffset(330, nextY)
+	if self.basementEventIcon then
+		local iconAsset = frame:GetAttribute(BasementEventIconAttr(basementEvent.kind))
+		if typeof(iconAsset) == "string" and iconAsset ~= "" and self.basementEventIcon.Image ~= iconAsset then
+			self.basementEventIcon.Image = iconAsset
+		end
+	end
+
+	local barColor, strokeColor = ResolveBasementEventColors(basementEvent, self.pulsePhase)
+	if self.basementEventBarFill then
+		self.basementEventBarFill.Size = UDim2.fromScale(math.clamp(basementEvent.ratio, 0, 1), 1)
+		self.basementEventBarFill.BackgroundColor3 = barColor
+	end
+
+	if self.basementEventStroke then
+		if isDawnBlocked then
+			local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase * 1.8)
+			self.basementEventStroke.Color = Color3.fromRGB(255, 70, 95):Lerp(Color3.fromRGB(255, 145, 160), pulse)
+			self.basementEventStroke.Transparency = 0.05 + 0.30 * (1 - pulse)
+		else
+			self.basementEventStroke.Color = strokeColor
+			self.basementEventStroke.Transparency = 0.25
+		end
+	end
+
+	if self.basementBadgeStroke then
+		if isDawnBlocked or basementEvent.urgent then
+			local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase * 2.0)
+			local baseCol = if isDawnBlocked then Color3.fromRGB(255, 70, 95) else strokeColor
+			self.basementBadgeStroke.Color = baseCol:Lerp(Color3.fromRGB(255, 228, 234), pulse * 0.45)
+			self.basementBadgeStroke.Transparency = 0.02 + 0.30 * (1 - pulse)
+		else
+			self.basementBadgeStroke.Color = strokeColor
+			self.basementBadgeStroke.Transparency = 0.08
+		end
+	end
+
+	local statusText = self.basementEventStatusText
+	if statusText then
+		BindBasementEventText(self.texts, statusText, basementEvent, isDawnBlocked)
+	end
+
+	return nextY + 54
 end
 
 local function FormatTime(seconds: number): string
@@ -78,6 +260,13 @@ local function FindDescendantOfType(root: Instance?, name: string, className: st
 		return node
 	end
 	return nil
+end
+
+local function SampleHeartbeatPulse(phase: number): number
+	local f = phase % 1
+	local b1 = math.exp(-((f - 0.14) / 0.07) ^ 2)
+	local b2 = 0.65 * math.exp(-((f - 0.34) / 0.08) ^ 2)
+	return math.clamp(b1 + b2, 0, 1)
 end
 
 local function SyncAlertBannerPosition(self: View): ()
@@ -110,8 +299,15 @@ function HorrorHudView.new(gui: ScreenGui): View
 	local blockedBannerFrame = if topFrame then topFrame:FindFirstChild("BlockedBannerFrame") else nil
 	local blockedBannerText = FindDescendantOfType(topFrame, "BlockedBannerText", "TextLabel") :: TextLabel?
 	local fogDangerFrame = if topFrame then topFrame:FindFirstChild("FogDangerFrame") else nil
+	local fogBadgeStroke = FindDescendantOfType(fogDangerFrame, "BadgeStroke", "UIStroke") :: UIStroke?
 	local dangerBarFill = FindDescendantOfType(fogDangerFrame, "DangerBarFill", "Frame") :: Frame?
 	local dangerStatusText = FindDescendantOfType(fogDangerFrame, "DangerStatusText", "TextLabel") :: TextLabel?
+	local basementEventFrame = if topFrame then topFrame:FindFirstChild("BasementEventFrame") else nil
+	local basementEventStroke = if basementEventFrame then basementEventFrame:FindFirstChild("CardStroke") else nil
+	local basementBadgeStroke = FindDescendantOfType(basementEventFrame, "BadgeStroke", "UIStroke") :: UIStroke?
+	local basementEventIcon = FindDescendantOfType(basementEventFrame, "EventIcon", "ImageLabel") :: ImageLabel?
+	local basementEventBarFill = FindDescendantOfType(basementEventFrame, "EventBarFill", "Frame") :: Frame?
+	local basementEventStatusText = FindDescendantOfType(basementEventFrame, "EventStatusText", "TextLabel") :: TextLabel?
 	local alertBanner = if center then center:FindFirstChild("HorrorAlertBanner") else nil
 	local alertText = FindDescendantOfType(alertBanner, "AlertText", "TextLabel") :: TextLabel?
 
@@ -154,8 +350,15 @@ function HorrorHudView.new(gui: ScreenGui): View
 		blockedBannerFrame = if blockedBannerFrame and blockedBannerFrame:IsA("GuiObject") then blockedBannerFrame else nil,
 		blockedBannerText = blockedBannerText,
 		fogDangerFrame = if fogDangerFrame and fogDangerFrame:IsA("GuiObject") then fogDangerFrame else nil,
+		fogBadgeStroke = fogBadgeStroke,
 		dangerBarFill = dangerBarFill,
 		dangerStatusText = dangerStatusText,
+		basementEventFrame = if basementEventFrame and basementEventFrame:IsA("GuiObject") then basementEventFrame else nil,
+		basementEventStroke = if basementEventStroke and basementEventStroke:IsA("UIStroke") then basementEventStroke else nil,
+		basementBadgeStroke = basementBadgeStroke,
+		basementEventIcon = basementEventIcon,
+		basementEventBarFill = basementEventBarFill,
+		basementEventStatusText = basementEventStatusText,
 		alertBanner = if alertBanner and alertBanner:IsA("ImageLabel") then alertBanner else nil,
 		alertText = alertText,
 		fogBackdrop = if fogBackdrop and fogBackdrop:IsA("ImageLabel") then fogBackdrop else nil,
@@ -176,6 +379,8 @@ function HorrorHudView.new(gui: ScreenGui): View
 		alertEndsAt = 0,
 		lastBannerPaintState = nil,
 		pulsePhase = 0,
+		fogRedIntensity = 0,
+		fogPulsePhase = 0,
 	}, HorrorHudView)
 end
 
@@ -244,6 +449,8 @@ end
 
 function HorrorHudView.ClearTransientAlerts(self: View): ()
 	self.alertEndsAt = 0
+	self.fogRedIntensity = 0
+	self.fogPulsePhase = 0
 	if self.alertBanner then
 		self.alertBanner.Visible = false
 	end
@@ -255,6 +462,12 @@ function HorrorHudView.ClearTransientAlerts(self: View): ()
 	end
 	if self.dangerBarFill then
 		self.dangerBarFill.Size = UDim2.fromScale(0, 1)
+	end
+	if self.basementEventFrame then
+		self.basementEventFrame.Visible = false
+	end
+	if self.basementEventBarFill then
+		self.basementEventBarFill.Size = UDim2.fromScale(0, 1)
 	end
 	if self.fogBackdrop then
 		self.fogBackdrop.Visible = false
@@ -282,7 +495,9 @@ function HorrorHudView.Update(
 	fogActive: boolean,
 	respawnEndsAt: number?,
 	suppressRespawnOverlay: boolean?,
-	ritualPressure: number?
+	ritualPressure: number?,
+	horrorTension: number?,
+	basementEvent: HorrorTypes.BasementEventHudState?
 ): ()
 	self.pulsePhase += dt * 4.5
 	local remaining = math.max(0, phaseEndsAt - now)
@@ -310,9 +525,17 @@ function HorrorHudView.Update(
 		end
 	end
 
-	local showBlocked = phase == "DawnBlocked" and #blockedReasons > 0
+	local isDawnBlocked = phase == "DawnBlocked"
+	local showBasementEvent = basementEvent ~= nil and phase ~= "WipeResetting" and self.basementEventFrame ~= nil
+	local showBlocked = isDawnBlocked and #blockedReasons > 0 and not showBasementEvent
+	local nextY = 74
+
 	if self.blockedBannerFrame then
 		self.blockedBannerFrame.Visible = showBlocked
+		if showBlocked then
+			self.blockedBannerFrame.Position = UDim2.fromOffset(330, nextY)
+			nextY += 54
+		end
 	end
 	if self.blockedBannerText and showBlocked then
 		local translated: { string } = {}
@@ -331,10 +554,12 @@ function HorrorHudView.Update(
 		self.blockedBannerText.TextTransparency = 0.05 + 0.25 * (0.5 + 0.5 * math.sin(self.pulsePhase * 1.4))
 	end
 
+	nextY = UpdateBasementEventCard(self, basementEvent, isDawnBlocked, showBasementEvent, nextY)
+
 	if self.fogDangerFrame then
 		self.fogDangerFrame.Visible = fogActive
 		if fogActive then
-			self.fogDangerFrame.Position = if showBlocked then UDim2.fromOffset(330, 120) else UDim2.fromOffset(330, 74)
+			self.fogDangerFrame.Position = UDim2.fromOffset(330, nextY)
 			local isResetting = fogState.safeHideSeconds > 0 and fogState.dangerSeconds > 0
 			if isResetting then
 				local resetWindow = math.max(1, Config.Horror.FogHunt.BasementResetSeconds)
@@ -347,25 +572,41 @@ function HorrorHudView.Update(
 				if self.dangerStatusText then
 					self.texts:Bind(self.dangerStatusText, { textId = "HorrorFogDangerResetting", args = { tostring(remSec) } })
 				end
+				if self.fogBadgeStroke then
+					self.fogBadgeStroke.Color = Color3.fromRGB(70, 225, 165)
+					self.fogBadgeStroke.Transparency = 0.08
+				end
 			else
 				local ratio = HorrorRules.ComputeFogDangerRatio(fogState.dangerSeconds, Config.Horror.FogHunt.ChaseSeconds)
 				local pct = math.clamp(math.round(ratio * 100), 0, 100)
 				local fillColor = Color3.fromRGB(80, 165, 255)
+				local badgeColor = Color3.fromRGB(255, 130, 82)
+				local badgeTrans = 0.08
 				local textId: GameTexts.TextId = "HorrorFogDangerSafe"
 				if fogState.stage == "Chase" then
 					local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase * 2.2)
 					fillColor = Color3.fromRGB(235, 35, 65):Lerp(Color3.fromRGB(255, 95, 115), pulse)
+					badgeColor = Color3.fromRGB(255, 45, 75):Lerp(Color3.fromRGB(255, 185, 195), pulse * 0.45)
+					badgeTrans = 0.02 + 0.28 * (1 - pulse)
 					textId = "HorrorFogDangerChase"
 				elseif fogState.stage == "Approach" then
+					local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase * 1.8)
 					fillColor = Color3.fromRGB(255, 110, 65)
+					badgeColor = Color3.fromRGB(255, 110, 65):Lerp(Color3.fromRGB(255, 195, 145), pulse * 0.4)
+					badgeTrans = 0.04 + 0.24 * (1 - pulse)
 					textId = "HorrorFogDangerApproach"
 				elseif fogState.stage == "Warn" then
 					fillColor = Color3.fromRGB(255, 195, 70)
+					badgeColor = Color3.fromRGB(255, 195, 70)
 					textId = "HorrorFogDangerWarn"
 				end
 				if self.dangerBarFill then
 					self.dangerBarFill.Size = UDim2.fromScale(ratio, 1)
 					self.dangerBarFill.BackgroundColor3 = fillColor
+				end
+				if self.fogBadgeStroke then
+					self.fogBadgeStroke.Color = badgeColor
+					self.fogBadgeStroke.Transparency = badgeTrans
 				end
 				if self.dangerStatusText then
 					self.texts:Bind(self.dangerStatusText, { textId = textId, args = { tostring(pct) } })
@@ -382,32 +623,48 @@ function HorrorHudView.Update(
 	end
 
 	if self.fogBackdrop then
+		local cfg = Config.Horror.FogHunt
+		local targetFogRed = 0
+		if horrorTension ~= nil then
+			targetFogRed = math.clamp(horrorTension, 0, 1)
+		elseif fogActive then
+			local _, curved = HorrorRules.ComputeFogTension(
+				fogState.dangerSeconds,
+				cfg.ChaseSeconds,
+				fogState.safeHideSeconds,
+				cfg.HeartbeatCurveExponent
+			)
+			targetFogRed = curved
+		end
+		self.fogRedIntensity = HorrorRules.StepSmoothIntensity(
+			self.fogRedIntensity,
+			targetFogRed,
+			dt,
+			cfg.HeartbeatFadeInSeconds,
+			cfg.HeartbeatFadeOutSeconds
+		)
 		local ritualAlpha = if ritualPressure ~= nil then math.clamp(ritualPressure, 0, 1) else 0
-		if fogActive and fogState.dangerSeconds > 0 then
+		if self.fogRedIntensity > 0.005 then
+			local pulseHz = cfg.RedVignetteMinPulseHz + (cfg.RedVignetteMaxPulseHz - cfg.RedVignetteMinPulseHz) * self.fogRedIntensity
+			self.fogPulsePhase = (self.fogPulsePhase + dt * pulseHz) % 1
+			local pulse = SampleHeartbeatPulse(self.fogPulsePhase)
+			local baseAlpha = cfg.RedVignetteMinTransparency + (cfg.RedVignetteMaxTransparency - cfg.RedVignetteMinTransparency) * self.fogRedIntensity
+			local pulseAmp = cfg.RedVignettePulseMinAmplitude + (cfg.RedVignettePulseMaxAmplitude - cfg.RedVignettePulseMinAmplitude) * self.fogRedIntensity
 			self.fogBackdrop.Visible = true
-			local ratio = HorrorRules.ComputeFogDangerRatio(fogState.dangerSeconds, Config.Horror.FogHunt.ChaseSeconds)
-			local baseAlpha = 0.85 - ratio * 0.69
-			if fogState.stage == "Chase" then
-				self.fogBackdrop.ImageColor3 = Color3.fromRGB(165, 22, 42)
-				self.fogBackdrop.ImageTransparency = math.clamp(baseAlpha + 0.11 * math.sin(self.pulsePhase * 2.2), 0.12, 0.92)
-			elseif fogState.stage == "Approach" then
-				self.fogBackdrop.ImageColor3 = Color3.fromRGB(115, 34, 62)
-				self.fogBackdrop.ImageTransparency = math.clamp(baseAlpha + 0.08 * math.sin(self.pulsePhase), 0.18, 0.92)
-			elseif fogState.stage == "Warn" then
-				self.fogBackdrop.ImageColor3 = Color3.fromRGB(64, 48, 92)
-				self.fogBackdrop.ImageTransparency = math.clamp(baseAlpha + 0.04 * math.sin(self.pulsePhase * 0.8), 0.3, 0.92)
-			else
-				self.fogBackdrop.ImageColor3 = Color3.fromRGB(32, 46, 86)
-				self.fogBackdrop.ImageTransparency = math.clamp(baseAlpha, 0.45, 0.92)
-			end
-		elseif ritualAlpha > 0.15 then
-			local intensity = (ritualAlpha - 0.15) / 0.85
-			local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase * (1.1 + ritualAlpha * 1.3))
-			self.fogBackdrop.Visible = true
-			self.fogBackdrop.ImageColor3 = Color3.fromRGB(165, 16, 28)
-			self.fogBackdrop.ImageTransparency = math.clamp(0.90 - intensity * 0.50 - 0.10 * pulse * intensity, 0.26, 0.94)
+			self.fogBackdrop.ImageColor3 = cfg.RedVignetteMinColor:Lerp(cfg.RedVignetteMaxColor, self.fogRedIntensity)
+			self.fogBackdrop.ImageTransparency = math.clamp(baseAlpha - pulseAmp * pulse, 0.08, 0.96)
 		else
-			self.fogBackdrop.Visible = false
+			self.fogRedIntensity = 0
+			self.fogPulsePhase = 0
+			if ritualAlpha > 0.15 then
+				local intensity = (ritualAlpha - 0.15) / 0.85
+				local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase * (1.1 + ritualAlpha * 1.3))
+				self.fogBackdrop.Visible = true
+				self.fogBackdrop.ImageColor3 = Color3.fromRGB(165, 16, 28)
+				self.fogBackdrop.ImageTransparency = math.clamp(0.90 - intensity * 0.50 - 0.10 * pulse * intensity, 0.26, 0.94)
+			else
+				self.fogBackdrop.Visible = false
+			end
 		end
 	end
 
@@ -430,6 +687,8 @@ function HorrorHudView.Update(
 end
 
 function HorrorHudView.Destroy(self: View): ()
+	self.fogRedIntensity = 0
+	self.fogPulsePhase = 0
 	if self.alertBanner then
 		self.alertBanner.Visible = false
 	end
@@ -438,6 +697,9 @@ function HorrorHudView.Destroy(self: View): ()
 	end
 	if self.fogDangerFrame then
 		self.fogDangerFrame.Visible = false
+	end
+	if self.basementEventFrame then
+		self.basementEventFrame.Visible = false
 	end
 	if self.fogBackdrop then
 		self.fogBackdrop.Visible = false

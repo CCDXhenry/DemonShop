@@ -1,0 +1,171 @@
+{
+  "summon_fog_billow_beam": {
+    "sha256": "08bf7a218cb79d106e8ae139c6da680f252c6f229bf41ecd40a2921bbcaae9e2",
+    "assetType": "Decal",
+    "groupId": "33977495",
+    "operation": "operations/edbf22f5-a746-4dbe-bfbc-0ff5c92bd1a9",
+    "result": {
+      "path": "operations/edbf22f5-a746-4dbe-bfbc-0ff5c92bd1a9",
+      "operationId": "edbf22f5-a746-4dbe-bfbc-0ff5c92bd1a9",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/1546e6d7-612a-4097-9001-c7bb179e141e"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/71929804024337",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:10:18.907Z",
+        "assetId": "71929804024337",
+        "displayName": "DemonShop_SummonFogBillowBeam_v1",
+        "description": "Seamless billowing fog wall texture for basement full-height beams and floor fog",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "71929804024337"
+  },
+  "summon_fog_vortex_mesh": {
+    "sha256": "c0a6f2d64e647ba330ba37a2cc456353d77f04f9c42828576a1bea31fa99b3d4",
+    "assetType": "Decal",
+    "groupId": "33977495",
+    "operation": "operations/d8222972-1f0a-4887-8466-3acea6b51bc1",
+    "result": {
+      "path": "operations/d8222972-1f0a-4887-8466-3acea6b51bc1",
+      "operationId": "d8222972-1f0a-4887-8466-3acea6b51bc1",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/6a00509f-5bc1-463a-87b9-c9693a1585bb"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/70729591450555",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:10:29.149Z",
+        "assetId": "70729591450555",
+        "displayName": "DemonShop_SummonFogVortexMesh_v1",
+        "description": "Seamless swirling fog texture for summon origin 3D vortex meshes",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "70729591450555"
+  },
+  "SummonFogSkirt": {
+    "sha256": "9657453424321b3953018c93399980f0d14e125e9fdc4e26cb441c52d03a4770",
+    "assetType": "Model",
+    "groupId": "33977495",
+    "operation": "operations/77cb4d1b-42cf-4ef0-8a80-9df715c28c82",
+    "result": {
+      "path": "operations/77cb4d1b-42cf-4ef0-8a80-9df715c28c82",
+      "operationId": "77cb4d1b-42cf-4ef0-8a80-9df715c28c82",
+      "done": true,
+      "response": {
+        "path": "assets/111166229971471",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:10:48.306Z",
+        "assetId": "111166229971471",
+        "displayName": "DemonShop_SummonFogSkirt_v1",
+        "description": "Low-poly undulating ground fog skirt ring mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "111166229971471"
+  },
+  "SummonFogVortexOuter": {
+    "sha256": "bb8f324052e4abc6152ca144dbfd2e406a63ca30d8b1f15bd94c59b9c50385c0",
+    "assetType": "Model",
+    "groupId": "33977495",
+    "operation": "operations/e59b3037-fa16-4261-9f5a-58152bba1206",
+    "result": {
+      "path": "operations/e59b3037-fa16-4261-9f5a-58152bba1206",
+      "operationId": "e59b3037-fa16-4261-9f5a-58152bba1206",
+      "done": true,
+      "response": {
+        "path": "assets/136279740231352",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:10:57.095Z",
+        "assetId": "136279740231352",
+        "displayName": "DemonShop_SummonFogVortexOuter_v1",
+        "description": "Low-poly outer swirling fog plume shell mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "136279740231352"
+  },
+  "SummonFogVortexInner": {
+    "sha256": "e8ff1a3cb8cdb270a6aa10aa995d8850343dea5a92cf5ea62f3f0b2d8af44ae4",
+    "assetType": "Model",
+    "groupId": "33977495",
+    "operation": "operations/e650edd8-a8b2-4994-a98c-3b71d8cc8af2",
+    "result": {
+      "path": "operations/e650edd8-a8b2-4994-a98c-3b71d8cc8af2",
+      "operationId": "e650edd8-a8b2-4994-a98c-3b71d8cc8af2",
+      "done": true,
+      "response": {
+        "path": "assets/106242594461925",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T02:11:06.743Z",
+        "assetId": "106242594461925",
+        "displayName": "DemonShop_SummonFogVortexInner_v1",
+        "description": "Low-poly inner counter-twisted fog column mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "106242594461925"
+  }
+}

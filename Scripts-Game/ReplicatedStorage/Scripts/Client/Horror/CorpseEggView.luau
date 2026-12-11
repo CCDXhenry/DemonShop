@@ -20,6 +20,10 @@ local HATCH_START_SCALE_RATIO = 0.34
 local HATCH_FLOAT_AMPLITUDE = 0.28
 local HATCH_FLOAT_PERIOD = 2.8
 local HATCH_SWAY_MAX_DEG = 3.5
+local DEFAULT_OUTLINE_FILL_COLOR = Color3.fromRGB(210, 40, 60)
+local DEFAULT_OUTLINE_FILL_TRANSPARENCY = 0.88
+local DEFAULT_OUTLINE_COLOR = Color3.fromRGB(235, 55, 75)
+local DEFAULT_OUTLINE_TRANSPARENCY = 0.25
 
 local function GetEggTemplateMetrics(): (Vector3, number)
 	local tpl = ModelTemplates.FindEffect("MonsterEgg")
@@ -116,6 +120,8 @@ export type View = typeof(setmetatable({} :: {
 	hitFlashUntil: number,
 	hitHighlight: Highlight?,
 	imminentHighlight: Highlight?,
+	mutatingOutlineHighlight: Highlight?,
+	eggOutlineHighlight: Highlight?,
 	crackFlashStage: number,
 	crackFlashUntil: number,
 	lastCrackCount: number,
@@ -183,10 +189,36 @@ local function ClearMutatingRig(self: View, restorePose: boolean): ()
 	table.clear(self.cocoonBaseParts)
 end
 
+local function HasPassiveStatusHighlight(model: Model): boolean
+	local burn = model:FindFirstChild("PassiveStatusHighlight_Burn")
+	if burn and burn:IsA("Highlight") then
+		return true
+	end
+	local freeze = model:FindFirstChild("PassiveStatusHighlight_Freeze")
+	if freeze and freeze:IsA("Highlight") then
+		return true
+	end
+	return false
+end
+
+local function ApplyDefaultOutline(hl: Highlight, model: Model, enabled: boolean): ()
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.FillColor = DEFAULT_OUTLINE_FILL_COLOR
+	hl.FillTransparency = DEFAULT_OUTLINE_FILL_TRANSPARENCY
+	hl.OutlineColor = DEFAULT_OUTLINE_COLOR
+	hl.OutlineTransparency = DEFAULT_OUTLINE_TRANSPARENCY
+	hl.Adornee = model
+	hl.Enabled = enabled
+end
+
 local function ClearAura(self: View): ()
 	if self.auraPart then
 		self.auraPart:Destroy()
 		self.auraPart = nil
+	end
+	if self.mutatingOutlineHighlight then
+		self.mutatingOutlineHighlight:Destroy()
+		self.mutatingOutlineHighlight = nil
 	end
 	self.mutatingItemId = nil
 	self.mutatingModel = nil
@@ -370,6 +402,10 @@ local function ClearEggVisualCache(self: View): ()
 	if self.imminentHighlight then
 		self.imminentHighlight:Destroy()
 		self.imminentHighlight = nil
+	end
+	if self.eggOutlineHighlight then
+		self.eggOutlineHighlight:Destroy()
+		self.eggOutlineHighlight = nil
 	end
 end
 
@@ -914,6 +950,8 @@ function CorpseEggView.new(): View
 		hitFlashUntil = 0,
 		hitHighlight = nil,
 		imminentHighlight = nil,
+		mutatingOutlineHighlight = nil,
+		eggOutlineHighlight = nil,
 		crackFlashStage = 0,
 		crackFlashUntil = 0,
 		lastCrackCount = 0,
@@ -1242,6 +1280,19 @@ function CorpseEggView.Update(self: View, dt: number): ()
 		local progress = snap.mutatingProgress or 0
 		if model then
 			UpdateMutatingRigPose(self, model, phase, progress, self.mutatingAnimTime)
+			if not self.mutatingOutlineHighlight or self.mutatingOutlineHighlight.Parent ~= model then
+				if self.mutatingOutlineHighlight then
+					self.mutatingOutlineHighlight:Destroy()
+				end
+				local hl = Instance.new("Highlight")
+				hl.Name = "MutatingCorpseOutlineHighlight"
+				hl.Parent = model
+				self.mutatingOutlineHighlight = hl
+			end
+			ApplyDefaultOutline(self.mutatingOutlineHighlight :: Highlight, model, not HasPassiveStatusHighlight(model))
+		elseif self.mutatingOutlineHighlight then
+			self.mutatingOutlineHighlight:Destroy()
+			self.mutatingOutlineHighlight = nil
 		end
 		if phase == "Cocooning" then
 			UpdateCocoonPreview(self, snap.position, progress)
@@ -1368,6 +1419,20 @@ function CorpseEggView.Update(self: View, dt: number): ()
 			self.imminentHighlight = nil
 		end
 	end
+
+	local showDefaultEggOutline = (self.hitHighlight == nil)
+		and not (self.imminentHighlight ~= nil and self.imminentHighlight.Enabled)
+		and not HasPassiveStatusHighlight(eggModel)
+	if not self.eggOutlineHighlight or self.eggOutlineHighlight.Parent ~= eggModel then
+		if self.eggOutlineHighlight then
+			self.eggOutlineHighlight:Destroy()
+		end
+		local hl = Instance.new("Highlight")
+		hl.Name = "EggOutlineHighlight"
+		hl.Parent = eggModel
+		self.eggOutlineHighlight = hl
+	end
+	ApplyDefaultOutline(self.eggOutlineHighlight :: Highlight, eggModel, showDefaultEggOutline)
 
 	-- 受击挤压回弹 (Squash & Stretch)
 	local squashS = 0
