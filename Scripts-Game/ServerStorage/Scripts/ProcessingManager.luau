@@ -1001,6 +1001,8 @@ function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?)
 	local candidates: { Types.Item } = {}
 	for _, item in self.items do
 		if item.kind ~= "Body" or item.mutatedOnce or item.stage == "Mutating" or item.model.Parent == nil then continue end
+		-- 提交时即进入 Altar，覆盖批次排队、飞行和落地献祭。
+		if item.location == "Altar" then continue end
 		local position = (MutationFlightPose(item, now) or ModelPivot(item.model)).Position
 		if HorrorZoneService.IsBasementLayer(HorrorZoneService.ClassifyPosition(position)) then
 			table.insert(candidates, item)

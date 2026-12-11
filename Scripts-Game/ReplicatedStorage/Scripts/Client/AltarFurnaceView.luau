@@ -20,13 +20,13 @@ local DefaultGrowthSpeed = 1.5
 local DefaultRiseSpeed = 0.5
 local DefaultSeaSpeed = 1
 local SeaAmplitude = 0.5
-local MinimumDiameter = 0.8
-local MaximumDiameter = 1.65
+local MinimumDiameter = 0.55
+local MaximumDiameter = 1.15
 local MinimumDuration = 0.9
 local MaximumDuration = 1.65
 local SurfaceMargin = MaximumDiameter * 0.6
 local BubbleColor = Color3.fromRGB(255, 99, 78)
-local BubbleTransparency = 0.3
+local BubbleTransparency = 0.48
 local BurstStart = 0.78
 local PopTime = 0.9
 local SurfaceLift = 0.06
@@ -45,6 +45,23 @@ type Flight = {
 }
 
 type Impact = { part: BasePart, started: number }
+
+type SplashDrop = {
+	part: BasePart,
+	origin: Vector3,
+	velocity: Vector3,
+	age: number,
+	duration: number,
+	size: number,
+}
+
+type SplashRipple = {
+	part: BasePart,
+	age: number,
+	duration: number,
+	startRadius: number,
+	endRadius: number,
+}
 
 type BubbleInfo = {
 	part: Part,
@@ -93,8 +110,13 @@ export type View = typeof(setmetatable({} :: {
 	seaState: SeaState?,
 	freeTrails: { { BasePart } },
 	freeImpacts: { BasePart },
+	freeSplashDrops: { BasePart },
+	freeRipples: { BasePart },
 	flights: { Flight },
 	impacts: { Impact },
+	splashDrops: { SplashDrop },
+	ripples: { SplashRipple },
+	splashRandom: Random,
 	intakes: { [number]: { [string]: boolean } },
 	lastIntake: number,
 	pulseStarted: number,
@@ -343,7 +365,9 @@ function View.new(mouth: Attachment, shelfSign: BasePart, sea: BasePart?): View
 	return setmetatable({
 		folder = folder, mouth = mouth, shelfSign = shelfSign,
 		light = light, lightRoot = lightRoot, seaState = seaState, freeTrails = {}, freeImpacts = {},
-		flights = {}, impacts = {}, intakes = {}, lastIntake = -math.huge, pulseStarted = -math.huge, outputStarted = -math.huge,
+		freeSplashDrops = {}, freeRipples = {},
+		flights = {}, impacts = {}, splashDrops = {}, ripples = {}, splashRandom = Random.new(),
+		intakes = {}, lastIntake = -math.huge, pulseStarted = -math.huge, outputStarted = -math.huge,
 		lastNow = nil, recentBodies = {}, completed = {}, active = false,
 	}, View)
 end
@@ -555,6 +579,113 @@ local function StepOutput(self: View, slots: { [string]: CFrame }, now: number):
 	end
 end
 
+local function AcquireSplashDrop(self: View): BasePart
+	local cached = table.remove(self.freeSplashDrops)
+	if cached then return cached end
+	return MakePart(self.folder, "AltarSplashDrop", BubbleColor:Lerp(Cyan, 0.25), true)
+end
+
+local function AcquireRipple(self: View): BasePart
+	local cached = table.remove(self.freeRipples)
+	if cached then return cached end
+	local part = MakePart(self.folder, "AltarSplashRipple", BubbleColor:Lerp(Violet, 0.35), false)
+	if part:IsA("Part") then
+		part.Shape = Enum.PartType.Cylinder
+	end
+	return part
+end
+
+function View.PlaySplash(self: View, position: Vector3, intensity: number?): ()
+	local scale = math.clamp(intensity or 1, 0.4, 1.5)
+	local surfaceY = position.Y
+	if self.seaState and self.seaState.sea:IsDescendantOf(workspace) then
+		local size, offset = GetSeaSurface(self.seaState)
+		surfaceY = (self.seaState.sea.CFrame * CFrame.new(offset + Vector3.new(0, size.Y * 0.5 + SurfaceLift, 0))).Position.Y
+	end
+	local ripplePos = Vector3.new(position.X, surfaceY, position.Z)
+	if #self.ripples >= 12 then
+		local oldest = table.remove(self.ripples, 1)
+		if oldest then
+			oldest.part.Transparency = 1
+			table.insert(self.freeRipples, oldest.part)
+		end
+	end
+	local ripplePart = AcquireRipple(self)
+	ripplePart.CFrame = CFrame.new(ripplePos) * CFrame.Angles(0, 0, math.pi * 0.5)
+	ripplePart.Size = Vector3.new(0.06, 1.8 * scale, 1.8 * scale)
+	ripplePart.Transparency = 0.15
+	table.insert(self.ripples, {
+		part = ripplePart,
+		age = 0,
+		duration = 0.56,
+		startRadius = 0.9 * scale,
+		endRadius = 3.6 * scale,
+	})
+
+	local rng = self.splashRandom
+	local baseAngle = rng:NextNumber(0, math.pi * 2)
+	local dropCount = 8
+	for index = 1, dropCount do
+		if #self.splashDrops >= 48 then
+			local oldest = table.remove(self.splashDrops, 1)
+			if oldest then
+				oldest.part.Transparency = 1
+				table.insert(self.freeSplashDrops, oldest.part)
+			end
+		end
+		local angle = baseAngle + (index - 1) * (math.pi * 2 / dropCount) + rng:NextNumber(-0.35, 0.35)
+		local radialSpeed = rng:NextNumber(3.0, 6.2) * scale
+		local upSpeed = rng:NextNumber(6.8, 10.5) * scale
+		local origin = ripplePos + Vector3.new(math.cos(angle) * 0.4, 0.1, math.sin(angle) * 0.4)
+		local dropPart = AcquireSplashDrop(self)
+		local dropSize = rng:NextNumber(0.28, 0.48) * scale
+		dropPart.Size = Vector3.one * dropSize
+		dropPart.Position = origin
+		dropPart.Transparency = 0.15
+		table.insert(self.splashDrops, {
+			part = dropPart,
+			origin = origin,
+			velocity = Vector3.new(math.cos(angle) * radialSpeed, upSpeed, math.sin(angle) * radialSpeed),
+			age = 0,
+			duration = rng:NextNumber(0.42, 0.60),
+			size = dropSize,
+		})
+	end
+end
+
+local function StepSplash(self: View, dt: number): ()
+	for index = #self.ripples, 1, -1 do
+		local ripple = self.ripples[index]
+		ripple.age += dt
+		local t = math.clamp(ripple.age / ripple.duration, 0, 1)
+		if t >= 1 then
+			ripple.part.Transparency = 1
+			table.insert(self.freeRipples, ripple.part)
+			table.remove(self.ripples, index)
+			continue
+		end
+		local ease = 1 - (1 - t) * (1 - t)
+		local diameter = (ripple.startRadius + (ripple.endRadius - ripple.startRadius) * ease) * 2
+		ripple.part.Size = Vector3.new(0.06, diameter, diameter)
+		ripple.part.Transparency = 0.15 + 0.85 * t
+	end
+	for index = #self.splashDrops, 1, -1 do
+		local drop = self.splashDrops[index]
+		drop.age += dt
+		local t = math.clamp(drop.age / drop.duration, 0, 1)
+		if t >= 1 then
+			drop.part.Transparency = 1
+			table.insert(self.freeSplashDrops, drop.part)
+			table.remove(self.splashDrops, index)
+			continue
+		end
+		local age = drop.age
+		drop.part.Position = drop.origin + drop.velocity * age + Vector3.new(0, -14 * age * age, 0)
+		drop.part.Size = Vector3.one * (drop.size * (1 - 0.45 * t))
+		drop.part.Transparency = 0.15 + 0.85 * t
+	end
+end
+
 function View.Step(self: View, items: { [string]: Types.ItemView }, earliest: number?, slots: { [string]: CFrame }, now: number): boolean
 	local dt = if self.lastNow then math.clamp(now - self.lastNow, 0, 0.1) else 1 / 60
 	self.lastNow = now
@@ -562,6 +693,7 @@ function View.Step(self: View, items: { [string]: Types.ItemView }, earliest: nu
 	local pulseWeight, flare, gathering, intensity = ComputeFurnaceState(self, earliest, now)
 	DrawFurnace(self, earliest, pulseWeight, flare, gathering)
 	StepSea(self, dt, intensity, earliest ~= nil)
+	StepSplash(self, dt)
 	StepOutput(self, slots, now)
 	return pulse
 end

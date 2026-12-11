@@ -694,12 +694,18 @@ function ClientHudAndNoticeController.UpdateAltar(state: HudState, now: number):
 
 		if item.flyEnds then state.bodies:Fly(id, now) end
 		local flash = state.completeFlash
-		if toss then
+		local inFlash = flash ~= nil and (flash.id == id or table.find(flash.batch or {}, id) ~= nil)
+		local brightness, transparency = state.bodies:GetAltarRuneState(id)
+		if brightness ~= nil and transparency ~= nil then
+			if not inFlash then
+				state.view:SetSacrifice(id, brightness, transparency)
+			end
+		elseif toss then
 			local t = math.clamp(1 - (toss.landEnds - now) / Physics.AltarToss.LandSeconds, 0, 1)
 			if t > 0 then
 				state.view:SetSacrifice(id, 0, t * t * (3 - 2 * t))
 			end
-		elseif item.flyEnds and (not flash or (flash.id ~= id and not table.find(flash.batch or {}, id))) then
+		elseif item.flyEnds and not inFlash then
 			state.view:ClearSacrifice(id)
 		end
 	end

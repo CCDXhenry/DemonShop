@@ -149,6 +149,30 @@ do
 	eggManager.runtime:Destroy()
 end
 
+-- 白膜提交祭坛后，从排队到落地献祭都不会被尸化抽取。
+do
+	local eggManager = Manager.new()
+	local body = assert(eggManager:SpawnPoolBody())
+	B.PivotTo(body.model, CFrame.new(0, 2, 0))
+	local originalNow = B.now
+	eggManager:LaunchToAltar(body, originalNow + 1)
+	local toss = assert(body.altarToss)
+	check(eggManager:ReserveMutatingBody() == nil, 'mutation skips a submitted body waiting for altar flight')
+
+	B.now = (toss.flightStarts + toss.landEnds) / 2
+	check(eggManager:ReserveMutatingBody() == nil, 'mutation skips a submitted body in altar flight')
+
+	B.now = toss.landEnds
+	body.altarToss = nil
+	body.convertEnds = B.now + Config.Processing.Altar.ConversionSeconds
+	check(eggManager:ReserveMutatingBody() == nil, 'mutation skips a landed body converting at the altar')
+	local fallback = eggManager:ReserveMutatingBody(true)
+	check(fallback ~= nil and fallback ~= body and body.location == 'Altar' and not body.mutatedOnce,
+		'debug mutation uses a separate body when the only existing body is at the altar')
+	B.now = originalNow
+	eggManager.runtime:Destroy()
+end
+
 -- 池外直接走最近产蛋点，两个储存区分别走自己的出口。
 do
 	local eggManager = Manager.new()

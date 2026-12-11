@@ -277,6 +277,10 @@ function Client.new(): Client
 	local bodies = WhiteBodies.new(tableView, hitView, function(id, model)
 		if model then paint:Bind(id,model) else paint:Detach(id) end
 	end)
+	local altarFx = AltarFurnace.new(furnaceMouth, shelfSign, altarSea)
+	bodies:SetAltarEnvironment(furnaceMouth, altarSea, function(position: Vector3, intensity: number)
+		altarFx:PlaySplash(position, intensity)
+	end)
 	return setmetatable(
 		{
 			scope = Lifecycle.new(),
@@ -301,7 +305,7 @@ function Client.new(): Client
 			attackTarget = nil,
 			comboEnds = 0,
 			bodies = bodies,
-			altarFx = AltarFurnace.new(furnaceMouth, shelfSign, altarSea),
+			altarFx = altarFx,
 			altarLoopSound = nil,
 			potionShelf = PotionShelf.new(positions.Shelf),
 			autoPotionShelf = PotionShelf.new(positions.AutoShelf or Vector3.new(9.50, 2.10, -25.20), "AutoPotionShelfPresentation"),

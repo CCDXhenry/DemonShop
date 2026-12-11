@@ -20,6 +20,7 @@ local Mixer = require(script.Parent.PoseMixer)
 local Fall = require(script.Parent.LocalRagdoll)
 local ManualThrow = require(script.Parent.ManualThrowPresentation)
 local CageLimbSpring = require(script.Parent.CageLimbSpring)
+local Spring = require(script.Parent.Spring)
 local CageStackRules = require(script.Parent.Parent.Shared.CageStackRules)
 local ThrowArc = require(script.Parent.Parent.Shared.ThrowArc)
 local CageImpactView = require(script.Parent.CageImpactView)
@@ -44,18 +45,44 @@ type LocalAltarPart = {
 	swingAngle: number,
 	joint: Adapter.Joint?,
 	depth: number,
+	baseColor: Color3,
+	baseTransparency: number,
+}
+type AltarFKNode = {
+	name: string,
+	joint: Adapter.Joint,
+	parentPart: BasePart,
+	spring: Spring.State?,
+	restAngles: Vector3,
+	waveAmp: Vector3,
+	waveFreq: number,
+	wavePhase: number,
+	dragWeight: number,
+	family: string,
 }
 type LocalAltarToss = {
 	started: number,
 	flightStarts: number,
 	flightEnds: number,
 	landEnds: number,
+	boilStarted: number,
+	convertEnds: number?,
 	fromRoot: CFrame,
 	restRoot: CFrame,
 	mouth: CFrame,
 	fromTable: boolean,
 	settled: boolean,
+	splashFired: boolean,
+	slotIndex: number?,
+	revealAlpha: number,
+	layRoll: number,
+	baseYaw: number,
+	heightJitter: number,
+	isOverflow: boolean,
 	parts: { LocalAltarPart },
+	fkNodes: { AltarFKNode },
+	prevRootY: number?,
+	nextBubblePokeAt: number,
 	phase: number,
 	poseBases: { [BasePart]: CFrame },
 }
@@ -149,17 +176,33 @@ export type Manager = typeof(setmetatable({} :: {
 	hitFaceUntil: { [string]: number },
 	faceTransitions: { [string]: FaceTransition },
 	agentsFolder: Folder?,
+	altarMouth: Attachment?,
+	altarSea: BasePart?,
+	onAltarSplash: ((Vector3, number) -> ())?,
+	altarSlots: { [number]: string },
+	altarVisualStates: { [string]: { brightness: number, transparency: number } },
 }, Manager))
 function Manager.new(tableView: TableView.Presentation, hitView: HitView.Presentation, onDisplay: (string, Model?) -> ()): Manager
 	local self: Manager = setmetatable({views={}, items={}, enabled=true, destroyed=false, generation=0, step=0,
 		contacts={}, retiredAt={}, lastPositions={}, queries=0, contactEnabled=true, impactEnabled=true, fallEnabled=true, pureModel=false,
 		tableView=tableView, hitView=hitView, onDisplay=onDisplay, phases={}, flyOrigin={}, rootMissingAt={}, rootWarned={},
-		manualImpacts={}, softCageState={}, baffleConnections={}, baffleCooldowns={}, baffleBound=false, hitFaceUntil={}, faceTransitions={}, agentsFolder=nil}, Manager)
+		manualImpacts={}, softCageState={}, baffleConnections={}, baffleCooldowns={}, baffleBound=false, hitFaceUntil={}, faceTransitions={}, agentsFolder=nil,
+		altarMouth=nil, altarSea=nil, onAltarSplash=nil, altarSlots={}, altarVisualStates={}}, Manager)
 	hitView.managed = function(id, source)
 		local v = self.views[id]
 		return v ~= nil and v.mode == "Street" and v.authorityModel == source
 	end
 	return self
+end
+function Manager.SetAltarEnvironment(self: Manager, mouth: Attachment, sea: BasePart?, onSplash: ((Vector3, number) -> ())?): ()
+	self.altarMouth = mouth
+	self.altarSea = sea
+	self.onAltarSplash = onSplash
+end
+function Manager.GetAltarRuneState(self: Manager, id: string): (number?, number?)
+	local state = self.altarVisualStates[id]
+	if not state then return nil, nil end
+	return state.brightness, state.transparency
 end
 function Manager.GetAuthorityModel(self: Manager, id: string): Model?
 	local item = self.items[id]
@@ -378,6 +421,12 @@ end
 local function Release(self: Manager, v: BodyView)
 	self.views[v.id] = nil
 	self.contacts[v.id]=nil
+	self.altarVisualStates[v.id] = nil
+	for slotIndex, bodyId in self.altarSlots do
+		if bodyId == v.id then
+			self.altarSlots[slotIndex] = nil
+		end
+	end
 	v.handoff = nil
 	v.altarToss = nil
 	if v.bruteCarry then
@@ -574,8 +623,15 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 		if node:IsA("BasePart") then
 			local copy = clone:FindFirstChild(node.Name)
 			assert(copy and copy:IsA("BasePart"), "missing visual part "..node.Name)
+			local modifier = node.LocalTransparencyModifier
+			if forAltar then
+				if copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" and copy.Transparency >= 0.99 then
+					copy.Transparency = 0
+				end
+				modifier = 0
+			end
 			v.hidden[node] = node.LocalTransparencyModifier
-			SetPartVisibility(copy, node.LocalTransparencyModifier)
+			SetPartVisibility(copy, modifier)
 		end
 	end
 	local item = self.items[v.id]
@@ -710,39 +766,412 @@ local function DisableAltarJointDrives(v: BodyView): ()
 	end
 end
 
-local function ApplyAltarSettledPose(v: BodyView, toss: LocalAltarToss): ()
-	local visual = v.visualModel
-	local visualRoot = visual and visual.PrimaryPart
-	if not visual or visual.Parent ~= workspace or not visualRoot then return end
-	visualRoot.CFrame = toss.restRoot
-	for _, part in toss.parts do
-		if part.visual.Parent == visual then
-			part.visual.CFrame = toss.restRoot * part.restOffset
-			SetPartVisibility(part.visual, 1)
-		end
-	end
-	toss.settled = true
+local AltarJointOrder = {
+	"Root",
+	"Waist",
+	"Neck",
+	"LeftShoulder",
+	"LeftElbow",
+	"LeftWrist",
+	"RightShoulder",
+	"RightElbow",
+	"RightWrist",
+	"LeftHip",
+	"LeftKnee",
+	"LeftAnkle",
+	"RightHip",
+	"RightKnee",
+	"RightAnkle",
+}
+
+local AltarGridAnchors: { Vector2 } = {
+	Vector2.new(-0.32, 0.18),
+	Vector2.new(0.38, -0.22),
+	Vector2.new(-0.55, -0.45),
+	Vector2.new(0.55, 0.45),
+	Vector2.new(0.0, -0.55),
+	Vector2.new(0.0, 0.55),
+}
+
+local function AltarHash01(seed: number, salt: number): number
+	local x = math.sin(seed * 12.9898 + salt * 78.233) * 43758.5453
+	return x - math.floor(x)
 end
 
-local function TableAltarFrame(toss: LocalAltarToss, lift: number, flight: number, landing: number, side: number, tumble: number): CFrame
+local function AltarHashSigned(seed: number, salt: number): number
+	return AltarHash01(seed, salt) * 2 - 1
+end
+
+local function AltarJointFamily(name: string): string
+	if name == "Waist" then return "Waist"
+	elseif name == "Neck" then return "Neck"
+	elseif string.find(name, "Shoulder", 1, true) then return "Shoulder"
+	elseif string.find(name, "Elbow", 1, true) then return "Elbow"
+	elseif string.find(name, "Wrist", 1, true) then return "Wrist"
+	elseif string.find(name, "Hip", 1, true) then return "Hip"
+	elseif string.find(name, "Knee", 1, true) then return "Knee"
+	elseif string.find(name, "Ankle", 1, true) then return "Ankle"
+	end
+	return "Shoulder"
+end
+
+local function ClampAltarJointAngle(family: string, angle: Vector3): Vector3
+	local limit = Physics.Joints[family]
+	if not limit then
+		return angle
+	end
+	local cone = math.rad(limit.cone) * 0.95
+	return Vector3.new(
+		math.clamp(angle.X, -cone, cone),
+		math.clamp(angle.Y, math.rad(limit.lower) * 0.95, math.rad(limit.upper) * 0.95),
+		math.clamp(angle.Z, -cone, cone)
+	)
+end
+
+local function AltarJointWaveSpec(family: string, seed: number, index: number): (Vector3, number, number, number)
+	local cfg = Physics.AltarToss
+	local freq = cfg.BoilLimbSwingSpeed * (0.75 + AltarHash01(seed, 200 + index) * 0.55)
+	local phase = AltarHash01(seed, 300 + index) * math.pi * 2
+	if family == "Waist" then
+		return Vector3.new(0.14, 0.16, 0.14), freq, phase, 0.15
+	elseif family == "Neck" then
+		return Vector3.new(0.22, 0.24, 0.22), freq, phase, 0.55
+	elseif family == "Shoulder" then
+		return Vector3.new(0.34, 0.18, 0.30), freq, phase, 0.85
+	elseif family == "Elbow" then
+		return Vector3.new(0.40, 0.10, 0.20), freq, phase, 1.15
+	elseif family == "Wrist" then
+		return Vector3.new(0.26, 0.08, 0.20), freq, phase, 0.90
+	elseif family == "Hip" then
+		return Vector3.new(0.30, 0.16, 0.24), freq, phase, 0.78
+	elseif family == "Knee" then
+		return Vector3.new(0.42, 0.08, 0.18), freq, phase, 1.10
+	end
+	return Vector3.new(0.24, 0.08, 0.18), freq, phase, 0.85
+end
+
+local function BuildAltarFKNodes(v: BodyView, seed: number): { AltarFKNode }
+	local cfg = Physics.AltarToss
+	local rawRest: { [string]: Vector3 } = {
+		Root = Vector3.zero,
+		Waist = Vector3.new(AltarHashSigned(seed, 11) * 0.16, AltarHashSigned(seed, 12) * 0.22, AltarHashSigned(seed, 13) * 0.18),
+		Neck = Vector3.new(0.06 + AltarHashSigned(seed, 21) * 0.24, AltarHashSigned(seed, 22) * 0.42, AltarHashSigned(seed, 23) * 0.34),
+		LeftShoulder = Vector3.new(AltarHashSigned(seed, 31) * 0.38, AltarHashSigned(seed, 32) * 0.24, -(0.58 + AltarHash01(seed, 33) * 0.56)),
+		RightShoulder = Vector3.new(AltarHashSigned(seed, 41) * 0.38, AltarHashSigned(seed, 42) * 0.24, 0.58 + AltarHash01(seed, 43) * 0.56),
+		LeftElbow = Vector3.new(0.42 + AltarHash01(seed, 51) * 0.55, 0.08 + AltarHash01(seed, 52) * 0.06, 0),
+		RightElbow = Vector3.new(0.42 + AltarHash01(seed, 61) * 0.55, -(0.08 + AltarHash01(seed, 62) * 0.06), 0),
+		LeftWrist = Vector3.new(AltarHashSigned(seed, 71) * 0.25, 0, AltarHashSigned(seed, 72) * 0.20),
+		RightWrist = Vector3.new(AltarHashSigned(seed, 81) * 0.25, 0, AltarHashSigned(seed, 82) * 0.20),
+		LeftHip = Vector3.new(0.10 + AltarHash01(seed, 91) * 0.38, AltarHashSigned(seed, 92) * 0.18, -(0.18 + AltarHash01(seed, 93) * 0.24)),
+		RightHip = Vector3.new(0.10 + AltarHash01(seed, 101) * 0.38, AltarHashSigned(seed, 102) * 0.18, 0.18 + AltarHash01(seed, 103) * 0.24),
+		LeftKnee = Vector3.new(-(0.28 + AltarHash01(seed, 111) * 0.62), 0, 0),
+		RightKnee = Vector3.new(-(0.28 + AltarHash01(seed, 112) * 0.62), 0, 0),
+		LeftAnkle = Vector3.new(AltarHashSigned(seed, 121) * 0.28, 0, AltarHashSigned(seed, 122) * 0.15),
+		RightAnkle = Vector3.new(AltarHashSigned(seed, 123) * 0.28, 0, AltarHashSigned(seed, 124) * 0.15),
+	}
+
+	local nodes: { AltarFKNode } = {}
+	for index, name in AltarJointOrder do
+		local joint = v.jointMap[name]
+		if not joint then continue end
+		local family = AltarJointFamily(name)
+		local restAngles = if name == "Root"
+			then Vector3.zero
+			else ClampAltarJointAngle(family, rawRest[name] or Vector3.zero)
+		local spring: Spring.State? = nil
+		if name ~= "Root" then
+			local created = Spring.new(cfg.LimbSpringFrequency, cfg.LimbSpringDamping, 1.45, 16)
+			created:Reset(Vector3.zero)
+			spring = created
+		end
+		local waveAmp, waveFreq, wavePhase, dragWeight = AltarJointWaveSpec(family, seed, index)
+		table.insert(nodes, {
+			name = name,
+			joint = joint,
+			parentPart = joint.parent,
+			spring = spring,
+			restAngles = restAngles,
+			waveAmp = waveAmp,
+			waveFreq = waveFreq,
+			wavePhase = wavePhase,
+			dragWeight = dragWeight,
+			family = family,
+		})
+	end
+	return nodes
+end
+
+local function TriggerAltarSplashImpulses(toss: LocalAltarToss, intensity: number): ()
+	for _, node in toss.fkNodes do
+		if node.spring then
+			local jitter = math.sin(toss.phase + node.wavePhase) * 0.65
+			node.spring:Impulse(Vector3.new(2.5 * node.dragWeight * intensity, jitter * 0.6, jitter * 0.9))
+		end
+	end
+end
+
+local function ApplyAltarFKPose(
+	toss: LocalAltarToss,
+	rootCFrame: CFrame,
+	now: number,
+	dt: number,
+	climax: number,
+	waterDrag: number,
+	blendWeight: number
+): ()
+	if blendWeight <= 0 then return end
+	local cfg = Physics.AltarToss
+	if now >= toss.nextBubblePokeAt and #toss.fkNodes > 1 then
+		toss.nextBubblePokeAt = now + 0.55 + AltarHash01(math.floor(now * 13), math.floor(toss.phase * 100)) * 0.75
+		local pick = 2 + math.floor(AltarHash01(math.floor(now * 17), math.floor(toss.phase * 57)) * (#toss.fkNodes - 1))
+		local poked = toss.fkNodes[math.clamp(pick, 2, #toss.fkNodes)]
+		if poked and poked.spring then
+			local sideSign = if AltarHash01(math.floor(now * 23), pick) > 0.5 then 1 else -1
+			poked.spring:Impulse(Vector3.new(1.8 + climax * 1.4, sideSign * 0.7, sideSign * 1.1))
+		end
+	end
+
+	local waveBoost = cfg.BoilLimbSwingScale * (1 + climax * 0.85)
+	local fkWorld: { [BasePart]: CFrame } = {}
+	for _, node in toss.fkNodes do
+		local joint = node.joint
+		local parentCF = if joint.parent == joint.child or node.name == "Root"
+			then rootCFrame
+			else (fkWorld[node.parentPart] or node.parentPart.CFrame)
+		local totalAngles = node.restAngles
+		if node.spring then
+			local freq = node.waveFreq * (1 + climax * 0.9)
+			local wave = Vector3.new(
+				math.sin(now * freq + node.wavePhase) * node.waveAmp.X,
+				math.cos(now * (freq * 0.73) + node.wavePhase * 1.4) * node.waveAmp.Y,
+				math.sin(now * (freq * 0.86) + node.wavePhase * 0.8) * node.waveAmp.Z
+			) * waveBoost
+			local dragOffset = Vector3.new(waterDrag * node.dragWeight, 0, 0)
+			node.spring.Target = wave + dragOffset
+			local offset = if dt > 0 then node.spring:Step(dt) else node.spring.Position
+			totalAngles = ClampAltarJointAngle(node.family, node.restAngles + offset)
+		end
+		local totalRot = CFrame.fromEulerAnglesYXZ(totalAngles.X, totalAngles.Y, totalAngles.Z)
+		local targetWorld = parentCF * joint.c0 * totalRot * joint.c1:Inverse()
+		fkWorld[joint.child] = targetWorld
+		if blendWeight >= 0.999 then
+			joint.child.CFrame = targetWorld
+		else
+			local currentLocal = rootCFrame:ToObjectSpace(joint.child.CFrame)
+			local targetLocal = rootCFrame:ToObjectSpace(targetWorld)
+			joint.child.CFrame = rootCFrame * currentLocal:Lerp(targetLocal, blendWeight)
+		end
+	end
+end
+
+local function GetAltarSurface(self: Manager, fallbackMouth: CFrame): (CFrame, number, number)
+	local sea = self.altarSea
+	if sea and sea:IsDescendantOf(workspace) then
+		local size = sea.Size
+		local offset = Vector3.zero
+		local mesh = sea:FindFirstChildWhichIsA("SpecialMesh")
+		if mesh then
+			size *= mesh.Scale
+			offset = mesh.Offset
+		end
+		local surfaceCenter = sea.CFrame * CFrame.new(offset + Vector3.new(0, size.Y * 0.5, 0))
+		local safeHalfX = math.max(0.25, size.X * 0.5 - Physics.AltarToss.FloatWallMargin)
+		local safeHalfZ = math.max(0.25, size.Z * 0.5 - Physics.AltarToss.FloatWallMargin)
+		return surfaceCenter, safeHalfX, safeHalfZ
+	end
+	return CFrame.new(fallbackMouth.Position - Vector3.yAxis * 0.35), 1.6, 1.6
+end
+
+local function SyncAltarSlots(self: Manager): ()
+	local maxVisible = math.max(1, Physics.AltarToss.MaxVisibleBodies)
+	for slotIndex, bodyId in self.altarSlots do
+		if slotIndex < 1 or slotIndex > maxVisible then
+			self.altarSlots[slotIndex] = nil
+			continue
+		end
+		local view = self.views[bodyId]
+		if not view or view.mode ~= "Altar" or not view.altarToss then
+			self.altarSlots[slotIndex] = nil
+		end
+	end
+
+	local unassigned: { BodyView } = {}
+	for _, view in self.views do
+		if view.mode ~= "Altar" or not view.altarToss then continue end
+		local toss = view.altarToss
+		local assignedSlot = toss.slotIndex
+		if assignedSlot and assignedSlot >= 1 and assignedSlot <= maxVisible and self.altarSlots[assignedSlot] == view.id then
+			toss.isOverflow = false
+		else
+			toss.slotIndex = nil
+			table.insert(unassigned, view)
+		end
+	end
+
+	if #unassigned == 0 then return end
+	table.sort(unassigned, function(a: BodyView, b: BodyView): boolean
+		local ta = assert(a.altarToss)
+		local tb = assert(b.altarToss)
+		if ta.boilStarted ~= tb.boilStarted then
+			return ta.boilStarted < tb.boilStarted
+		end
+		return a.id < b.id
+	end)
+
+	local nextFree = 1
+	for _, view in unassigned do
+		local toss = assert(view.altarToss)
+		while nextFree <= maxVisible and self.altarSlots[nextFree] ~= nil do
+			nextFree += 1
+		end
+		if nextFree <= maxVisible then
+			self.altarSlots[nextFree] = view.id
+			toss.slotIndex = nextFree
+			toss.isOverflow = false
+			nextFree += 1
+		else
+			toss.slotIndex = nil
+			toss.isOverflow = true
+			toss.revealAlpha = 0
+		end
+	end
+end
+
+local function ComputeBoilSlotCFrame(self: Manager, toss: LocalAltarToss, now: number, climax: number): (CFrame, number)
+	local cfg = Physics.AltarToss
+	local surfaceCenter, safeHalfX, safeHalfZ = GetAltarSurface(self, toss.mouth)
+	local slotIndex = toss.slotIndex or 1
+	local anchor = AltarGridAnchors[((slotIndex - 1) % #AltarGridAnchors) + 1]
+	if safeHalfX < safeHalfZ then
+		anchor = Vector2.new(anchor.Y, anchor.X)
+	end
+
+	local boilAge = math.max(0, now - toss.boilStarted)
+	local driftX = (math.sin(now * cfg.OrbitSpeed + toss.phase) * 0.65
+		+ math.cos(now * cfg.OrbitSpeed * 1.63 + toss.phase * 2.1) * 0.35) * cfg.DriftAmplitude
+	local driftZ = (math.cos(now * cfg.OrbitSpeed * 0.87 + toss.phase * 1.4) * 0.65
+		+ math.sin(now * cfg.OrbitSpeed * 1.49 + toss.phase * 0.7) * 0.35) * cfg.DriftAmplitude
+	local centerPull = 1 - climax * 0.65
+	local localX = if toss.isOverflow
+		then 0
+		else math.clamp((anchor.X * safeHalfX + driftX) * centerPull, -safeHalfX, safeHalfX)
+	local localZ = if toss.isOverflow
+		then 0
+		else math.clamp((anchor.Y * safeHalfZ + driftZ) * centerPull, -safeHalfZ, safeHalfZ)
+
+	local bob = math.sin(now * cfg.BobSpeed + toss.phase) * cfg.BobAmplitude * (1 + climax * 0.65)
+	local splashAge = now - toss.landEnds
+	local dip = 0
+	if splashAge >= 0 and splashAge < cfg.SplashReboundSeconds then
+		local u = splashAge / math.max(cfg.SplashReboundSeconds, 0.001)
+		dip = -cfg.SplashDipDepth * math.exp(-u * 3.4) * math.sin(u * math.pi * 1.7)
+	end
+	local sink = if toss.isOverflow then -cfg.OverflowSinkDepth else -cfg.ClimaxSinkDepth * (climax ^ 1.8)
+	local jitter = Vector3.new(
+		math.sin(now * 27 + toss.phase),
+		math.cos(now * 23 + toss.phase * 1.3) * 0.4,
+		math.sin(now * 31 + toss.phase * 2.1)
+	) * (cfg.ClimaxJitter * climax)
+
+	local planePos = (surfaceCenter * CFrame.new(localX, 0, localZ)).Position
+	local worldPos = planePos
+		+ Vector3.new(0, -cfg.FloatSubmergeDepth + toss.heightJitter + bob + dip + sink, 0)
+		+ jitter
+
+	local spinSign = if toss.phase > math.pi then 1 else -1
+	local spinAngle = toss.baseYaw
+		+ math.sin(boilAge * cfg.YawSpinSpeed + toss.phase) * 0.55
+		+ (climax * climax) * 2.2 * spinSign
+	local pitchBob = math.sin(now * (cfg.BobSpeed * 0.85) + toss.phase * 1.4) * cfg.RollAmplitude * (1 + climax * 0.9)
+	local rollBob = math.cos(now * (cfg.BobSpeed * 0.72) + toss.phase * 0.9) * cfg.RollAmplitude * (1 + climax * 0.9)
+	local rotation = CFrame.Angles(0, spinAngle, 0)
+		* CFrame.Angles(GameConfig.Paint.Camera.LiePitch + pitchBob, 0, toss.layRoll + rollBob)
+	return CFrame.new(worldPos) * rotation, surfaceCenter.Position.Y
+end
+
+local function MaybeFireAltarSplash(self: Manager, toss: LocalAltarToss, position: Vector3, intensity: number): ()
+	if toss.splashFired then return end
+	toss.splashFired = true
+	if self.onAltarSplash then
+		self.onAltarSplash(position, intensity)
+	end
+end
+
+local function StepAltarBoil(self: Manager, v: BodyView, now: number, dt: number): ()
+	local toss = v.altarToss
+	local visual = v.visualModel
+	local visualRoot = visual and visual.PrimaryPart
+	if not toss or not visual or visual.Parent ~= workspace or not visualRoot then return end
+
+	local cfg = Physics.AltarToss
+	local altarCfg = GameConfig.Processing.Altar
+	local conversionSeconds = math.max(altarCfg.ConversionSeconds, 0.001)
+	local dissolveSeconds = math.clamp(cfg.ClimaxDissolveSeconds, 0.1, conversionSeconds)
+	local convertEnds = toss.convertEnds or (toss.landEnds + conversionSeconds)
+	local remaining = math.max(convertEnds - now, 0)
+	local progress = math.clamp(1 - remaining / conversionSeconds, 0, 1)
+	local climax = math.clamp((dissolveSeconds - remaining) / dissolveSeconds, 0, 1)
+
+	if toss.isOverflow then
+		toss.revealAlpha = 0
+	else
+		toss.revealAlpha = math.min(1, toss.revealAlpha + dt / math.max(cfg.RevealSeconds, 0.001))
+	end
+
+	local dissolveFade = SmoothStep((climax - 0.15) / 0.85)
+	local alphaVisible = if toss.isOverflow then 0 else toss.revealAlpha * (1 - dissolveFade)
+	local tintAlpha = math.clamp(progress * cfg.CookTintMaxAlpha + climax * 0.22, 0, 0.7)
+
+	local frame = ComputeBoilSlotCFrame(self, toss, now, climax)
+	visualRoot.CFrame = frame
+
+	local verticalVel = 0
+	if toss.prevRootY ~= nil and dt > 1e-4 then
+		verticalVel = math.clamp((frame.Position.Y - toss.prevRootY) / dt, -16, 16)
+	end
+	toss.prevRootY = frame.Position.Y
+	local waterDrag = -verticalVel * cfg.LimbWaterDragGain
+
+	ApplyAltarFKPose(toss, frame, now, dt, climax, waterDrag, 1)
+
+	for _, part in toss.parts do
+		local copy = part.visual
+		if copy.Parent ~= visual then continue end
+		if copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" then
+			copy.Color = part.baseColor:Lerp(cfg.CookTintColor, tintAlpha)
+		end
+		SetPartVisibility(copy, part.baseTransparency + (1 - part.baseTransparency) * (1 - alphaVisible))
+	end
+	SyncFaceShell(visual)
+
+	local climaxFlash = if climax > 0
+		then math.clamp(climax * 0.45 + 0.15 * math.sin(now * 16 + toss.phase), 0, 0.55)
+		else 0
+	self.altarVisualStates[v.id] = {
+		brightness = climaxFlash,
+		transparency = 1 - alphaVisible,
+	}
+end
+
+local function TableAltarFrame(toss: LocalAltarToss, floatTarget: CFrame, lift: number, flight: number, landing: number, side: number, tumble: number): CFrame
 	local cfg = Physics.AltarToss
 	local launch = toss.fromRoot + Vector3.yAxis * cfg.LiftHeight
-	local contact = toss.restRoot.Rotation + (toss.mouth.Position + toss.mouth.UpVector * cfg.MouthClearance)
+	local contact = floatTarget.Rotation + (toss.mouth.Position + toss.mouth.UpVector * cfg.MouthClearance)
 		+ toss.mouth.RightVector * side * cfg.BatchSpread
 	-- 两段在炉口共享竖直速度。修正集中在飞行末尾，入炉后逐渐减速。
-	local entryDrop = (contact.Position.Y - toss.restRoot.Position.Y) * 1.5
+	local entryDrop = (contact.Position.Y - floatTarget.Position.Y) * 1.5
 	local frame: CFrame
 	if lift < 1 then
 		frame = toss.fromRoot:Lerp(launch, SmoothStep(lift))
 	elseif flight < 1 then
 		local alpha = SmoothStep(flight)
-		local timeRatio = (toss.flightEnds - toss.flightStarts) / (toss.landEnds - toss.flightEnds)
+		local timeRatio = (toss.flightEnds - toss.flightStarts) / math.max(toss.landEnds - toss.flightEnds, 0.001)
 		local arc = 4 * alpha * (1 - alpha) * cfg.ArcHeight
 		local approach = entryDrop * timeRatio * flight^8 * (1 - flight)
 		frame = launch:Lerp(contact, alpha) + Vector3.yAxis * (arc + approach)
 	else
 		local descent = entryDrop * landing * (1 - landing)^2
-		frame = contact:Lerp(toss.restRoot, SmoothStep(landing)) - Vector3.yAxis * descent
+		frame = contact:Lerp(floatTarget, SmoothStep(landing)) - Vector3.yAxis * descent
 	end
 	local pitch = (math.sin(toss.phase + flight * math.pi * 1.5) * 0.40 + flight * 0.28) * tumble
 	-- 接近炉口时收住偏转头脚的翻滚，保留俯仰和关节摆动。
@@ -751,17 +1180,22 @@ local function TableAltarFrame(toss: LocalAltarToss, lift: number, flight: numbe
 	return frame * CFrame.Angles(pitch, side * flight * 0.35 * tumble, roll)
 end
 
-local function StepTableAltarToss(v: BodyView, toss: LocalAltarToss, root: BasePart, now: number): ()
+local function StepTableAltarToss(self: Manager, v: BodyView, toss: LocalAltarToss, root: BasePart, now: number, dt: number): ()
 	local cfg = Physics.AltarToss
-	local lift = math.clamp((now - toss.started) / (toss.flightStarts - toss.started), 0, 1)
-	local flight = math.clamp((now - toss.flightStarts) / (toss.flightEnds - toss.flightStarts), 0, 1)
-	local landing = math.clamp((now - toss.flightEnds) / (toss.landEnds - toss.flightEnds), 0, 1)
+	local lift = math.clamp((now - toss.started) / math.max(toss.flightStarts - toss.started, 0.001), 0, 1)
+	local flight = math.clamp((now - toss.flightStarts) / math.max(toss.flightEnds - toss.flightStarts, 0.001), 0, 1)
+	local landing = math.clamp((now - toss.flightEnds) / math.max(toss.landEnds - toss.flightEnds, 0.001), 0, 1)
 	local side = math.cos(toss.phase)
 	local tumble = math.sin(lift * (math.pi / 2)) * (1 - SmoothStep(landing))
-	local frame = TableAltarFrame(toss, lift, flight, landing, side, tumble)
+	local floatTarget, surfaceY = ComputeBoilSlotCFrame(self, toss, now, 0)
+	local frame = TableAltarFrame(toss, floatTarget, lift, flight, landing, side, tumble)
 	root.CFrame = frame
+	toss.prevRootY = frame.Position.Y
+	if now >= toss.flightEnds and (frame.Position.Y <= surfaceY + 0.35 or landing >= 0.5) then
+		MaybeFireAltarSplash(self, toss, Vector3.new(frame.Position.X, surfaceY, frame.Position.Z), 1.0)
+	end
 	local restBlend = SmoothStep(lift) * 0.28 + SmoothStep(flight) * 0.42 + SmoothStep(landing) * 0.30
-	local fade = SmoothStep((landing - 0.35) / 0.65)
+	local overflowFade = if toss.isOverflow then SmoothStep((landing - 0.2) / 0.8) else 0
 	local elapsed = math.max(0, now - toss.started)
 	local bases = toss.poseBases
 	bases[root] = frame
@@ -780,33 +1214,51 @@ local function StepTableAltarToss(v: BodyView, toss: LocalAltarToss, root: BaseP
 			base = base * joint.c1 * CFrame.Angles(swing, 0, swing * side * 0.45) * joint.c1:Inverse()
 		end
 		visual.CFrame = base
-		local original = v.hidden[part.source] or 0
-		SetPartVisibility(visual, original + (1 - original) * fade)
+		SetPartVisibility(visual, part.baseTransparency + (1 - part.baseTransparency) * overflowFade)
+	end
+	if landing > 0 then
+		ApplyAltarFKPose(toss, frame, now, dt, 0, 0.35 * landing, SmoothStep(landing))
 	end
 	local visualModel = v.visualModel
 	if visualModel then SyncFaceShell(visualModel) end
+	self.altarVisualStates[v.id] = {
+		brightness = 0,
+		transparency = overflowFade,
+	}
 end
 
-local function StepAltarToss(v: BodyView, now: number): ()
+local function StepAltarToss(self: Manager, v: BodyView, now: number, dt: number): ()
 	local toss = v.altarToss
 	local visual = v.visualModel
 	local visualRoot = visual and visual.PrimaryPart
 	if not toss or toss.settled or not visual or visual.Parent ~= workspace or not visualRoot then return end
 	if now >= toss.landEnds then
-		ApplyAltarSettledPose(v, toss)
+		local floatTarget, surfaceY = ComputeBoilSlotCFrame(self, toss, now, 0)
+		local freshSplash = not toss.splashFired and now - toss.landEnds < 0.5
+		if freshSplash then
+			MaybeFireAltarSplash(self, toss, Vector3.new(floatTarget.Position.X, surfaceY, floatTarget.Position.Z), if toss.fromTable then 1.0 else 0.85)
+		end
+		toss.settled = true
+		toss.revealAlpha = if toss.isOverflow then 0 else 1
+		if freshSplash or now - toss.landEnds < 0.35 then
+			TriggerAltarSplashImpulses(toss, if toss.fromTable then 1.0 else 0.85)
+		end
+		StepAltarBoil(self, v, now, dt)
 		return
 	end
 	if toss.fromTable then
-		StepTableAltarToss(v, toss, visualRoot, now)
+		StepTableAltarToss(self, v, toss, visualRoot, now, dt)
 		return
 	end
 	local altarCfg = Physics.AltarToss
 	local launchRoot = toss.fromRoot
-	local dropRoot = toss.restRoot.Rotation + (toss.mouth.Position + toss.mouth.UpVector * altarCfg.MouthClearance)
+	local floatTarget, surfaceY = ComputeBoilSlotCFrame(self, toss, now, 0)
+	local dropRoot = floatTarget.Rotation + (toss.mouth.Position + toss.mouth.UpVector * altarCfg.MouthClearance)
 	local rootCFrame: CFrame
 	local limbProgress = 0
 	local limbPitch = 0
-	local fade = 0
+	local overflowFade = 0
+	local landingBlend = 0
 	if now < toss.flightEnds then
 		local span = math.max(toss.flightEnds - toss.flightStarts, 0.001)
 		local raw = math.clamp((now - toss.flightStarts) / span, 0, 1)
@@ -820,12 +1272,17 @@ local function StepAltarToss(v: BodyView, now: number): ()
 		local span = math.max(toss.landEnds - toss.flightEnds, 0.001)
 		local raw = math.clamp((now - toss.flightEnds) / span, 0, 1)
 		local alpha = SmoothStep(raw)
-		rootCFrame = dropRoot:Lerp(toss.restRoot, alpha)
-		fade = alpha
-		limbProgress = 0.85 + SmoothStep(raw) * 0.15
+		rootCFrame = dropRoot:Lerp(floatTarget, alpha)
+		if rootCFrame.Position.Y <= surfaceY + 0.35 or raw >= 0.5 then
+			MaybeFireAltarSplash(self, toss, Vector3.new(rootCFrame.Position.X, surfaceY, rootCFrame.Position.Z), 0.85)
+		end
+		overflowFade = if toss.isOverflow then SmoothStep((raw - 0.2) / 0.8) else 0
+		limbProgress = 0.85 + alpha * 0.15
 		limbPitch = -math.sin(raw * math.pi) * (1 - raw) * 0.65
+		landingBlend = alpha
 	end
 	visualRoot.CFrame = rootCFrame
+	toss.prevRootY = rootCFrame.Position.Y
 	for _, part in toss.parts do
 		if part.visual.Parent ~= visual then continue end
 		local delayed = math.clamp((limbProgress - part.lag * 0.12) / math.max(1 - part.lag * 0.12, 0.001), 0, 1)
@@ -834,22 +1291,32 @@ local function StepAltarToss(v: BodyView, now: number): ()
 			localFrame = localFrame * CFrame.Angles(limbPitch * part.swingAngle, 0, 0)
 		end
 		part.visual.CFrame = rootCFrame * localFrame
-		local original = v.hidden[part.source] or 0
-		SetPartVisibility(part.visual, original + (1 - original) * fade)
+		SetPartVisibility(part.visual, part.baseTransparency + (1 - part.baseTransparency) * overflowFade)
 	end
+	if landingBlend > 0 then
+		ApplyAltarFKPose(toss, rootCFrame, now, dt, 0, 0.35 * landingBlend, landingBlend)
+	end
+	SyncFaceShell(visual)
+	self.altarVisualStates[v.id] = {
+		brightness = 0,
+		transparency = overflowFade,
+	}
 end
 
-local function BeginAltarToss(v: BodyView, item: Types.ItemView, fromTable: boolean): boolean
+local function BeginAltarToss(self: Manager, v: BodyView, item: Types.ItemView, fromTable: boolean): boolean
 	local visual = v.visualModel
 	local visualRoot = visual and visual.PrimaryPart
 	local sourceRoot = v.authorityModel.PrimaryPart
 	if not visual or visual.Parent ~= workspace or not visualRoot or not sourceRoot then return false end
+	local now = workspace:GetServerTimeNow()
 	local tossInfo = item.altarToss
 	local started = if tossInfo then tossInfo.started else item.altarTossStarted
-	if started == nil then
-		v.altarToss = nil
-		return false
-	end
+	local isLateJoin = started == nil
+	local conversionSeconds = GameConfig.Processing.Altar.ConversionSeconds
+	local effectiveStarted = if started ~= nil
+		then started
+		else (if item.convertEnds then item.convertEnds - conversionSeconds else now)
+
 	DisableAltarJointDrives(v)
 	local visualTorso = visual:FindFirstChild("UpperTorso")
 	local sourceTorso = v.authorityModel:FindFirstChild("UpperTorso")
@@ -864,13 +1331,21 @@ local function BeginAltarToss(v: BodyView, item: Types.ItemView, fromTable: bool
 		fromRoot = tossInfo.from
 		visualRoot.CFrame = fromRoot
 	end
+
 	local altarCfg = Physics.AltarToss
-	local flightStarts = if tossInfo then tossInfo.flightStarts else started + (if fromTable then altarCfg.LiftSeconds else 0)
-	local flightEnds = flightStarts + altarCfg.FlightSeconds
-	local isTableToss = flightStarts > started
+	local flightStarts = if isLateJoin
+		then effectiveStarted
+		elseif tossInfo then tossInfo.flightStarts
+		else effectiveStarted + (if fromTable then altarCfg.LiftSeconds else 0)
+	local flightEnds = if isLateJoin then effectiveStarted else flightStarts + altarCfg.FlightSeconds
+	local isTableToss = not isLateJoin and flightStarts > effectiveStarted
 	local landSeconds = if isTableToss then altarCfg.TableLandingSeconds else altarCfg.LandSeconds
-	local landEnds = if tossInfo and tossInfo.landEnds then tossInfo.landEnds else flightEnds + landSeconds
-	local restRoot = if tossInfo then tossInfo.rest else sourceRoot.CFrame
+	local landEnds = if isLateJoin
+		then effectiveStarted
+		elseif tossInfo and tossInfo.landEnds then tossInfo.landEnds
+		else flightEnds + landSeconds
+	local fallbackMouth = if self.altarMouth then self.altarMouth.WorldCFrame else sourceRoot.CFrame + Vector3.yAxis * altarCfg.IntakeDepth
+	local restRoot = if tossInfo then tossInfo.rest else fallbackMouth
 	local parts: { LocalAltarPart } = {}
 	local jointsByPart: { [BasePart]: Adapter.Joint } = {}
 	for _, joint in v.jointMap do jointsByPart[joint.child] = joint end
@@ -883,6 +1358,11 @@ local function BeginAltarToss(v: BodyView, item: Types.ItemView, fromTable: bool
 		copy.CanQuery = false
 		copy.AssemblyLinearVelocity = Vector3.zero
 		copy.AssemblyAngularVelocity = Vector3.zero
+		if copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" and copy.Transparency >= 0.99 then
+			copy.Transparency = 0
+		end
+		local baseTransparency = if copy.Name == "HumanoidRootPart" then 1 else 0
+		SetPartVisibility(copy, baseTransparency)
 		local lag, swingAngle = LimbInertia(copy.Name)
 		local fromOffset = if fromTable
 			then fromRoot:ToObjectSpace(copy.CFrame)
@@ -903,37 +1383,73 @@ local function BeginAltarToss(v: BodyView, item: Types.ItemView, fromTable: bool
 			swingAngle = swingAngle,
 			joint = joint,
 			depth = depth,
+			baseColor = copy.Color,
+			baseTransparency = baseTransparency,
 		})
 	end
 	table.sort(parts, function(a, b) return a.depth < b.depth end)
 	local seed = 0
 	for index = 1, #v.id do seed = (seed * 31 + string.byte(v.id, index)) % 997 end
+	local rollBucket = (seed % 100) / 100
+	local layRoll: number
+	if rollBucket < 0.48 then
+		layRoll = ((seed % 29) / 28 - 0.5) * 0.44
+	elseif rollBucket < 0.74 then
+		layRoll = 0.72 + ((seed % 17) / 16) * 0.42
+	else
+		layRoll = -(0.72 + ((seed % 19) / 18) * 0.42)
+	end
+	local _, restYaw, _ = restRoot:ToEulerAnglesYXZ()
+	local baseYaw = restYaw + ((seed % 37) / 36 - 0.5) * 1.4
+	local heightJitter = ((seed % 23) / 22 - 0.5) * 0.16
+	local fkNodes = BuildAltarFKNodes(v, seed)
+
 	v.altarToss = {
-		started = started,
+		started = effectiveStarted,
 		flightStarts = flightStarts,
 		flightEnds = flightEnds,
 		landEnds = landEnds,
+		boilStarted = landEnds,
+		convertEnds = item.convertEnds,
 		fromRoot = fromRoot,
 		restRoot = restRoot,
-		mouth = if tossInfo then tossInfo.mouth else restRoot + Vector3.yAxis * altarCfg.IntakeDepth,
+		mouth = if tossInfo then tossInfo.mouth else fallbackMouth,
 		fromTable = isTableToss,
-		settled = false,
+		settled = isLateJoin,
+		splashFired = isLateJoin,
+		slotIndex = nil,
+		revealAlpha = 1,
+		layRoll = layRoll,
+		baseYaw = baseYaw,
+		heightJitter = heightJitter,
+		isOverflow = false,
 		parts = parts,
+		fkNodes = fkNodes,
+		prevRootY = nil,
+		nextBubblePokeAt = now + 0.4 + AltarHash01(seed, 401) * 0.6,
 		phase = seed / 997 * 2 * math.pi,
 		poseBases = {},
 	}
+	SyncAltarSlots(self)
+	if isLateJoin then
+		StepAltarBoil(self, v, now, 1 / 60)
+	end
 	return true
 end
 
-local function SyncAltarToss(v: BodyView, item: Types.ItemView): ()
+local function SyncAltarToss(self: Manager, v: BodyView, item: Types.ItemView): ()
 	local tossInfo = item.altarToss
-	local started = if tossInfo then tossInfo.started else item.altarTossStarted
 	local current = v.altarToss
 	if not current then
-		if started ~= nil then
-			BeginAltarToss(v, item, false)
-		end
+		BeginAltarToss(self, v, item, false)
 		return
+	end
+	if item.convertEnds then
+		current.convertEnds = item.convertEnds
+		local minStart = item.convertEnds - GameConfig.Processing.Altar.ConversionSeconds
+		if current.settled and current.boilStarted > minStart then
+			current.boilStarted = minStart
+		end
 	end
 	if tossInfo then
 		current.restRoot = tossInfo.rest
@@ -941,6 +1457,7 @@ local function SyncAltarToss(v: BodyView, item: Types.ItemView): ()
 		current.flightStarts = tossInfo.flightStarts
 		current.flightEnds = tossInfo.flightStarts + Physics.AltarToss.FlightSeconds
 		current.landEnds = tossInfo.landEnds
+		current.boilStarted = tossInfo.landEnds
 		current.fromTable = tossInfo.flightStarts > tossInfo.started
 	end
 end
@@ -967,7 +1484,7 @@ local function TransitionTableToAltar(self: Manager, v: BodyView, item: Types.It
 	v.fall, v.history = nil, nil
 	v.mode, v.requested = "Altar", "Altar"
 	v.appliedVersion = item.version
-	BeginAltarToss(v, item, true)
+	BeginAltarToss(self, v, item, true)
 	return true
 end
 
@@ -1810,7 +2327,7 @@ function Manager.Bind(self: Manager, item: Types.ItemView, receivedPose: Types.B
 		and (not v.diagnostic or os.clock() < v.retryAt) and (not v.visualModel or v.visualModel.Parent == workspace) then
 		v.appliedVersion = item.version
 		if mode == "Altar" then
-			SyncAltarToss(v, item)
+			SyncAltarToss(self, v, item)
 		elseif mode == "Cage" then
 			SyncLocalCageState(v, item, workspace:GetServerTimeNow())
 		end
@@ -1843,7 +2360,7 @@ function Manager.Bind(self: Manager, item: Types.ItemView, receivedPose: Types.B
 			if mode=="Ground" and item.fall then
 				BeginFall(self,view,item.fall,true)
 			elseif mode == "Altar" then
-				BeginAltarToss(view, item, false)
+				BeginAltarToss(self, view, item, false)
 			elseif mode == "BruteCarried" then
 				BeginBruteCarry(self, view, item, capturedLiftFrom)
 			elseif mode == "Cage" then
@@ -1934,6 +2451,7 @@ function Manager.SetEnabled(self: Manager, enabled: boolean)
 	if self.destroyed or self.enabled == enabled then return end
 	self.enabled = enabled
 	if not enabled then table.clear(self.lastPositions); self.queries=0 end
+	SyncAltarSlots(self)
 	for _,item in self.items do self:Bind(item) end
 end
 function Manager.Restore(self: Manager)
@@ -2388,10 +2906,12 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 	self.step += 1
 	local dt=seconds
 	for id,at in self.retiredAt do if now-at>GameConfig.Combat.HitFeedback.PredictionLifetime then self.retiredAt[id]=nil end end
+	SyncAltarSlots(self)
 	for _,item in self.items do self:Bind(item) end
 	if self.enabled and self.contactEnabled then UpdateContact(self,dt) end
 	local cfg=Tuning.GetEffectiveConfig()
 	local available=math.floor(if Input.TouchEnabled then cfg.Fall.MobileBodies else cfg.Fall.DesktopBodies)-(if painting or self.tableView.dynamic then 1 else 0)
+	SyncAltarSlots(self)
 	for _,item in self.items do
 		DrivePoolToss(item, now)
 		DriveManualToss(self, item, now)
@@ -2427,6 +2947,7 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		local lod = if dist <= Physics.CageSpring.NearLodStuds then 0 elseif dist <= Physics.CageSpring.FarLodStuds then 1 else 2
 		StepLocalCage(self, cv, now, nowClock, dt, lod, index <= cageBudget)
 	end
+	SyncAltarSlots(self)
 	for _,item in self.items do
 		local v = self.views[item.id]
 		if not v then continue end
@@ -2450,8 +2971,12 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 			end
 			continue
 		end
-		if v.mode == "Altar" and v.altarToss and not v.altarToss.settled then
-			StepAltarToss(v, now)
+		if v.mode == "Altar" and v.altarToss then
+			if not v.altarToss.settled then
+				StepAltarToss(self, v, now, dt)
+			else
+				StepAltarBoil(self, v, now, dt)
+			end
 			continue
 		end
 		if v.mode == "BruteCarried" and v.bruteCarry then
@@ -2624,6 +3149,8 @@ function Manager.Destroy(self: Manager)
 	table.clear(self.baffleCooldowns)
 	table.clear(self.hitFaceUntil)
 	table.clear(self.faceTransitions)
+	table.clear(self.altarSlots)
+	table.clear(self.altarVisualStates)
 	for _, conn in self.baffleConnections do conn:Disconnect() end
 	table.clear(self.baffleConnections)
 	for id in self.items do self:Unbind(id) end
