@@ -567,7 +567,6 @@ do
 	table.insert(manager.pool, 'manual-p1')
 	manager.poolOverflowCount = 1
 	manager.shelfCounts[Config.Player.Economy.DefaultPotionQuality] = 5
-	manager.shelfVisible[Config.Player.Economy.DefaultPotionQuality] = { 'm1', 'm2', 'm3', 'm4', 'm5' }
 
 	stepSeconds(manager, 10.0, 0.1)
 	check(clerk.state == 'IdleAtStation' and clerk.carryingPotions == 0, 'AutoClerk stays idle when autoShelfCount == 0 despite manual shelf having 5 potions')
@@ -576,7 +575,6 @@ do
 
 	-- 往自动药水架放入 4 瓶自动药水 -> AutoClerk 前往取走全部 4 瓶并在 Sigil 结算给全服活跃玩家，随后返回待命
 	manager.autoShelfCount = 4
-	manager:SyncAutoShelfVisible()
 	local autoShelfVerBefore = manager.stationVersions.AutoShelf
 	table.clear(B.notices)
 
@@ -585,7 +583,7 @@ do
 	for _ = 1, math.ceil(150 * clerkWindowScale) do
 		B.now += 0.1
 		manager:Update()
-		if manager:AutoShelfCount() == 0 and #manager.autoShelfVisible == 0 and clerk.state == 'GoToSigil' then
+		if manager:AutoShelfCount() == 0 and next(manager:Snapshot().autoShelfItems or {}) == nil and clerk.state == 'GoToSigil' then
 			sawZeroRack = true
 		end
 		if sawZeroRack and clerk.state == 'IdleAtStation' and (clerk.floorPos - Scene.ClerkSpawn.Position).Magnitude < 1.0 then
@@ -594,7 +592,7 @@ do
 		end
 	end
 
-	check(sawZeroRack, 'AutoClerk clears autoShelfCount and autoShelfVisible at AutoShelfPickupAnchor')
+	check(sawZeroRack, 'AutoClerk clears the auto shelf count and presentation at AutoShelfPickupAnchor')
 	check(manager.stationVersions.AutoShelf > autoShelfVerBefore, 'AutoClerk pickup increments AutoShelf station version and broadcasts Changed')
 	check(sawReturnedIdle, 'AutoClerk returns to AutoClerkStation IdleAtStation after delivery')
 	check(coinsEarned[pActive1] == 4 * Config.Player.Economy.PotionReward and coinsEarned[pActive2] == 8 * Config.Player.Economy.PotionReward,

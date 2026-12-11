@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local FixedCamera = require(Shared.FixedCamera)
+local HorrorRules = require(Shared.HorrorRules)
 local HorrorTypes = require(Shared.HorrorTypes)
 
 local HorrorZoneService = {}
@@ -85,10 +86,38 @@ local function GetZones(): ZoneBoxes
 	return boxes
 end
 
+type StairBridge = {
+	top: Vector3,
+	bottom: Vector3,
+	outside: Vector3,
+}
+
+local cachedStairBridge: StairBridge? = nil
+function HorrorZoneService.GetStairBridge(): StairBridge
+	if cachedStairBridge then
+		return cachedStairBridge
+	end
+	local markers = MarkersRoot()
+	local nav = if markers then markers:FindFirstChild("Navigation") else nil
+	local topPart = if nav then nav:FindFirstChild("StairBridgeTop") else nil
+	local botPart = if nav then nav:FindFirstChild("StairBridgeBottom") else nil
+	local outPart = if nav then nav:FindFirstChild("StairBridgeOutside") else nil
+	local bridge: StairBridge = {
+		top = if topPart and topPart:IsA("BasePart") then topPart.Position else Vector3.new(-74.3, 20.3, -31.5),
+		bottom = if botPart and botPart:IsA("BasePart") then botPart.Position else Vector3.new(-74.0, 0.4, 11.5),
+		outside = if outPart and outPart:IsA("BasePart") then outPart.Position else Vector3.new(-74.3, 20.3, -45.5),
+	}
+	if markers then
+		cachedStairBridge = bridge
+	end
+	return bridge
+end
+
 function HorrorZoneService.ClassifyPosition(pos: Vector3): HorrorTypes.ZoneKind
 	local zones = GetZones()
+	local bridge = HorrorZoneService.GetStairBridge()
 	for _, part in zones.stair do
-		if PointInPart(part, pos) then
+		if PointInPart(part, pos) and HorrorRules.IsPositionOnStairSlope(pos, bridge.bottom, bridge.top, 1.0) then
 			return "Stair"
 		end
 	end
@@ -110,19 +139,6 @@ end
 
 function HorrorZoneService.IsBasementLayer(zone: HorrorTypes.ZoneKind): boolean
 	return zone == "BasementSafe"
-end
-
-function HorrorZoneService.GetStairBridge(): { top: Vector3, bottom: Vector3, outside: Vector3 }
-	local markers = MarkersRoot()
-	local nav = if markers then markers:FindFirstChild("Navigation") else nil
-	local topPart = if nav then nav:FindFirstChild("StairBridgeTop") else nil
-	local botPart = if nav then nav:FindFirstChild("StairBridgeBottom") else nil
-	local outPart = if nav then nav:FindFirstChild("StairBridgeOutside") else nil
-	return {
-		top = if topPart and topPart:IsA("BasePart") then topPart.Position else Vector3.new(-74.3, 20.3, -31.5),
-		bottom = if botPart and botPart:IsA("BasePart") then botPart.Position else Vector3.new(-74.0, 0.4, 11.5),
-		outside = if outPart and outPart:IsA("BasePart") then outPart.Position else Vector3.new(-74.3, 20.3, -45.5),
-	}
 end
 
 function HorrorZoneService.GetPatrolPoints(kind: "Fog" | "Basement"): { Vector3 }

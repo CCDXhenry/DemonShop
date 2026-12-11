@@ -30,7 +30,7 @@ local SmelterStartVolumeMultiplier = 0.42
 local SmelterCompleteVolumeMultiplier = 0.48
 
 type Ripple = { part: BasePart, origin: Vector3, started: number }
-type Flight = { ids: { string }, origin: Vector3, started: number, parts: { BasePart } }
+type Flight = { target: Vector3, origin: Vector3, started: number, parts: { BasePart } }
 type Impact = { part: BasePart, started: number }
 type RuneFlash = { id: string, started: number }
 type ChimneySpark = { part: BasePart, phase: number, offsetX: number, offsetZ: number }
@@ -352,7 +352,6 @@ function View.OnSnapshot(
 	snapshot: Types.Snapshot,
 	prevItems: { [string]: Types.ItemView },
 	nextItems: { [string]: Types.ItemView },
-	prevAutoShelf: { [string]: CFrame }?,
 	animate: boolean,
 	now: number
 ): ()
@@ -396,20 +395,14 @@ function View.OnSnapshot(
 	end
 	self.lastSmelterEnds = nextSmelterEnds
 
-	local addedShelfIds: { string } = {}
-	local nextSlots: { [string]: CFrame } = snapshot.autoShelfItems or {}
-	if prevAutoShelf then
-		for id in nextSlots do
-			if not prevAutoShelf[id] then
-				table.insert(addedShelfIds, id)
-			end
-		end
-	end
-	if #addedShelfIds > 0 or (prevShelfCount >= 0 and nextShelfCount > prevShelfCount) then
+	if prevShelfCount >= 0 and nextShelfCount > prevShelfCount then
 		local center = if self.smelterCenter then self.smelterCenter.Position else Vector3.new(-3.78, 4.45, -26.53)
 		local origin = center + Vector3.new(5.2, 1.0, -2.8)
+		local shelf = snapshot.autoShelfItems
+		local stock = if shelf then shelf[tostring(Config.Player.Economy.DefaultPotionQuality)] else nil
+		local target = if stock then stock.pose.Position + Vector3.yAxis * 0.4 else Vector3.new(9.50, 5.70, -29.50)
 		table.insert(self.flights, {
-			ids = addedShelfIds,
+			target = target,
 			origin = origin,
 			started = now,
 			parts = AcquireTrail(self),
@@ -448,25 +441,13 @@ local function StepRuneFlashes(self: View, now: number): ()
 	end
 end
 
-local function StepFlights(self: View, slots: { [string]: CFrame }, now: number): ()
-	local fallbackTarget = Vector3.new(9.50, 5.70, -29.50)
+local function StepFlights(self: View, now: number): ()
 	for index = #self.flights, 1, -1 do
 		local flight = self.flights[index]
-		local target = fallbackTarget
-		for _, id in flight.ids do
-			if slots[id] then
-				target = slots[id].Position + Vector3.yAxis * 0.4
-				break
-			end
-		end
+		local target = flight.target
 		local t = math.clamp((now - flight.started) / FlightSeconds, 0, 1)
 		if t >= 1 then
-			for _, id in flight.ids do
-				local slot = slots[id]
-				if slot then
-					SpawnImpact(self, slot.Position + Vector3.yAxis * 0.4, now)
-				end
-			end
+			SpawnImpact(self, target, now)
 			for _, part in flight.parts do
 				part.Transparency = 1
 			end
@@ -497,7 +478,7 @@ end
 function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Types.ItemView }, now: number, serverNow: number): ()
 	StepRipples(self, now)
 	StepRuneFlashes(self, now)
-	StepFlights(self, (if snapshot and snapshot.autoShelfItems then snapshot.autoShelfItems else {}) :: { [string]: CFrame }, now)
+	StepFlights(self, now)
 
 	-- 查找处于 AutoRune 阶段的白膜并判断是在滑入床面还是已经上床画符
 	local runeItem: Types.ItemView? = nil

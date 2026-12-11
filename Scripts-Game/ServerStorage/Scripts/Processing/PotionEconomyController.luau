@@ -26,15 +26,12 @@ export type Context = {
 	data: PlayerEconomyData,
 	items: { [string]: Types.Item },
 	shelfCounts: { [number]: number },
-	shelfVisible: { [number]: { string } },
-	autoShelfVisible: { string },
 	bruteUpgrades: BruteRules.BruteUpgradeState,
 	stationVersions: { [string]: number },
 	getPaintPlayer: () -> Player?,
 	getAutoShelfCount: () -> number,
 	setAutoShelfCount: (count: number) -> (),
 	incrementAutoShelfTakeSerial: () -> (),
-	syncAutoShelfVisible: () -> (),
 	nextToolbarOrder: () -> number,
 	getPlayerSellBonusLevel: (player: Player) -> number,
 	carried: (player: Player) -> { Types.Item },
@@ -229,16 +226,6 @@ local function SyncCarryRig(character: Model, templateName: string, player: Play
 	rig.Parent = character
 end
 
-function PotionEconomyController.SyncAutoShelfVisible(ctx: Context): ()
-	local target = math.min(ctx.getAutoShelfCount(), Config.Automation.Line.QueueVisibleLimit)
-	while #ctx.autoShelfVisible < target do
-		table.insert(ctx.autoShelfVisible, HttpService:GenerateGUID(false))
-	end
-	while #ctx.autoShelfVisible > target do
-		table.remove(ctx.autoShelfVisible)
-	end
-end
-
 function PotionEconomyController.AltarSummary(ctx: Context): (string?, number, string)
 	local now = workspace:GetServerTimeNow()
 	local soonestId: string? = nil
@@ -283,28 +270,16 @@ function PotionEconomyController.ShelfKey(ctx: Context): string
 	local parts: { string } = {}
 	for _, quality in qualities do
 		local count = ctx.shelfCounts[quality] or 0
-		local visible = ctx.shelfVisible[quality]
-		table.insert(parts, tostring(quality) .. ":" .. tostring(count) .. ":" .. (if visible then table.concat(visible, ",") else ""))
+		table.insert(parts, tostring(quality) .. ":" .. tostring(count))
 	end
 	return table.concat(parts, ";")
 end
 
-function PotionEconomyController.SpawnAltarPotion(ctx: Context, item: Types.Item): string?
+function PotionEconomyController.SpawnAltarPotion(ctx: Context, item: Types.Item): ()
 	local quality = Config.Player.Economy.DefaultPotionQuality
 	item.model:Destroy()
 	ctx.items[item.id] = nil
 	ctx.shelfCounts[quality] = (ctx.shelfCounts[quality] or 0) + 1
-	local visible = ctx.shelfVisible[quality]
-	if not visible then
-		visible = {}
-		ctx.shelfVisible[quality] = visible
-	end
-	if #visible < Config.Processing.Storage.ShelfVisibleLimit then
-		local id = HttpService:GenerateGUID(false)
-		table.insert(visible, id)
-		return id
-	end
-	return nil
 end
 
 function PotionEconomyController.Altar(ctx: Context, player: Player): boolean
@@ -518,7 +493,6 @@ function PotionEconomyController.Shelf(ctx: Context, player: Player): boolean
 	end
 	for _, quality in granted do
 		ctx.shelfCounts[quality] = nil
-		ctx.shelfVisible[quality] = nil
 	end
 	if equip then
 		humanoid:EquipTool(equip)
@@ -556,7 +530,6 @@ function PotionEconomyController.AutoShelf(ctx: Context, player: Player): boolea
 	end
 	ctx.setAutoShelfCount(0)
 	ctx.incrementAutoShelfTakeSerial()
-	ctx.syncAutoShelfVisible()
 	humanoid:EquipTool(tool)
 	return true
 end

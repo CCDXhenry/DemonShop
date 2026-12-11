@@ -58,7 +58,7 @@ do
 	check(root.CFrame.X < 20 and root.AssemblyLinearVelocity.X == 0, 'server bounds excessive horizontal displacement')
 end
 
--- 1. P1-01 & P3: Scene.StationRange 读取各工位 WorldInteractionPrompt.MaxActivationDistance 及缺省回退与槽位钳位
+-- 1. P1-01 & P3: Scene.StationRange 读取各工位 WorldInteractionPrompt.MaxActivationDistance 及缺省回退与托位中心
 check(Scene.StationRange('Pool') == 12, 'Pool station reads MaxActivationDistance = 12 from prompt')
 check(Scene.StationRange('Table') == 6, 'Table station reads MaxActivationDistance = 6 from prompt')
 check(Scene.StationRange('Altar') == 10, 'Altar station reads MaxActivationDistance = 10 from prompt')
@@ -73,11 +73,31 @@ check(FallbackScene.StationRange('Altar') == Config.Player.Interaction.Range, 'm
 check(FallbackScene.StationRange('Shelf') == Config.Player.Interaction.Range, 'zero MaxActivationDistance falls back to Config.Player.Interaction.Range')
 check(FallbackScene.StationRange('Sigil') == Config.Player.Interaction.Range, 'negative MaxActivationDistance falls back to Config.Player.Interaction.Range')
 
-local poseLow = Scene.ShelfPose(1, 0)
-local poseFirst = Scene.ShelfPose(1, 1)
-local poseSixth = Scene.ShelfPose(1, 6)
-local poseHigh = Scene.ShelfPose(1, 99)
-check(poseLow == poseFirst and poseHigh == poseSixth, 'Scene.ShelfPose clamps out-of-range slot indices safely')
+local firstShelfPoint = Scene.District.SoulCrystalDisplay.PotionPoints.Point1
+local firstShelfPose = Scene.ShelfPose(1)
+check((firstShelfPose.Position - (firstShelfPoint.Position - Vector3.yAxis * 0.125)).Magnitude < 0.001,
+	'first potion quality uses the center of its tray and preserves its pivot height')
+
+-- 表现快照按品质投影真实库存，空档不占货位。
+do
+	local manager = Manager.new()
+	for index = 1, 8 do
+		local body = { id = tostring(index), model = Instance.new("Model") }
+		manager.items[body.id] = body
+		manager:SpawnAltarPotion(body)
+	end
+	manager.shelfCounts[2] = 3
+	manager.shelfCounts[3] = 0
+	local snapshot = manager:Snapshot()
+	local normalStock = snapshot.shelfItems['1']
+	local otherStock = snapshot.shelfItems['2']
+	check(normalStock.count == 8 and normalStock.pose == firstShelfPose and otherStock.count == 3
+		and (otherStock.pose.Position - Vector3.new(43, 2.875, 0)).Magnitude < 0.001
+		and snapshot.shelfItems['3'] == nil and snapshot.shelf == 11,
+		'manual shelf sends its centered representative once per stocked quality and preserves actual quantities')
+	check(next(snapshot.autoShelfItems or {}) == nil, 'manual shelf stock stays independent from the auto rack')
+	manager:Destroy()
+end
 
 -- 尸蛋调试允许在无可用白膜时补生成一具，自动事件仍要求库存。
 do
@@ -330,26 +350,8 @@ sendRequest(playerA, { action = 'TakeTable' })
 check(#B.notices == 1 and B.notices[1].notice.textId == 'StationTooFar', 'TakeTable at 7 studs (> 6) rejected with StationTooFar')
 check(#B.broadcasts == 0 and manager.tableId == tableBody.id, 'TakeTable rejection leaves tableId intact and emits zero Delta broadcasts')
 
--- 2b. 穿墙/视线遮挡拒绝（距离仅 2 studs，但 B.occluded = true）
+-- 2b. 模拟碰撞体遮挡，检查范围内的请求仍按工位业务条件处理。
 B.occluded = true
-for _, station in { 'Pool', 'Table', 'Altar', 'Shelf', 'Sigil' } do
-	table.clear(B.broadcasts)
-	table.clear(B.notices)
-	movePlayer(rootA, stationPositions[station] + Vector3.new(0, 0, 2))
-	sendRequest(playerA, {
-		action = 'Interact',
-		target = station,
-		version = manager.stationVersions[station],
-	})
-	check(#B.notices == 1 and B.notices[1].notice.textId == 'StationTooFar', station .. ' occluded line-of-sight rejected with StationTooFar')
-	check(#B.broadcasts == 0, station .. ' occluded rejection emits zero Delta broadcasts')
-end
-table.clear(B.broadcasts)
-table.clear(B.notices)
-movePlayer(rootA, stationPositions.Table + Vector3.new(0, 0, 2))
-sendRequest(playerA, { action = 'TakeTable' })
-check(#B.notices == 1 and B.notices[1].notice.textId == 'StationTooFar' and #B.broadcasts == 0, 'TakeTable occluded rejected without Delta broadcast')
-B.occluded = false
 
 -- 2c. 版本不匹配或业务条件不满足时同样不发出冗余 Delta 广播
 table.clear(B.broadcasts)
@@ -363,7 +365,7 @@ table.clear(B.notices)
 sendRequest(playerA, { action = 'Interact', target = 'Pool', version = manager.stationVersions.Pool })
 check(#B.notices == 1 and B.notices[1].notice.textId == 'PoolIsEmpty' and #B.broadcasts == 0, 'empty Pool rejection emits zero Delta broadcasts')
 
--- 2d. 可视距离内（含 > 8 但 <= 工位自定义距离，如 Pool=11<=12, Altar=9.5<=10, Sigil=13<=14）正常通过
+-- 2d. 遮挡时，工位专属距离内的有效请求仍可正常执行。
 -- TakeTable 在 5.5 studs (<= 6) 取走台上已完成白膜
 table.clear(B.broadcasts)
 table.clear(B.notices)
@@ -584,12 +586,19 @@ for _, item in snap.items do
 end
 check(not hasToolbarOrShelf, 'Server Snapshot() excludes all Toolbar and Shelf items')
 
--- Sigil 在 13 studs (<= 14) 提交已装备药水
+-- 遮挡时仍拒绝超距，并允许范围内提交。
 table.clear(B.broadcasts)
+table.clear(B.notices)
+movePlayer(rootA, stationPositions.Sigil + outOfRangeOffsets.Sigil)
+sendRequest(playerA, { action = 'Interact', target = 'Sigil', version = manager.stationVersions.Sigil })
+check(manager:EquippedPotion(playerA) ~= nil and #B.broadcasts == 0 and #B.notices == 1
+	and B.notices[1].notice.textId == 'StationTooFar', 'Sigil still rejects out-of-range requests when obstructed')
 table.clear(B.notices)
 movePlayer(rootA, stationPositions.Sigil + Vector3.new(0, 0, 13))
 sendRequest(playerA, { action = 'Interact', target = 'Sigil', version = manager.stationVersions.Sigil })
-check(manager:EquippedPotion(playerA) == nil and #B.broadcasts == 1, 'Sigil within 14 studs consumes equipped potion and broadcasts Delta')
+check(manager:EquippedPotion(playerA) == nil and #B.broadcasts == 1,
+	'Sigil within 14 studs consumes equipped potion through an obstruction')
+B.occluded = false
 
 -- 客户端 Potions() 仅统计本地 Backpack / Character，忽略 self.items 中他人药水；missingModel 跳过 Toolbar/Shelf
 local Client = nil
@@ -742,8 +751,10 @@ do
 	check(SoundTool.PlayBGM() == nightSound, 'startup call preserves an already-selected night track')
 	check(SoundTool.PlayBGM(false) ~= nightSound and not nightSound.Playing, 'dawn switches back to the day track')
 	SoundTool.Destroy()
+end
 
-	-- 炉口反馈使用实际表现模块，只有一条落位光迹和完成音。
+-- 炉口反馈使用实际表现模块，只有一条落位光迹和完成音。
+do
 	table.clear(B.soundPlays)
 	local sign = Instance.new('Part')
 	sign.Position = Vector3.new(40, 3, 0)
@@ -757,6 +768,7 @@ do
 			a2 = { id = 'a2', kind = 'Body', location = 'Altar', convertEnds = 25 },
 		},
 		altarFx = fx,
+		bodies = { GetAltarRuneState = function() return nil, nil end },
 		snapshot = { shelfItems = {} },
 	}, Client)
 	fx:ScheduleIntake('a1', 10)
@@ -768,23 +780,22 @@ do
 	altarClient:UpdateAltar(10.01)
 	check(#B.soundPlays == 2 and B.soundPlays[2].name == 'AltarPlace', 'simultaneous intake plays exactly one place sound')
 	local firstSlot = CFrame.new(42, 3, 0)
-	local secondSlot = CFrame.new(43, 3, 0)
-	local slots = { p1 = firstSlot, p2 = secondSlot }
+	local slots = { ['1'] = { pose = firstSlot, count = 2 } }
 	altarClient.snapshot.shelfItems = slots
 	altarClient.items.a1 = nil
 	B.now = 20
-	local firstOutput = { bodyIds = { 'a1' }, shelfIds = { 'p1', 'p2' } }
+	local firstOutput = { bodyIds = { 'a1' }, shelfKey = '1' }
 	altarClient:PlayAltarOutput(firstOutput, slots)
 	altarClient:PlayAltarOutput(firstOutput, slots)
-	check(#fx.flights == 1 and fx.flights[1].targetId == 'p1' and #B.soundPlays == 3 and B.soundPlays[3].name == 'AltarComplete',
-		'output starts one trajectory to the first new slot and rejects duplicate completion audio')
+	check(#fx.flights == 1 and fx.flights[1].targetId == '1' and #B.soundPlays == 3 and B.soundPlays[3].name == 'AltarComplete',
+		'output starts one trajectory to the quality tray center and rejects duplicate completion audio')
 	altarClient:UpdateAltar(20.34)
-	check(#fx.impacts == 2 and altarClient.altarLoopSound and not altarClient.altarLoopSound.stopped,
-		'all newly visible slots flash while remaining conversion keeps the same loop')
+	check(#fx.impacts == 1 and altarClient.altarLoopSound and not altarClient.altarLoopSound.stopped,
+		'the representative tray flashes while remaining conversion keeps the same loop')
 	local loop = altarClient.altarLoopSound
 	altarClient.items.a2 = nil
 	B.now = 25
-	local secondOutput = { bodyIds = { 'a2' }, shelfIds = { 'p1' } }
+	local secondOutput = { bodyIds = { 'a2' }, shelfKey = '1' }
 	altarClient:PlayAltarOutput(secondOutput, slots)
 	altarClient.snapshot.shelfItems = {}
 	altarClient:UpdateAltar(25.1)
@@ -1148,7 +1159,7 @@ do
 	B.NPC.Spawn = prevSpawn
 	check(spawnCalls == 1, '44 real Pool bodies do not block street NPC spawn under MaximumBodies=32')
 
-	-- 7b. 手动药水架逻辑无限 + 6 实体渲染 + 祭坛不阻塞
+	-- 7b. 手动药水架每档展示一瓶，真实库存无限，祭坛不阻塞
 	for i = 1, 8 do
 		local altarBody = makeWorldBody('m1-altar-' .. tostring(i), 'Converting', 'Altar')
 		altarBody.convertEnds = B.now - 1
@@ -1166,30 +1177,30 @@ do
 		end
 	end
 	check(output ~= nil, 'altar completion includes a batch output notification')
-	check(#output.bodyIds == 8 and #output.shelfIds == Config.Processing.Storage.ShelfVisibleLimit, 'one output batch includes all consumed bodies and only newly visible bottles')
+	check(#output.bodyIds == 8 and output.shelfKey == '1', 'one output batch targets the produced quality and includes every consumed body')
 	local seenBodies = {}
 	for _, id in output.bodyIds do
 		check(not seenBodies[id] and m1.items[id] == nil, 'output lists each consumed body once')
 		seenBodies[id] = true
 	end
-	for _, id in output.shelfIds do
-		check(snapShelf.shelfItems[id] ~= nil, 'each output bottle ID resolves to an authoritative slot')
-	end
+	local stock = snapShelf.shelfItems[output.shelfKey]
+	check(stock ~= nil and stock.count == 8 and stock.pose == Scene.ShelfPose(1),
+		'altar output targets the centered stock entry and carries the full count')
 	m1:Changed()
 	check(B.broadcasts[#B.broadcasts].altarOutput == nil, 'later deltas do not replay a completed batch')
 	local visibleShelfCount = 0
 	for _ in snapShelf.shelfItems do
 		visibleShelfCount += 1
 	end
-	check(m1:ShelfCount() == 8 and m1:QualityCount(Config.Player.Economy.DefaultPotionQuality) == 8 and snapShelf.shelf == 8, 'shelf counts all 8 potions past ShelfVisibleLimit without blocking altar')
-	check(visibleShelfCount == Config.Processing.Storage.ShelfVisibleLimit, 'Snapshot.shelfItems caps rendered bottles at ShelfVisibleLimit (6)')
+	check(m1:ShelfCount() == 8 and m1:QualityCount(Config.Player.Economy.DefaultPotionQuality) == 8 and snapShelf.shelf == 8, 'shelf counts all 8 potions past the previous display limit without blocking altar')
+	check(visibleShelfCount == 1, 'manual shelf snapshot contains one representative for eight potions')
 	check(m1.altarId == nil, 'no altar body left waiting or held when shelf exceeds 6')
 
 	-- p1 先丢掉肩上白膜再去药水架领取全部 8 瓶
 	B.Carry.Drop(carriedFromPool)
 	movePlayer(p1Root, stationPositions.Shelf + Vector3.new(0, 0, 3))
 	sendM1(p1, { action = 'Interact', target = 'Shelf', version = m1.stationVersions.Shelf })
-	check(m1:ShelfCount() == 0 and m1:Snapshot().shelf == 0, 'Shelf collect empties logical shelf count')
+	check(m1:ShelfCount() == 0 and next(m1:Snapshot().shelfItems) == nil, 'Shelf collect empties inventory and presentation')
 	local eqPotion = m1:EquippedPotion(p1)
 	check(eqPotion ~= nil and eqPotion.stack == 8, 'Shelf grants full 8-stack potion to player')
 

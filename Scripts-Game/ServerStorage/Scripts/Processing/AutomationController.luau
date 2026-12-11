@@ -61,7 +61,6 @@ export type Context = {
 	getAutoShelfCount: () -> number,
 	setAutoShelfCount: (count: number) -> (),
 	incrementAutoShelfTakeSerial: () -> (),
-	syncAutoShelfVisible: () -> (),
 	getAutoRuneItemId: () -> string?,
 	setAutoRuneItemId: (id: string?) -> (),
 	getAutoRuneEnds: () -> number,
@@ -782,7 +781,6 @@ function AutomationController.EnsureAgents(ctx: Context): AutomationAgents.State
 			end
 			ctx.setAutoShelfCount(0)
 			ctx.incrementAutoShelfTakeSerial()
-			ctx.syncAutoShelfVisible()
 			return count
 		end,
 		payPotionSale = function(count: number, warnIfBlocked: boolean): boolean
@@ -933,7 +931,6 @@ function AutomationController.StepAutomation(ctx: Context, now: number): boolean
 				doneItem.model:Destroy()
 			end
 			ctx.setAutoShelfCount(ctx.getAutoShelfCount() + 1)
-			ctx.syncAutoShelfVisible()
 			changed = true
 		end
 		if ctx.getAutoSmelterItemId() == nil and ctx.getAutoPaintedCount() > 0 then

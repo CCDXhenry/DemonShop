@@ -412,6 +412,7 @@ local ReplicatedStorage,workspace=B.ReplicatedStorage,B.workspace
 local ModelTemplates=require('./PotionShelfModelTemplates')
 """
 text=text[text.index("local View ="):]
+text=text.replace('ReplicatedStorage.UI:WaitForChild("PotionShelfCountGui")', 'ReplicatedStorage.UI.PotionShelfCountGui')
 for model in ("bottle.model", "model"):
     text=text.replace(f"{model}:GetPivot()",f"{model}.WorldPivot").replace(f"{model}:PivotTo(",f"B.PivotTo({model}, ")
 (OUT/"PotionShelfView.luau").write_text(prefix+text,encoding="utf-8")
@@ -1006,6 +1007,7 @@ furnace_source = (ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client/AltarFur
     "local R=require('@lune/roblox')\n"
     "local Instance,Color3,Vector3,CFrame,Enum=R.Instance,R.Color3,R.Vector3,R.CFrame,R.Enum\n"
     "local workspace=R.Instance.new('Folder')\n"
+    "local Random={new=function() return {} end}\n"
     "local Config=require('./GameConfig')\n" + furnace_source[furnace_source.index("local View ="):],
     encoding="utf-8",
 )

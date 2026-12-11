@@ -55,16 +55,16 @@ local ok,result=pcall(function()
  manager:EndPaint(b);Carry.Take(body,a);manager.tableId=nil
  manager:Altar(a);check(manager.altarId==nil and body.holder==a,'unpainted altar input rejected')
  body.stage='Painted';manager:Altar(a);check(manager.altarId==body.id and body.stage=='Converting','completed body enters altar')
- local full=Config.Processing.Storage.ShelfVisibleLimit
- for _=1,full do local potion=item('Potion');potion.holder=nil;potion.location='Shelf';table.insert(manager.shelf,potion.id) end
- manager.altarEnds=workspace:GetServerTimeNow()-1;manager.nextUpdate=0;manager:Update()
- check(manager.altarId==body.id and #manager.shelf==full,'full shelf keeps completed conversion waiting')
+ local quality=Config.Player.Economy.DefaultPotionQuality
+ manager.shelfCounts[quality]=7
+ body.convertEnds=workspace:GetServerTimeNow()-1;manager.nextUpdate=0;manager:Update()
+ local stock=manager:Snapshot().shelfItems[tostring(quality)]
+ check(manager.items[body.id]==nil and stock and stock.count==8,'completed conversion increases the displayed stack to eight')
  manager:Shelf(a)
  local equipped=a.Character and a.Character:FindFirstChild("Potion")
- check(#manager.shelf==full-1 and manager:Held(a)==nil and equipped~=nil and equipped:IsA("Tool") and equipped.Parent==a.Character,'shelf pickup equips one potion')
- manager.nextUpdate=0;manager:Update();check(manager.altarId==nil and #manager.shelf==full and manager.items[body.id]==nil,'waiting conversion outputs once after slot freed')
+ check(manager:ShelfCount()==0 and next(manager:Snapshot().shelfItems)==nil and equipped and equipped:IsA("Tool"),'collection clears the representative and equips the stack')
  manager.players[a]={scope=Lifecycle.new(),lastAttack=0,lastRequest=0,lastSync=0,closing=false}
- local firstSale=saleTotal()
+ local firstSale=8*saleTotal()
  manager:Submit(a);check(testCoins==firstSale and a.Character:FindFirstChild("Potion")==nil,'submit consumes the equipped potion')
  manager:Submit(a);check(testCoins==firstSale,'duplicate submit cannot reward twice')
  local extra=item('Potion');extra.holder=nil;extra.location='Toolbar';extra.owner=a

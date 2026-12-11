@@ -1,6 +1,6 @@
--- 手动画符台 Edit 白膜放置位置标记构建器：在 RuneBodyTable 下生成 5 个半透明 WhiteR15 替身
+-- 手动画符台 Edit 白膜放置位置标记构建器：在 RuneBodyTable 下生成 6 个半透明 WhiteR15 替身（主位居中 + 外圈半环微斜悬浮环抱）
 assert(not game:GetService("RunService"):IsRunning(), "Edit mode required")
-assert(game.PlaceId == 110812537538556, "DemonShop Edit required")
+assert(game.PlaceId == 91202462830255, "DemonShop Game Edit required")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local district = workspace:WaitForChild("NeonContractDistrict")
@@ -22,17 +22,20 @@ local folder = Instance.new("Folder")
 folder.Name = "BodyPlacementMarkers"
 folder.Parent = tableModel
 
-local base1 = CFrame.fromMatrix(anchor.Position, -Vector3.zAxis, Vector3.xAxis)
-local offsets = {
-	Vector3.zero,
-	Vector3.new(-5.55, 0, 0),
-	Vector3.new(5.55, 0, 0),
-	Vector3.new(0, 0, 3.25),
-	Vector3.new(0, 0, -3.25),
+local basePos = Vector3.new(anchor.Position.X, 4.30, 25.35)
+local baseRot = CFrame.fromMatrix(Vector3.zero, -Vector3.zAxis, Vector3.xAxis)
+local slotLayouts = {
+	{ offset = Vector3.zero, yawDeg = 0 },
+	{ offset = Vector3.new(-4.00, 0.45, 0.25), yawDeg = 25 },
+	{ offset = Vector3.new(4.00, 0.45, 0.25), yawDeg = -25 },
+	{ offset = Vector3.new(-5.10, 0.75, 4.70), yawDeg = 40 },
+	{ offset = Vector3.new(5.10, 0.75, 4.70), yawDeg = -40 },
+	{ offset = Vector3.new(0, 0.85, 5.35), yawDeg = 0 },
 }
 
 local created = {}
-for slot = 1, 5 do
+for slot = 1, 6 do
+	local layout = slotLayouts[slot]
 	local clone = whiteTemplate:Clone()
 	clone.Name = "Slot" .. tostring(slot)
 	clone:SetAttribute("BodyPlacementMarker", true)
@@ -64,7 +67,7 @@ for slot = 1, 5 do
 		end
 	end
 
-	clone:PivotTo(base1 + offsets[slot])
+	clone:PivotTo(CFrame.new(basePos + layout.offset) * CFrame.Angles(0, math.rad(layout.yawDeg), 0) * baseRot)
 
 	local labelHost = clone:FindFirstChild("UpperTorso") or clone.PrimaryPart
 	if labelHost and labelHost:IsA("BasePart") then

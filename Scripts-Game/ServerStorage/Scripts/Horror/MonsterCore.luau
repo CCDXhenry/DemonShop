@@ -204,7 +204,9 @@ export type MonsterEntity = {
 	waypointIndex: number,
 	nextPathAt: number,
 	pathComputing: boolean,
+	pathBlocked: boolean,
 	pathToken: number,
+	lastZone: string?,
 	lastMoveCheckAt: number,
 	lastMoveCheckPos: Vector3,
 	stuckStage: number,
@@ -258,8 +260,16 @@ end
 
 local function ComputeFloorYFromFoot(self: Core, footPos: Vector3): number?
 	local params = GetEnvironmentRaycastParams(self)
-	local hit = workspace:Raycast(Vector3.new(footPos.X, footPos.Y + 3.5, footPos.Z), Vector3.new(0, -10.5, 0), params)
-	if hit and hit.Normal.Y > 0.35 then
+	-- 先检测头顶是否有低矮楼梯底板或天花板，避免向下探地射线穿透到上层楼梯踏步面
+	local maxStartY = footPos.Y + 1.5
+	local ceilHit = workspace:Raycast(Vector3.new(footPos.X, footPos.Y + 0.5, footPos.Z), Vector3.new(0, 1.5, 0), params)
+	if ceilHit then
+		maxStartY = math.min(maxStartY, ceilHit.Position.Y - 0.1)
+	end
+	local rayOrigin = Vector3.new(footPos.X, maxStartY, footPos.Z)
+	local downDist = math.max(2.0, maxStartY - footPos.Y + 4.5)
+	local hit = workspace:Raycast(rayOrigin, Vector3.new(0, -downDist, 0), params)
+	if hit and hit.Normal.Y > 0.35 and (hit.Position.Y - footPos.Y) <= 1.8 then
 		return hit.Position.Y
 	end
 	return nil
@@ -372,51 +382,42 @@ local function ResolveTemplateMetadata(template: Model?): (number, Vector3, numb
 	return rootHeight, centerOffset, eyeHeight, combatHitRadius, combatHalfHeight
 end
 
-local function BuildHybridWaypoints(fromPos: Vector3, toPos: Vector3, allowedZones: { [string]: boolean }): { Vector3 }?
-	local fromZone: string = HorrorZoneService.ClassifyPosition(fromPos)
-	local toZone: string = HorrorZoneService.ClassifyPosition(toPos)
-	local bridge = HorrorZoneService.GetStairBridge()
-	local fromBasement = HorrorZoneService.IsBasementLayer(fromZone :: HorrorTypes.ZoneKind)
-	local toBasement = HorrorZoneService.IsBasementLayer(toZone :: HorrorTypes.ZoneKind)
+local function HasDirectWalkLineOfSight(self: Core, fromPos: Vector3, toPos: Vector3): boolean
+	if math.abs(toPos.Y - fromPos.Y) > 4.5 then
+		return false
+	end
+	local flatDelta = Vector3.new(toPos.X - fromPos.X, 0, toPos.Z - fromPos.Z)
+	if flatDelta.Magnitude <= 0.5 then
+		return true
+	end
+	local params = GetEnvironmentRaycastParams(self)
+	local ankleOrigin = Vector3.new(fromPos.X, fromPos.Y + 0.5, fromPos.Z)
+	if workspace:Raycast(ankleOrigin, flatDelta, params) then
+		return false
+	end
+	local torsoOrigin = Vector3.new(fromPos.X, fromPos.Y + 2.5, fromPos.Z)
+	if workspace:Raycast(torsoOrigin, flatDelta, params) then
+		return false
+	end
+	return true
+end
 
-	-- 跨楼层或进入楼梯时强制拼接确定性楼梯桥接点
-	local isToFirstFloor = toZone == "FirstFloor"
-	if fromBasement ~= toBasement or fromZone == "Stair" or toZone == "Stair" then
-		local seq: { Vector3 } = {}
-		if fromBasement and (toZone == "Stair" or not toBasement) then
-			table.insert(seq, bridge.bottom)
-			if not toBasement then
-				table.insert(seq, Vector3.new(-74.1, 10.5, -9.0))
-				table.insert(seq, bridge.top)
-				if isToFirstFloor and allowedZones.FirstFloor then
-					table.insert(seq, bridge.outside)
-				end
-			end
-		elseif not fromBasement and (toZone == "Stair" or toBasement) then
-			if fromZone == "FirstFloor" then
-				table.insert(seq, bridge.outside)
-			end
-			table.insert(seq, bridge.top)
-			if toBasement then
-				table.insert(seq, Vector3.new(-74.1, 10.5, -9.0))
-				table.insert(seq, bridge.bottom)
-			end
-		elseif fromZone == "Stair" then
-			if toBasement then
-				table.insert(seq, bridge.bottom)
-			else
-				table.insert(seq, bridge.top)
-				if isToFirstFloor and allowedZones.FirstFloor then
-					table.insert(seq, bridge.outside)
-				end
-			end
-		end
-		table.insert(seq, toPos)
-		return seq
+local function BuildHybridWaypoints(
+	self: Core,
+	fromPos: Vector3,
+	toPos: Vector3,
+	allowedZones: { [string]: boolean }
+): { Vector3 }?
+	local fromZone: HorrorTypes.ZoneKind = HorrorZoneService.ClassifyPosition(fromPos) :: any
+	local toZone: HorrorTypes.ZoneKind = HorrorZoneService.ClassifyPosition(toPos) :: any
+	local bridge = HorrorZoneService.GetStairBridge()
+	local bridgeWaypoints = HorrorRules.BuildStairBridgeWaypoints(fromZone, toZone, toPos, bridge, allowedZones)
+	if bridgeWaypoints then
+		return bridgeWaypoints
 	end
 
 	local flatDist = Vector3.new(toPos.X - fromPos.X, 0, toPos.Z - fromPos.Z).Magnitude
-	if flatDist <= Config.Horror.Monsters.DirectChaseDistance then
+	if flatDist <= Config.Horror.Monsters.DirectChaseDistance and HasDirectWalkLineOfSight(self, fromPos, toPos) then
 		return { toPos }
 	end
 
@@ -426,15 +427,17 @@ end
 local function ResetEntityPath(entity: MonsterEntity): ()
 	entity.pathToken += 1
 	entity.pathComputing = false
+	entity.pathBlocked = false
 	entity.waypoints = {}
 	entity.waypointIndex = 1
 end
 
 local function RequestWaypoints(self: Core, entity: MonsterEntity, fromPos: Vector3, toPos: Vector3): ()
-	local syncWaypoints = BuildHybridWaypoints(fromPos, toPos, entity.spec.allowedZones)
+	local syncWaypoints = BuildHybridWaypoints(self, fromPos, toPos, entity.spec.allowedZones)
 	if syncWaypoints then
 		entity.pathToken += 1
 		entity.pathComputing = false
+		entity.pathBlocked = false
 		entity.waypoints = syncWaypoints
 		entity.waypointIndex = 1
 		return
@@ -452,9 +455,9 @@ local function RequestWaypoints(self: Core, entity: MonsterEntity, fromPos: Vect
 	task.spawn(function(): ()
 		local path = PathfindingService:CreatePath({
 			AgentRadius = 2.0,
-			AgentHeight = 5.5,
+			AgentHeight = 4.8,
 			AgentCanJump = false,
-			WaypointSpacing = 4.0,
+			WaypointSpacing = 3.5,
 		})
 		local ok = pcall(function(): ()
 			path:ComputeAsync(fromPos, toPos)
@@ -466,19 +469,27 @@ local function RequestWaypoints(self: Core, entity: MonsterEntity, fromPos: Vect
 		end
 
 		entity.pathComputing = false
-		if ok and path.Status == Enum.PathStatus.Success then
+		if ok and (path.Status == Enum.PathStatus.Success or path.Status == Enum.PathStatus.ClosestNoPath) then
 			local raw = path:GetWaypoints()
 			if #raw >= 2 then
 				local out: { Vector3 } = {}
 				for i = 2, #raw do
 					table.insert(out, raw[i].Position)
 				end
+				entity.pathBlocked = false
 				entity.waypoints = out
+				entity.waypointIndex = 1
+				return
+			elseif #raw == 1 and path.Status == Enum.PathStatus.ClosestNoPath then
+				-- 已处于 NavMesh 最近可达边缘，原地保持压迫而非直线穿模
+				entity.pathBlocked = true
+				entity.waypoints = {}
 				entity.waypointIndex = 1
 				return
 			end
 		end
-		entity.waypoints = { toPos }
+		entity.pathBlocked = true
+		entity.waypoints = {}
 		entity.waypointIndex = 1
 	end)
 end
@@ -723,7 +734,9 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		waypointIndex = 1,
 		nextPathAt = 0,
 		pathComputing = false,
+		pathBlocked = false,
 		pathToken = 0,
+		lastZone = nil,
 		lastMoveCheckAt = now,
 		lastMoveCheckPos = logicalPos,
 		stuckStage = 0,
@@ -1374,9 +1387,15 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 		end
 
 		if targetGoal and not isPausing then
-			if now >= entity.nextPathAt or #entity.waypoints == 0 then
+			local footPos = GetFootCheckPos(entity.logicalPos, entity.rootHeight)
+			local curZone: string = HorrorZoneService.ClassifyPosition(footPos)
+			if entity.lastZone ~= curZone then
+				entity.lastZone = curZone
+				entity.nextPathAt = 0
+			end
+			if now >= entity.nextPathAt or (#entity.waypoints == 0 and not entity.pathBlocked) then
 				entity.nextPathAt = now + Config.Horror.Monsters.PathRecomputeSeconds
-				RequestWaypoints(self, entity, GetFootCheckPos(entity.logicalPos, entity.rootHeight), targetGoal)
+				RequestWaypoints(self, entity, footPos, targetGoal)
 			end
 			while entity.waypointIndex <= #entity.waypoints do
 				local wp = entity.waypoints[entity.waypointIndex]
@@ -1387,30 +1406,49 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 					break
 				end
 			end
-			local moveTarget = entity.waypoints[entity.waypointIndex] or targetGoal
-			local flatDelta = Vector3.new(moveTarget.X - entity.logicalPos.X, 0, moveTarget.Z - entity.logicalPos.Z)
-			if flatDelta.Magnitude > 0.05 then
-				local effectiveSpeed = speed * GetMonsterFreezeMultiplier(entity, now)
-				local stepDist = math.min(flatDelta.Magnitude, effectiveSpeed * safeDt)
-				local dir = flatDelta.Unit
-				local candidatePos = entity.logicalPos + dir * stepDist
-				local floorY = ComputeFloorY(self, candidatePos, entity.rootHeight)
-				local targetY = if floorY then floorY + entity.rootHeight else moveTarget.Y + entity.rootHeight * 0.5
-				local nextY = SmoothFloorY(entity.logicalPos.Y, targetY, safeDt)
-				local nextPos = Vector3.new(candidatePos.X, nextY, candidatePos.Z)
-				local nextZone = HorrorZoneService.ClassifyPosition(GetFootCheckPos(nextPos, entity.rootHeight))
-				if entity.spec.allowedZones[nextZone] then
+			local moveTarget: Vector3? = entity.waypoints[entity.waypointIndex]
+			if not moveTarget then
+				if entity.pathBlocked then
+					local desired = FlatUnit(targetGoal - entity.logicalPos, entity.logicalFacing)
 					local turnRate = if entity.state == "Chase" then MONSTER_CHASE_TURN_RATE else MONSTER_WALK_TURN_RATE
-					entity.logicalFacing = SmoothFacing(entity.logicalFacing, dir, safeDt, turnRate)
-					entity.logicalPos = nextPos
-				else
-					-- 严禁跨出允许区域：清空路径并切换巡逻点
-					ResetEntityPath(entity)
-					entity.targetPlayer = nil
-					entity.searchPoint = nil
-					entity.approachPoint = nil
-					if #entity.spec.patrolPoints > 0 then
-						entity.patrolIndex = (entity.patrolIndex % #entity.spec.patrolPoints) + 1
+					entity.logicalFacing = SmoothFacing(entity.logicalFacing, desired, safeDt, turnRate)
+					entity.lastMoveCheckAt = now
+					entity.lastMoveCheckPos = entity.logicalPos
+				elseif #entity.waypoints > 0 and entity.waypointIndex > #entity.waypoints then
+					-- 刚走完跨层或最近可达航点，立即触发下一轮路径计算并面向目标
+					entity.nextPathAt = 0
+					local desired = FlatUnit(targetGoal - entity.logicalPos, entity.logicalFacing)
+					local turnRate = if entity.state == "Chase" then MONSTER_CHASE_TURN_RATE else MONSTER_WALK_TURN_RATE
+					entity.logicalFacing = SmoothFacing(entity.logicalFacing, desired, safeDt, turnRate)
+				elseif not entity.pathComputing then
+					moveTarget = targetGoal
+				end
+			end
+			if moveTarget then
+				local flatDelta = Vector3.new(moveTarget.X - entity.logicalPos.X, 0, moveTarget.Z - entity.logicalPos.Z)
+				if flatDelta.Magnitude > 0.05 then
+					local effectiveSpeed = speed * GetMonsterFreezeMultiplier(entity, now)
+					local stepDist = math.min(flatDelta.Magnitude, effectiveSpeed * safeDt)
+					local dir = flatDelta.Unit
+					local candidatePos = entity.logicalPos + dir * stepDist
+					local floorY = ComputeFloorY(self, candidatePos, entity.rootHeight)
+					local targetY = if floorY then floorY + entity.rootHeight else moveTarget.Y + entity.rootHeight * 0.5
+					local nextY = SmoothFloorY(entity.logicalPos.Y, targetY, safeDt)
+					local nextPos = Vector3.new(candidatePos.X, nextY, candidatePos.Z)
+					local nextZone = HorrorZoneService.ClassifyPosition(GetFootCheckPos(nextPos, entity.rootHeight))
+					if entity.spec.allowedZones[nextZone] then
+						local turnRate = if entity.state == "Chase" then MONSTER_CHASE_TURN_RATE else MONSTER_WALK_TURN_RATE
+						entity.logicalFacing = SmoothFacing(entity.logicalFacing, dir, safeDt, turnRate)
+						entity.logicalPos = nextPos
+					else
+						-- 严禁跨出允许区域：清空路径并切换巡逻点
+						ResetEntityPath(entity)
+						entity.targetPlayer = nil
+						entity.searchPoint = nil
+						entity.approachPoint = nil
+						if #entity.spec.patrolPoints > 0 then
+							entity.patrolIndex = (entity.patrolIndex % #entity.spec.patrolPoints) + 1
+						end
 					end
 				end
 			end

@@ -28,6 +28,7 @@ type PainterSession = {
 
 export type ActiveRitual = {
 	ritualId: string,
+	startedAt: number,
 	wall: HorrorZoneService.WallMarker,
 	template: WallRitualPatternData.Template,
 	sigil: WallRitualPatternData.SigilTopology,
@@ -36,6 +37,7 @@ export type ActiveRitual = {
 	litCells: { [number]: boolean },
 	neighbors: { [number]: { number } }?,
 	growthBudget: number,
+	growthPauseRemaining: number,
 	pendingDots: { HorrorTypes.WallRitualEraseDot },
 	painters: { [Player]: PainterSession },
 	resolved: boolean,
@@ -131,6 +133,7 @@ function WallRitualEvent.GetSnapshot(self: Event): HorrorTypes.WallRitualSnapsho
 	local litCount = HorrorRules.CountLitCells(ritual.litCells, ritual.totalCells)
 	return {
 		ritualId = ritual.ritualId,
+		ritualStartedAt = ritual.startedAt,
 		wallId = ritual.wall.id,
 		templateId = ritual.template.id,
 		ritualCFrame = ritual.wall.cframe,
@@ -246,16 +249,17 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 		else WallRitualPatternData.PickRandom()
 	local sigil: WallRitualPatternData.SigilTopology = template.sigil or WallRitualSigilData
 	local total = sigil.MicroTotal
-	local initialLitRatio = (template.tuning and template.tuning.initialLitRatio) or Config.Horror.WallRitual.InitialLitRatio
-	local initialLit = math.clamp(math.round(total * initialLitRatio), 4, total - 1)
+	local initialLit = math.clamp(math.round(total * Config.Horror.WallRitual.InitialLitRatio), 4, total - 1)
 	local litCells: { [number]: boolean } = {}
 	for i = 1, total do
 		litCells[i] = i <= initialLit
 	end
 
 	local ritualId = "WR_" .. HttpService:GenerateGUID(false)
+	local startedAt = workspace:GetServerTimeNow()
 	self.activeRitual = {
 		ritualId = ritualId,
+		startedAt = startedAt,
 		wall = wallMarker,
 		template = template,
 		sigil = sigil,
@@ -264,15 +268,17 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 		litCells = litCells,
 		neighbors = template.neighbors,
 		growthBudget = 0,
+		growthPauseRemaining = 0,
 		pendingDots = {},
 		painters = {},
 		resolved = false,
-		lastBroadcastAt = workspace:GetServerTimeNow(),
+		lastBroadcastAt = startedAt,
 	}
 
 	HorrorNet.Broadcast({
 		kind = "WallRitualState",
 		ritualId = ritualId,
+		ritualStartedAt = startedAt,
 		wallId = wallMarker.id,
 		templateId = template.id,
 		ritualCFrame = wallMarker.cframe,
@@ -351,6 +357,7 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 		HorrorNet.Broadcast({
 			kind = "WallRitualState",
 			ritualId = ritual.ritualId,
+			ritualStartedAt = ritual.startedAt,
 			wallId = ritual.wall.id,
 			templateId = ritual.template.id,
 			ritualCFrame = ritual.wall.cframe,
@@ -476,6 +483,7 @@ function WallRitualEvent.SetDebugProgress(self: Event, pct01: number, dayIndex: 
 		HorrorNet.Broadcast({
 			kind = "WallRitualState",
 			ritualId = ritual.ritualId,
+			ritualStartedAt = ritual.startedAt,
 			wallId = ritual.wall.id,
 			ritualCFrame = ritual.wall.cframe,
 			ritualSize = ritual.wall.size,
@@ -568,11 +576,12 @@ function WallRitualEvent.Step(self: Event, dt: number, now: number, dayIndex: nu
 		end
 
 		local tuning = ritual.template.tuning
-		local fullGrowSeconds = (tuning and tuning.fullGrowSeconds) or Config.Horror.WallRitual.FullGrowSeconds
-		local brushRadiusUV = (tuning and tuning.brushRadiusUV) or Config.Horror.WallRitual.BrushRadiusUV
-		local clearToleranceRatio = (tuning and tuning.clearToleranceRatio) or Config.Horror.WallRitual.ClearToleranceRatio
+		local config = Config.Horror.WallRitual
+		local fullGrowSeconds = (tuning and tuning.fullGrowSeconds) or config.FullGrowSeconds
+		local brushRadiusUV = (tuning and tuning.brushRadiusUV) or config.BrushRadiusUV
+		local clearToleranceRatio = (tuning and tuning.clearToleranceRatio) or config.ClearToleranceRatio
 		local sigil = ritual.sigil
-		local budget, added, erased, outcome = HorrorRules.StepWallRitualMicroFrame(
+		local budget, added, erased, outcome, pauseRemaining = HorrorRules.StepWallRitualMicroFrame(
 			ritual.litCells,
 			ritual.totalCells,
 			ritual.growthBudget,
@@ -583,9 +592,13 @@ function WallRitualEvent.Step(self: Event, dt: number, now: number, dayIndex: nu
 			sigil.MicroGridSize,
 			sigil.MicroMap,
 			sigil.MicroCoords,
-			clearToleranceRatio
+			clearToleranceRatio,
+			ritual.growthPauseRemaining,
+			config.EraseGrowthPauseBelowRatio,
+			config.EraseGrowthPauseSeconds
 		)
 		ritual.growthBudget = budget
+		ritual.growthPauseRemaining = pauseRemaining
 
 		if outcome == "Cleared" or outcome == "Summoned" then
 			self:ResolveRitual(outcome, dayIndex, playerCount)

@@ -686,7 +686,10 @@ do
 	for _ in snap.autoShelfItems or {} do
 		rackBottleCount += 1
 	end
-	check(#manager.autoShelfVisible == 6 and rackBottleCount == 6, 'AutoPotionRack caps visible bottles at 6 while autoShelfCount stays 8')
+	local stock = snap.autoShelfItems and snap.autoShelfItems['1']
+	check(rackBottleCount == 1 and stock ~= nil and stock.count == 8, 'AutoPotionRack sends one representative with all eight potions')
+	check((stock.pose.Position - Vector3.new(10.0, 5.47, -31.0)).Magnitude < 0.001,
+		'auto rack representative uses the center of the top row')
 	check(manager:ShelfCount() == 0 and manager:PoolCount() == 0, 'strict isolation: manual ShelfCount & PoolCount remain 0')
 
 	-- 玩家按 E 取走全部 8 瓶自动药水并前往 Sigil 提交变现
@@ -695,7 +698,7 @@ do
 	local p4 = B.playerList[#B.playerList]
 	manager:AddPlayer(p4)
 	manager:OnRequest(p4, { action = 'Interact', target = 'AutoShelf', version = manager.stationVersions.AutoShelf })
-	check(manager:AutoShelfCount() == 0 and #manager.autoShelfVisible == 0, 'AutoShelf grants entire auto potion stack and clears rack')
+	check(manager:AutoShelfCount() == 0 and next(manager:Snapshot().autoShelfItems or {}) == nil, 'AutoShelf grants entire auto potion stack and clears rack')
 	local _, heldCount = manager:OwnedPotions(p4)
 	check(heldCount == 8, 'player holds 8 auto potions in single stack')
 

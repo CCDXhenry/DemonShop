@@ -7,13 +7,16 @@ local Rotation = {}
 local FullSpeedRadius = 0.45 -- 视口短边的比例
 export type Geometry = { center: Vector3, rest: CFrame, radius: number, halfExtents: Vector3? }
 
--- 偏移沿俯视镜头的左右和上下轴，保留同批白膜的相同朝向。
-local BatchHorizontalSpacing = 5.55
-local BatchVerticalSpacing = 3.25
+-- 主位居中，外圈 2~6 号位呈半环微斜悬浮环抱，用作场景 BodyPlacementMarkers 缺失时的兜底偏移。
+local BatchHorizontalSpacing = 5.10
+local BatchVerticalSpacing = 5.35
 local BatchOffsets = {
-	Vector3.zero, -Vector3.xAxis * BatchHorizontalSpacing, Vector3.xAxis * BatchHorizontalSpacing,
-	Vector3.zAxis * BatchVerticalSpacing, -Vector3.zAxis * BatchVerticalSpacing,
-	Vector3.new(BatchHorizontalSpacing * 0.55, 0, BatchVerticalSpacing),
+	Vector3.zero,
+	Vector3.new(-4.00, 0.45, 0.25),
+	Vector3.new(4.00, 0.45, 0.25),
+	Vector3.new(-5.10, 0.75, 4.70),
+	Vector3.new(5.10, 0.75, 4.70),
+	Vector3.new(0, 0.85, 5.35),
 }
 
 function Rotation.BatchOffset(slot: number): Vector3

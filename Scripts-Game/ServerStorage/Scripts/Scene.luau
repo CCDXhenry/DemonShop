@@ -19,14 +19,6 @@ local ChuteSpawnSpread = 1.8
 local ChuteEdgeClearance = 2.5
 local ChuteFallTolerance = 4
 local ShelfPivotOffset = -0.125 -- 相对符文托位下调瓶身枢轴（1.5倍大瓶贴合托盘表面），studs
-local ShelfSlotOffsets = {
-	Vector3.new(0, ShelfPivotOffset, 0.80),
-	Vector3.new(-1.30, ShelfPivotOffset, 0.80),
-	Vector3.new(1.30, ShelfPivotOffset, 0.80),
-	Vector3.new(0.02, ShelfPivotOffset, -0.65),
-	Vector3.new(-1.26, ShelfPivotOffset, -0.65),
-	Vector3.new(1.30, ShelfPivotOffset, -0.65),
-}
 local function Part(root: Instance, name: string): BasePart
 	local p = root:WaitForChild(name)
 	assert(p:IsA("BasePart"))
@@ -523,10 +515,9 @@ function Scene.PoolBasinContains(position: Vector3): boolean
 		and localPos.Y >= -half.Y
 		and localPos.Y <= half.Y + Physics.PoolStackHeight
 end
-function Scene.ShelfPose(quality: number, slot: number): CFrame
+function Scene.ShelfPose(quality: number): CFrame
 	local point = potionPoints[math.clamp(quality, 1, #potionPoints)]
-	local offset = ShelfSlotOffsets[math.clamp(slot, 1, #ShelfSlotOffsets)]
-	return point.CFrame * CFrame.new(offset)
+	return point.CFrame * CFrame.new(0, ShelfPivotOffset, 0)
 end
 function Scene.ChuteContains(position: Vector3): boolean
 	if not Scene.FastChuteOpening or not Scene.ChuteDropZone then
@@ -748,12 +739,20 @@ function Scene.SetAutoTransferLight(enabled: boolean): ()
 		end
 	end
 end
-function Scene.AutoShelfPose(slot: number): CFrame
-	if #autoPotionPoints == 0 then
+function Scene.AutoShelfPose(): CFrame
+	local first = autoPotionPoints[1]
+	if not first then
 		return CFrame.new(9.50, 8.905, -29.50)
 	end
-	local point = autoPotionPoints[math.clamp(slot, 1, #autoPotionPoints)]
-	return point.CFrame * CFrame.new(0, 0.57, 0)
+	local last = first
+	for index = 2, #autoPotionPoints do
+		local point = autoPotionPoints[index]
+		if math.abs(point.Position.Y - first.Position.Y) > PointRowBand then break end
+		last = point
+	end
+	-- 用顶层左右陈列点的中点，保留自动架原有瓶底高度。
+	local center = first.Position:Lerp(last.Position, 0.5)
+	return (first.CFrame.Rotation + center) * CFrame.new(0, 0.57, 0)
 end
 function Scene.SafePose(position: Vector3, fallback: Vector3, ignored: { Instance }): CFrame
 	local params = RaycastParams.new()
@@ -809,20 +808,4 @@ function Scene.GetStreetInterestPoints(): { InterestPoint }
 	return streetInterestPoints
 end
 
-function Scene.Visible(character: Model, position: Vector3, target: Model?, ignored: Instance?): boolean
-	local head = character:FindFirstChild("Head")
-	if not head or not head:IsA("BasePart") then
-		return false
-	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = if ignored then { character, ignored } else { character }
-	params.RespectCanCollide = true
-	local direction = position - head.Position
-	if direction.Magnitude < 0.01 then
-		return true
-	end
-	local hit = workspace:Raycast(head.Position, direction, params)
-	return not hit or (target ~= nil and hit.Instance:IsDescendantOf(target)) or (hit.Position - position).Magnitude < 1
-end
 return Scene

@@ -94,7 +94,6 @@ export type Manager = typeof(setmetatable(
 		poolOverflowCount: number,
 		poolStack: { CageStackRules.StackNode },
 		shelfCounts: { [number]: number },
-		shelfVisible: { [number]: { string } },
 		unlockedFacilities: { [number]: boolean },
 		unlockLocks: { [number]: boolean },
 		hiddenFacilities: { [Model]: { () -> () } },
@@ -122,7 +121,6 @@ export type Manager = typeof(setmetatable(
 		autoTransfer: { startedAt: number, origin: CFrame, fromOutput: boolean }?,
 		autoSmelterEnds: number,
 		autoShelfCount: number,
-		autoShelfVisible: { string },
 		autoShelfTakeSerial: number,
 		agents: AutomationAgents.State?,
 		bruteUpgrades: BruteRules.BruteUpgradeState,
@@ -181,7 +179,6 @@ function Manager.new(data: PlayerData?): Manager
 		poolOverflowCount = 0,
 		poolStack = {},
 		shelfCounts = {},
-		shelfVisible = {},
 		unlockedFacilities = {},
 		unlockLocks = {},
 		hiddenFacilities = {},
@@ -209,7 +206,6 @@ function Manager.new(data: PlayerData?): Manager
 		autoTransfer = nil,
 		autoSmelterEnds = 0,
 		autoShelfCount = 0,
-		autoShelfVisible = {},
 		autoShelfTakeSerial = 0,
 		agents = nil,
 		bruteUpgrades = BruteRules.New(),
@@ -305,9 +301,6 @@ end
 function Manager.ReplenishAutoPaintedVisible(self: Manager, now: number?): ()
 	StorageCageController.ReplenishAutoPaintedVisible(CageCtx(self), now)
 end
-function Manager.SyncAutoShelfVisible(self: Manager): ()
-	PotionEconomyController.SyncAutoShelfVisible(EconomyCtx(self))
-end
 function Manager.AltarSummary(self: Manager): (string?, number, string)
 	return PotionEconomyController.AltarSummary(EconomyCtx(self))
 end
@@ -351,15 +344,17 @@ function Manager.TryUnlockFacility(self: Manager, player: Player, facilityId: nu
 	return AutomationController.TryUnlockFacility(AutomationCtx(self), player, facilityId)
 end
 function Manager.Snapshot(self: Manager): Types.Snapshot
-	local shelfItems: { [string]: CFrame } = {}
-	for quality, ids in self.shelfVisible do
-		for slot, id in ids do
-			shelfItems[id] = Scene.ShelfPose(quality, slot)
+	local shelfItems: Types.PotionShelfStock = {}
+	for quality, count in self.shelfCounts do
+		if count > 0 then
+			shelfItems[tostring(quality)] = { count = count, pose = Scene.ShelfPose(quality) }
 		end
 	end
-	local autoShelfItems: { [string]: CFrame } = {}
-	for slot, id in self.autoShelfVisible do
-		autoShelfItems[id] = Scene.AutoShelfPose(slot)
+	local autoShelfItems: Types.PotionShelfStock = {}
+	local autoShelfCount = self:AutoShelfCount()
+	if autoShelfCount > 0 then
+		local quality = tostring(Config.Player.Economy.DefaultPotionQuality)
+		autoShelfItems[quality] = { count = autoShelfCount, pose = Scene.AutoShelfPose() }
 	end
 	local list: { Types.ItemView } = {}
 	for _, item in self.items do
@@ -451,7 +446,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 		end)(),
 		chuteQueue = self:ChuteCount(),
 		autoPaintedQueue = self:AutoPaintedCount(),
-		autoShelfCount = self:AutoShelfCount(),
+		autoShelfCount = autoShelfCount,
 		autoShelfItems = autoShelfItems,
 		autoRuneEnds = self.autoRuneEnds,
 		autoSmelterEnds = self.autoSmelterEnds,
@@ -536,10 +531,9 @@ end
 function Manager.PickUpItem(self: Manager, player: Player, id: string, version: number?): boolean
 	return CarryThrowController.PickUpItem(CarryCtx(self), player, id, version)
 end
-function Manager.Near(self: Manager, player: Player, position: Vector3, range: number, target: Model?, ignored: Instance?): boolean
+function Manager.Near(self: Manager, player: Player, position: Vector3, range: number): boolean
 	local root = self:Root(player)
-	local char = player.Character
-	return root ~= nil and char ~= nil and (root.Position - position).Magnitude <= range and Scene.Visible(char, position, target, ignored)
+	return root ~= nil and (root.Position - position).Magnitude <= range
 end
 function Manager.ShelfCount(self: Manager): number
 	return PotionEconomyController.ShelfCount(EconomyCtx(self))
@@ -553,8 +547,8 @@ end
 function Manager.LaunchToAltar(self: Manager, item: Types.Item, started: number?): ()
 	CarryThrowController.LaunchToAltar(CarryCtx(self), item, started)
 end
-function Manager.SpawnAltarPotion(self: Manager, item: Types.Item): string?
-	return PotionEconomyController.SpawnAltarPotion(EconomyCtx(self), item)
+function Manager.SpawnAltarPotion(self: Manager, item: Types.Item): ()
+	PotionEconomyController.SpawnAltarPotion(EconomyCtx(self), item)
 end
 function Manager.EndPaint(self: Manager, player: Player, allowContinuation: boolean?): ()
 	PaintSessionController.EndPaint(PaintCtx(self), player, allowContinuation)
@@ -905,7 +899,7 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 	end
 	if request.action == "TakeTable" then
 		if not self:Held(player) and not self.paint and self.tableId then
-			if not self:Near(player, Scene.TableInteract.Position, Scene.StationRange("Table"), nil) then
+			if not self:Near(player, Scene.TableInteract.Position, Scene.StationRange("Table")) then
 				self:Tell(player, "StationTooFar")
 				return
 			end
@@ -938,7 +932,7 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 				self:Tell(player, "StationChanged")
 				return
 			end
-			if not self:Near(player, position, Scene.StationRange(target), nil) then
+			if not self:Near(player, position, Scene.StationRange(target)) then
 				self:Tell(player, "StationTooFar")
 				return
 			end
@@ -1129,11 +1123,9 @@ function Manager.ResetSession(self: Manager): ()
 	table.clear(self.chuteVisible)
 	table.clear(self.chuteStack)
 	table.clear(self.shelfCounts)
-	table.clear(self.shelfVisible)
 	table.clear(self.autoPaintedVisible)
 	table.clear(self.autoOutputSlides)
 	table.clear(self.autoOverflowSlides)
-	table.clear(self.autoShelfVisible)
 	table.clear(self.pendingCageCollide)
 	self.poolOverflowCount = 0
 	self.chuteOverflowCount = 0
@@ -1571,10 +1563,12 @@ function Manager.Update(self: Manager): ()
 	local altarOutput: Types.AltarOutput? = nil
 	for _, item in ready do
 		if self.items[item.id] ~= item then continue end
-		local output: Types.AltarOutput = altarOutput or { bodyIds = {}, shelfIds = {} }
+		local output: Types.AltarOutput = altarOutput or {
+			bodyIds = {},
+			shelfKey = tostring(Config.Player.Economy.DefaultPotionQuality),
+		}
 		table.insert(output.bodyIds, item.id)
-		local shelfId = self:SpawnAltarPotion(item)
-		if shelfId then table.insert(output.shelfIds, shelfId) end
+		self:SpawnAltarPotion(item)
 		altarOutput = output
 		changed = true
 	end
@@ -1881,9 +1875,6 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		incrementAutoShelfTakeSerial = function(): ()
 			self.autoShelfTakeSerial += 1
 		end,
-		syncAutoShelfVisible = function(): ()
-			self:SyncAutoShelfVisible()
-		end,
 		getAutoRuneItemId = function(): string?
 			return self.autoRuneItemId
 		end,
@@ -2102,8 +2093,6 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		data = self.data,
 		items = self.items,
 		shelfCounts = self.shelfCounts,
-		shelfVisible = self.shelfVisible,
-		autoShelfVisible = self.autoShelfVisible,
 		bruteUpgrades = self.bruteUpgrades,
 		stationVersions = self.stationVersions,
 		getPaintPlayer = function(): Player?
@@ -2117,9 +2106,6 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		end,
 		incrementAutoShelfTakeSerial = function(): ()
 			self.autoShelfTakeSerial += 1
-		end,
-		syncAutoShelfVisible = function(): ()
-			self:SyncAutoShelfVisible()
 		end,
 		nextToolbarOrder = function(): number
 			self.nextToolbarOrder += 1

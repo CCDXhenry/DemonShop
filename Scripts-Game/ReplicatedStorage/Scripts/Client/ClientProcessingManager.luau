@@ -60,6 +60,7 @@ local QuickCommandView = require(script.Parent.QuickCommandView)
 local Client = {}
 Client.__index = Client
 local player = Players.LocalPlayer
+local ShelfVisibilityInterval = 0.10
 export type Client = typeof(setmetatable(
 	{} :: {
 		scope: Lifecycle.Lifecycle,
@@ -271,7 +272,14 @@ end
 local function AsHudState(self: Client): ClientHudAndNoticeController.HudState
 	return self :: any
 end
+local function GetShelfPickupRange(anchor: BasePart?): number
+	local prompt = anchor and anchor:FindFirstChild("WorldInteractionPrompt")
+	return if prompt and prompt:IsA("ProximityPrompt") and prompt.MaxActivationDistance > 0
+		then prompt.MaxActivationDistance else Config.Player.Interaction.Range
+end
+
 function Client.new(): Client
+	local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 	local defaultBrush = TotemConfig.Get(nil).brush
 	local tableView, hitView, paint = Presentation.new(), HitPresentation.new(), PaintView.new()
 	local bodies = WhiteBodies.new(tableView, hitView, function(id, model)
@@ -307,8 +315,8 @@ function Client.new(): Client
 			bodies = bodies,
 			altarFx = altarFx,
 			altarLoopSound = nil,
-			potionShelf = PotionShelf.new(positions.Shelf),
-			autoPotionShelf = PotionShelf.new(positions.AutoShelf or Vector3.new(9.50, 2.10, -25.20), "AutoPotionShelfPresentation"),
+			potionShelf = PotionShelf.new(positions.Shelf, playerGui, GetShelfPickupRange(interactionAnchors.Shelf)),
+			autoPotionShelf = PotionShelf.new(positions.AutoShelf or Vector3.new(9.50, 2.10, -25.20), playerGui, GetShelfPickupRange(autoShelfPickup), "AutoPotionShelfPresentation"),
 			automationView = AutomationLineView.new(district, paint),
 			lastHeldId = nil,
 			lastHeldKind = nil,
@@ -548,7 +556,7 @@ end
 function Client.ResetPaintView(self: Client): ()
 	ClientPaintController.ResetPaintView(AsPaintState(self))
 end
-function Client.PlayAltarOutput(self: Client, output: Types.AltarOutput, slots: { [string]: CFrame }): ()
+function Client.PlayAltarOutput(self: Client, output: Types.AltarOutput, slots: Types.PotionShelfStock): ()
 	ClientHudAndNoticeController.PlayAltarOutput(AsHudState(self), output, slots)
 end
 
@@ -841,6 +849,19 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		self.hitView:UpdateCamera(now,enabled)
 		self.hitView:UpdateEffects(now)
 	end)
+	local shelfVisibilityElapsed = ShelfVisibilityInterval
+	self.scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
+		shelfVisibilityElapsed += dt
+		if shelfVisibilityElapsed < ShelfVisibilityInterval then return end
+		shelfVisibilityElapsed = 0
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local position = if root and root:IsA("BasePart") then root.Position else nil
+		self.potionShelf:UpdateVisibility(position)
+		if self.autoPotionShelf then
+			self.autoPotionShelf:UpdateVisibility(position)
+		end
+	end))
 	self.scope:Connect(RunService.RenderStepped:Connect(function(dt): ()
 		self.paintCamera:StepToss(workspace:GetServerTimeNow(), dt)
 		self.potionShelf:Step(os.clock())
@@ -1044,7 +1065,7 @@ HudCallbacks = function(self: Client): ClientHudAndNoticeController.Callbacks
 		onHit = function(notice: Types.Notice): ()
 			self:OnHit(notice)
 		end,
-		playAltarOutput = function(output: Types.AltarOutput, slots: { [string]: CFrame }): ()
+		playAltarOutput = function(output: Types.AltarOutput, slots: Types.PotionShelfStock): ()
 			self:PlayAltarOutput(output, slots)
 		end,
 		updateAutomationViews = function(snapshot: Types.Snapshot?): ()

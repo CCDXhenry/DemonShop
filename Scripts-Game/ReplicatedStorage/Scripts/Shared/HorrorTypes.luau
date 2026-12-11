@@ -27,6 +27,7 @@ export type WallRitualEraseDot = { u: number, v: number, radiusScale: number? }
 
 export type WallRitualSnapshot = {
 	ritualId: string,
+	ritualStartedAt: number?,
 	wallId: string,
 	templateId: string?,
 	ritualCFrame: CFrame?,
@@ -157,6 +158,7 @@ export type HorrorNotify = {
 	safeHideSeconds: number?,
 	stage: DangerStage?,
 	ritualId: string?,
+	ritualStartedAt: number?,
 	wallId: string?,
 	templateId: string?,
 	ritualCFrame: CFrame?,

@@ -57,6 +57,8 @@ export type View = typeof(setmetatable({} :: {
 	fogPulsePhase: number,
 }, HorrorHudView))
 
+local ShowFogDangerCard = false
+
 local function BlockReasonSource(reason: string): string?
 	if reason == "WallRitual" then
 		return GameTexts.Horror.HorrorBlockWallRitual.source
@@ -561,8 +563,9 @@ function HorrorHudView.Update(
 	nextY = UpdateBasementEventCard(self, basementEvent, isDawnBlocked, showBasementEvent, nextY)
 
 	if self.fogDangerFrame then
-		self.fogDangerFrame.Visible = fogActive
-		if fogActive then
+		local showFogDangerCard = ShowFogDangerCard and fogActive
+		self.fogDangerFrame.Visible = showFogDangerCard
+		if showFogDangerCard then
 			self.fogDangerFrame.Position = UDim2.fromOffset(330, nextY)
 			local resetWindow = Config.Horror.FogHunt.BasementResetSeconds
 			local isResetting = fogState.safeHideSeconds > 0 and fogState.safeHideSeconds < resetWindow

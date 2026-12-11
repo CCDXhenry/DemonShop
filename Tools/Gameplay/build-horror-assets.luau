@@ -95,7 +95,12 @@ local markers = ReplaceChild(district, "HorrorMarkers", function(): Instance
 	local stairZone = Instance.new("Folder")
 	stairZone.Name = "StairZone"
 	stairZone.Parent = zones
-	MakeZonePart("StairFlightBox", Vector3.new(-74.0, 11.4, -9.0), Vector3.new(7.4, 21.4, 38.6)).Parent = stairZone
+	local stairBox = MakeZonePart("StairFlightBox", Vector3.new(-74.0, 11.4, -9.0), Vector3.new(7.4, 8.5, 44.5))
+	local stairBottomSurface = Vector3.new(-74.0, 0.23, 11.5)
+	local stairTopSurface = Vector3.new(-74.0, 20.0, -28.0)
+	local stairSlopeCF = CFrame.lookAt((stairBottomSurface + stairTopSurface) * 0.5, stairTopSurface)
+	stairBox.CFrame = stairSlopeCF * CFrame.new(0, 3.75, 0)
+	stairBox.Parent = stairZone
 
 	local doorZone = Instance.new("Folder")
 	doorZone.Name = "FirstFloorDoorZone"

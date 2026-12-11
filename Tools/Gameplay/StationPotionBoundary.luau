@@ -209,6 +209,7 @@ function B.BuildDistrict(ranges)
 	points.Name = 'PotionPoints'
 	points.Parent = display
 	makePart(points, 'Point1', Vector3.new(40, 3, 0))
+	makePart(points, 'Point2', Vector3.new(43, 3, 0))
 
 	local sigil = makePart(d, 'SummoningSubmitAnchor', Vector3.new(60, 2, 0))
 	attachPrompt(sigil, ranges.Sigil)

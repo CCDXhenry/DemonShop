@@ -33,6 +33,18 @@ export type SummonFogOverlay = {
 	fogColor: Color3,
 }
 
+type SummoningMistZone = {
+	partName: string,
+	emitterName: string,
+	prewarmCount: number,
+	part: BasePart?,
+	emitter: ParticleEmitter?,
+	baseTransparency: NumberSequence?,
+	isShutdown: boolean,
+	prewarmed: boolean,
+	lastFade: number,
+}
+
 export type View = typeof(setmetatable({} :: {
 	phase: HorrorTypes.PhaseKind,
 	phaseEndsAt: number,
@@ -54,6 +66,8 @@ export type View = typeof(setmetatable({} :: {
 	currentFogEnd: number,
 	currentFogColor: Color3,
 	summonFogOverlay: SummonFogOverlay?,
+	summoningAnchor: BasePart?,
+	summoningMistZones: { SummoningMistZone },
 	fogEmitterPart: BasePart?,
 	fogParticle: ParticleEmitter?,
 	baseFogTransparency: NumberSequence?,
@@ -70,6 +84,28 @@ export type View = typeof(setmetatable({} :: {
 
 local DEFAULT_ATMO_COLOR = Color3.fromRGB(199, 170, 107)
 local DEFAULT_ATMO_DECAY = Color3.fromRGB(92, 60, 13)
+
+-- 地下室常驻远距深度雾 + 召唤区核心浓雾 + 远景局部球形雾走近淡出参数
+local SUMMONING_CHAMBER_FOG = {
+	OuterRadius = 46, -- 开始由远距雾向核心浓雾收紧的水平距离（studs）
+	InnerRadius = 20, -- 达到最浓召唤雾的内圈水平距离（studs）
+	MaxBasementY = 14.5, -- 地下室高度上限（防止一楼地面正上方误触发），studs
+	EdgeFogStart = 22, -- 上下楼进出边缘时的远距起雾距离（与 Atmosphere 衔接无跳变），studs
+	EdgeFogEnd = 135, -- 上下楼进出边缘时的能见度上限，studs
+	FarFogStart = 34, -- 地下室远处加工区常驻深度雾起始距离（身边 34 studs 内保持清晰），studs
+	FarFogEnd = 115, -- 地下室远处加工区常驻深度雾最大能见度（保留远景左右大片紫雾层次），studs
+	FullFogStart = 6, -- 核心区浓稠雾起始距离（远看恶魔头隐于深雾、近看五芒星清晰），studs
+	FullFogEnd = 36, -- 核心区浓稠雾最大能见度，studs
+	FogColor = Color3.fromRGB(32, 16, 52), -- 低饱和烟暗紫深渊雾色（远看后区整体呈混沌紫雾）
+	FadeOutEndThreshold = 122, -- 离开地下室时雾效淡出至该能见度后再恢复 Atmosphere，杜绝瞬跳，studs
+	DistantMistFadeStart = 28, -- 三组远景迷雾粒子开始同步平滑淡出的距离，studs
+	DistantMistFadeEnd = 16, -- 三组远景迷雾粒子完全淡出并硬关停的距离（彻底避免近距 CPU 开销与穿帮），studs
+	DistantMistReenableDistance = 19, -- 走远后重新开启发射器的滞回防抖距离（防止边界来回开关），studs
+	DistantMistShutdownThreshold = 0.96, -- 淡出比例达到该阈值即执行 Enabled = false + Clear()，近处粒子严格归零
+	DistantMistPrewarmCount = 10, -- 中心核心雾重新开启时的预发射数量
+	WingMistPrewarmCount = 9, -- 左右侧翼迷雾重新开启时的预发射数量
+	MistFadeWriteThreshold = 0.05, -- 透明度变化超过该步长才重建 NumberSequence，减少逐帧属性刷新开销
+}
 
 local function PointInBox(part: BasePart, pos: Vector3): boolean
 	local lp = part.CFrame:PointToObjectSpace(pos)
@@ -114,6 +150,159 @@ local function IsLocalPlayerBasementSafe(): boolean
 		end
 	end
 	return pos.Y <= 11.5
+end
+
+local function SampleSummoningChamberFogOverlay(self: View): SummonFogOverlay?
+	local char = Players.LocalPlayer and Players.LocalPlayer.Character
+	local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if not root or not root:IsA("BasePart") then
+		return nil
+	end
+	local pos = root.Position
+	if pos.Y > SUMMONING_CHAMBER_FOG.MaxBasementY then
+		return nil
+	end
+
+	local anchor = self.summoningAnchor
+	if not anchor or not anchor.Parent then
+		local district = workspace:FindFirstChild("NeonContractDistrict")
+		if district then
+			local submitAnchor = district:FindFirstChild("SummoningSubmitAnchor")
+			if submitAnchor and submitAnchor:IsA("BasePart") then
+				anchor = submitAnchor
+			else
+				local summoning = district:FindFirstChild("summoning")
+				local fogPart = if summoning then summoning:FindFirstChild("Fog") else nil
+				if fogPart and fogPart:IsA("BasePart") then
+					anchor = fogPart
+				end
+			end
+		end
+		self.summoningAnchor = anchor
+	end
+	if not anchor then
+		return nil
+	end
+
+	local anchorPos = anchor.Position
+	local dx = pos.X - anchorPos.X
+	local dz = pos.Z - anchorPos.Z
+	local dist = math.sqrt(dx * dx + dz * dz)
+	if dist >= SUMMONING_CHAMBER_FOG.OuterRadius then
+		return {
+			fogStart = SUMMONING_CHAMBER_FOG.FarFogStart,
+			fogEnd = SUMMONING_CHAMBER_FOG.FarFogEnd,
+			fogColor = SUMMONING_CHAMBER_FOG.FogColor,
+		}
+	end
+
+	local span = math.max(0.01, SUMMONING_CHAMBER_FOG.OuterRadius - SUMMONING_CHAMBER_FOG.InnerRadius)
+	local t = math.clamp((SUMMONING_CHAMBER_FOG.OuterRadius - dist) / span, 0, 1)
+	local w = t * t * (3 - 2 * t)
+	return {
+		fogStart = SUMMONING_CHAMBER_FOG.FarFogStart + (SUMMONING_CHAMBER_FOG.FullFogStart - SUMMONING_CHAMBER_FOG.FarFogStart) * w,
+		fogEnd = SUMMONING_CHAMBER_FOG.FarFogEnd + (SUMMONING_CHAMBER_FOG.FullFogEnd - SUMMONING_CHAMBER_FOG.FarFogEnd) * w,
+		fogColor = SUMMONING_CHAMBER_FOG.FogColor,
+	}
+end
+
+local function ApplyMistTransparency(emitter: ParticleEmitter, baseSeq: NumberSequence?, fadeFactor: number): ()
+	if not baseSeq then
+		return
+	end
+	local shifted: { NumberSequenceKeypoint } = {}
+	for _, kp in baseSeq.Keypoints do
+		local val = kp.Value + (1 - kp.Value) * fadeFactor
+		table.insert(shifted, NumberSequenceKeypoint.new(kp.Time, math.clamp(val, 0, 1), kp.Envelope))
+	end
+	emitter.Transparency = NumberSequence.new(shifted)
+end
+
+local function UpdateSkullDistantMist(self: View): ()
+	local char = Players.LocalPlayer and Players.LocalPlayer.Character
+	local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	local rootPos: Vector3? = if root and root:IsA("BasePart") then root.Position else nil
+	local cam = workspace.CurrentCamera
+	local camPos: Vector3? = if cam then cam.CFrame.Position else nil
+
+	local inBasement = rootPos ~= nil and rootPos.Y <= SUMMONING_CHAMBER_FOG.MaxBasementY
+	local centerPos: Vector3? = nil
+
+	for _, zone in self.summoningMistZones do
+		local emitter = zone.emitter
+		local emitterPart = zone.part
+		if not emitter or not emitter.Parent or not emitterPart or not emitterPart.Parent then
+			local district = workspace:FindFirstChild("NeonContractDistrict")
+			local summoning = if district then district:FindFirstChild("summoning") else nil
+			local fogPart = if summoning then summoning:FindFirstChild("Fog") else nil
+			local mistObj = if fogPart then fogPart:FindFirstChild(zone.partName) else nil
+			if mistObj and mistObj:IsA("BasePart") then
+				local pe = mistObj:FindFirstChild(zone.emitterName)
+				if pe and pe:IsA("ParticleEmitter") then
+					emitterPart = mistObj
+					emitter = pe
+					zone.part = mistObj
+					zone.emitter = pe
+					zone.baseTransparency = pe.Transparency
+					zone.isShutdown = not pe.Enabled
+					zone.lastFade = -1
+				end
+			end
+		end
+		if zone.partName == "SkullMistEmitter" and emitterPart then
+			centerPos = emitterPart.Position
+		end
+	end
+
+	if not centerPos and self.summoningAnchor and self.summoningAnchor.Parent then
+		centerPos = self.summoningAnchor.Position
+	end
+
+	local dist = math.huge
+	if centerPos then
+		if rootPos then
+			dist = math.min(dist, (rootPos - centerPos).Magnitude)
+		end
+		if camPos then
+			dist = math.min(dist, (camPos - centerPos).Magnitude)
+		end
+	end
+
+	local fadeFactor = 0
+	if dist < SUMMONING_CHAMBER_FOG.DistantMistFadeStart then
+		local span = math.max(0.01, SUMMONING_CHAMBER_FOG.DistantMistFadeStart - SUMMONING_CHAMBER_FOG.DistantMistFadeEnd)
+		local t = math.clamp((SUMMONING_CHAMBER_FOG.DistantMistFadeStart - dist) / span, 0, 1)
+		fadeFactor = t * t * (3 - 2 * t)
+	end
+
+	for _, zone in self.summoningMistZones do
+		local emitter = zone.emitter
+		if emitter and emitter.Parent then
+			local shouldShutdown = (not inBasement)
+				or (fadeFactor >= SUMMONING_CHAMBER_FOG.DistantMistShutdownThreshold)
+				or (zone.isShutdown and dist < SUMMONING_CHAMBER_FOG.DistantMistReenableDistance)
+			if shouldShutdown then
+				if not zone.isShutdown then
+					emitter.Enabled = false
+					emitter:Clear()
+					zone.isShutdown = true
+					zone.lastFade = 1
+				end
+			else
+				local needsReseed = zone.isShutdown or not zone.prewarmed
+				if needsReseed or math.abs(fadeFactor - zone.lastFade) >= SUMMONING_CHAMBER_FOG.MistFadeWriteThreshold then
+					zone.lastFade = fadeFactor
+					ApplyMistTransparency(emitter, zone.baseTransparency, fadeFactor)
+				end
+				if needsReseed then
+					emitter.Enabled = true
+					emitter:Emit(zone.prewarmCount)
+					zone.isShutdown = false
+					zone.prewarmed = true
+				end
+			end
+		end
+	end
 end
 
 local function EnsureFogEmitter(self: View): ()
@@ -286,6 +475,42 @@ function DayNightLightingView.new(): View
 		currentFogEnd = baseFogEnd,
 		currentFogColor = baseFogColor,
 		summonFogOverlay = nil :: SummonFogOverlay?,
+		summoningAnchor = nil :: BasePart?,
+		summoningMistZones = {
+			{
+				partName = "SkullMistEmitter",
+				emitterName = "SkullDistantFog",
+				prewarmCount = SUMMONING_CHAMBER_FOG.DistantMistPrewarmCount,
+				part = nil,
+				emitter = nil,
+				baseTransparency = nil,
+				isShutdown = false,
+				prewarmed = false,
+				lastFade = -1,
+			},
+			{
+				partName = "WideMistLeftEmitter",
+				emitterName = "WideMistLeft",
+				prewarmCount = SUMMONING_CHAMBER_FOG.WingMistPrewarmCount,
+				part = nil,
+				emitter = nil,
+				baseTransparency = nil,
+				isShutdown = false,
+				prewarmed = false,
+				lastFade = -1,
+			},
+			{
+				partName = "WideMistRightEmitter",
+				emitterName = "WideMistRight",
+				prewarmCount = SUMMONING_CHAMBER_FOG.WingMistPrewarmCount,
+				part = nil,
+				emitter = nil,
+				baseTransparency = nil,
+				isShutdown = false,
+				prewarmed = false,
+				lastFade = -1,
+			},
+		},
 		fogEmitterPart = nil,
 		fogParticle = nil,
 		baseFogTransparency = nil,
@@ -400,35 +625,44 @@ function DayNightLightingView.Update(self: View, dt: number, serverNow: number?)
 		end
 	end
 
-	local summonOverlay = self.summonFogOverlay
-	if summonOverlay then
+	local activeOverlay = self.summonFogOverlay or SampleSummoningChamberFogOverlay(self)
+	if activeOverlay then
 		if not self.classicFogActive then
 			self.classicFogActive = true
-			self.currentFogStart = Config.Horror.SummonFog.ClearFogStart
-			self.currentFogEnd = Config.Horror.SummonFog.ClearFogEnd
-			self.currentFogColor = summonOverlay.fogColor
+			self.currentFogStart = SUMMONING_CHAMBER_FOG.EdgeFogStart
+			self.currentFogEnd = SUMMONING_CHAMBER_FOG.EdgeFogEnd
+			self.currentFogColor = activeOverlay.fogColor
 			if self.atmosphere and self.atmosphere.Parent == Lighting then
 				self.atmosphere.Parent = nil
 			end
 		end
 		local classicAlpha = 1 - math.exp(-math.min(dt, 0.2) * 5.0)
-		self.currentFogStart += (summonOverlay.fogStart - self.currentFogStart) * classicAlpha
-		self.currentFogEnd += (summonOverlay.fogEnd - self.currentFogEnd) * classicAlpha
-		self.currentFogColor = self.currentFogColor:Lerp(summonOverlay.fogColor, classicAlpha)
+		self.currentFogStart += (activeOverlay.fogStart - self.currentFogStart) * classicAlpha
+		self.currentFogEnd += (activeOverlay.fogEnd - self.currentFogEnd) * classicAlpha
+		self.currentFogColor = self.currentFogColor:Lerp(activeOverlay.fogColor, classicAlpha)
 		Lighting.FogStart = self.currentFogStart
 		Lighting.FogEnd = self.currentFogEnd
 		Lighting.FogColor = self.currentFogColor
 	else
 		if self.classicFogActive then
-			self.classicFogActive = false
-			Lighting.FogStart = self.baseFogStart
-			Lighting.FogEnd = self.baseFogEnd
-			Lighting.FogColor = self.baseFogColor
-			if self.atmosphere and self.atmosphere.Parent == nil then
-				self.atmosphere.Parent = Lighting
+			local fadeAlpha = 1 - math.exp(-math.min(dt, 0.2) * 4.5)
+			self.currentFogStart += (SUMMONING_CHAMBER_FOG.EdgeFogStart - self.currentFogStart) * fadeAlpha
+			self.currentFogEnd += (SUMMONING_CHAMBER_FOG.EdgeFogEnd - self.currentFogEnd) * fadeAlpha
+			if self.currentFogEnd >= SUMMONING_CHAMBER_FOG.FadeOutEndThreshold then
+				self.classicFogActive = false
+				Lighting.FogStart = self.baseFogStart
+				Lighting.FogEnd = self.baseFogEnd
+				Lighting.FogColor = self.baseFogColor
+				if self.atmosphere and self.atmosphere.Parent == nil then
+					self.atmosphere.Parent = Lighting
+				end
+			else
+				Lighting.FogStart = self.currentFogStart
+				Lighting.FogEnd = self.currentFogEnd
+				Lighting.FogColor = self.currentFogColor
 			end
 		end
-		if self.atmosphere then
+		if not self.classicFogActive and self.atmosphere then
 			self.atmosphere.Density = self.currentDensity
 			self.atmosphere.Haze = self.currentHaze
 			self.atmosphere.Color = self.currentAtmoColor
@@ -438,6 +672,7 @@ function DayNightLightingView.Update(self: View, dt: number, serverNow: number?)
 	end
 
 	ApplyOutdoorLights(self, self.currentClock)
+	UpdateSkullDistantMist(self)
 
 	if self.fogParticle then
 		self.fogParticle.Enabled = isNight and self.fogActive
@@ -491,6 +726,14 @@ function DayNightLightingView.Destroy(self: View): ()
 		self.fogEmitterPart:Destroy()
 		self.fogEmitterPart = nil
 		self.fogParticle = nil
+	end
+	for _, zone in self.summoningMistZones do
+		if zone.emitter and zone.emitter.Parent then
+			zone.emitter.Enabled = true
+			if zone.baseTransparency then
+				zone.emitter.Transparency = zone.baseTransparency
+			end
+		end
 	end
 end
 

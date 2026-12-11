@@ -112,10 +112,10 @@ function Manager.Create(self: Manager, target: string, anchor: PromptParent): Bi
 		end
 	else
 		prompt = self:GetTemplatePrompt():Clone()
-		prompt.RequiresLineOfSight = false
 		prompt.MaxActivationDistance = Config.Player.Interaction.Range
 		prompt.Parent = anchor
 	end
+	prompt.RequiresLineOfSight = false
 	prompt.Enabled = false
 	if prompt.MaxActivationDistance <= 0 then
 		prompt.MaxActivationDistance = Config.Player.Interaction.Range

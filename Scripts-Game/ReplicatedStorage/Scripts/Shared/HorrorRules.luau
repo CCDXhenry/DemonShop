@@ -549,8 +549,11 @@ function HorrorRules.StepWallRitualMicroFrame(
 	gridSize: number,
 	microMap: buffer,
 	microCoords: buffer,
-	clearToleranceRatio: number
-): (number, { number }, { number }, ("Cleared" | "Summoned")?)
+	clearToleranceRatio: number,
+	growthPauseRemaining: number,
+	growthPauseBelowRatio: number,
+	growthPauseSeconds: number
+): (number, { number }, { number }, ("Cleared" | "Summoned")?, number)
 	local erasedCells: { number } = {}
 	local addedCells: { number } = {}
 
@@ -567,20 +570,26 @@ function HorrorRules.StepWallRitualMicroFrame(
 
 	local litCount = HorrorRules.CountLitCells(litCells, totalCells)
 	if litCount <= 0 then
-		return growthBudget, addedCells, erasedCells, "Cleared"
+		return growthBudget, addedCells, erasedCells, "Cleared", 0
 	end
-	if #erasedCells > 0 and (litCount / math.max(1, totalCells)) <= clearToleranceRatio then
+	local progress = litCount / math.max(1, totalCells)
+	if #erasedCells > 0 and progress <= clearToleranceRatio then
 		for i = 1, totalCells do
 			if litCells[i] then
 				litCells[i] = false
 				table.insert(erasedCells, i)
 			end
 		end
-		return growthBudget, addedCells, erasedCells, "Cleared"
+		return growthBudget, addedCells, erasedCells, "Cleared", 0
+	end
+	if #erasedCells > 0 and progress < growthPauseBelowRatio then
+		return growthBudget, addedCells, erasedCells, nil, growthPauseSeconds
 	end
 
+	local growthDt = math.max(0, dt - growthPauseRemaining)
+	local pauseRemaining = math.max(0, growthPauseRemaining - dt)
 	local rate = totalCells / math.max(1, fullGrowSeconds)
-	local budget = growthBudget + math.max(0, dt) * rate
+	local budget = growthBudget + growthDt * rate
 	while budget >= 1 do
 		budget -= 1
 		local bestCandidate: number? = nil
@@ -614,17 +623,17 @@ function HorrorRules.StepWallRitualMicroFrame(
 			table.insert(addedCells, bestCandidate)
 			litCount += 1
 			if litCount >= totalCells then
-				return budget, addedCells, erasedCells, "Summoned"
+				return budget, addedCells, erasedCells, "Summoned", 0
 			end
 		else
-			return budget, addedCells, erasedCells, "Summoned"
+			return budget, addedCells, erasedCells, "Summoned", 0
 		end
 	end
 
 	if litCount >= totalCells then
-		return budget, addedCells, erasedCells, "Summoned"
+		return budget, addedCells, erasedCells, "Summoned", 0
 	end
-	return budget, addedCells, erasedCells, nil
+	return budget, addedCells, erasedCells, nil, pauseRemaining
 end
 
 -- 单帧怪物蛋裁决：先结算伤害再推进孵化（攻击不暂停孵化），唯一结果原子胜出
@@ -1108,6 +1117,80 @@ function HorrorRules.ComputeSummonFogNearFade(
 	local t = math.clamp((horizDist - lo) / (hi - lo), 0, 1)
 	local smooth = t * t * (3 - 2 * t)
 	return clampedMin + (1 - clampedMin) * smooth
+end
+
+-- 按楼梯底口与顶口 Z 轴线性插值计算对应位置的楼梯踏步面高度
+function HorrorRules.ComputeStairSurfaceY(pos: Vector3, stairBottom: Vector3, stairTop: Vector3): number
+	local dz = stairTop.Z - stairBottom.Z
+	if math.abs(dz) < 1e-4 then
+		return stairBottom.Y
+	end
+	local t = math.clamp((pos.Z - stairBottom.Z) / dz, 0, 1)
+	return stairBottom.Y + (stairTop.Y - stairBottom.Y) * t
+end
+
+-- 判定坐标是否处于楼梯踏步面及上方（排除楼梯正下方的地下室区域）
+function HorrorRules.IsPositionOnStairSlope(pos: Vector3, stairBottom: Vector3, stairTop: Vector3, underMargin: number?): boolean
+	local margin = if underMargin ~= nil then underMargin else 1.0
+	return pos.Y >= HorrorRules.ComputeStairSurfaceY(pos, stairBottom, stairTop) - margin
+end
+
+-- 跨楼层或经由楼梯时的确定性桥接航点构造（同层返回 nil 交由同层通视/Pathfinding 处理）
+function HorrorRules.BuildStairBridgeWaypoints(
+	fromZone: HorrorTypes.ZoneKind,
+	toZone: HorrorTypes.ZoneKind,
+	toPos: Vector3,
+	bridge: { top: Vector3, bottom: Vector3, outside: Vector3 },
+	allowedZones: { [string]: boolean }
+): { Vector3 }?
+	local fromZ: string = fromZone
+	local toZ: string = toZone
+	local fromBasement = fromZ == "BasementSafe"
+	local toBasement = toZ == "BasementSafe"
+	local fromUpper = fromZ == "FirstFloorDoor" or fromZ == "FirstFloor"
+	local toUpper = toZ == "FirstFloorDoor" or toZ == "FirstFloor"
+	local midPoint = bridge.bottom:Lerp(bridge.top, 0.5)
+
+	if fromZ == "Stair" and toZ == "Stair" then
+		return { toPos }
+	elseif fromBasement and toZ == "Stair" then
+		return { bridge.bottom, toPos }
+	elseif fromBasement and toUpper then
+		local seq = { bridge.bottom, midPoint, bridge.top }
+		if toZ == "FirstFloor" and allowedZones.FirstFloor then
+			table.insert(seq, bridge.outside)
+		end
+		table.insert(seq, toPos)
+		return seq
+	elseif fromUpper and toZ == "Stair" then
+		local seq: { Vector3 } = {}
+		if fromZ == "FirstFloor" then
+			table.insert(seq, bridge.outside)
+		end
+		table.insert(seq, bridge.top)
+		table.insert(seq, toPos)
+		return seq
+	elseif fromUpper and toBasement then
+		local seq: { Vector3 } = {}
+		if fromZ == "FirstFloor" then
+			table.insert(seq, bridge.outside)
+		end
+		table.insert(seq, bridge.top)
+		table.insert(seq, midPoint)
+		table.insert(seq, bridge.bottom)
+		return seq
+	elseif fromZ == "Stair" and toBasement then
+		return { bridge.bottom }
+	elseif fromZ == "Stair" and toUpper then
+		local seq = { bridge.top }
+		if toZ == "FirstFloor" and allowedZones.FirstFloor then
+			table.insert(seq, bridge.outside)
+		end
+		table.insert(seq, toPos)
+		return seq
+	end
+
+	return nil
 end
 
 return HorrorRules

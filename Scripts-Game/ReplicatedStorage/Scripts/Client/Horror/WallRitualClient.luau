@@ -167,7 +167,7 @@ export type View = typeof(setmetatable({} :: {
 
 local SIGIL_RES = 256
 local SIGIL_BYTES = SIGIL_RES * SIGIL_RES * 4
-local INTRO_DURATION = 0.85
+local INTRO_DURATION = Config.Horror.WallRitual.IntroVisualSeconds
 local CLEARED_HOLD_SECONDS = 1.25
 local SUMMONED_FLASH_SECONDS = 0.28
 local SUMMONED_TOTAL_SECONDS = Config.Horror.WallRitual.MonsterBSummon.TotalVisualSeconds or 2.15
@@ -1995,7 +1995,8 @@ local function EnsureWallSurface(
 	wallId: string,
 	templateId: string?,
 	ritualCFrame: CFrame?,
-	ritualSize: Vector3?
+	ritualSize: Vector3?,
+	ritualStartedAt: number?
 ): ()
 	if self.ritualId == ritualId and self.wallId == wallId and self.surfaceGui then
 		return
@@ -2152,7 +2153,9 @@ local function EnsureWallSurface(
 		self.dangerPulse = if pulse and pulse:IsA("ParticleEmitter") then pulse else nil
 	end
 
-	self.introTime = 0
+	self.introTime = if ritualStartedAt
+		then math.clamp(workspace:GetServerTimeNow() - ritualStartedAt, 0, INTRO_DURATION)
+		else INTRO_DURATION
 	self.textureNeedsRedraw = true
 	self.lastAudioStage = 1
 	self.wasLockedAtSummon = false
@@ -2184,16 +2187,17 @@ function WallRitualClient.ApplySnapshot(self: View, snap: HorrorTypes.WallRitual
 		return
 	end
 	local isNew = self.ritualId ~= snap.ritualId
-	EnsureWallSurface(self, snap.ritualId, snap.wallId, snap.templateId, snap.ritualCFrame, snap.ritualSize)
+	EnsureWallSurface(
+		self, snap.ritualId, snap.wallId, snap.templateId,
+		snap.ritualCFrame, snap.ritualSize, snap.ritualStartedAt
+	)
 	table.clear(self.litCells)
 	local sigil = GetActiveSigil(self)
 	local total = sigil.MicroTotal
-	local litCount = 0
 	if snap.litBits then
 		local unpacked = HorrorRules.UnpackLitBits(snap.litBits, total)
 		for id in unpacked do
 			self.litCells[id] = true
-			litCount += 1
 			if isNew then
 				self.cellCharge[id] = 1
 			end
@@ -2201,16 +2205,9 @@ function WallRitualClient.ApplySnapshot(self: View, snap: HorrorTypes.WallRitual
 	else
 		for _, id in snap.litIndices do
 			self.litCells[id] = true
-			litCount += 1
 			if isNew then
 				self.cellCharge[id] = 1
 			end
-		end
-	end
-	if isNew then
-		local initThreshold = math.round(total * Config.Horror.WallRitual.InitialLitRatio) + 8
-		if litCount > initThreshold then
-			self.introTime = INTRO_DURATION
 		end
 	end
 	self.progress = snap.progress
@@ -2278,7 +2275,10 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 	end
 	local isNew = self.ritualId ~= notice.ritualId
 	if notice.ritualId and notice.wallId then
-		EnsureWallSurface(self, notice.ritualId, notice.wallId, notice.templateId, notice.ritualCFrame, notice.ritualSize)
+		EnsureWallSurface(
+			self, notice.ritualId, notice.wallId, notice.templateId,
+			notice.ritualCFrame, notice.ritualSize, notice.ritualStartedAt
+		)
 	end
 	if notice.litBits then
 		table.clear(self.litCells)
@@ -2290,6 +2290,11 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 		table.clear(self.litCells)
 		for _, id in notice.litIndices do
 			self.litCells[id] = true
+		end
+	end
+	if isNew then
+		for id in self.litCells do
+			self.cellCharge[id] = 1
 		end
 	end
 	if notice.progress then
@@ -2330,14 +2335,19 @@ local function EmitEraseSparksForDots(self: View, dots: { HorrorTypes.WallRitual
 	end
 end
 
+local function ApplyErasedCell(self: View, id: number): ()
+	if self.litCells[id] then
+		self.cellPurify[id] = 1
+	end
+	self.litCells[id] = nil
+	if self.introTime < INTRO_DURATION then
+		self.cellCharge[id] = 0
+	end
+end
+
 function WallRitualClient.ApplyDelta(self: View, notice: HorrorTypes.HorrorNotify): ()
 	if not notice.ritualId or notice.ritualId ~= self.ritualId then
 		return
-	end
-	if notice.addedCells then
-		for _, id in notice.addedCells do
-			self.litCells[id] = true
-		end
 	end
 	if notice.eraseDots and #notice.eraseDots > 0 then
 		local baseRadius = GetBaseBrushRadiusUV(self)
@@ -2348,19 +2358,18 @@ function WallRitualClient.ApplyDelta(self: View, notice: HorrorTypes.HorrorNotif
 			local dotRadius = baseRadius * math.clamp(dot.radiusScale or 1, 0.5, 2.0)
 			local hits = HorrorRules.FindMicroCellsInRadius(dot.u, dot.v, dotRadius, gridSize, microMap)
 			for _, mid in hits do
-				if self.litCells[mid] then
-					self.cellPurify[mid] = 1
-				end
-				self.litCells[mid] = nil
+				ApplyErasedCell(self, mid)
 			end
 		end
 		EmitEraseSparksForDots(self, notice.eraseDots)
 	elseif notice.erasedCells then
 		for _, id in notice.erasedCells do
-			if self.litCells[id] then
-				self.cellPurify[id] = 1
-			end
-			self.litCells[id] = nil
+			ApplyErasedCell(self, id)
+		end
+	end
+	if notice.addedCells then
+		for _, id in notice.addedCells do
+			self.litCells[id] = true
 		end
 	end
 	if notice.progress then
@@ -2465,8 +2474,7 @@ local function EraseAtScreenPoint(self: View, surface: BasePart, pt: Vector2): b
 	for _, mid in hits do
 		if self.litCells[mid] then
 			-- 本地即时触发精确熄灭与冰蓝净化闪光，服务端仍然按圆点原子裁决
-			self.litCells[mid] = nil
-			self.cellPurify[mid] = 1
+			ApplyErasedCell(self, mid)
 			hitAny = true
 		end
 	end
@@ -2677,16 +2685,16 @@ function WallRitualClient.Update(self: View, dt: number): ()
 
 	-- 1. 推进连续入场与格子充能/净化闪光动画
 	local animating = true -- 心跳脉动与暗黑呼吸持续进行
-	if self.introTime < INTRO_DURATION then
-		self.introTime = math.min(INTRO_DURATION, self.introTime + dt)
-	end
+	local introActive = self.introTime < INTRO_DURATION
 	local sigil = GetActiveSigil(self)
 	local totalCells = sigil.MicroTotal
 	for i = 1, totalCells do
 		local target = if self.litCells[i] then 1 else 0
 		local cur = self.cellCharge[i] or 0
 		if cur ~= target then
-			if cur < target then
+			if introActive then
+				cur = target
+			elseif cur < target then
 				cur = math.min(target, cur + dt * 2.2)
 			else
 				cur = math.max(target, cur - dt * 3.8)
@@ -2810,6 +2818,9 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	end
 
 	-- 3. 刷入纹理、世界空间 VFX、深渊立体裂隙、召唤期怪物压迫发声与危险提示
+	if introActive then
+		self.introTime = math.min(INTRO_DURATION, self.introTime + dt)
+	end
 	if animating or self.textureNeedsRedraw then
 		self.textureNeedsRedraw = false
 		RenderSigilPixels(self)

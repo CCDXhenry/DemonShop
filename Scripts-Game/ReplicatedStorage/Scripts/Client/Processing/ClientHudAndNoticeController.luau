@@ -41,7 +41,7 @@ export type Callbacks = {
 	shoulderOccupied: () -> boolean,
 	potions: () -> Hints.Potions,
 	onHit: (notice: Types.Notice) -> (),
-	playAltarOutput: (output: Types.AltarOutput, slots: { [string]: CFrame }) -> (),
+	playAltarOutput: (output: Types.AltarOutput, slots: Types.PotionShelfStock) -> (),
 	updateAutomationViews: (snapshot: Types.Snapshot?) -> (),
 	enterView: (id: string, session: string, frames: Types.BodyPose?, batch: { string }?, totemId: string?, readyAt: number?) -> (),
 	exitView: (altarIntakeEnds: number?) -> (),
@@ -226,7 +226,6 @@ function ClientHudAndNoticeController.HandleNotice(
 			snapshot.items = {}
 			for _, item in merged do table.insert(snapshot.items, item) end
 		end
-		local prevAutoShelf = if state.snapshot then state.snapshot.autoShelfItems else nil
 		state.snapshot = snapshot
 		local animate = notice.kind == "Delta" and state.synced
 		state.potionShelf:Apply(snapshot.shelfItems, animate, os.clock())
@@ -234,7 +233,7 @@ function ClientHudAndNoticeController.HandleNotice(
 			callbacks.playAltarOutput(notice.altarOutput, snapshot.shelfItems)
 		end
 		if state.autoPotionShelf then
-			state.autoPotionShelf:Apply(snapshot.autoShelfItems or {}, notice.kind == "Delta" and state.synced, os.clock())
+			state.autoPotionShelf:Apply(snapshot.autoShelfItems or {}, animate, os.clock())
 		end
 		callbacks.updateAutomationViews(snapshot)
 		if snapshot.bodyPose and (state.paintId == nil or state.paintId == snapshot.tableId) then
@@ -309,7 +308,7 @@ function ClientHudAndNoticeController.HandleNotice(
 			end
 		end
 		if state.automationView then
-			state.automationView:OnSnapshot(snapshot, previousItems, nextItems, prevAutoShelf, animate, os.clock())
+			state.automationView:OnSnapshot(snapshot, previousItems, nextItems, animate, os.clock())
 		end
 		local currentHeld = callbacks.held()
 		local currentHeldId = currentHeld and currentHeld.id
@@ -677,7 +676,7 @@ function ClientHudAndNoticeController.RefreshProximityHints(
 	state.ui:Refresh({ painting = false, hasTarget = target ~= nil, windowOpen = frame.windowOpen, canAttack = frame.canAttack, canThrow = frame.canThrow })
 end
 
-function ClientHudAndNoticeController.PlayAltarOutput(state: HudState, output: Types.AltarOutput, slots: { [string]: CFrame }): ()
+function ClientHudAndNoticeController.PlayAltarOutput(state: HudState, output: Types.AltarOutput, slots: Types.PotionShelfStock): ()
 	if state.altarFx:PlayOutput(output, slots, workspace:GetServerTimeNow()) then
 		Sound.Play("AltarComplete", state.altarFx.mouth.WorldPosition)
 	end

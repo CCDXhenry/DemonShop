@@ -1526,6 +1526,13 @@ local entries: { Entry } = {
 	},
 	{
 		Key = "",
+		Source = "Move closer to the station and try again.",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "اقترب من المحطة وحاول مرة أخرى.", ["de"] = "Geh näher an die Station heran und versuche es erneut.", ["es"] = "Acércate a la estación e inténtalo de nuevo.", ["fr"] = "Rapprochez-vous du poste et réessayez.", ["id"] = "Dekati stasiun dan coba lagi.", ["it"] = "Avvicinati alla postazione e riprova.", ["ja"] = "ステーションに近づいて、もう一度お試しください。", ["ko"] = "작업대에 가까이 다가가 다시 시도하세요.", ["pl"] = "Podejdź bliżej stanowiska i spróbuj ponownie.", ["pt"] = "Aproxime-se da estação e tente novamente.", ["ru"] = "Подойдите ближе к станции и попробуйте снова.", ["th"] = "เข้าใกล้สถานีแล้วลองอีกครั้ง", ["tr"] = "İstasyona yaklaş ve tekrar dene.", ["vi"] = "Hãy đến gần khu vực làm việc hơn và thử lại.", ["zh-cn"] = "请靠近工位重试。", ["zh-hans"] = "请靠近工位重试。", ["zh-hant"] = "請靠近工位重試。", ["zh-tw"] = "請靠近工位重試。"},
+	},
+	{
+		Key = "",
 		Source = "Move closer with a clear path to the station.",
 		Context = "",
 		Example = "",

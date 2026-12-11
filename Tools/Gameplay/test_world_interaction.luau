@@ -90,7 +90,7 @@ local manager = Manager.new({Shelf=anchor}, function() return state end)
 manager:Refresh();manager:Refresh()
 local prompt = manager.bindings.Shelf.prompt
 Check(prompt == stationPrompt and prompt.Enabled and prompt.Parent == anchor, 'station uses preset workspace prompt as single source')
-Check(prompt.MaxActivationDistance==14 and prompt.HoldDuration==0.5 and prompt.RequiresLineOfSight==true,'station uses existing range, hold duration, and line-of-sight')
+Check(prompt.MaxActivationDistance==14 and prompt.HoldDuration==0.5 and prompt.RequiresLineOfSight==false,'station preserves range and hold duration with line-of-sight disabled')
 Check(prompt.ObjectText=='POTION SHELF','native object text translated')
 prompt.Triggered:Fire()
 Check(#B.requests==0,'no hold token no request')

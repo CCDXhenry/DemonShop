@@ -204,7 +204,7 @@ do
 		sigilData.MicroGridSize,
 		sigilData.MicroMap,
 		sigilData.MicroCoords,
-		0.015
+		0.015, 0, 0.2, 0.2
 	)
 	assert(tinyNoClear == nil and #tinyAdded == 0 and #tinyErased == 0, "Idle frame without erase dots must not auto-clear")
 
@@ -224,9 +224,48 @@ do
 		sigilData.MicroGridSize,
 		sigilData.MicroMap,
 		sigilData.MicroCoords,
-		0.015
+		0.015, 0.2, 0.2, 0.2
 	)
 	assert(tolOutcome == "Cleared" and #tolErased >= 1 and HorrorRules.CountLitCells(tinyLit, sigilData.MicroTotal) == 0, "Active erase under tolerance must smoothly trigger Cleared")
+end
+
+-- 擦除先于增长，且只有低于阈值的有效擦除才刷新暂停窗口。
+do
+	local gridSize = 10
+	local total = gridSize ^ 2
+	local map = buffer.create(total * 2)
+	local coords = buffer.create(total * 2)
+	for index = 0, total - 1 do
+		buffer.writeu16(map, index * 2, index + 1)
+		buffer.writeu8(coords, index * 2, index % gridSize)
+		buffer.writeu8(coords, index * 2 + 1, math.floor(index / gridSize))
+	end
+	local litCells = table.create(total, false)
+	for index = 1, 21 do
+		litCells[index] = true
+	end
+	local budget, pause = 0.9, 0
+	local function step(dt: number, u: number): (number, number)
+		local nextBudget, added, erased, outcome, nextPause = HorrorRules.StepWallRitualMicroFrame(
+			litCells, total, budget, dt, 60, { { u = u, v = 0.05 } }, 0.02,
+			gridSize, map, coords, 0.015, pause, 0.2, 0.2
+		)
+		assert(outcome == nil)
+		budget, pause = nextBudget, nextPause
+		return #added, #erased
+	end
+	local added, erased = step(0, 0.05)
+	assert(erased == 1 and pause == 0, "Exactly 20% must not pause growth")
+	added, erased = step(0.1, 0.15)
+	assert(erased == 1 and added == 0 and budget == 0.9 and pause == 0.2, "Crossing below 20% must pause in the same frame")
+	added, erased = step(0.1, 0.95)
+	assert(erased == 1 and added == 0 and pause == 0.2, "Another successful hit must refresh the shared pause")
+	added, erased = step(0.1, 0.95)
+	assert(erased == 0 and added == 0 and pause == 0.1 and budget == 0.9, "Empty hits must not refresh or accrue growth")
+	added, erased = step(0.1, 0.95)
+	assert(erased == 0 and added == 0 and pause == 0 and budget == 0.9, "Paused time must not be made up")
+	added = step(0.1, 0.95)
+	assert(added == 1, "Natural growth must resume at the original rate")
 end
 
 -- 5. 怪物蛋双轨推进与边界竞争
@@ -714,6 +753,44 @@ do
 		hud:Update(0.1, 202, 1, "Night", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil, false, 0, 0)
 	end
 	assert(fogBackdrop.Visible == false, "horrorTension = 0 must smoothly fade out and hide vignette")
+end
+
+-- 16. 楼梯斜坡高度与跨层桥接航点规则
+do
+	local Vec3 = require("@lune/roblox").Vector3
+	local bridge = {
+		bottom = Vec3.new(-74.0, 0.4, 11.5),
+		top = Vec3.new(-74.3, 20.3, -31.5),
+		outside = Vec3.new(-74.3, 20.3, -45.5),
+	}
+	local allowedIndoor = { BasementSafe = true, Stair = true, FirstFloorDoor = true }
+
+	-- 线性高度插值与楼梯下方误判过滤
+	local midY = HorrorRules.ComputeStairSurfaceY(Vec3.new(-74, 0, -10.0), bridge.bottom, bridge.top)
+	assert(math.abs(midY - 10.35) < 0.05, "Mid stair surface Y must interpolate between bottom and top")
+	assert(HorrorRules.IsPositionOnStairSlope(Vec3.new(-74, 10.5, -10), bridge.bottom, bridge.top, 1.0), "Point on mid stair must be on slope")
+	assert(not HorrorRules.IsPositionOnStairSlope(Vec3.new(-74, 3.0, -10), bridge.bottom, bridge.top, 1.0), "Point under stair must NOT be on slope")
+
+	-- 同在楼梯上：直接追向目标，绝不强行插入 bridge.top
+	local stairTarget = Vec3.new(-74, 8.0, -5.0)
+	local sameStair = HorrorRules.BuildStairBridgeWaypoints("Stair", "Stair", stairTarget, bridge, allowedIndoor)
+	assert(sameStair ~= nil and #sameStair == 1 and sameStair[1] == stairTarget, "Stair -> Stair must target player directly without bridge.top")
+
+	-- 地下室上楼梯：只经由 bridge.bottom 到目标，不再去 bridge.top
+	local baseToStair = HorrorRules.BuildStairBridgeWaypoints("BasementSafe", "Stair", stairTarget, bridge, allowedIndoor)
+	assert(baseToStair ~= nil and #baseToStair == 2 and baseToStair[1] == bridge.bottom and baseToStair[2] == stairTarget, "BasementSafe -> Stair must not route via top")
+
+	-- 一楼下楼梯：只经由 bridge.top 到目标，不绕到 bridge.bottom
+	local doorToStair = HorrorRules.BuildStairBridgeWaypoints("FirstFloorDoor", "Stair", stairTarget, bridge, allowedIndoor)
+	assert(doorToStair ~= nil and #doorToStair == 2 and doorToStair[1] == bridge.top and doorToStair[2] == stairTarget, "FirstFloorDoor -> Stair must not route via bottom")
+
+	-- 楼梯下到地下室：仅给出 bridge.bottom 出口，交由同层 Pathfinding 绕进楼梯下方
+	local underTarget = Vec3.new(-74, 3.0, -12.0)
+	local stairToBase = HorrorRules.BuildStairBridgeWaypoints("Stair", "BasementSafe", underTarget, bridge, allowedIndoor)
+	assert(stairToBase ~= nil and #stairToBase == 1 and stairToBase[1] == bridge.bottom, "Stair -> BasementSafe must exit at bridge.bottom before basement pathfinding")
+
+	-- 同在地下室：返回 nil 交由同层通视/Pathfinding 处理
+	assert(HorrorRules.BuildStairBridgeWaypoints("BasementSafe", "BasementSafe", underTarget, bridge, allowedIndoor) == nil, "Same layer must return nil")
 end
 
 print("PASS: Horror rules unit suite")

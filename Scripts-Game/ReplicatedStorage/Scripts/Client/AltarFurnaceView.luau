@@ -36,7 +36,7 @@ local PortalFadeSeconds = 1.0 -- Portal 透明度淡入与淡出各自耗时，�
 local PortalRotationSpeed = 30 -- Portal 缓慢旋转速度，度/秒
 
 type Flight = {
-	ids: { string },
+	shelfKey: string,
 	targetId: string?,
 	origin: Vector3,
 	head: Vector3,
@@ -483,11 +483,9 @@ local function StepSea(self: View, dt: number, intensity: number, brewing: boole
 	end
 end
 
-local function FindTarget(self: View, ids: { string }, slots: { [string]: CFrame }): (string?, Vector3)
-	for _, id in ids do
-		local slot = slots[id]
-		if slot then return id, slot.Position + Vector3.yAxis * 0.4 end
-	end
+local function FindTarget(self: View, shelfKey: string, slots: Types.PotionShelfStock): (string?, Vector3)
+	local stock = slots[shelfKey]
+	if stock then return shelfKey, stock.pose.Position + Vector3.yAxis * 0.4 end
 	return nil, self.shelfSign.Position + Vector3.yAxis * 0.55
 end
 
@@ -501,7 +499,7 @@ local function AcquireTrail(self: View): { BasePart }
 	return parts
 end
 
-function View.PlayOutput(self: View, output: Types.AltarOutput, slots: { [string]: CFrame }, now: number): boolean
+function View.PlayOutput(self: View, output: Types.AltarOutput, slots: Types.PotionShelfStock, now: number): boolean
 	local fresh = false
 	for _, id in output.bodyIds do
 		if self.completed[id] then continue end
@@ -515,10 +513,10 @@ function View.PlayOutput(self: View, output: Types.AltarOutput, slots: { [string
 	end
 	if not fresh then return false end
 
-	local targetId = FindTarget(self, output.shelfIds, slots)
+	local targetId = FindTarget(self, output.shelfKey, slots)
 	local origin = self.mouth.WorldPosition + self.mouth.WorldCFrame.UpVector * 0.75
 	table.insert(self.flights, {
-		ids = output.shelfIds, targetId = targetId,
+		shelfKey = output.shelfKey, targetId = targetId,
 		origin = origin, head = origin, started = now, parts = AcquireTrail(self),
 	})
 	self.outputStarted = now
@@ -535,10 +533,10 @@ local function FlashSlot(self: View, position: Vector3, now: number): ()
 	table.insert(self.impacts, { part = part, started = now })
 end
 
-local function StepOutput(self: View, slots: { [string]: CFrame }, now: number): ()
+local function StepOutput(self: View, slots: Types.PotionShelfStock, now: number): ()
 	for index = #self.flights, 1, -1 do
 		local flight = self.flights[index]
-		local targetId, target = FindTarget(self, flight.ids, slots)
+		local targetId, target = FindTarget(self, flight.shelfKey, slots)
 		if flight.targetId ~= targetId then
 			flight.targetId = targetId
 			flight.origin = flight.head
@@ -547,14 +545,7 @@ local function StepOutput(self: View, slots: { [string]: CFrame }, now: number):
 		local t = math.clamp((now - flight.started) / FlightSeconds, 0, 1)
 		flight.head = TrailPoint(flight.origin, target, t)
 		if t >= 1 then
-			if not targetId then
-				FlashSlot(self, target, now)
-			else
-				for _, id in flight.ids do
-					local slot = slots[id]
-					if slot then FlashSlot(self, slot.Position + Vector3.yAxis * 0.4, now) end
-				end
-			end
+			FlashSlot(self, target, now)
 			for _, part in flight.parts do part.Transparency = 1 end
 			table.insert(self.freeTrails, flight.parts)
 			table.remove(self.flights, index)
@@ -686,7 +677,7 @@ local function StepSplash(self: View, dt: number): ()
 	end
 end
 
-function View.Step(self: View, items: { [string]: Types.ItemView }, earliest: number?, slots: { [string]: CFrame }, now: number): boolean
+function View.Step(self: View, items: { [string]: Types.ItemView }, earliest: number?, slots: Types.PotionShelfStock, now: number): boolean
 	local dt = if self.lastNow then math.clamp(now - self.lastNow, 0, 0.1) else 1 / 60
 	self.lastNow = now
 	local pulse = ConsumeIntakes(self, items, now)

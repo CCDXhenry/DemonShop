@@ -119,7 +119,7 @@ local GameTexts = {
 		CoinLimit = { source = "Coin limit reached.", key = "" }, -- 用途：提交失败通知：金币已达到上限；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		RuneComplete = { source = "Rune complete. The body flies to the altar.", key = "" }, -- 用途：画符完成通知：白膜飞向祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		StationChanged = { source = "Station changed. Try interacting again.", key = "" }, -- 用途：交互失效通知：工位版本变化，需要重新操作；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		StationTooFar = { source = "Move closer with a clear path to the station.", key = "" }, -- 用途：交互距离或遮挡校验未通过：需靠近且无遮挡面对工位；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		StationTooFar = { source = "Move closer to the station and try again.", key = "" }, -- 用途：超出工位交互距离时提醒玩家靠近重试；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		ItemChanged = { source = "Item changed or was taken. Choose it again.", key = "" }, -- 用途：物品交互失效通知：状态变化或已被取走；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		ItemUnavailable = { source = "This item is occupied or cannot be carried yet.", key = "" }, -- 用途：拾取失败通知：物品被占用或尚不可搬运；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintOutOfSequence = { source = "Paint batch out of sequence.", key = "" }, -- 用途：绘制上传失败通知：批次序号不连续；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
