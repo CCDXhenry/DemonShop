@@ -36,7 +36,7 @@ description: DemonShop 项目身份、源码入口、多 Place（大厅/游戏�
 - 录屏优先 Studio MCP 的 `video_capture`（或实时 schema 含录像参数的 `screen_capture`）。MCP 录像不可用或失败后，OBS 作为后备：默认场景 `DemonShop_Studio_Viewport`、来源 `DemonShop_Studio_Window`，Studio 标题默认匹配 `Place1`；可用 `ROBLOX_OBS_SCENE` / `ROBLOX_OBS_SOURCE` / `ROBLOX_OBS_PROJECT` 覆盖；工具位于 `Tools/Studio`，依赖 `requirements-obs.txt`。
 - 商业音效：读取[商业音效任务与可复现示例](../../../功能文档/2026-12-03-商业音效任务.md)，按本地账本校验 WAV、旧 MP3 及目标体验。
 - 音频工具位于 `Tools/Audio`；上传显式提供 names、sounds-dir、manifest、creator-type、creator-id、prefix。本项目也可显式传入 `--api-key-env SIXCUBE_ROBLOX_OPENCLOUD_KEY`。部署工具只生成 Luau，检查目标后经 MCP 执行。
-- 动画自动发布工具：`Tools/Gameplay/publish-studio-animations.luau`（默认归属群组 `33977495`）。
+- 动画自动发布工具：`Tools/Gameplay/publish-studio-animations.luau`（默认归属群组 `33977495`，支持经 Studio MCP `execute_luau` 批量创建/版本覆盖 `KeyframeSequence` 并自动回填 `targetAnimationsFolder`，减少手工逐条抄写动画 ID）；怪物动画预览、动态 `Model:Scale` 贴地与攻击范围唯一实例源规范见 `roblox-project-conventions/references/model-structure.md`。
 - UI 离线工具：`python Tools/UI/build_screen_layout_guide.py <实测samples.json> --output-dir .cache/layout`。
 - SVN 文件及 External 不纳入 Git；保留所有 .svn。不发布 Package。提交、推送与资产发布分别按实际授权执行。
 - 新增/维护业务脚本首行中文作用注释，第二行 `--!strict`。用户要求保存的设计文档放根目录 `功能文档/`。
