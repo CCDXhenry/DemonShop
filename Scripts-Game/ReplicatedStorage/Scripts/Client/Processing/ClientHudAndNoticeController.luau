@@ -672,7 +672,6 @@ function ClientHudAndNoticeController.RefreshProximityHints(
 		Sound.Play("PotionPickup", positions.Shelf)
 	end
 	state.lastPotionCount = potions.stored
-	callbacks.text("HintText", if target then Hints.Action(target, state.snapshot, held, player.UserId, potions, carried) else Hints.Next(state.snapshot, held, potions, carried, frame.weaponEquipped))
 	state.ui:Refresh({ painting = false, hasTarget = target ~= nil, windowOpen = frame.windowOpen, canAttack = frame.canAttack, canThrow = frame.canThrow })
 end
 

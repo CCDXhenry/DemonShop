@@ -279,9 +279,16 @@ else
   local c=Instance.new("UICorner");c.CornerRadius=UDim.new(0,16);c.Parent=f
   local s=Instance.new("UIStroke");s.StrokeSizingMode=Enum.StrokeSizingMode.ScaledSize;s.Thickness=.012;s.Color=Color3.fromRGB(138,80,190);s.Parent=f;return f
  end
- label(root,"HintText","",484,916,952,40,28)
+ local guideFrame=Instance.new("Frame")
+ guideFrame.Name="TutorialGuideFrame";guideFrame.AnchorPoint=Vector2.new(.5,.5);guideFrame.Position=UDim2.new(.5,0,0,128);guideFrame.Size=UDim2.fromOffset(1180,74)
+ guideFrame.BackgroundTransparency=1;guideFrame.BorderSizePixel=0;guideFrame.ZIndex=22;guideFrame.Visible=false;guideFrame.Parent=root
+ local guideScale=Instance.new("UIScale");guideScale.Name="GuideScale";guideScale.Parent=guideFrame
+ local guideLabel=label(guideFrame,"TutorialGuideText","",0,0,1180,66,46)
+ guideLabel.AnchorPoint=Vector2.new(.5,.5);guideLabel.Position=UDim2.new(.5,0,.45,0);guideLabel.Size=UDim2.new(1,0,1,-8);guideLabel.ZIndex=25;guideLabel.TextColor3=Color3.fromRGB(255,240,148)
+ local guideStroke=guideLabel:FindFirstChildOfClass("UIStroke");if guideStroke then guideStroke.Thickness=.085;guideStroke.Color=Color3.fromRGB(20,8,34);guideStroke.LineJoinMode=Enum.LineJoinMode.Round end
  label(root,"NoticeText","",460,860,1000,48,28)
  local paint=panel("PaintFrame",680,24,560,82);paint.Visible=false
+ local paintHint=label(paint,"PaintHintText","",0,0,920,38,26);paintHint.AnchorPoint=Vector2.new(.5,0);paintHint.Position=UDim2.new(.5,0,1,10)
  local titleLbl=label(paint,"TitleText","DRAW THE RUNE",22,8,360,34,26);titleLbl.TextXAlignment=Enum.TextXAlignment.Left
  local progLbl=label(paint,"ProgressText","0%",400,8,138,34,26);progLbl.TextXAlignment=Enum.TextXAlignment.Right
  local bar=Instance.new("Frame");bar.Name="ProgressBarFrame";bar.Position=UDim2.fromOffset(22,48);bar.Size=UDim2.fromOffset(516,20);bar.BorderSizePixel=0;bar.BackgroundColor3=Color3.fromRGB(59,37,78);bar.Parent=paint
@@ -628,7 +635,7 @@ local gui = ui.GameScreenGui
 for _, value in gui:GetDescendants() do
 	if value:IsA("TextLabel") then
 		local dynamic = value.Name == "CoinsText" or value.Name == "CarryText" or value.Name == "StockText"
-			or value.Name == "HintText" or value.Name == "NoticeText" or value.Name == "ProgressText"
+			or value.Name == "TutorialGuideText" or value.Name == "PaintHintText" or value.Name == "NoticeText" or value.Name == "ProgressText"
 			or value.Name == "ToolNameText" or value.Name == "ToolLvText" or value.Name == "KeyCodeText"
 		value.AutoLocalize = not dynamic and value.Name ~= "ShadowText" and not string.find(value.Name, "KeyText")
 		if dynamic and value.Name ~= "ProgressText" and value.Name ~= "KeyCodeText" and value.Name ~= "CoinsText" then value.Text = "" end

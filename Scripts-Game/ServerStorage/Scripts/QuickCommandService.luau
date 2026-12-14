@@ -95,7 +95,7 @@ function QuickCommandService.ParseRawLine(rawText: string): (string?, { string }
 	if head == "cleardatastore" or head == "clear" then
 		return nil, nil, "安全限制：公共快捷命令面板不支持清档传送"
 	end
-	if head == "addcoins" or head == "carrybody" or head == "horror" or head == "lockhp" then
+	if head == "addcoins" or head == "carrybody" or head == "horror" or head == "lockhp" or head == "tutorial" then
 		local args: { string } = {}
 		for i = 2, #tokens do
 			table.insert(args, tokens[i])
@@ -119,6 +119,21 @@ local function ExecuteCommand(player: Player, cmd: string, args: { string }): (b
 	local key = string.lower(cmd)
 	if key == "addcoins" then
 		return ExecuteAddCoins(player, args)
+	end
+	if key == "tutorial" then
+		local option = string.lower(args[1] or "reset")
+		if option == "reset" or option == "restart" then
+			if Info.SetManualTutorialCompleted(player, false) then
+				return true, "已重置新手引导"
+			end
+			return false, "重置引导失败：玩家资料未就绪"
+		elseif option == "complete" or option == "done" then
+			if Info.SetManualTutorialCompleted(player, true) then
+				return true, "已标记新手引导完成"
+			end
+			return false, "操作失败：玩家资料未就绪"
+		end
+		return false, "用法：/tutorial reset 或 /tutorial complete"
 	end
 	if key == "lockhp" then
 		if not RunService:IsStudio() and Config.GameId <= 0

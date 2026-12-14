@@ -61,6 +61,10 @@ export type Manager = typeof(setmetatable(
 		savedMouseIcon: boolean?,
 		paintFrame: Frame?,
 		fill: Frame?,
+		tutorialGuideFrame: Frame?,
+		tutorialGuideScale: UIScale?,
+		tutorialSweepGradient: UIGradient?,
+		horrorAlertBanner: GuiObject?,
 		onFireHeld: ((held: boolean) -> ())?,
 		touchFireHeld: boolean,
 	},
@@ -100,6 +104,12 @@ function Manager.new(): Manager
 			brushCursor = false,
 			reticleActive = false,
 			savedMouseIcon = nil,
+			paintFrame = nil,
+			fill = nil,
+			tutorialGuideFrame = nil,
+			tutorialGuideScale = nil,
+			tutorialSweepGradient = nil,
+			horrorAlertBanner = nil,
 			onFireHeld = nil,
 			touchFireHeld = false,
 		},
@@ -360,6 +370,15 @@ end
 function Manager.GetReticleElements(self: Manager): (Frame?, Frame?, Frame?)
 	return self.reticleFrame, self.hitmarkerFrame, self.root
 end
+function Manager.GetTutorialGuideElements(self: Manager): (Frame?, UIScale?, UIGradient?)
+	return self.tutorialGuideFrame, self.tutorialGuideScale, self.tutorialSweepGradient
+end
+function Manager.IsHorrorSuppressed(self: Manager): boolean
+	return self.horrorLocked or self.horrorDead
+end
+function Manager.IsAlertBannerVisible(self: Manager): boolean
+	return self.horrorAlertBanner ~= nil and self.horrorAlertBanner.Visible
+end
 function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	if self.gui == gui then
 		return
@@ -431,6 +450,14 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	self.paintFrame = if paintFrame and paintFrame:IsA("Frame") then paintFrame else nil
 	local fill = root:FindFirstChild("FillFrame", true)
 	self.fill = if fill and fill:IsA("Frame") then fill else nil
+	local guideFrame = root:FindFirstChild("TutorialGuideFrame")
+	self.tutorialGuideFrame = if guideFrame and guideFrame:IsA("Frame") then guideFrame else nil
+	local guideScale = if self.tutorialGuideFrame then self.tutorialGuideFrame:FindFirstChildOfClass("UIScale") else nil
+	self.tutorialGuideScale = guideScale
+	local sweepGrad = if self.tutorialGuideFrame then self.tutorialGuideFrame:FindFirstChild("SweepGradient", true) else nil
+	self.tutorialSweepGradient = if sweepGrad and sweepGrad:IsA("UIGradient") then sweepGrad else nil
+	local alertBanner = root:FindFirstChild("HorrorAlertBanner")
+	self.horrorAlertBanner = if alertBanner and alertBanner:IsA("GuiObject") then alertBanner else nil
 	self.scope:Connect(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function(): ()
 		self:RefreshTouchVisibility()
 	end))
@@ -479,6 +506,7 @@ function Manager.Destroy(self: Manager): ()
 	self.texts:Destroy()
 	local gui, owned = self.gui, self.owned
 	self.gui, self.root, self.paintFrame, self.fill = nil, nil, nil, nil
+	self.tutorialGuideFrame, self.tutorialGuideScale, self.tutorialSweepGradient, self.horrorAlertBanner = nil, nil, nil, nil
 	self.touchControls, self.touchJump, self.touchAttack, self.touchAutoShoot, self.touchSprint, self.throwStick = nil, nil, nil, nil, nil, nil
 	self.jumpControlButton, self.attackButton, self.autoShootButton, self.autoShootSelectedImage = nil, nil, nil, nil
 	self.reticleFrame, self.hitmarkerFrame = nil, nil

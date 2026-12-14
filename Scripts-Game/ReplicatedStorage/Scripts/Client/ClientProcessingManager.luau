@@ -46,6 +46,7 @@ local ClientAutomationController = require(script.Parent.Processing.ClientAutoma
 local ClientPaintController = require(script.Parent.Processing.ClientPaintController)
 local ClientCombatController = require(script.Parent.Processing.ClientCombatController)
 local ClientHudAndNoticeController = require(script.Parent.Processing.ClientHudAndNoticeController)
+local ClientManualTutorialController = require(script.Parent.Processing.ClientManualTutorialController)
 local PersonalShop = require(script.Parent.PersonalShop)
 local BruteShop = require(script.Parent.BruteShop)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
@@ -157,6 +158,7 @@ export type Client = typeof(setmetatable(
 		gunStrafe: ClientGunStrafe.Controller,
 		horror: ClientHorrorManager.Manager?,
 		vfxMount: ClientVfxMountManager.Manager?,
+		tutorial: ClientManualTutorialController.Controller?,
 		brush3D: PaintBrush3DView.Controller?,
 		remoteBrush3D: PaintBrush3DView.Controller?,
 		brushNetSentAt: number,
@@ -300,6 +302,7 @@ function Client.new(): Client
 			gunStrafe = ClientGunStrafe.new(),
 			horror = nil,
 			vfxMount = nil,
+			tutorial = ClientManualTutorialController.new(UIManager.GetGameScreenGuiManager()),
 			paintCamera = PaintCamera.new(),
 			visualUpload = VisualUpload.new(),
 			visualClosing = false,
@@ -433,6 +436,17 @@ end
 
 function Client.OnHit(self: Client, notice: Types.Notice): ()
 	ClientCombatController.OnHit(AsCombatState(self), CombatCallbacks(self), notice)
+	if self.tutorial and notice.actor == player.UserId and notice.id then
+		local item = self.items[notice.id]
+		local isStreetBody = (item and item.kind == "Body") or string.sub(notice.id, 1, 7) ~= "Horror:"
+		if isStreetBody then
+			if (notice.hits or 0) >= Config.Npc.Street.StunHits then
+				self.tutorial:OnAction("StunNpc")
+			else
+				self.tutorial:OnAttackTarget(notice.id)
+			end
+		end
+	end
 end
 function Client.OnNotice(self: Client, notice: Types.Notice): ()
 	if notice.kind=="Hit" then self:OnHit(notice); return end
@@ -469,6 +483,13 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		return
 	end
 	ClientHudAndNoticeController.HandleNotice(AsHudState(self), HudCallbacks(self), positions, notice)
+	if self.tutorial then
+		if notice.kind == "FinishPaint" and notice.session == self.session then
+			self.tutorial:OnAction("FinishPaint")
+		elseif notice.kind == "Message" and notice.textId == "CoinsAwarded" then
+			self.tutorial:OnCoinsAwarded()
+		end
+	end
 end
 function Client.RequestPaintEnd(self: Client): ()
 	ClientPaintController.RequestPaintEnd(AsPaintState(self))
@@ -879,6 +900,16 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		if self.horror then
 			self.horror:Update(dt)
 		end
+		if self.tutorial then
+			self.tutorial:Step(dt, os.clock(), {
+				positions = positions,
+				items = self.items,
+				snapshot = self.snapshot,
+				carried = self:Carried(),
+				potions = self:Potions(),
+				isPainting = self.paintId ~= nil or self.paintCamera.follow ~= nil,
+			})
+		end
 		self:Update(dt)
 	end))
 	task.defer(function()
@@ -916,6 +947,10 @@ function Client.Destroy(self: Client): ()
 	if self.horror then
 		self.horror:Destroy()
 		self.horror = nil
+	end
+	if self.tutorial then
+		self.tutorial:Destroy()
+		self.tutorial = nil
 	end
 	if self.vfxMount then
 		self.vfxMount:Destroy()

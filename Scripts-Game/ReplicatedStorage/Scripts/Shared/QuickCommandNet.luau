@@ -28,6 +28,7 @@ local ALLOWED_COMMANDS: { [string]: boolean } = {
 	carrybody = true,
 	horror = true,
 	lockhp = true,
+	tutorial = true,
 }
 
 local function EnsureRemotes(): (RemoteEvent?, RemoteEvent?)

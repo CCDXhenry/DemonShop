@@ -772,18 +772,18 @@ do
 		totemId = 'FrostRift', brushVisible = true, brushGlow = true })
 end
 
--- 绘画提示随旋转开关切换 PaintingFlat / Painting；带跟随退出先清 HintText 且延后恢复玩家显隐。
+-- 绘画提示随旋转开关切换 PaintingFlat / Painting；带跟随退出先清 PaintHintText 且延后恢复玩家显隐。
 do
 	local hintClient = client()
 	Config.Paint.Flip.RotationEnabled = false
 	hintClient.lastHint = 0
 	hintClient:Update(1 / 60)
-	check(hintClient.textLog.HintText ~= nil and hintClient.textLog.HintText.textId == 'PaintingFlat',
+	check(hintClient.textLog.PaintHintText ~= nil and hintClient.textLog.PaintHintText.textId == 'PaintingFlat',
 		'non-rotation paint hint uses PaintingFlat')
 	Config.Paint.Flip.RotationEnabled = true
 	hintClient.lastHint = 0
 	hintClient:Update(1 / 60)
-	check(hintClient.textLog.HintText ~= nil and hintClient.textLog.HintText.textId == 'Painting',
+	check(hintClient.textLog.PaintHintText ~= nil and hintClient.textLog.PaintHintText.textId == 'Painting',
 		'rotation paint hint uses Painting')
 	Config.Paint.Flip.RotationEnabled = false
 
@@ -798,13 +798,13 @@ do
 	local hiddenPart = R.Instance.new('Part')
 	hiddenPart.LocalTransparencyModifier = 1
 	followClient.hiddenPlayerParts = { [hiddenPart] = true }
-	followClient.textLog.HintText = { textId = 'PaintingFlat' }
+	followClient.textLog.PaintHintText = { textId = 'PaintingFlat' }
 	followClient.lastHint = B.time
 	followClient:ExitView(B.time)
 	check(followClient.paintId == nil and followClient.paintCamera.follow ~= nil,
 		'ExitView with altarTossStarted enters camera toss follow')
-	check(followClient.textLog.HintText == nil and followClient.lastHint == 0,
-		'ExitView clears HintText immediately and resets lastHint')
+	check(followClient.textLog.PaintHintText == nil and followClient.lastHint == 0,
+		'ExitView clears PaintHintText immediately and resets lastHint')
 	check(hiddenPart.LocalTransparencyModifier == 1 and next(followClient.hiddenPlayerParts) ~= nil,
 		'ExitView with active camera follow defers restoring hidden players')
 
@@ -812,27 +812,27 @@ do
 	followClient:Update(1 / 60)
 	check(hiddenPart.LocalTransparencyModifier == 1 and next(followClient.hiddenPlayerParts) ~= nil,
 		'Update keeps players hidden while paintCamera.follow is active')
-	check(followClient.textLog.HintText == nil,
-		'Update skips regular HintText refresh while paintCamera.follow is active')
+	check(followClient.textLog.PaintHintText == nil,
+		'Update skips regular PaintHintText refresh while paintCamera.follow is active')
 
 	followClient.paintCamera.follow = nil
 	B.time += 0.2
 	followClient:Update(1 / 60)
 	check(hiddenPart.LocalTransparencyModifier == 0 and next(followClient.hiddenPlayerParts) == nil,
 		'Update restores hidden players immediately after paintCamera.follow ends')
-	check(followClient.textLog.HintText ~= nil,
-		'Update resumes regular HintText after paintCamera.follow ends')
+	check(followClient.textLog.HintText == nil,
+		'Update no longer writes legacy bottom HintText after paintCamera.follow ends')
 
 	local plainExit = client()
 	local hiddenPart2 = R.Instance.new('Part')
 	hiddenPart2.LocalTransparencyModifier = 1
 	plainExit.hiddenPlayerParts = { [hiddenPart2] = true }
-	plainExit.textLog.HintText = { textId = 'PaintingFlat' }
+	plainExit.textLog.PaintHintText = { textId = 'PaintingFlat' }
 	plainExit:ExitView()
 	check(plainExit.paintCamera.follow == nil and hiddenPart2.LocalTransparencyModifier == 0 and next(plainExit.hiddenPlayerParts) == nil,
 		'ExitView without camera follow restores hidden players immediately')
-	check(plainExit.textLog.HintText == nil and plainExit.lastHint == 0,
-		'ExitView without camera follow also clears HintText and resets lastHint')
+	check(plainExit.textLog.PaintHintText == nil and plainExit.lastHint == 0,
+		'ExitView without camera follow also clears PaintHintText and resets lastHint')
 
 	B.player.Character = nil
 	charModel:Destroy()
@@ -1030,7 +1030,7 @@ do
 		'Client:Update keeps paintAssistVisible true even when curvedView:SetAssistPart returns false')
 	check(#assistCalls == 1 and assistCalls[1].part == torso and assistCalls[1].localPos ~= nil,
 		'Client:Update activates 3D assist beacon even when curvedView:SetAssistPart returns false')
-	check(assistClient.textLog.HintText and assistClient.textLog.HintText.textId == 'PaintAssistSweep',
+	check(assistClient.textLog.PaintHintText and assistClient.textLog.PaintHintText.textId == 'PaintAssistSweep',
 		'Client:Update displays PaintAssistSweep hint text for sweep assist')
 	check(assistClient.paintAssistIndex == 1 and assistClient.paintAssistCoverage == 500,
 		'Client:Update populates paintAssistIndex and paintAssistCoverage for sweep completion')

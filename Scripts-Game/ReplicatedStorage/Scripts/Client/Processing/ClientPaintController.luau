@@ -821,7 +821,7 @@ function ClientPaintController.ExitView(state: PaintState, cb: Callbacks, env: E
 	if not state.paintCamera.follow then
 		ClientPaintController.RestoreHiddenPlayers(state)
 	end
-	cb.setText("HintText", nil)
+	cb.setText("PaintHintText", nil)
 	state.lastHint = 0
 	local touchGui = player:WaitForChild("PlayerGui"):FindFirstChild("TouchGui")
 	if touchGui and touchGui:IsA("ScreenGui") and state.touchGuiEnabled ~= nil then
@@ -1370,7 +1370,7 @@ function ClientPaintController.StepPaintAssistHint(state: PaintState, cb: Callba
 	elseif state.localProgress >= 0.99 and state.pendingCoverage then
 		textId = "PaintAssistConfirm"
 	end
-	cb.setText("HintText", { textId = textId })
+	cb.setText("PaintHintText", { textId = textId })
 end
 
 function ClientPaintController.HandleInputBegan(state: PaintState, cb: Callbacks, input: InputObject): ()

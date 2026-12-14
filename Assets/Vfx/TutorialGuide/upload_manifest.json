@@ -1,0 +1,116 @@
+{
+  "tutorial_arrow_chevron": {
+    "sha256": "01da8fa52de8a71a669c9b34dbff2803d5a0567cd9d191b042331e69cb84bd8a",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/edfdefa6-e0ba-4d26-a9c5-5c31af706d76",
+    "assetId": "82387961195286",
+    "result": {
+      "path": "operations/edfdefa6-e0ba-4d26-a9c5-5c31af706d76",
+      "operationId": "edfdefa6-e0ba-4d26-a9c5-5c31af706d76",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/b7ee7e28-fdf2-44a3-8c01-bd377cbc7849"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/82387961195286",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T02:00:15.673Z",
+        "assetId": "82387961195286",
+        "displayName": "DemonShop_TutorialArrowChevron_v2",
+        "description": "Tutorial guide forward (+V) glowing chevron beam texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "tutorial_path_glow": {
+    "sha256": "92ce753d20a4f1e708799506f97ac63118563d82b46fd725d28fff15942c17da",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/73e01fc2-2ee7-452a-9130-d8e9382b1b17",
+    "assetId": "84348180377130",
+    "result": {
+      "path": "operations/73e01fc2-2ee7-452a-9130-d8e9382b1b17",
+      "operationId": "73e01fc2-2ee7-452a-9130-d8e9382b1b17",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/e7610448-b6c7-4459-a5fe-618f5e499d9d"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/84348180377130",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T02:00:22.402Z",
+        "assetId": "84348180377130",
+        "displayName": "DemonShop_TutorialPathGlow_v2",
+        "description": "Tutorial guide soft glowing floor ribbon beam texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "tutorial_target_ring": {
+    "sha256": "b6a18d06ccaa37a11c0e8ef81d8c85cfe75cb97caba1eceaff7d7057b9351d26",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/a0fdd17b-d7ae-4074-95ac-19920f0ab210",
+    "assetId": "124014518827030",
+    "result": {
+      "path": "operations/a0fdd17b-d7ae-4074-95ac-19920f0ab210",
+      "operationId": "a0fdd17b-d7ae-4074-95ac-19920f0ab210",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/a88c100b-b7ca-4ab4-835e-8652fc0f2c69"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/124014518827030",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-11T10:02:45.542Z",
+        "assetId": "124014518827030",
+        "displayName": "DemonShop_TutorialTargetRing_v1",
+        "description": "Tutorial guide arcane neon floor target ring decal texture",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

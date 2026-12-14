@@ -55,6 +55,8 @@ type PlayerData = {
 	CanSpendCoins: ((Player, number) -> boolean)?,
 	SpendCoins: ((Player, number) -> boolean)?,
 	TrySpendCoins: ((Player, number) -> boolean)?,
+	IsManualTutorialCompleted: ((Player) -> boolean)?,
+	SetManualTutorialCompleted: ((Player, boolean) -> boolean)?,
 }
 type PaintSession = Painting.Session
 type DepositBatch = CarryThrowController.DepositBatch
@@ -162,6 +164,8 @@ function Manager.new(data: PlayerData?): Manager
 		CanSpendCoins = Info.CanSpendCoins,
 		SpendCoins = Info.SpendCoins,
 		TrySpendCoins = Info.TrySpendCoins,
+		IsManualTutorialCompleted = Info.IsManualTutorialCompleted,
+		SetManualTutorialCompleted = Info.SetManualTutorialCompleted,
 	}
 	local runtime = Instance.new("Folder")
 	runtime.Name = "GameRuntime"
@@ -478,6 +482,22 @@ function Manager.Changed(self: Manager, altarOutput: Types.AltarOutput?): ()
 	self.replication:Broadcast(self:Snapshot(), altarOutput)
 	AutomationController.FlushAutoRuneVisuals(AutomationCtx(self))
 end
+local function IsTutorialCompletedForPlayer(self: Manager, player: Player): boolean
+	if self.data.IsManualTutorialCompleted then
+		return self.data.IsManualTutorialCompleted(player)
+	end
+	return player:GetAttribute("ManualTutorialCompleted") == true
+end
+local function MarkTutorialCompleted(self: Manager, player: Player): ()
+	if not self.data.IsActive(player) or IsTutorialCompletedForPlayer(self, player) then
+		return
+	end
+	if self.data.SetManualTutorialCompleted then
+		self.data.SetManualTutorialCompleted(player, true)
+	else
+		player:SetAttribute("ManualTutorialCompleted", true)
+	end
+end
 function Manager.Tell(_self: Manager, player: Player, textId: GameTexts.TextId, args: {string}?): ()
 	Net.FireNotify(player, { kind = "Message", textId = textId, textArgs = args })
 end
@@ -599,7 +619,11 @@ function Manager.PayPotionSale(self: Manager, count: number, warnIfBlocked: bool
 	return PotionEconomyController.PayPotionSale(EconomyCtx(self), count, warnIfBlocked)
 end
 function Manager.Submit(self: Manager, player: Player): boolean
-	return PotionEconomyController.Submit(EconomyCtx(self), player)
+	local ok = PotionEconomyController.Submit(EconomyCtx(self), player)
+	if ok then
+		MarkTutorialCompleted(self, player)
+	end
+	return ok
 end
 local function EnsureGunCombat(self: Manager): ServerGunCombat.Controller
 	local existing = self.gunCombat

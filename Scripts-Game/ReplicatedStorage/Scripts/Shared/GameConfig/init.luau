@@ -94,6 +94,8 @@ export type PlayerSaveInfo = {
 	ownedGamePassList: { number },
 	--场外永久型道具存档数据（可兼容旧档缺省）
 	permanentData: PermanentSaveData?,
+	--新手引导是否已完成（白膜手动全流程，可兼容旧档缺省，缺省视为 false）
+	manualTutorialCompleted: boolean?,
 }
 export type PlayerInfo = PlayerSaveInfo & {
 	--玩家信息是否发生变化
@@ -161,6 +163,7 @@ function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo --
 		},
 		ownedGamePassList = {}, -- 已拥有的通行证 ID 列表，初始为空
 		permanentData = GameConfig.CreateDefaultPermanentData(), -- 场外永久型道具默认账号数据
+		manualTutorialCompleted = false, -- 新玩家默认未完成白膜手动全流程新手引导
 	}
 end
 
@@ -173,6 +176,8 @@ export type ClientLocalPlayerSaveInfo = {
 	ownedGamePassList: { number },
 	--场外永久型道具存档数据
 	permanentData: PermanentSaveData?,
+	--新手引导是否已完成（白膜手动全流程）
+	manualTutorialCompleted: boolean?,
 }
 export type ClientLocalPlayerInfo = ClientLocalPlayerSaveInfo & {
 	--已拥有的通行证映射

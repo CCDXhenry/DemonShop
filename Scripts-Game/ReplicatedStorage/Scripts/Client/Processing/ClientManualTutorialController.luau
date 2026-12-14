@@ -1,0 +1,839 @@
+-- 客户端纯驱动新手引导控制器：管理本地 6 步线性流程、Tween 流光顶部大字引导、横躺贴地双层流光路线与目标脚下霓虹光环
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("GameConfig"))
+local GameTexts = require(Shared:WaitForChild("GameTexts"))
+local Hints = require(Shared:WaitForChild("Hints"))
+local Lifecycle = require(Shared:WaitForChild("LifecycleTool"))
+local ManualTutorialRules = require(Shared:WaitForChild("ManualTutorialRules"))
+local ModelTemplates = require(Shared:WaitForChild("ModelTemplates"))
+local Types = require(Shared:WaitForChild("GameTypes"))
+
+local UIManager = require(script.Parent.Parent.UIManager)
+local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
+
+local player = Players.LocalPlayer
+
+local PATH_HEIGHT_OFFSET = 0.22
+local FLOOR_RING_OFFSET = 0.06
+local GUIDE_DEFAULT_Y = 128
+local IDLE_PULSE_INTERVAL = 2.4
+local SWEEP_SPEED = 0.75
+local RING_SPIN_SPEED = 1.1
+local PULSE_RING_SPEED = 0.85
+local RING_MIN_SIZE = 4.6
+local RING_MAX_SIZE = 7.0
+
+local FLOOR_SPLIT_Y = 12.0
+local STAIR_LOW_Y = 3.0
+local STAIR_HIGH_Y = 17.0
+local STAIR_OUTSIDE_Z = -33.0
+local DEFAULT_STAIR_BOTTOM = Vector3.new(-74.0, 0.4, 11.5)
+local DEFAULT_STAIR_TOP = Vector3.new(-74.3, 20.3, -31.5)
+local DEFAULT_STAIR_OUTSIDE = Vector3.new(-74.3, 20.3, -45.5)
+
+local LOCK_MAX_RANGE = 65.0
+local NPC_SWITCH_HYSTERESIS = 7.0
+local BODY_SWITCH_HYSTERESIS = 6.0
+local FADE_MIN_DISTANCE = 1.2
+local FADE_MAX_DISTANCE = 4.2
+
+local STATION_OFFSETS: { [string]: Vector3 } = {
+	Table = Vector3.new(0, 0, -2.8),
+	Shelf = Vector3.new(0, 0, -2.4),
+}
+
+type PathNode = {
+	part: Part,
+	att: Attachment,
+	baseBeam: Beam,
+	arrowBeam: Beam,
+	baseTransparency: NumberSequence,
+	arrowTransparency: NumberSequence,
+}
+
+type TargetRingInstance = {
+	model: Model,
+	ringBase: BasePart,
+	mainDecal: Decal?,
+	pulseRing: BasePart?,
+	pulseDecal: Decal?,
+	sparkEmitter: ParticleEmitter?,
+}
+
+type StairWaypoints = {
+	bottom: Vector3,
+	top: Vector3,
+	outside: Vector3,
+}
+
+export type StepInput = {
+	positions: { [string]: Vector3 },
+	items: { [string]: Types.ItemView },
+	snapshot: Types.Snapshot?,
+	carried: { Types.ItemView },
+	potions: Hints.Potions,
+	isPainting: boolean,
+}
+
+export type Controller = typeof(setmetatable(
+	{} :: {
+		ui: GameScreenGuiManager.Manager,
+		scope: Lifecycle.Lifecycle,
+		currentStep: number,
+		lastPotionCount: number,
+		lockedStreetNpcId: string?,
+		lockedStunnedBodyId: string?,
+		stairCache: StairWaypoints?,
+		visualFolder: Folder?,
+		pathNodes: { PathNode },
+		targetRing: TargetRingInstance?,
+		lastStep: number,
+		lastTextId: GameTexts.TextId?,
+		wasGuideVisible: boolean,
+		nextIdlePulseAt: number,
+		activeTweens: { Tween },
+		sweepPhase: number,
+		destroyed: boolean,
+	},
+	{} :: { __index: any }
+))
+
+local ClientManualTutorialController = {}
+ClientManualTutorialController.__index = ClientManualTutorialController
+
+local function CancelActiveTweens(self: Controller): ()
+	for _, tween in self.activeTweens do
+		tween:Cancel()
+	end
+	table.clear(self.activeTweens)
+end
+
+local function TrackTween(self: Controller, tween: Tween): ()
+	table.insert(self.activeTweens, tween)
+	tween.Completed:Connect(function(): ()
+		local idx = table.find(self.activeTweens, tween)
+		if idx then
+			table.remove(self.activeTweens, idx)
+		end
+	end)
+end
+
+local function PlayPopTween(self: Controller, guideScale: UIScale): ()
+	CancelActiveTweens(self)
+	guideScale.Scale = 0.78
+	local popTween = TweenService:Create(
+		guideScale,
+		TweenInfo.new(0.34, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Scale = 1.0 }
+	)
+	TrackTween(self, popTween)
+	popTween:Play()
+end
+
+local function PlayIdleHeartbeatTween(self: Controller, guideScale: UIScale): ()
+	if #self.activeTweens > 0 then
+		return
+	end
+	local upTween = TweenService:Create(
+		guideScale,
+		TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Scale = 1.08 }
+	)
+	TrackTween(self, upTween)
+	upTween.Completed:Connect(function(state: Enum.PlaybackState): ()
+		if self.destroyed or state ~= Enum.PlaybackState.Completed or not self.wasGuideVisible then
+			return
+		end
+		local downTween = TweenService:Create(
+			guideScale,
+			TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut),
+			{ Scale = 1.0 }
+		)
+		TrackTween(self, downTween)
+		downTween:Play()
+	end)
+	upTween:Play()
+end
+
+local function GetVfxRoot(): Folder?
+	local effect = ModelTemplates.FindEffectInstance("TutorialGuideVfx")
+	if effect and effect:IsA("Folder") then
+		return effect
+	end
+	local effectsFolder = ReplicatedStorage:FindFirstChild("Models")
+	local sub = if effectsFolder then effectsFolder:FindFirstChild("Effects") else nil
+	local vfx = if sub then sub:FindFirstChild("TutorialGuideVfx") else nil
+	return if vfx and vfx:IsA("Folder") then vfx else nil
+end
+
+local function GetStairWaypoints(self: Controller): StairWaypoints
+	if self.stairCache then
+		return self.stairCache
+	end
+	local bottom = DEFAULT_STAIR_BOTTOM
+	local top = DEFAULT_STAIR_TOP
+	local outside = DEFAULT_STAIR_OUTSIDE
+
+	local district = workspace:FindFirstChild("NeonContractDistrict")
+	local markers = if district then district:FindFirstChild("HorrorMarkers") else nil
+	local nav = if markers then markers:FindFirstChild("Navigation") else nil
+	if nav then
+		local botPart = nav:FindFirstChild("StairBridgeBottom")
+		if botPart and botPart:IsA("BasePart") then
+			bottom = botPart.Position
+		end
+		local topPart = nav:FindFirstChild("StairBridgeTop")
+		if topPart and topPart:IsA("BasePart") then
+			top = topPart.Position
+		end
+		local outPart = nav:FindFirstChild("StairBridgeOutside")
+		if outPart and outPart:IsA("BasePart") then
+			outside = outPart.Position
+		end
+	end
+
+	local cache: StairWaypoints = {
+		bottom = bottom + Vector3.new(0, PATH_HEIGHT_OFFSET, 0),
+		top = top + Vector3.new(0, PATH_HEIGHT_OFFSET, 0),
+		outside = outside + Vector3.new(0, PATH_HEIGHT_OFFSET, 0),
+	}
+	self.stairCache = cache
+	return cache
+end
+
+local function EnsureVisualFolder(self: Controller): Folder
+	if self.visualFolder and self.visualFolder.Parent then
+		return self.visualFolder
+	end
+	local existing = workspace:FindFirstChild("LocalManualTutorialVisuals")
+	if existing and existing:IsA("Folder") then
+		existing:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "LocalManualTutorialVisuals"
+	folder.Parent = workspace
+	self.visualFolder = folder
+	return folder
+end
+
+local function EnsureTargetRing(self: Controller): TargetRingInstance?
+	if self.targetRing and self.targetRing.model.Parent then
+		return self.targetRing
+	end
+	local vfxRoot = GetVfxRoot()
+	local template = if vfxRoot then vfxRoot:FindFirstChild("TargetRingTemplate") else nil
+	if not template or not template:IsA("Model") then
+		return nil
+	end
+	local folder = EnsureVisualFolder(self)
+	local clone = template:Clone()
+	clone.Name = "ActiveTutorialTargetRing"
+	for _, desc in clone:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+			desc.CastShadow = false
+		end
+	end
+	clone.Parent = folder
+	local ringBase = clone.PrimaryPart or clone:FindFirstChild("RingBase")
+	if not ringBase or not ringBase:IsA("BasePart") then
+		clone:Destroy()
+		return nil
+	end
+	local mainDecal = ringBase:FindFirstChild("MainRingDecal")
+	local pulseRing = clone:FindFirstChild("PulseRing")
+	local pulseDecal = if pulseRing then pulseRing:FindFirstChild("PulseRingDecal") else nil
+	local spark = ringBase:FindFirstChild("SparkEmitter")
+	local entry: TargetRingInstance = {
+		model = clone,
+		ringBase = ringBase,
+		mainDecal = if mainDecal and mainDecal:IsA("Decal") then mainDecal else nil,
+		pulseRing = if pulseRing and pulseRing:IsA("BasePart") then pulseRing else nil,
+		pulseDecal = if pulseDecal and pulseDecal:IsA("Decal") then pulseDecal else nil,
+		sparkEmitter = if spark and spark:IsA("ParticleEmitter") then spark else nil,
+	}
+	self.targetRing = entry
+	return entry
+end
+
+local function EnsurePathNode(self: Controller, index: number): PathNode?
+	local existing = self.pathNodes[index]
+	if existing and existing.part.Parent then
+		return existing
+	end
+	local vfxRoot = GetVfxRoot()
+	local beamTpl = if vfxRoot then vfxRoot:FindFirstChild("PathBeamTemplate") else nil
+	local baseTpl = if beamTpl then beamTpl:FindFirstChild("BaseGlowBeam") else nil
+	local arrowTpl = if beamTpl then beamTpl:FindFirstChild("ArrowFlowBeam") else nil
+	if not baseTpl or not baseTpl:IsA("Beam") or not arrowTpl or not arrowTpl:IsA("Beam") then
+		return nil
+	end
+	local folder = EnsureVisualFolder(self)
+	local part = Instance.new("Part")
+	part.Name = "TutorialPathNode_" .. tostring(index)
+	part.Size = Vector3.new(0.2, 0.2, 0.2)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Transparency = 1
+	part.Parent = folder
+
+	local att = Instance.new("Attachment")
+	att.Name = "BeamAttachment"
+	att.Parent = part
+
+	local baseBeam = baseTpl:Clone()
+	baseBeam.Enabled = false
+	baseBeam.Parent = part
+
+	local arrowBeam = arrowTpl:Clone()
+	arrowBeam.Enabled = false
+	arrowBeam.Parent = part
+
+	local node: PathNode = {
+		part = part,
+		att = att,
+		baseBeam = baseBeam,
+		arrowBeam = arrowBeam,
+		baseTransparency = baseBeam.Transparency,
+		arrowTransparency = arrowBeam.Transparency,
+	}
+	self.pathNodes[index] = node
+	return node
+end
+
+local function HideAll3DVisuals(self: Controller): ()
+	for _, node in self.pathNodes do
+		node.baseBeam.Enabled = false
+		node.arrowBeam.Enabled = false
+	end
+	local ring = self.targetRing
+	if ring then
+		if ring.mainDecal then
+			ring.mainDecal.Transparency = 1
+		end
+		if ring.pulseDecal then
+			ring.pulseDecal.Transparency = 1
+		end
+		if ring.sparkEmitter then
+			ring.sparkEmitter.Enabled = false
+		end
+	end
+end
+
+local function ScaleNumberSequenceTransparency(seq: NumberSequence, fadeAlpha: number): NumberSequence
+	if fadeAlpha >= 0.999 then
+		return seq
+	end
+	local keypoints: { NumberSequenceKeypoint } = {}
+	for _, kp in seq.Keypoints do
+		local nextVal = 1 - (1 - kp.Value) * fadeAlpha
+		table.insert(keypoints, NumberSequenceKeypoint.new(kp.Time, math.clamp(nextVal, 0, 1), kp.Envelope))
+	end
+	return NumberSequence.new(keypoints)
+end
+
+local function BuildFloorRaycastParams(self: Controller): RaycastParams
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = {}
+	if self.visualFolder then
+		table.insert(exclude, self.visualFolder)
+	end
+	for _, plr in Players:GetPlayers() do
+		if plr.Character then
+			table.insert(exclude, plr.Character)
+		end
+	end
+	local runtime = workspace:FindFirstChild("GameRuntime")
+	if runtime then
+		table.insert(exclude, runtime)
+	end
+	params.FilterDescendantsInstances = exclude
+	return params
+end
+
+local function SnapToGroundSurface(pos: Vector3, params: RaycastParams): Vector3
+	local result = workspace:Raycast(pos + Vector3.new(0, 2.5, 0), Vector3.new(0, -14, 0), params)
+	if result then
+		return result.Position
+	end
+	return pos
+end
+
+local function ItemWorldPosition(item: Types.ItemView): Vector3?
+	local model = item.model
+	if not model or not model.Parent then
+		return nil
+	end
+	local torso = model:FindFirstChild("UpperTorso")
+	if torso and torso:IsA("BasePart") then
+		return torso.Position
+	end
+	local primary = model.PrimaryPart
+	if primary then
+		return primary.Position
+	end
+	return model:GetPivot().Position
+end
+
+local function BuildDirectOrStairPath(self: Controller, startGround: Vector3, goalGround: Vector3): { Vector3 }
+	local startFloor = startGround + Vector3.new(0, PATH_HEIGHT_OFFSET, 0)
+	local goalFloor = goalGround + Vector3.new(0, PATH_HEIGHT_OFFSET, 0)
+	local startBasement = startGround.Y < FLOOR_SPLIT_Y
+	local goalBasement = goalGround.Y < FLOOR_SPLIT_Y
+	if startBasement == goalBasement then
+		return { startFloor, goalFloor }
+	end
+
+	local stairs = GetStairWaypoints(self)
+	if startBasement and not goalBasement then
+		-- 地下室 -> 一楼
+		if startGround.Y >= STAIR_LOW_Y then
+			return { startFloor, stairs.top, stairs.outside, goalFloor }
+		end
+		return { startFloor, stairs.bottom, stairs.top, stairs.outside, goalFloor }
+	else
+		-- 一楼 -> 地下室
+		if startGround.Z < STAIR_OUTSIDE_Z then
+			return { startFloor, stairs.outside, stairs.top, stairs.bottom, goalFloor }
+		elseif startGround.Y >= STAIR_HIGH_Y then
+			return { startFloor, stairs.top, stairs.bottom, goalFloor }
+		end
+		return { startFloor, stairs.bottom, goalFloor }
+	end
+end
+
+local function UpdatePathBeams(self: Controller, points: { Vector3 }): ()
+	local count = #points
+	if count < 2 then
+		for _, node in self.pathNodes do
+			node.baseBeam.Enabled = false
+			node.arrowBeam.Enabled = false
+		end
+		return
+	end
+
+	local totalLength = 0
+	for i = 1, count - 1 do
+		totalLength += (points[i + 1] - points[i]).Magnitude
+	end
+	if totalLength <= FADE_MIN_DISTANCE then
+		for _, node in self.pathNodes do
+			node.baseBeam.Enabled = false
+			node.arrowBeam.Enabled = false
+		end
+		return
+	end
+
+	local fadeAlpha = math.clamp((totalLength - FADE_MIN_DISTANCE) / (FADE_MAX_DISTANCE - FADE_MIN_DISTANCE), 0, 1)
+
+	local nodes: { PathNode? } = {}
+	for i = 1, count do
+		local node = EnsurePathNode(self, i)
+		nodes[i] = node
+		if node then
+			local pos = points[i]
+			local dir: Vector3
+			if i < count then
+				local delta = points[i + 1] - pos
+				dir = if delta.Magnitude > 0.001 then delta.Unit else Vector3.new(0, 0, -1)
+			else
+				local delta = pos - points[i - 1]
+				dir = if delta.Magnitude > 0.001 then delta.Unit else Vector3.new(0, 0, -1)
+			end
+			-- Beam 宽度轴为 Attachment.WorldSecondaryAxis（局部 Y 轴），切线轴为 WorldAxis（局部 X 轴）
+			-- 因此将 X=dir、Y=side，即可让 Beam 100% 横着平贴地面与楼梯
+			local side = dir:Cross(Vector3.yAxis)
+			if side.Magnitude < 0.001 then
+				side = Vector3.xAxis
+			else
+				side = side.Unit
+			end
+			node.part.CFrame = CFrame.fromMatrix(pos, dir, side)
+			node.att.CFrame = CFrame.identity
+		end
+	end
+
+	for i = 1, #self.pathNodes do
+		local node = self.pathNodes[i]
+		local nextNode = if i < count then nodes[i + 1] else nil
+		if nextNode then
+			local segLen = (points[i + 1] - points[i]).Magnitude
+			local active = segLen >= 0.35
+			node.baseBeam.Attachment0 = node.att
+			node.baseBeam.Attachment1 = nextNode.att
+			node.baseBeam.Transparency = ScaleNumberSequenceTransparency(node.baseTransparency, fadeAlpha)
+			node.baseBeam.Enabled = active
+			node.arrowBeam.Attachment0 = node.att
+			node.arrowBeam.Attachment1 = nextNode.att
+			node.arrowBeam.Transparency = ScaleNumberSequenceTransparency(node.arrowTransparency, fadeAlpha)
+			node.arrowBeam.Enabled = active
+		else
+			node.baseBeam.Enabled = false
+			node.arrowBeam.Enabled = false
+		end
+	end
+end
+
+local function UpdateTargetRing(self: Controller, groundPos: Vector3, now: number): ()
+	local ring = EnsureTargetRing(self)
+	if not ring then
+		return
+	end
+	local basePos = groundPos + Vector3.new(0, FLOOR_RING_OFFSET, 0)
+	ring.ringBase.CFrame = CFrame.new(basePos) * CFrame.Angles(0, now * RING_SPIN_SPEED, 0)
+	if ring.mainDecal then
+		ring.mainDecal.Transparency = 0.08
+	end
+	if ring.pulseRing and ring.pulseDecal then
+		local t = (now * PULSE_RING_SPEED) % 1
+		local size = RING_MIN_SIZE + (RING_MAX_SIZE - RING_MIN_SIZE) * t
+		ring.pulseRing.Size = Vector3.new(size, 0.06, size)
+		ring.pulseRing.CFrame = CFrame.new(groundPos + Vector3.new(0, FLOOR_RING_OFFSET - 0.02, 0)) * CFrame.Angles(0, -now * 0.7, 0)
+		ring.pulseDecal.Transparency = 0.35 + 0.65 * (t * t)
+	end
+	if ring.sparkEmitter then
+		ring.sparkEmitter.Enabled = true
+	end
+end
+
+local function ResolveTargetAndInput(
+	self: Controller,
+	input: StepInput,
+	playerPos: Vector3
+): (ManualTutorialRules.ResolveInput, Vector3?, Vector3?)
+	local nearestStreetId: string? = nil
+	local nearestStreetPos: Vector3? = nil
+	local nearestStreetDist = math.huge
+	local lockedStreetItem: Types.ItemView? = nil
+	local lockedStreetPos: Vector3? = nil
+	local lockedStreetDist = math.huge
+
+	local nearestStunnedId: string? = nil
+	local nearestStunnedPos: Vector3? = nil
+	local nearestStunnedDist = math.huge
+	local lockedStunnedPos: Vector3? = nil
+	local lockedStunnedDist = math.huge
+
+	for id, item in input.items do
+		if item.kind ~= "Body" or item.holder ~= nil or item.stage == "Mutating" then
+			continue
+		end
+		if item.location == "Street" and item.hits < Config.Npc.Street.StunHits then
+			local pos = ItemWorldPosition(item)
+			if pos then
+				local dist = (pos - playerPos).Magnitude
+				if dist < nearestStreetDist then
+					nearestStreetDist = dist
+					nearestStreetPos = pos
+					nearestStreetId = id
+				end
+				if id == self.lockedStreetNpcId then
+					lockedStreetItem = item
+					lockedStreetPos = pos
+					lockedStreetDist = dist
+				end
+			end
+		elseif item.stage ~= "Painted" and (item.location == "Ground" or (item.location == "Street" and item.hits >= Config.Npc.Street.StunHits)) then
+			local pos = ItemWorldPosition(item)
+			if pos then
+				local dist = (pos - playerPos).Magnitude
+				if dist < nearestStunnedDist then
+					nearestStunnedDist = dist
+					nearestStunnedPos = pos
+					nearestStunnedId = id
+				end
+				if id == self.lockedStunnedBodyId then
+					lockedStunnedPos = pos
+					lockedStunnedDist = dist
+				end
+			end
+		end
+	end
+
+	-- 追打白膜锁定防抖
+	local chosenStreetPos = nearestStreetPos
+	if lockedStreetItem and lockedStreetPos and lockedStreetDist <= LOCK_MAX_RANGE then
+		if lockedStreetItem.hits > 0 or not nearestStreetPos or nearestStreetDist + NPC_SWITCH_HYSTERESIS >= lockedStreetDist then
+			chosenStreetPos = lockedStreetPos
+		else
+			self.lockedStreetNpcId = nearestStreetId
+		end
+	else
+		self.lockedStreetNpcId = nearestStreetId
+	end
+
+	-- 拾取白膜锁定防抖
+	local chosenStunnedPos = nearestStunnedPos
+	if lockedStunnedPos and lockedStunnedDist <= LOCK_MAX_RANGE then
+		if not nearestStunnedPos or nearestStunnedDist + BODY_SWITCH_HYSTERESIS >= lockedStunnedDist then
+			chosenStunnedPos = lockedStunnedPos
+		else
+			self.lockedStunnedBodyId = nearestStunnedId
+		end
+	else
+		self.lockedStunnedBodyId = nearestStunnedId
+	end
+
+	local carryingUnfinished = false
+	for _, item in input.carried do
+		if item.kind == "Body" and item.stage ~= "Painted" then
+			carryingUnfinished = true
+			break
+		end
+	end
+
+	local snapshot = input.snapshot
+	local tableHasUnfinished = false
+	if snapshot and snapshot.tableId then
+		local tableItem = input.items[snapshot.tableId]
+		if tableItem and tableItem.stage ~= "Painted" then
+			tableHasUnfinished = true
+		end
+	end
+
+	local resolveInput: ManualTutorialRules.ResolveInput = {
+		hasStreetNpc = chosenStreetPos ~= nil,
+		hasStunnedBody = chosenStunnedPos ~= nil,
+		carryingUnfinishedBody = carryingUnfinished,
+		tableHasUnfinishedBody = tableHasUnfinished,
+		poolCount = if snapshot then snapshot.pool else 0,
+		altarBusy = snapshot ~= nil and snapshot.altarId ~= nil,
+		shelfCount = if snapshot then snapshot.shelf else 0,
+		playerPotionCount = input.potions.stored,
+	}
+	return resolveInput, chosenStreetPos, chosenStunnedPos
+end
+
+local function HideGuide(self: Controller, clearText: boolean): ()
+	self.wasGuideVisible = false
+	CancelActiveTweens(self)
+	local guideFrame, guideScale = self.ui:GetTutorialGuideElements()
+	if guideFrame then
+		guideFrame.Visible = false
+	end
+	if clearText then
+		self.ui:SetText("TutorialGuideText", nil)
+		self.lastStep = 0
+		self.lastTextId = nil
+		self.lockedStreetNpcId = nil
+		self.lockedStunnedBodyId = nil
+	end
+	if guideScale then
+		guideScale.Scale = 1
+	end
+	HideAll3DVisuals(self)
+end
+
+function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): Controller
+	local completed = player:GetAttribute("ManualTutorialCompleted") == true
+	local initialStep = if completed then ManualTutorialRules.Step.Completed else ManualTutorialRules.Step.StunNpc
+	local self: Controller = setmetatable({
+		ui = ui,
+		scope = Lifecycle.new(),
+		currentStep = initialStep,
+		lastPotionCount = 0,
+		lockedStreetNpcId = nil,
+		lockedStunnedBodyId = nil,
+		stairCache = nil,
+		visualFolder = nil,
+		pathNodes = {},
+		targetRing = nil,
+		lastStep = 0,
+		lastTextId = nil,
+		wasGuideVisible = false,
+		nextIdlePulseAt = 0,
+		activeTweens = {},
+		sweepPhase = 0,
+		destroyed = false,
+	}, ClientManualTutorialController) :: any
+
+	self.scope:Connect(player:GetAttributeChangedSignal("ManualTutorialCompleted"):Connect(function(): ()
+		if self.destroyed then
+			return
+		end
+		local nowCompleted = player:GetAttribute("ManualTutorialCompleted") == true
+		if nowCompleted then
+			self.currentStep = ManualTutorialRules.Step.Completed
+			HideGuide(self, true)
+		else
+			self.currentStep = ManualTutorialRules.Step.StunNpc
+			self.lastStep = 0
+			self.lastTextId = nil
+			self.lastPotionCount = 0
+			self.lockedStreetNpcId = nil
+			self.lockedStunnedBodyId = nil
+		end
+	end))
+
+	return self
+end
+
+function ClientManualTutorialController.OnAttackTarget(self: Controller, itemId: string): ()
+	if self.destroyed or self.currentStep ~= ManualTutorialRules.Step.StunNpc then
+		return
+	end
+	self.lockedStreetNpcId = itemId
+end
+
+function ClientManualTutorialController.OnAction(self: Controller, action: ManualTutorialRules.ActionName): ()
+	if self.destroyed or player:GetAttribute("ManualTutorialCompleted") == true then
+		return
+	end
+	if self.currentStep <= ManualTutorialRules.Step.Completed then
+		return
+	end
+	local nextStep = ManualTutorialRules.AdvanceStep(self.currentStep, action)
+	if nextStep ~= self.currentStep then
+		self.currentStep = nextStep
+		if action == "StunNpc" then
+			self.lockedStunnedBodyId = self.lockedStreetNpcId
+			self.lockedStreetNpcId = nil
+		elseif action == "PickUpBody" then
+			self.lockedStunnedBodyId = nil
+		end
+	end
+end
+
+function ClientManualTutorialController.OnCoinsAwarded(self: Controller): ()
+	if self.currentStep == ManualTutorialRules.Step.SubmitPotion and self.lastPotionCount > 0 then
+		self:OnAction("SubmitPotion")
+	end
+end
+
+function ClientManualTutorialController.Step(self: Controller, dt: number, now: number, input: StepInput): ()
+	if self.destroyed then
+		return
+	end
+	if player:GetAttribute("ManualTutorialCompleted") == true or self.currentStep <= ManualTutorialRules.Step.Completed then
+		self.lastPotionCount = input.potions.stored
+		HideGuide(self, true)
+		return
+	end
+
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	local probePos = if root and root:IsA("BasePart") then root.Position else Vector3.zero
+	local resolveInput = ResolveTargetAndInput(self, input, probePos)
+
+	-- 客户端实时状态驱动里程碑推进（零延迟）
+	if self.currentStep == ManualTutorialRules.Step.PickUpBody and resolveInput.carryingUnfinishedBody then
+		self:OnAction("PickUpBody")
+	elseif self.currentStep == ManualTutorialRules.Step.GoToTable and input.isPainting then
+		self:OnAction("BeginPaint")
+	elseif self.currentStep == ManualTutorialRules.Step.CollectPotion and input.potions.stored > self.lastPotionCount then
+		self:OnAction("CollectPotion")
+	elseif self.currentStep == ManualTutorialRules.Step.SubmitPotion and self.lastPotionCount > 0 and input.potions.stored == 0 then
+		self:OnAction("SubmitPotion")
+	end
+	self.lastPotionCount = input.potions.stored
+
+	if self.currentStep <= ManualTutorialRules.Step.Completed then
+		HideGuide(self, true)
+		return
+	end
+
+	local windowOpen = UIManager.HasShowingWindow()
+	if input.isPainting or windowOpen or self.ui:IsHorrorSuppressed() then
+		HideGuide(self, false)
+		return
+	end
+
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if not humanoid or humanoid.Health <= 0 or not root or not root:IsA("BasePart") then
+		HideGuide(self, false)
+		return
+	end
+
+	local playerPos = root.Position
+	local nearestStreetPos: Vector3?
+	local nearestStunnedPos: Vector3?
+	resolveInput, nearestStreetPos, nearestStunnedPos = ResolveTargetAndInput(self, input, playerPos)
+	local objective = ManualTutorialRules.ResolveObjective(self.currentStep, resolveInput)
+	if not objective then
+		HideGuide(self, true)
+		return
+	end
+
+	-- 顶部无底框大号高亮引导条与 Tween 丝滑缩放
+	local guideFrame, guideScale, sweepGradient = self.ui:GetTutorialGuideElements()
+	if guideFrame then
+		guideFrame.Position = UDim2.new(0.5, 0, 0, GUIDE_DEFAULT_Y)
+		local changed = self.lastTextId ~= objective.textId or self.lastStep ~= objective.step or not self.wasGuideVisible
+		if self.lastTextId ~= objective.textId or self.lastStep ~= objective.step then
+			self.lastStep = objective.step
+			self.lastTextId = objective.textId
+			self.ui:SetText("TutorialGuideText", { textId = objective.textId })
+		end
+		guideFrame.Visible = true
+		self.wasGuideVisible = true
+		if changed and guideScale then
+			PlayPopTween(self, guideScale)
+			self.nextIdlePulseAt = now + IDLE_PULSE_INTERVAL
+		elseif guideScale and now >= self.nextIdlePulseAt then
+			self.nextIdlePulseAt = now + IDLE_PULSE_INTERVAL
+			PlayIdleHeartbeatTween(self, guideScale)
+		end
+	end
+
+	if sweepGradient then
+		self.sweepPhase = (self.sweepPhase + dt * SWEEP_SPEED) % 1
+		sweepGradient.Offset = Vector2.new(-1.2 + self.sweepPhase * 2.4, 0)
+	end
+
+	-- 目标脚下地面解析与纯数学直连/楼梯中转路径
+	local targetWorldPos: Vector3? = nil
+	if objective.targetKind == "NearestStreetNpc" then
+		targetWorldPos = nearestStreetPos
+	elseif objective.targetKind == "NearestStunnedBody" then
+		targetWorldPos = nearestStunnedPos
+	else
+		local baseStationPos = input.positions[objective.targetKind]
+		if baseStationPos then
+			local offset = STATION_OFFSETS[objective.targetKind]
+			targetWorldPos = if offset then baseStationPos + offset else baseStationPos
+		end
+	end
+
+	if not targetWorldPos then
+		HideAll3DVisuals(self)
+		return
+	end
+
+	local rayParams = BuildFloorRaycastParams(self)
+	local playerGround = SnapToGroundSurface(playerPos, rayParams)
+	local targetGround = SnapToGroundSurface(targetWorldPos, rayParams)
+	local points = BuildDirectOrStairPath(self, playerGround, targetGround)
+
+	UpdatePathBeams(self, points)
+	UpdateTargetRing(self, targetGround, now)
+end
+
+function ClientManualTutorialController.Destroy(self: Controller): ()
+	if self.destroyed then
+		return
+	end
+	self.destroyed = true
+	self.scope:Destroy()
+	HideGuide(self, true)
+	if self.visualFolder then
+		self.visualFolder:Destroy()
+		self.visualFolder = nil
+	end
+	table.clear(self.pathNodes)
+	self.targetRing = nil
+	self.stairCache = nil
+end
+
+return ClientManualTutorialController
