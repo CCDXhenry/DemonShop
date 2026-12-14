@@ -229,7 +229,7 @@ do
 	assert(tolOutcome == "Cleared" and #tolErased >= 1 and HorrorRules.CountLitCells(tinyLit, sigilData.MicroTotal) == 0, "Active erase under tolerance must smoothly trigger Cleared")
 end
 
--- 擦除先于增长，且只有低于阈值的有效擦除才刷新暂停窗口。
+-- 擦除先于增长，且不高于阈值的有效擦除才刷新暂停窗口并清零残留增长预算。
 do
 	local gridSize = 10
 	local total = gridSize ^ 2
@@ -241,31 +241,33 @@ do
 		buffer.writeu8(coords, index * 2 + 1, math.floor(index / gridSize))
 	end
 	local litCells = table.create(total, false)
-	for index = 1, 21 do
+	for index = 1, 22 do
 		litCells[index] = true
 	end
 	local budget, pause = 0.9, 0
 	local function step(dt: number, u: number): (number, number)
 		local nextBudget, added, erased, outcome, nextPause = HorrorRules.StepWallRitualMicroFrame(
 			litCells, total, budget, dt, 60, { { u = u, v = 0.05 } }, 0.02,
-			gridSize, map, coords, 0.015, pause, 0.2, 0.2
+			gridSize, map, coords, 0.015, pause, 0.2, 1.5
 		)
 		assert(outcome == nil)
 		budget, pause = nextBudget, nextPause
 		return #added, #erased
 	end
 	local added, erased = step(0, 0.05)
-	assert(erased == 1 and pause == 0, "Exactly 20% must not pause growth")
+	assert(erased == 1 and pause == 0 and budget == 0.9, "21% must not pause growth")
 	added, erased = step(0.1, 0.15)
-	assert(erased == 1 and added == 0 and budget == 0.9 and pause == 0.2, "Crossing below 20% must pause in the same frame")
-	added, erased = step(0.1, 0.95)
-	assert(erased == 1 and added == 0 and pause == 0.2, "Another successful hit must refresh the shared pause")
-	added, erased = step(0.1, 0.95)
-	assert(erased == 0 and added == 0 and pause == 0.1 and budget == 0.9, "Empty hits must not refresh or accrue growth")
-	added, erased = step(0.1, 0.95)
-	assert(erased == 0 and added == 0 and pause == 0 and budget == 0.9, "Paused time must not be made up")
-	added = step(0.1, 0.95)
-	assert(added == 1, "Natural growth must resume at the original rate")
+	assert(erased == 1 and added == 0 and budget == 0 and pause == 1.5, "Reaching 20% must pause in the same frame and clear budget")
+	added, erased = step(0.1, 0.25)
+	assert(erased == 1 and added == 0 and budget == 0 and pause == 1.5, "Another successful hit must refresh the shared pause")
+	added, erased = step(0.75, 0.05)
+	assert(erased == 0 and added == 0 and math.abs(pause - 0.75) < 1e-6 and budget == 0, "Empty hits must not refresh or accrue growth")
+	added, erased = step(0.75, 0.05)
+	assert(erased == 0 and added == 0 and pause == 0 and budget == 0, "Paused time must not be made up")
+	added, erased = step(0.1, 0.05)
+	assert(erased == 0 and added == 0, "Short dt right after pause must not immediately grow from cleared budget")
+	added = step(0.6, 0.05)
+	assert(added == 1, "Natural growth must resume from zero budget at the original rate")
 end
 
 -- 5. 怪物蛋双轨推进与边界竞争

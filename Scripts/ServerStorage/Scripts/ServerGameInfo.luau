@@ -70,6 +70,7 @@ function Info.SendPlayerInfo(player: Player): ()
 			settingInfo = table.clone(info.settingInfo),
 			ownedGamePassList = table.clone(info.ownedGamePassList),
 			permanentData = SaveRules.CopyPermanentData(info.permanentData),
+			manualTutorialCompleted = info.manualTutorialCompleted == true,
 		},
 		others,
 		table.clone(info.playerConfigInfo)
@@ -119,6 +120,7 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 		settingInfo = table.clone(playerSaveInfo.settingInfo),
 		ownedGamePassList = table.clone(playerSaveInfo.ownedGamePassList),
 		permanentData = SaveRules.CopyPermanentData(playerSaveInfo.permanentData),
+		manualTutorialCompleted = playerSaveInfo.manualTutorialCompleted == true,
 		playerInfoChanged = false,
 		timeOfThisLogin = os.time(),
 		countryRegion = countryRegion,
@@ -137,6 +139,7 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 	end
 	records[player] = info
 	player:SetAttribute("Coins", info.coins)
+	player:SetAttribute("ManualTutorialCompleted", info.manualTutorialCompleted == true)
 	if info.permanentData then
 		SyncPermanentAttributes(player, info.permanentData)
 	end
@@ -156,6 +159,7 @@ function Info.CreatePlayerSaveInfoByPlayerInfo(info: Config.PlayerInfo): Config.
 		settingInfo = table.clone(info.settingInfo),
 		ownedGamePassList = table.clone(info.ownedGamePassList),
 		permanentData = SaveRules.CopyPermanentData(info.permanentData),
+		manualTutorialCompleted = info.manualTutorialCompleted == true,
 	}
 end
 function Info.ChangePlayerLoginDays(player: Player, loginDays: number, date: Config.DateTimeTable): ()
@@ -219,6 +223,25 @@ function Info.UpdateSetting(player: Player, key: string, value: unknown): boolea
 		return false
 	end
 	Info.MarkPlayerInfoChanged(player)
+	Info.SendPlayerInfo(player)
+	return true
+end
+function Info.IsManualTutorialCompleted(player: Player): boolean
+	local info = records[player]
+	return info ~= nil and info.manualTutorialCompleted == true
+end
+function Info.SetManualTutorialCompleted(player: Player, completed: boolean): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local normalized = completed == true
+	if info.manualTutorialCompleted == normalized and player:GetAttribute("ManualTutorialCompleted") == normalized then
+		return true
+	end
+	info.manualTutorialCompleted = normalized
+	Info.MarkPlayerInfoChanged(player)
+	player:SetAttribute("ManualTutorialCompleted", normalized)
 	Info.SendPlayerInfo(player)
 	return true
 end

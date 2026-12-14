@@ -945,8 +945,8 @@ GameConfig.Horror = {
 		InitialLitCount = 5, -- 兼容模式初始点亮格数
 		InitialLitRatio = 0.30, -- 法阵生成时服务端初始点亮比例，0～1，按微格总数取整
 		IntroVisualSeconds = 0.60, -- 客户端亮纹从裂隙向外展开并追上实际进度的时长，秒
-		EraseGrowthPauseBelowRatio = 0.20, -- 有效擦除结算后剩余比例严格低于此值才暂停自然增长，0～1
-		EraseGrowthPauseSeconds = 0.20, -- 有效擦除刷新整座法阵共用的增长暂停时间，秒，暂停期间不累积增长
+		EraseGrowthPauseBelowRatio = 0.20, -- 有效擦除结算后剩余比例不高于此值（<=）时暂停自然增长并清零残留预算，0～1
+		EraseGrowthPauseSeconds = 1.5, -- 有效擦除刷新整座法阵共用的增长暂停时间，秒，暂停期间不累积增长且触发时清零残留预算
 		ClearToleranceRatio = 0.015, -- 剩余亮纹 <= 1.5% 且本帧玩家有效擦除时自动顺滑收尾触发 Cleared
 		ResidueHintThreshold = 0.05, -- 剩余亮纹 <= 5% 时强化残留亮点闪烁引导，0～1
 		FullGrowSeconds = 60, -- 无人干预时法阵从 0% 生长到 100% 的理论总时长，秒

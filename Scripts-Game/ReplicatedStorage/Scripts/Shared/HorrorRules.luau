@@ -582,8 +582,8 @@ function HorrorRules.StepWallRitualMicroFrame(
 		end
 		return growthBudget, addedCells, erasedCells, "Cleared", 0
 	end
-	if #erasedCells > 0 and progress < growthPauseBelowRatio then
-		return growthBudget, addedCells, erasedCells, nil, growthPauseSeconds
+	if #erasedCells > 0 and progress <= growthPauseBelowRatio then
+		return 0, addedCells, erasedCells, nil, growthPauseSeconds
 	end
 
 	local growthDt = math.max(0, dt - growthPauseRemaining)

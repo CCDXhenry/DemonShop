@@ -93,6 +93,22 @@ local function HandlePermanentDebugChat(player: Player, unfilteredText: string):
 		workspace:SetAttribute("HorrorPhase", "Day")
 	end
 end
+local function HandleTutorialDebugChat(player: Player, unfilteredText: string): ()
+	local tokens: { string } = {}
+	for word in string.gmatch(unfilteredText, "%S+") do
+		table.insert(tokens, word)
+	end
+	local sub = string.lower(tokens[2] or "reset")
+	if sub == "reset" or sub == "restart" then
+		if Info.SetManualTutorialCompleted(player, false) then
+			print("[TutorialDebug] Reset manual tutorial for", player.Name)
+		end
+	elseif sub == "complete" or sub == "done" then
+		if Info.SetManualTutorialCompleted(player, true) then
+			print("[TutorialDebug] Completed manual tutorial for", player.Name)
+		end
+	end
+end
 function Manager.SetHorrorDebugHandler(handler: ((Player, string) -> ())?): ()
 	horrorDebugHandler = handler
 end
@@ -215,6 +231,18 @@ function Manager.Init(self: Manager): ()
 				local player = Players:GetPlayerByUserId(source.UserId)
 				if player then
 					HandlePermanentDebugChat(player, unfilteredText)
+				end
+			end))
+		end
+		local tutorialCommand = folder and folder:FindFirstChild("TutorialDebugCommand")
+		if tutorialCommand and tutorialCommand:IsA("TextChatCommand") then
+			scope:Connect(tutorialCommand.Triggered:Connect(function(source: TextSource, unfilteredText: string): ()
+				if not CanUseAddCoins(source.UserId) then
+					return
+				end
+				local player = Players:GetPlayerByUserId(source.UserId)
+				if player then
+					HandleTutorialDebugChat(player, unfilteredText)
 				end
 			end))
 		end

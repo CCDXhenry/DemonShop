@@ -264,6 +264,9 @@ function Rules.Validate(value: unknown): (boolean, string?)
 	if p.permanentData ~= nil and not PermanentDataValid(p.permanentData) then
 		return false, "invalidPermanentData"
 	end
+	if p.manualTutorialCompleted ~= nil and type(p.manualTutorialCompleted) ~= "boolean" then
+		return false, "invalidTutorial"
+	end
 	if not JsonSafe(value, 0) then
 		return false, "invalidJsonStructure"
 	end
@@ -274,6 +277,7 @@ function Rules.Copy(profile: Profile): Profile
 	result.settingInfo = table.clone(profile.settingInfo)
 	result.ownedGamePassList = table.clone(profile.ownedGamePassList)
 	result.permanentData = Rules.CopyPermanentData(profile.permanentData)
+	result.manualTutorialCompleted = profile.manualTutorialCompleted == true
 	return result
 end
 function Rules.Equal(a: Profile, b: Profile): boolean
@@ -296,6 +300,9 @@ function Rules.Equal(a: Profile, b: Profile): boolean
 		if b.ownedGamePassList[i] ~= id then
 			return false
 		end
+	end
+	if (a.manualTutorialCompleted == true) ~= (b.manualTutorialCompleted == true) then
+		return false
 	end
 	return PermanentDataEqual(a.permanentData, b.permanentData)
 end

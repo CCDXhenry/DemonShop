@@ -15,14 +15,14 @@ GameConfig.ABTestVersion = "1.0.0" -- 可获取玩家级 A/B 配置的最低首�
 --玩家存档数据版本
 GameConfig.PlayerSaveInfoDataVersion = 0 -- 首次上线，沿用基础框架初始版本，不启用历史迁移
 --正式版游戏id
-GameConfig.GameId = 0000 -- 正式 Roblox 体验的 Universe ID，0 为未配置占位
+GameConfig.GameId = 10784628883 -- 正式 Roblox 体验的 Universe ID，0 为未配置占位
 if game.GameId == GameConfig.GameId then
 	--大厅场景
-	GameConfig.LobbyPlaceId = 0 -- 正式大厅场景的 Place ID，0 为未配置占位
+	GameConfig.LobbyPlaceId = 109682318825761 -- 正式大厅场景的 Place ID，0 为未配置占位
 	--游戏场景
-	GameConfig.GamePlaceId = 0 -- 正式游戏场景的 Place ID，0 为未配置占位
+	GameConfig.GamePlaceId = 107166315332853 -- 正式游戏场景的 Place ID，0 为未配置占位
 	--清除玩家数据场景
-	GameConfig.ClearDataStorePlaceId = 0 -- 清档传送目标的 Place ID，0 时不发起清档传送
+	GameConfig.ClearDataStorePlaceId = 79772630560291 -- 清档传送目标的 Place ID，0 时不发起清档传送
 else
 	--大厅场景
 	GameConfig.LobbyPlaceId = 110812537538556 -- 非正式环境使用的大厅场景 Place ID
@@ -94,6 +94,8 @@ export type PlayerSaveInfo = {
 	ownedGamePassList: { number },
 	--场外永久型道具存档数据（可兼容旧档缺省）
 	permanentData: PermanentSaveData?,
+	--新手引导是否已完成（白膜手动全流程，可兼容旧档缺省，缺省视为 false）
+	manualTutorialCompleted: boolean?,
 }
 export type PlayerInfo = PlayerSaveInfo & {
 	--玩家信息是否发生变化
@@ -161,6 +163,7 @@ function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo --
 		},
 		ownedGamePassList = {}, -- 已拥有的通行证 ID 列表，初始为空
 		permanentData = GameConfig.CreateDefaultPermanentData(), -- 场外永久型道具默认账号数据
+		manualTutorialCompleted = false, -- 新玩家默认未完成白膜手动全流程新手引导
 	}
 end
 
@@ -173,6 +176,8 @@ export type ClientLocalPlayerSaveInfo = {
 	ownedGamePassList: { number },
 	--场外永久型道具存档数据
 	permanentData: PermanentSaveData?,
+	--新手引导是否已完成（白膜手动全流程）
+	manualTutorialCompleted: boolean?,
 }
 export type ClientLocalPlayerInfo = ClientLocalPlayerSaveInfo & {
 	--已拥有的通行证映射
@@ -666,7 +671,6 @@ GameConfig.Processing = {
 		PoolVisibleLimit = 22, -- 存放池可见白膜实体上限，超出部分落地融入后转为逻辑计数
 		ChuteVisibleLimit = 14, -- 快速通道落料区可见白膜实体上限，超出部分落地融入后转为逻辑计数
 		KinematicCageEnabled = true, -- 存放池与落料区纯运动学堆叠与客户端四肢弹簧开关
-		ShelfVisibleLimit = 6, -- 手动药水架每档瓶身实体渲染上限，逻辑容量无限
 	},
 }
 
@@ -694,7 +698,7 @@ GameConfig.Automation = {
 		TransferToFurnaceSeconds = 0.9, -- 白膜从通过装置移到炼化炉内的过渡时长，秒
 		SmelterSeconds = 2.5, -- A04 自动炼化台单具炼化节拍，秒
 		SoundMaxDistance = 48, -- 自动化空间音效触发距离上限，studs
-		QueueVisibleLimit = 6, -- 自动线符文出料垫/自动药水架场景实体渲染上限（FastChuteLanding 已取消渲染上限）
+		QueueVisibleLimit = 6, -- 自动线符文出料垫场景实体渲染上限（FastChuteLanding 已取消渲染上限）
 	},
 	UnlockPad = {
 		TriggerRadius = 2.4, -- 踩踏解锁底盘水平判定半径，studs
@@ -939,7 +943,10 @@ GameConfig.Horror = {
 	WallRitual = {
 		TotalCells = 96, -- 墙面法阵兼容路径单元格总数
 		InitialLitCount = 5, -- 兼容模式初始点亮格数
-		InitialLitRatio = 0.05, -- 高精度微格模式下法阵生成时初始点亮比例（分布于 4 个裂隙源头）
+		InitialLitRatio = 0.30, -- 法阵生成时服务端初始点亮比例，0～1，按微格总数取整
+		IntroVisualSeconds = 0.60, -- 客户端亮纹从裂隙向外展开并追上实际进度的时长，秒
+		EraseGrowthPauseBelowRatio = 0.20, -- 有效擦除结算后剩余比例不高于此值（<=）时暂停自然增长并清零残留预算，0～1
+		EraseGrowthPauseSeconds = 1.5, -- 有效擦除刷新整座法阵共用的增长暂停时间，秒，暂停期间不累积增长且触发时清零残留预算
 		ClearToleranceRatio = 0.015, -- 剩余亮纹 <= 1.5% 且本帧玩家有效擦除时自动顺滑收尾触发 Cleared
 		ResidueHintThreshold = 0.05, -- 剩余亮纹 <= 5% 时强化残留亮点闪烁引导，0～1
 		FullGrowSeconds = 60, -- 无人干预时法阵从 0% 生长到 100% 的理论总时长，秒
