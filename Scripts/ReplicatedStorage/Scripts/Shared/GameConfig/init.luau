@@ -1276,7 +1276,8 @@ export type GameTeleportData = {
 -- 永久道具基础定义类型
 export type PermanentItemConfig = {
 	id: number, -- 配表正整数主键（1..N，全端及存档唯一标识）
-	productId: number, -- 关联的 DeveloperProduct ID
+	productId: number, -- 关联的 DeveloperProduct ID（自购专用）
+	giftProductId: number, -- 独立赠礼 DeveloperProduct ID（0 表示暂未开放赠礼，严禁与 productId 复用）
 	priority: string, -- 优先级分组（"P0" / "P1" / "P2"）
 	sortOrder: number, -- 商城列表显示排序序号，升序
 	name_t: string, -- 道具标题源文案（配表驱动，供自动本地化）
@@ -1368,6 +1369,12 @@ for index, row in rawPermanentItems do
 	assert(typeof(id) == "number" and id >= 1 and id % 1 == 0, "PermanentItemData[" .. tostring(index) .. "].id must be positive int")
 	local productId = row.productId
 	assert(typeof(productId) == "number" and productId >= 0, "PermanentItemData[" .. tostring(index) .. "].productId must be number")
+	local giftProductRaw = row.giftProductId
+	local giftProductId = if typeof(giftProductRaw) == "number" and giftProductRaw >= 0 then giftProductRaw else 0
+	assert(
+		giftProductId == 0 or giftProductId ~= productId,
+		"PermanentItemData[" .. tostring(index) .. "].giftProductId must differ from productId"
+	)
 	local sortOrder = if typeof(row.sortOrder) == "number" then row.sortOrder else id
 	local origPriceRaw = row.originalPriceRobux
 	local originalPrice: number? = if typeof(origPriceRaw) == "number" and origPriceRaw > 0 then origPriceRaw else nil
@@ -1379,6 +1386,7 @@ for index, row in rawPermanentItems do
 	local entry: PermanentItemConfig = table.freeze({
 		id = id,
 		productId = productId,
+		giftProductId = giftProductId,
 		priority = if typeof(row.priority) == "string" then row.priority else "P0",
 		sortOrder = sortOrder,
 		name_t = if typeof(row.name_t) == "string" then row.name_t else tostring(id),
@@ -1449,7 +1457,11 @@ GameConfig.PermanentBrushSkins = {
 GameConfig.PermanentTuning = {
 	MaxProcessedReceipts = 64, -- 账号存档保留的最近订单幂等号上限，防止存档体积无限膨胀
 	LoadoutUpdateInterval = 0.12, -- 客户端修改显隐/皮肤的最小请求间隔，秒
-	GiftSessionExpireSeconds = 180, -- 服务端待赠礼挂单的最大有效窗口时长，秒
+	GiftSessionExpireSeconds = 180, -- 服务端待赠礼挂单的兼容内存缓存有效期，秒
+	GiftPendingStoreName = "PermanentGiftPending_v1", -- 跨服赠礼挂单 MemoryStore SortedMap 名称
+	GiftPendingTtlSeconds = 86400, -- 跨服赠礼挂单 TTL（秒，覆盖跨服重放窗口）
+	GiftInboxDataStoreName = "PermanentGiftInbox_v1", -- 受赠方离线收件箱 DataStore 名称
+	GiftInboxMaxEntries = 32, -- 单玩家离线赠礼收件箱上限
 	TalismanConfirmSeconds = 6.0, -- 死亡后弹出替身护符复活确认窗并暂缓团灭的限时，秒
 	TalismanInvulnSeconds = 5.0, -- 替身护符原地复活后的无敌时长，秒
 	GoldPouchSaleMultiplier = 2.0, -- PERM-02 聚宝黄金钱袋出售金币独立乘区倍率

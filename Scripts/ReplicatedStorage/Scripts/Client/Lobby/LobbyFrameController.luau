@@ -84,8 +84,15 @@ function Controller.new(): Controller
 end
 
 function Controller.RefreshCoins(self: Controller): ()
-	local info = ClientGameInfo.GetLocalPlayerInfo()
-	local coins = if info then info.coins else 0
+	local localPlayer = Players.LocalPlayer
+	local attrCoins = if localPlayer then localPlayer:GetAttribute("Coins") else nil
+	local coins: number
+	if type(attrCoins) == "number" then
+		coins = attrCoins
+	else
+		local info = ClientGameInfo.GetLocalPlayerInfo()
+		coins = if info then info.coins else 0
+	end
 	local formatted = NumberExtension.FormatBigNumberAA(coins)
 	if self.coinsLabel then
 		self.coinsLabel.Text = formatted

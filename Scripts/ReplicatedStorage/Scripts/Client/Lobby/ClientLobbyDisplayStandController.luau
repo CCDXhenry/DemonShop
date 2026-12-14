@@ -124,6 +124,7 @@ function Controller.Init(self: Controller): ()
 					local prompt = if promptAnchor then promptAnchor:FindFirstChildWhichIsA("ProximityPrompt") else nil
 					if prompt then
 						scope:Connect(prompt.Triggered:Connect(function(): ()
+							UIManager.CloseWindow(Config.WindowId.PermanentShop)
 							UIManager.OpenWindow(Config.WindowId.PermanentShop, { focusItemId = itemId })
 						end))
 					end

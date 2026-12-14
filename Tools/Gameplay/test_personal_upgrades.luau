@@ -84,5 +84,8 @@ assert(bState[2].weapon == 1)
 local clonedBrutes = BruteRules.CloneState(bState)
 clonedBrutes[1].weapon = 2
 assert(bState[1].weapon == 5)
+local cachedSubRef = bState[1]
+BruteRules.Reset(bState)
+assert(bState[1] == cachedSubRef and bState[1].weapon == 1 and bState[1].carryTool == 1 and bState[2].weapon == 1 and bState[2].carryTool == 1)
 
 print("Personal upgrade and M8 combat rules passed")

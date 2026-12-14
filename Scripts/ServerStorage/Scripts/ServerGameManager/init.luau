@@ -187,6 +187,9 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	end
 	player:SetAttribute("GameReady", true)
 	self.marketplace:CheckOwnedGamePasses(player)
+	self.scope:Spawn(function(): ()
+		self.marketplace:ClaimPendingGiftInbox(player)
+	end)
 	Analytics.AddPlayer(player)
 end
 

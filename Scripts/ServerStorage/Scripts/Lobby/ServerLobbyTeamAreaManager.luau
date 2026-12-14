@@ -40,6 +40,7 @@ export type Manager = typeof(setmetatable({} :: {
 	createCooldownUntil: { [number]: number },
 	lastJoinFailNotifyAt: { [number]: number },
 	lastSyncedCountdown: { [number]: number },
+	pendingTeleportUserIds: { [number]: boolean },
 }, Manager))
 
 local function GetNumberAttribute(model: Model, name: string): number
@@ -141,6 +142,17 @@ local function EnterWaitingTeam(self: Manager, player: Player, area: TeamAreaRec
 	ShortenCountdownIfTeamFull(self, area)
 end
 
+local function MovePlayerToLeavePart(self: Manager, player: Player): ()
+	if not player.Parent or not self.leaveTeamPart then
+		return
+	end
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid and humanoid.Health > 0 then
+		TeleportCharacterToCFrame(player, self.leaveTeamPart.CFrame + Vector3.yAxis * (self.leaveTeamPart.Size.Y * 0.5))
+	end
+end
+
 local function LeaveWaitingTeam(self: Manager, player: Player, area: TeamAreaRecord, playerIndex: number, moveToLeavePart: boolean): ()
 	table.remove(area.playerIdList, playerIndex)
 	if #area.playerIdList == 0 then
@@ -148,12 +160,8 @@ local function LeaveWaitingTeam(self: Manager, player: Player, area: TeamAreaRec
 	else
 		area.model:SetAttribute(attr.PlayerCount, #area.playerIdList)
 	end
-	if moveToLeavePart and player.Parent and self.leaveTeamPart then
-		local character = player.Character
-		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
-		if humanoid and humanoid.Health > 0 then
-			TeleportCharacterToCFrame(player, self.leaveTeamPart.CFrame + Vector3.yAxis * (self.leaveTeamPart.Size.Y * 0.5))
-		end
+	if moveToLeavePart then
+		MovePlayerToLeavePart(self, player)
 	end
 	if player.Parent then
 		NetMsg.FireNotifyPlayerLeavedTeam(player, false)
@@ -172,7 +180,7 @@ local function OnRangePartTouched(self: Manager, area: TeamAreaRecord, otherPart
 	if not player or player:GetAttribute("GameReady") ~= true then
 		return
 	end
-	if TeleportTool.IsPlayerTeleporting(player.UserId) then
+	if TeleportTool.IsPlayerTeleporting(player.UserId) or self.pendingTeleportUserIds[player.UserId] then
 		return
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -221,13 +229,14 @@ end
 
 local function LaunchTeamTeleport(self: Manager, area: TeamAreaRecord): ()
 	area.teleporting = true
-	local playerList: { Instance } = {}
-	local memberUserIds: { number } = {}
+	local playerList: { Player } = {}
+	local lockedUserIds: { number } = {}
 	for _, userId in area.playerIdList do
 		local player = Players:GetPlayerByUserId(userId)
 		if player and player.Parent then
+			self.pendingTeleportUserIds[userId] = true
 			table.insert(playerList, player)
-			table.insert(memberUserIds, userId)
+			table.insert(lockedUserIds, userId)
 			TeleportCharacterToCFrame(player, area.teleportPart.CFrame + Vector3.yAxis * (area.teleportPart.Size.Y * 0.5))
 			NetMsg.FireNotifyPlayerLeavedTeam(player, true)
 		end
@@ -235,28 +244,41 @@ local function LaunchTeamTeleport(self: Manager, area: TeamAreaRecord): ()
 
 	ResetTeamArea(self, area)
 
-	if #playerList == 0 then
+	local function ReleaseAndReturn(returnToLeavePart: boolean): ()
+		for _, userId in lockedUserIds do
+			self.pendingTeleportUserIds[userId] = nil
+		end
+		if returnToLeavePart then
+			for _, player in playerList do
+				if player.Parent then
+					MovePlayerToLeavePart(self, player)
+				end
+			end
+		end
 		area.teleporting = false
+	end
+
+	if #playerList == 0 then
+		ReleaseAndReturn(false)
 		return
 	end
 
 	local scope = self.scope
 	local function RunTeleport(): ()
-		for _, inst in playerList do
-			local player = inst :: Player
+		for _, player in playerList do
 			if player.Parent and self.onBeforeTeleportSave then
 				self.onBeforeTeleportSave(player)
 			end
 		end
 		if RunService:IsStudio() then
 			warn("[ServerLobbyTeamAreaManager] Studio mode skipped ReserveServer teleport; targetGamePlaceId =", Config.GamePlaceId, "players =", #playerList)
-			area.teleporting = false
+			ReleaseAndReturn(true)
 			return
 		end
 		local placeId = Config.GamePlaceId
 		if placeId <= 0 then
 			warn("[ServerLobbyTeamAreaManager] GamePlaceId is not configured")
-			area.teleporting = false
+			ReleaseAndReturn(true)
 			return
 		end
 		local reserveOk, reserveResult = pcall(function(): string
@@ -264,25 +286,42 @@ local function LaunchTeamTeleport(self: Manager, area: TeamAreaRecord): ()
 		end)
 		if not reserveOk or type(reserveResult) ~= "string" then
 			warn("[ServerLobbyTeamAreaManager] ReserveServerAsync failed:", reserveResult)
-			area.teleporting = false
+			ReleaseAndReturn(true)
 			return
 		end
+
+		-- 存档与 ReserveServerAsync 挂起后重筛仍在线的玩家，避免离线玩家拖垮整队 TeleportAsync
+		local activePlayers: { Instance } = {}
+		local activeMemberUserIds: { number } = {}
+		for _, player in playerList do
+			if player.Parent then
+				table.insert(activePlayers, player)
+				table.insert(activeMemberUserIds, player.UserId)
+			end
+		end
+		if #activePlayers == 0 then
+			ReleaseAndReturn(false)
+			return
+		end
+
 		local teleportData: Config.GameTeleportData = {
-			startPlayerCount = #playerList,
-			teamLeaderUserId = memberUserIds[1],
-			teamMemberUserIds = memberUserIds,
+			startPlayerCount = #activePlayers,
+			teamLeaderUserId = activeMemberUserIds[1],
+			teamMemberUserIds = activeMemberUserIds,
 		}
 		local options = Instance.new("TeleportOptions")
 		options:SetTeleportData(teleportData)
 		options.ReservedServerAccessCode = reserveResult
-		local ok, err = pcall(function(): (boolean, any)
-			return TeleportTool.SafeTeleport(placeId, playerList, options)
+		local pcallOk, teleportOk, teleportErr = pcall(function(): (boolean, any)
+			return TeleportTool.SafeTeleport(placeId, activePlayers, options)
 		end)
 		options:Destroy()
-		if not ok then
-			warn("[ServerLobbyTeamAreaManager] SafeTeleport failed:", err)
+		if not pcallOk or teleportOk == false then
+			warn("[ServerLobbyTeamAreaManager] SafeTeleport failed:", teleportErr or teleportOk)
+			ReleaseAndReturn(true)
+			return
 		end
-		area.teleporting = false
+		ReleaseAndReturn(false)
 	end
 
 	if scope then
@@ -302,6 +341,7 @@ function Manager.new(friendManager: ServerFriendManager.Manager, onBeforeTelepor
 		createCooldownUntil = {},
 		lastJoinFailNotifyAt = {},
 		lastSyncedCountdown = {},
+		pendingTeleportUserIds = {},
 	}, Manager)
 end
 
@@ -374,7 +414,7 @@ function Manager.Init(self: Manager): ()
 end
 
 function Manager.OnRequestCreateTeam(self: Manager, player: Player, teamAreaIndex: number, playerCountLimit: number, isFriendsOnly: boolean): ()
-	if TeleportTool.IsPlayerTeleporting(player.UserId) then
+	if TeleportTool.IsPlayerTeleporting(player.UserId) or self.pendingTeleportUserIds[player.UserId] then
 		return
 	end
 	local clampedLimit = LobbyRules.ClampPlayerCountLimit(playerCountLimit)
@@ -442,10 +482,16 @@ function Manager.HandlePlayerDeadOrRemoving(self: Manager, player: Player, moveT
 	local userId = player.UserId
 	self.createCooldownUntil[userId] = nil
 	self.lastJoinFailNotifyAt[userId] = nil
+	if not player.Parent then
+		self.pendingTeleportUserIds[userId] = nil
+	end
 	for _, area in self.teamAreas do
 		local state = GetNumberAttribute(area.model, attr.State)
 		if state == Config.LobbyTeamAreaState.CreatingTeam and area.creatingTeamPlayerId == userId then
 			ResetTeamArea(self, area)
+			if player.Parent then
+				NetMsg.FireNotifyPlayerCancelTeamCreation(player)
+			end
 			return
 		elseif state == Config.LobbyTeamAreaState.WaitingToStart then
 			local idx = table.find(area.playerIdList, userId)
@@ -504,6 +550,7 @@ function Manager.Destroy(self: Manager): ()
 	table.clear(self.createCooldownUntil)
 	table.clear(self.lastJoinFailNotifyAt)
 	table.clear(self.lastSyncedCountdown)
+	table.clear(self.pendingTeleportUserIds)
 end
 
 return Manager

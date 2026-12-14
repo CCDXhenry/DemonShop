@@ -121,6 +121,54 @@ check(Market.ProcessReceipt({PlayerId=1001,ProductId=3742241085,PurchaseId='self
 check(Info.GetPlayerInfo(B.player).permanentData.reviveTalismanStock==2,'replayed PurchaseId does not duplicate talismans')
 check(Market.ProcessReceipt({PlayerId=1001,ProductId=3742241085,PurchaseId='self-2'})==R.Enum.ProductPurchaseDecision.NotProcessedYet,'already owned item rejects second PurchaseId')
 check(Info.GetPlayerInfo(B.player).permanentData.reviveTalismanStock==2,'rejected duplicate purchase keeps talisman stock at 2')
+-- #1 落盘失败回滚：购买 ITEM-02 时若 DataStore 写入失败，必须返回 NotProcessedYet 且回滚内存与幂等表
+B.db.fail=true
+check(Market.ProcessReceipt({PlayerId=1001,ProductId=3742241199,PurchaseId='self-fail-1'})==R.Enum.ProductPurchaseDecision.NotProcessedYet,'#1 self purchase returns NotProcessedYet when DataStore save fails')
+check(not Info.HasPermanentItem(B.player,2) and not Info.HasProcessedReceipt(B.player,'self-fail-1'),'#1 failed save rolls back permanent item and receipt id')
+B.db.fail=false
+check(Market.ProcessReceipt({PlayerId=1001,ProductId=3742241199,PurchaseId='self-fail-1'})==R.Enum.ProductPurchaseDecision.PurchaseGranted,'#1 replayed receipt succeeds once DataStore recovers')
+check(Info.HasPermanentItem(B.player,2) and Info.HasProcessedReceipt(B.player,'self-fail-1'),'#1 recovered purchase persists permanent item and receipt id')
+-- #2 独立 giftProductId 隔离 + 挂单缺失不回退自购 + 在线/离线 GiftInbox 收件箱闭环
+local origItemsMap=Config.PermanentItems
+local MutableItem2=table.clone(origItemsMap[2])
+MutableItem2.giftProductId=3999990002
+local MutableItem3=table.clone(origItemsMap[3])
+MutableItem3.giftProductId=3999990003
+local testItemsMap=table.clone(origItemsMap)
+testItemsMap[2]=MutableItem2
+testItemsMap[3]=MutableItem3
+Config.PermanentItems=testItemsMap
+check(Market.ProcessReceipt({PlayerId=1001,ProductId=3999990002,PurchaseId='gift-orphan-1'})==R.Enum.ProductPurchaseDecision.NotProcessedYet,'#2 giftProductId without pending gift rejects and never grants buyer')
+check(not Info.HasProcessedReceipt(B.player,'gift-orphan-1'),'#2 orphan gift receipt does not record processed receipt on buyer')
+local recipient=B.Player(2202)
+B.mockPlayers[2202]=recipient
+server:AddPlayer(recipient)
+-- 2a: 同服在线受赠 + 目标落盘失败回滚校验
+B.request:Fire(B.player,{action='PrepareGiftPurchase',targetUserId=2202,itemId=3})
+check(B.giftPendingMap.data['gift:1001:3999990003']~=nil,'#2 online gift prepare persists pending record into MemoryStore')
+B.db.fail=true
+check(Market.ProcessReceipt({PlayerId=1001,ProductId=3999990003,PurchaseId='gift-online-1'})==R.Enum.ProductPurchaseDecision.NotProcessedYet,'#1/#2 online gift returns NotProcessedYet on DataStore failure')
+check(not Info.HasPermanentItem(recipient,3) and not Info.HasProcessedReceipt(recipient,'gift-online-1'),'#1/#2 failed online gift rolls back target permanent data')
+B.db.fail=false
+check(Market.ProcessReceipt({PlayerId=1001,ProductId=3999990003,PurchaseId='gift-online-1'})==R.Enum.ProductPurchaseDecision.PurchaseGranted,'#2 online gift grants when DataStore succeeds')
+check(Info.HasPermanentItem(recipient,3) and Info.HasProcessedReceipt(B.player,'gift-online-1'),'#2 online gift grants target and records buyer receipt')
+-- 2b: 受赠方付款瞬间离服 -> 写入 GiftInbox 离线收件箱并在下次进服自动领取入 PlayerInfo
+B.request:Fire(B.player,{action='PrepareGiftPurchase',targetUserId=2202,itemId=2})
+check(B.giftPendingMap.data['gift:1001:3999990002']~=nil,'#2 gift prepare persists pending record into MemoryStore')
+server:RemovePlayer(recipient)
+recipient.Parent=nil
+B.mockPlayers[2202]=nil
+check(Market.ProcessReceipt({PlayerId=1001,ProductId=3999990002,PurchaseId='gift-offline-1'})==R.Enum.ProductPurchaseDecision.PurchaseGranted,'#2 gift with offline target enqueues GiftInbox and grants buyer receipt')
+check(B.giftInboxDb.values['2202']~=nil and #B.giftInboxDb.values['2202']==1,'#2 GiftInbox persisted entry for offline target')
+recipient.Parent=true
+B.mockPlayers[2202]=recipient
+server:AddPlayer(recipient)
+task.wait(0.05)
+check(Info.HasPermanentItem(recipient,2) and Info.HasProcessedReceipt(recipient,'gift-offline-1'),'#2 target receives gifted item into PlayerInfo on rejoin')
+check(B.giftInboxDb.values['2202']~=nil and #B.giftInboxDb.values['2202']==0,'#2 GiftInbox removes claimed entry after durable save')
+server:RemovePlayer(recipient)
+B.mockPlayers[2202]=nil
+Config.PermanentItems=origItemsMap
 -- 存档 JSON 键结构门禁：验证对象键全为 string、紧密数组及真实 JSON 往返一致性
 local jsonSave=Info.CreatePlayerSaveInfoByPlayerInfo(Info.GetPlayerInfo(B.player))
 check(Save.IsJsonSafe(jsonSave) and Save.Validate(jsonSave),'permanent save snapshot is strictly JSON safe')

@@ -272,6 +272,51 @@ local function NotifyPermanentChange(player: Player, perm: Config.PermanentSaveD
 	ServerMsg.FirePlayerPermanentDataChanged(player, changedItemId)
 end
 
+function Info.SnapshotPermanentData(player: Player): Config.PermanentSaveData?
+	local info = records[player]
+	if not info or not info.permanentData then
+		return nil
+	end
+	return SaveRules.CopyPermanentData(info.permanentData)
+end
+
+function Info.RestorePermanentData(player: Player, snapshot: Config.PermanentSaveData): ()
+	local info = records[player]
+	if not info then
+		return
+	end
+	info.permanentData = SaveRules.CopyPermanentData(snapshot)
+end
+
+function Info.GrantPermanentItemSilent(player: Player, itemId: number, source: "Purchase" | "Gift" | "Debug"): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local perm = EnsurePermanentData(info)
+	if not ProfileRules.GrantPermanentItem(perm, itemId, source) then
+		return false
+	end
+	Info.MarkPlayerInfoChanged(player)
+	return true
+end
+
+function Info.NotifyPermanentDataCommitted(
+	player: Player,
+	changedItemId: number?,
+	noticeTextId: string?,
+	noticeArgs: { string }?
+): ()
+	local info = records[player]
+	if not info or not info.permanentData then
+		return
+	end
+	local perm = info.permanentData
+	SyncPermanentAttributes(player, perm)
+	Net.FireNotifyPermanentDataUpdated(player, SaveRules.CopyPermanentData(perm), noticeTextId, noticeArgs)
+	ServerMsg.FirePlayerPermanentDataChanged(player, changedItemId)
+end
+
 function Info.HasPermanentItem(player: Player, itemId: number): boolean
 	local info = records[player]
 	return info ~= nil and ProfileRules.HasPermanentItem(info.permanentData, itemId)

@@ -69,6 +69,30 @@ function Rules.GetItemIdByProductId(productId: number): number?
 	return nil
 end
 
+function Rules.GetItemIdByGiftProductId(productId: number): number?
+	if productId <= 0 then
+		return nil
+	end
+	for itemId, cfg in Config.PermanentItems do
+		if cfg.giftProductId > 0 and cfg.giftProductId == productId then
+			return itemId
+		end
+	end
+	return nil
+end
+
+function Rules.ResolveProductPurchase(productId: number): (number?, ("Purchase" | "Gift")?)
+	local selfItemId = Rules.GetItemIdByProductId(productId)
+	if selfItemId then
+		return selfItemId, "Purchase"
+	end
+	local giftItemId = Rules.GetItemIdByGiftProductId(productId)
+	if giftItemId then
+		return giftItemId, "Gift"
+	end
+	return nil, nil
+end
+
 function Rules.HasPermanentItem(perm: Config.PermanentSaveData?, itemId: number): boolean
 	if not perm then
 		return false

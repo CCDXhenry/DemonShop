@@ -52,9 +52,43 @@ B.Net.ConnectRequestReturnToLobby=function(cb) return B.request:Connect(function
 B.Net.FireRequestReturnToLobby=function() B.request:Fire(B.player,{action='RequestReturnToLobby'}) end
 B.workspace={attributes={},SetAttribute=function(self,k,v) self.attributes[k]=v end,GetAttribute=function(self,k) return self.attributes[k] end,GetAttributeChangedSignal=function() return B.Signal() end}
 B.Context={Get=function()return 'unknown',{} end,ResolveConfig=function()return {} end}
-B.Players={PlayerAdded=B.Signal(),PlayerRemoving=B.Signal(),GetPlayers=function() return {} end,GetPlayerByUserId=function(_,id) if B.player and B.player.UserId==id then return B.player end return nil end}
-B.RunService={Heartbeat=B.Signal(),IsStudio=function() return true end}
-B.DataStoreService={GetDataStore=function() return B.db end}
+B.mockPlayers={}
+B.Players={PlayerAdded=B.Signal(),PlayerRemoving=B.Signal(),GetPlayers=function() return {} end,GetPlayerByUserId=function(_,id) if B.mockPlayers[id] then return B.mockPlayers[id] end if B.player and B.player.UserId==id then return B.player end return nil end}
+B.RunService={Heartbeat=B.Signal(),Stepped=B.Signal(),IsStudio=function() return true end}
+B.giftInboxDb=Mock.NewStore()
+B.giftInboxStore={
+ GetAsync=function(_,key)
+  if B.giftInboxDb.fail then error('storageFailure') end
+  return B.giftInboxDb.values[key]
+ end,
+ UpdateAsync=function(_,key,transform)
+  if B.giftInboxDb.fail then error('storageFailure') end
+  local ok=Mock.DataStoreTool.SafeUpdate(B.giftInboxDb,key,function(current) return transform(current) end)
+  if not ok then error('storageFailure') end
+  return B.giftInboxDb.values[key]
+ end,
+}
+B.giftPendingMap={
+ data={},
+ failSet=false,
+ failGet=false,
+ SetAsync=function(self,key,value)
+  if self.failSet then error('memoryStoreFail') end
+  self.data[key]=value
+ end,
+ GetAsync=function(self,key)
+  if self.failGet then error('memoryStoreFail') end
+  return self.data[key]
+ end,
+ RemoveAsync=function(self,key)
+  self.data[key]=nil
+ end,
+}
+B.MemoryStoreService={GetSortedMap=function() return B.giftPendingMap end}
+B.DataStoreService={GetDataStore=function(_,name)
+ if name=='PermanentGiftInbox_v1' then return B.giftInboxStore end
+ return B.db
+end}
 B.game={BindToClose=function() B.binds+=1 end}
 B.Processing={new=function() return {
  Init=function() B.processingStarts+=1 end,AddPlayer=function() B.processingAdds+=1 end,
@@ -73,7 +107,7 @@ B.serverInit=B.Signal()
 B.ServerMsg={FirePlayerInfoInit=function(player) B.serverInit:Fire(player) end,FirePlayerPermanentDataChanged=function() end,ConnectPlayerPermanentDataChanged=function() return {Connected=true,Disconnect=function() end} end}
 B.ClientMsg={FireOtherPlayerInfoInit=function(id) B.lastOther=id end,FireLocalPlayerInfoInit=function() end,FireLocalPermanentDataChanged=function() end,ConnectLocalPermanentDataChanged=function() return {Connected=true,Disconnect=function() end} end,FireLocalPlayerAcquiredGamePass=function() B.grants=(B.grants or 0)+1 end}
 function B.Player(id)
- local p={UserId=id,Parent=true,attributes={}}
+ local p={UserId=id,Name='Player'..tostring(id),DisplayName='Player'..tostring(id),Parent=true,attributes={}}
  function p:SetAttribute(key,value) self.attributes[key]=value end
  function p:GetAttribute(key) return self.attributes[key] end
  function p:Kick(message) self.kicked=message;self.Parent=nil end

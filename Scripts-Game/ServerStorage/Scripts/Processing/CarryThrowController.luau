@@ -38,6 +38,7 @@ export type Context = {
 	autoOutputSlides: { [string]: { kind: "Ramp" | "Shift", startedAt: number, origin: CFrame, duration: number } },
 	isClosing: () -> boolean,
 	isPlayerActive: (player: Player) -> boolean,
+	isPlayerLocked: ((player: Player) -> boolean)?,
 	getPaintPlayer: () -> Player?,
 	getTableId: () -> string?,
 	setTableId: (id: string?) -> (),
@@ -772,7 +773,7 @@ function CarryThrowController.StepMagnetPickup(ctx: Context, _now: number): bool
 		if not ctx.isPlayerActive(player) or player:GetAttribute("Perm_PERM04") ~= true then
 			continue
 		end
-		if ctx.getPaintPlayer() == player or ctx.shoulderOccupied(player) then
+		if ctx.getPaintPlayer() == player or ctx.shoulderOccupied(player) or (ctx.isPlayerLocked ~= nil and ctx.isPlayerLocked(player)) then
 			continue
 		end
 		local playerRoot = ctx.root(player)

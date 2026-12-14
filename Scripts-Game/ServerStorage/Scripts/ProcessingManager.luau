@@ -1159,7 +1159,7 @@ function Manager.ResetSession(self: Manager): ()
 	self.altarId = nil
 	self.altarEnds = 0
 	self.altarHeld = false
-	self.bruteUpgrades = BruteRules.New()
+	BruteRules.Reset(self.bruteUpgrades)
 	AutomationController.ResetAutomation(AutomationCtx(self))
 
 	if NPC and NPC.ResetCrowd then
@@ -2208,6 +2208,9 @@ CarryCtx = function(self: Manager): CarryThrowController.Context
 		isPlayerActive = function(player: Player): boolean
 			local record = self.players and self.players[player]
 			return record ~= nil and not record.closing
+		end,
+		isPlayerLocked = function(player: Player): boolean
+			return self.horror ~= nil and (self.horror:IsPlayerWallLocked(player) or self.horror:IsPlayerDead(player))
 		end,
 		getPaintPlayer = function(): Player?
 			return if self.paint then self.paint.player else nil

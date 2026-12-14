@@ -129,6 +129,9 @@ export type View = typeof(setmetatable({} :: {
 	occludedTextures: { [Texture]: number },
 	occludedEffects: { [Instance]: boolean },
 	sceneEffectsCache: { CachedSceneEffect }?,
+	occlusionRayParams: RaycastParams,
+	occlusionOverlapParams: OverlapParams,
+	nextOcclusionUpdateAt: number,
 	lastLocalPointerUV: Vector2?,
 	monsterPreviewModel: Model?,
 	monsterPreviewTrack: AnimationTrack?,
@@ -177,6 +180,7 @@ local WORLD_TRAIL_MAX_JUMP = 1.05
 local HIGH_DANGER_SHAKE_RANGE = 42
 local EYE_CORE_RADIUS = 0.28
 local SCORCH_MAX_RADIUS = 0.96
+local OCCLUSION_UPDATE_INTERVAL = 0.5
 
 local LIGHT_LOW_COLOR = Color3.fromRGB(165, 16, 22)
 local LIGHT_MID_COLOR = Color3.fromRGB(205, 22, 28)
@@ -1209,13 +1213,19 @@ local function RestoreCameraOcclusion(self: View): ()
 		end
 	end
 	table.clear(self.occludedEffects)
+	self.nextOcclusionUpdateAt = 0
 end
 
-local function UpdateCameraOcclusion(self: View): ()
+local function UpdateCameraOcclusion(self: View, force: boolean?): ()
 	if not self.locked or not self.isGroundRitual or not self.wallSurface or not self.wallSurface.Parent then
 		RestoreCameraOcclusion(self)
 		return
 	end
+	local now = os.clock()
+	if not force and now < self.nextOcclusionUpdateAt then
+		return
+	end
+	self.nextOcclusionUpdateAt = now + OCCLUSION_UPDATE_INTERVAL
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
@@ -1267,15 +1277,14 @@ local function UpdateCameraOcclusion(self: View): ()
 	local camPos = cam.CFrame.Position
 	local rayFilter: { Instance } = {}
 	table.move(ignoreList, 1, #ignoreList, 1, rayFilter)
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.IgnoreWater = true
+	local rayParams = self.occlusionRayParams
+	local perRayExclude: { Instance } = {}
 
 	for _, pt in targetPoints do
 		local dir = pt - camPos
 		local dist = dir.Magnitude
 		if dist > 0.2 then
-			local perRayExclude: { Instance } = {}
+			table.clear(perRayExclude)
 			table.move(rayFilter, 1, #rayFilter, 1, perRayExclude)
 			for _ = 1, 6 do
 				rayParams.FilterDescendantsInstances = perRayExclude
@@ -1297,8 +1306,7 @@ local function UpdateCameraOcclusion(self: View): ()
 	local boxMaxY = math.max(boxMinY + 2.0, camPos.Y + 4.0)
 	local boxSize = Vector3.new(surface.Size.X * 2.6, boxMaxY - boxMinY, surface.Size.Y * 1.7)
 	local boxCenter = Vector3.new(surface.Position.X, (boxMinY + boxMaxY) * 0.5, surface.Position.Z)
-	local overlapParams = OverlapParams.new()
-	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	local overlapParams = self.occlusionOverlapParams
 	overlapParams.FilterDescendantsInstances = ignoreList
 	for _, boxPart in workspace:GetPartBoundsInBox(CFrame.new(boxCenter), boxSize, overlapParams) do
 		if boxPart:IsA("BasePart") and boxPart.Transparency < 0.99 then
@@ -1318,13 +1326,6 @@ local function UpdateCameraOcclusion(self: View): ()
 				and math.abs(p.Z - boxCenter.Z) <= halfBoxZ
 			then
 				nextEffects[cached.inst] = true
-			end
-		end
-	end
-	for part in nextOccluded do
-		for _, desc in part:GetDescendants() do
-			if ReadEffectEnabled(desc) ~= nil then
-				nextEffects[desc] = true
 			end
 		end
 	end
@@ -1374,6 +1375,8 @@ local function UpdateCameraOcclusion(self: View): ()
 					self.occludedTextures[desc] = desc.Transparency
 				end
 				desc.Transparency = 1
+			elseif ReadEffectEnabled(desc) ~= nil then
+				nextEffects[desc] = true
 			end
 		end
 	end
@@ -1387,13 +1390,14 @@ local function UpdateCameraOcclusion(self: View): ()
 		end
 	end
 	for fx in nextEffects do
-		if self.occludedEffects[fx] == nil then
-			local prev = ReadEffectEnabled(fx)
-			if prev ~= nil then
-				self.occludedEffects[fx] = prev
-			end
+		local isNew = self.occludedEffects[fx] == nil
+		local prev = ReadEffectEnabled(fx)
+		if isNew and prev ~= nil then
+			self.occludedEffects[fx] = prev
 		end
-		SetEffectEnabled(fx, false, true)
+		if isNew or prev == true then
+			SetEffectEnabled(fx, false, true)
+		end
 	end
 end
 
@@ -1890,6 +1894,11 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 	local serial = instanceSerial
 	local cellCharge = table.create(defaultSigil.MicroTotal, 0)
 	local cellPurify = table.create(defaultSigil.MicroTotal, 0)
+	local occlusionRayParams = RaycastParams.new()
+	occlusionRayParams.FilterType = Enum.RaycastFilterType.Exclude
+	occlusionRayParams.IgnoreWater = true
+	local occlusionOverlapParams = OverlapParams.new()
+	occlusionOverlapParams.FilterType = Enum.RaycastFilterType.Exclude
 	local self = setmetatable({
 		ui = ui,
 		camera = PaintCamera.new(),
@@ -1945,6 +1954,9 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		occludedTextures = {},
 		occludedEffects = {},
 		sceneEffectsCache = nil,
+		occlusionRayParams = occlusionRayParams,
+		occlusionOverlapParams = occlusionOverlapParams,
+		nextOcclusionUpdateAt = 0,
 		lastLocalPointerUV = nil,
 		monsterPreviewModel = nil,
 		monsterPreviewTrack = nil,
@@ -2431,7 +2443,7 @@ function WallRitualClient.SetLocked(self: View, locked: boolean): ()
 			local camPos = topCenter + surf.CFrame.LookVector * camHeight
 			local camPose = CFrame.lookAt(camPos, topCenter, surf.CFrame.UpVector)
 			self.camera:Enter(camPose, Config.Horror.WallRitual.GroundCameraFov)
-			UpdateCameraOcclusion(self)
+			UpdateCameraOcclusion(self, true)
 		elseif self.wallModel then
 			self.camera:EnterMarker(self.wallModel, nil, 54)
 		end

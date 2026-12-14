@@ -16,6 +16,8 @@ local BASE_EGG_HEIGHT = 5.05
 local BASE_SHELL_SIZE = Vector3.new(7.82219, 10.10, 7.05421)
 local HATCH_END_SCALE_AT_BASE_SHELL = 1.7829
 local HATCH_START_SCALE_RATIO = 0.34
+local HATCH_SCALE_EPSILON = 0.015
+local HATCH_SCALE_MIN_INTERVAL = 0.08
 -- 蛋内卵液悬浮微浮动参数（单位：stud / 秒 / 度）
 local HATCH_FLOAT_AMPLITUDE = 0.28
 local HATCH_FLOAT_PERIOD = 2.8
@@ -108,6 +110,7 @@ export type View = typeof(setmetatable({} :: {
 	incubatingVisualParts: { BasePart },
 	incubatingTrack: AnimationTrack?,
 	incubatingLastScale: number,
+	incubatingLastScaleAt: number,
 	hiddenEmbryoPart: BasePart?,
 	hiddenEmbryoTransparency: number?,
 	baseEmbryoSize: Vector3?,
@@ -269,6 +272,7 @@ local function ClearIncubatingMonster(self: View): ()
 	self.incubatingRootPart = nil
 	table.clear(self.incubatingVisualParts)
 	self.incubatingLastScale = 0
+	self.incubatingLastScaleAt = 0
 	local embryo = self.hiddenEmbryoPart
 	local embryoTransparency = self.hiddenEmbryoTransparency
 	if embryo and embryo.Parent and embryoTransparency ~= nil then
@@ -342,6 +346,7 @@ local function SpawnIncubatingMonster(self: View, eggModel: Model): Model?
 	self.incubatingMonster = clone
 	self.incubatingRootPart = hrp
 	self.incubatingLastScale = 0
+	self.incubatingLastScaleAt = 0
 
 	local animator: Animator? = if hum then hum:FindFirstChildOfClass("Animator") else nil
 	if not animator then
@@ -938,6 +943,7 @@ function CorpseEggView.new(): View
 		incubatingVisualParts = {},
 		incubatingTrack = nil,
 		incubatingLastScale = 0,
+		incubatingLastScaleAt = 0,
 		hiddenEmbryoPart = nil,
 		hiddenEmbryoTransparency = nil,
 		baseEmbryoSize = nil,
@@ -1518,9 +1524,14 @@ function CorpseEggView.Update(self: View, dt: number): ()
 			0.05,
 			HATCH_END_SCALE_AT_BASE_SHELL * shellFitRatio * (HATCH_START_SCALE_RATIO + (1 - HATCH_START_SCALE_RATIO) * growth)
 		)
-		if math.abs(targetScale - self.incubatingLastScale) > 1e-4 then
+		local scaleDelta = math.abs(targetScale - self.incubatingLastScale)
+		local shouldRescale = self.incubatingLastScale <= 0
+			or (hatchRatio >= 0.999 and scaleDelta > 1e-3)
+			or (scaleDelta >= HATCH_SCALE_EPSILON and now - self.incubatingLastScaleAt >= HATCH_SCALE_MIN_INTERVAL)
+		if shouldRescale then
 			incubatingMonster:ScaleTo(targetScale)
 			self.incubatingLastScale = targetScale
+			self.incubatingLastScaleAt = now
 		end
 		local floatDamp = 1 - 0.55 * growth
 		local floatPhase = now * (math.pi * 2 / HATCH_FLOAT_PERIOD)

@@ -19,6 +19,27 @@ function BruteUpgradeRules.New(): BruteUpgradeState
 	return state
 end
 
+function BruteUpgradeRules.Reset(state: BruteUpgradeState): ()
+	local order = GameData.GetBruteUpgradeOrder()
+	for variant = 1, 2 do
+		local levels = state[variant]
+		if not levels then
+			levels = {}
+			state[variant] = levels
+		else
+			table.clear(levels)
+		end
+		for _, category in order do
+			levels[category] = 1
+		end
+	end
+	for variant in state do
+		if variant ~= 1 and variant ~= 2 then
+			state[variant] = nil
+		end
+	end
+end
+
 function BruteUpgradeRules.CloneState(state: BruteUpgradeState): BruteUpgradeState
 	local cloned: BruteUpgradeState = {}
 	for variant, levels in state do
