@@ -520,7 +520,11 @@ function Manager.Init(self: Manager): ()
 			return
 		end
 		local cfg = Config.PermanentItems[itemId]
-		if not cfg then
+		if not cfg or not cfg.showInShop then
+			local buyerInfo = Info.GetPlayerInfo(player)
+			if buyerInfo then
+				Net.FireNotifyPermanentDataUpdated(player, SaveRules.CopyPermanentData(buyerInfo.permanentData), "PermShopGiftUnavailable")
+			end
 			return
 		end
 		if targetUserId == player.UserId then

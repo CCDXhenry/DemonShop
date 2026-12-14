@@ -13,7 +13,36 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CALIBRATION = ROOT / '.cache' / 'obs-viewport' / 'calibration.json'
 SCENE = os.environ.get('ROBLOX_OBS_SCENE', 'DemonShop_Studio_Viewport')
 SOURCE = os.environ.get('ROBLOX_OBS_SOURCE', 'DemonShop_Studio_Window')
-PROJECT = os.environ.get('ROBLOX_OBS_PROJECT', 'Place1')
+PROJECT = os.environ.get('ROBLOX_OBS_PROJECT') or None
+PLACE_ALIASES = {
+    'lobby': '（大厅）开发人员-恶魔商店',
+    'game': '（游戏）开发人员_恶魔商店',
+}
+
+
+def resolve_project_filter(project=None, place=None):
+    """Resolve CLI/env project or place alias into a window-title substring filter."""
+    if place is not None and str(place).strip():
+        key = str(place).strip().lower()
+        if key not in PLACE_ALIASES:
+            raise ValueError(f'未知的 place 别名：{place}（可选：{", ".join(PLACE_ALIASES)}）。')
+        return PLACE_ALIASES[key]
+    if project is not None and str(project).strip():
+        return str(project).strip()
+    return None
+
+
+def even_canvas_size(width, height):
+    """Round viewport dimensions up to even pixels for H.264/OBS compatibility without cropping game pixels."""
+    return [width + (width % 2), height + (height % 2)]
+
+
+def expected_canvas_size(data):
+    """Return expected OBS canvas/output dimensions, compatible with legacy calibration files."""
+    if data.get('canvas_size'):
+        return list(data['canvas_size'])
+    width, height = data['layout']['viewport'][2:]
+    return even_canvas_size(width, height)
 
 
 class CaptureInvalid(RuntimeError):
@@ -32,10 +61,11 @@ def write_json(path, value):
     temp.replace(path)
 
 
-def inspect_studio(hwnd=None, project=PROJECT):
+def inspect_studio(hwnd=None, project=PROJECT, place=None, allow_edit=False):
     """Identify an unambiguous Studio client and its native QEngineWidget rectangle."""
     if sys.platform != 'win32':
         raise CaptureInvalid('视口校准仅支持 Windows。')
+    keyword = resolve_project_filter(project, place)
     import comtypes
     import comtypes.client
     u = ctypes.windll.user32
@@ -86,85 +116,143 @@ def inspect_studio(hwnd=None, project=PROJECT):
 
     comtypes.CoInitialize()
     try:
-        candidates = []
-        same_title = []
+        all_visible_titles = []
+        studio_windows = []
         callback_type = ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
 
         @callback_type
         def visit(h, _):
             if u.IsWindowVisible(h):
                 name = title(h)
-                if name.startswith(project + ' - ') and name.endswith('Roblox Studio'):
-                    candidates.append(h)
-                if hwnd and name == title(hwnd):
-                    same_title.append(h)
+                if name:
+                    all_visible_titles.append(name)
+                if name.endswith('Roblox Studio') and Path(process(h)[1]).name.lower() == 'robloxstudiobeta.exe':
+                    studio_windows.append((h, name))
             return True
 
         u.EnumWindows(visit, 0)
-        if hwnd is None:
-            candidates = [h for h in candidates if Path(process(h)[1]).name.lower() == 'robloxstudiobeta.exe']
-            if len(candidates) != 1:
-                raise CaptureInvalid(f'需要唯一的 {project} Studio 窗口，实际找到 {len(candidates)} 个。')
-            hwnd = candidates[0]
-            # Reject duplicate titles because OBS title matching is not process-specific.
-            return inspect_studio(hwnd, project)
-        if hwnd not in candidates or len(same_title) != 1 or u.IsIconic(hwnd):
-            raise CaptureInvalid('目标窗口丢失、最小化、标题改变或存在重名窗口。')
-        pid, executable = process(hwnd)
-        if Path(executable).name.lower() != 'robloxstudiobeta.exe':
-            raise CaptureInvalid('目标进程不是 RobloxStudioBeta.exe。')
+
         comtypes.client.GetModule('UIAutomationCore.dll')
         from comtypes.gen import UIAutomationClient as U
         automation = comtypes.client.CreateObject(U.CUIAutomation, interface=U.IUIAutomation)
-        root = automation.ElementFromHandle(hwnd)
-        engines = root.FindAll(U.TreeScope_Descendants,
-                              automation.CreatePropertyCondition(U.UIA_AutomationIdPropertyId, 'QEngineWidget'))
-        visible = [engines.GetElement(i) for i in range(engines.Length)
-                   if not engines.GetElement(i).CurrentIsOffscreen]
-        if len(visible) != 1:
-            raise CaptureInvalid('无法唯一识别可见的 QEngineWidget 游戏视口。')
-        engine = visible[0]
-        viewport_hwnd = engine.CurrentNativeWindowHandle
-        if not viewport_hwnd or not u.IsChild(hwnd, viewport_hwnd) or not u.IsWindowVisible(viewport_hwnd):
-            raise CaptureInvalid('游戏视口原生窗口无效。')
-        # The selected document tab must be a client, not server, edit viewport or script.
-        tabs = root.FindAll(U.TreeScope_Descendants,
-                           automation.CreatePropertyCondition(U.UIA_ControlTypePropertyId, U.UIA_TabControlTypeId))
-        client_selected = False
-        for i in range(tabs.Length):
-            tab = tabs.GetElement(i)
-            if tab.CurrentIsOffscreen:
-                continue
-            if tab.CurrentName == 'Place1':
-                # Standalone Studio test clients show the place name on the viewport tab.
-                process_info = comtypes.client.CoGetObject(
-                    f'winmgmts:Win32_Process.Handle="{pid}"', dynamic=True)
-                command = str(process_info.Properties_.Item('CommandLine').Value).lower().split()
-                if not any(command[i:i+2] == ['-task', 'startclient'] for i in range(len(command)-1)):
-                    continue
-            elif tab.CurrentName not in ('客户端', 'Client'):
-                continue
-            # Qt exposes the active document name on the tab control, but does not
-            # expose SelectionItemPattern on its tab items in this Studio build.
-            client_selected = True
-        if not client_selected:
-            raise CaptureInvalid('未选中 Play 客户端标签：请进入 Play 并显示客户端视口。')
-        client = W.RECT()
-        origin = W.POINT(0, 0)
-        u.GetClientRect(hwnd, ctypes.byref(client))
-        u.ClientToScreen(hwnd, ctypes.byref(origin))
-        viewport = rect(viewport_hwnd)
-        relative = [viewport[0] - origin.x, viewport[1] - origin.y,
-                    viewport[2] - viewport[0], viewport[3] - viewport[1]]
-        x, y, width, height = relative
-        if min(width, height) < 64 or x < 0 or y < 0 or x + width > client.right or y + height > client.bottom:
-            raise CaptureInvalid('游戏视口超出窗口客户区或尺寸无效。')
-        cls = ctypes.create_unicode_buffer(256)
-        u.GetClassNameW(hwnd, cls, len(cls))
-        return dict(hwnd=hwnd, pid=pid, executable=executable, title=title(hwnd),
-                    window_class=cls.value, dpi=u.GetDpiForWindow(hwnd),
-                    client_size=[client.right, client.bottom], client_origin=[origin.x, origin.y],
-                    window_rect=rect(hwnd), viewport_hwnd=viewport_hwnd, viewport=relative)
+
+        def inspect_candidate(target_hwnd):
+            target_title = title(target_hwnd)
+            if u.IsIconic(target_hwnd):
+                raise CaptureInvalid('目标窗口已最小化，无法捕获。')
+            # Reject duplicate titles because OBS title matching is not process-specific.
+            if sum(1 for t in all_visible_titles if t == target_title) != 1:
+                raise CaptureInvalid('目标窗口丢失、标题改变或存在重名窗口。')
+            pid, executable = process(target_hwnd)
+            if Path(executable).name.lower() != 'robloxstudiobeta.exe':
+                raise CaptureInvalid('目标进程不是 RobloxStudioBeta.exe。')
+            root = automation.ElementFromHandle(target_hwnd)
+            engines = root.FindAll(
+                U.TreeScope_Descendants,
+                automation.CreatePropertyCondition(U.UIA_AutomationIdPropertyId, 'QEngineWidget'),
+            )
+            visible = [
+                engines.GetElement(i)
+                for i in range(engines.Length)
+                if not engines.GetElement(i).CurrentIsOffscreen
+            ]
+            if len(visible) != 1:
+                raise CaptureInvalid('无法唯一识别可见的 QEngineWidget 游戏视口。')
+            engine = visible[0]
+            viewport_hwnd = engine.CurrentNativeWindowHandle
+            if not viewport_hwnd or not u.IsChild(target_hwnd, viewport_hwnd) or not u.IsWindowVisible(viewport_hwnd):
+                raise CaptureInvalid('游戏视口原生窗口无效。')
+            if not allow_edit:
+                # The selected document tab must be a client, not server, edit viewport or script.
+                title_prefix = target_title.rsplit(' - ', 1)[0] if ' - ' in target_title else target_title
+                tabs = root.FindAll(
+                    U.TreeScope_Descendants,
+                    automation.CreatePropertyCondition(U.UIA_ControlTypePropertyId, U.UIA_TabControlTypeId),
+                )
+                client_selected = False
+                cmdline_tokens = None
+                for i in range(tabs.Length):
+                    tab = tabs.GetElement(i)
+                    if tab.CurrentIsOffscreen:
+                        continue
+                    tab_name = tab.CurrentName or ''
+                    if tab_name in ('客户端', 'Client'):
+                        # Qt exposes the active document name on the tab control, but does not
+                        # expose SelectionItemPattern on its tab items in this Studio build.
+                        client_selected = True
+                        break
+                    if tab_name and tab_name == title_prefix:
+                        # Standalone Studio test clients show the place name on the viewport tab.
+                        if cmdline_tokens is None:
+                            process_info = comtypes.client.CoGetObject(
+                                f'winmgmts:Win32_Process.Handle="{pid}"', dynamic=True
+                            )
+                            cmdline_tokens = str(process_info.Properties_.Item('CommandLine').Value).lower().split()
+                        if any(cmdline_tokens[j:j + 2] == ['-task', 'startclient'] for j in range(len(cmdline_tokens) - 1)):
+                            client_selected = True
+                            break
+                if not client_selected:
+                    raise CaptureInvalid('未选中 Play 客户端标签：请进入 Play 并显示客户端视口（如需捕获编辑视口请加 --allow-edit）。')
+            client = W.RECT()
+            origin = W.POINT(0, 0)
+            u.GetClientRect(target_hwnd, ctypes.byref(client))
+            u.ClientToScreen(target_hwnd, ctypes.byref(origin))
+            viewport = rect(viewport_hwnd)
+            relative = [
+                viewport[0] - origin.x,
+                viewport[1] - origin.y,
+                viewport[2] - viewport[0],
+                viewport[3] - viewport[1],
+            ]
+            x, y, width, height = relative
+            if min(width, height) < 64 or x < 0 or y < 0 or x + width > client.right or y + height > client.bottom:
+                raise CaptureInvalid('游戏视口超出窗口客户区或尺寸无效。')
+            cls = ctypes.create_unicode_buffer(256)
+            u.GetClassNameW(target_hwnd, cls, len(cls))
+            return dict(
+                hwnd=target_hwnd,
+                pid=pid,
+                executable=executable,
+                title=target_title,
+                window_class=cls.value,
+                dpi=u.GetDpiForWindow(target_hwnd),
+                client_size=[client.right, client.bottom],
+                client_origin=[origin.x, origin.y],
+                window_rect=rect(target_hwnd),
+                viewport_hwnd=viewport_hwnd,
+                viewport=relative,
+            )
+
+        if hwnd is not None:
+            studio_hwnds = {h for h, _ in studio_windows}
+            if hwnd not in studio_hwnds:
+                raise CaptureInvalid('目标窗口丢失、最小化、标题改变或存在重名窗口。')
+            current_title = title(hwnd)
+            if keyword and keyword.lower() not in current_title.lower():
+                raise CaptureInvalid(f'目标窗口标题 "{current_title}" 不匹配筛选条件 "{keyword}"。')
+            return inspect_candidate(hwnd)
+
+        titles_list = [name for _, name in studio_windows]
+        if keyword is not None:
+            matched = [(h, name) for h, name in studio_windows if keyword.lower() in name.lower()]
+            if len(matched) != 1:
+                raise CaptureInvalid(f'需要唯一的 "{keyword}" Studio 窗口，实际找到 {len(matched)} 个。当前窗口：{titles_list}')
+            return inspect_candidate(matched[0][0])
+
+        ready = []
+        reasons = []
+        for candidate_hwnd, candidate_title in studio_windows:
+            try:
+                ready.append(inspect_candidate(candidate_hwnd))
+            except CaptureInvalid as error:
+                reasons.append(f'{candidate_title}: {error}')
+        if len(ready) == 1:
+            return ready[0]
+        if len(ready) > 1:
+            matched_titles = [item['title'] for item in ready]
+            raise CaptureInvalid(f'找到多个可用 Studio 窗口：{matched_titles}，请使用 --place lobby|game 或 --project <关键字> 指定唯一窗口。')
+        mode_hint = '（如需捕获编辑视口请加 --allow-edit）' if not allow_edit else ''
+        raise CaptureInvalid(f'未找到唯一可用的 Studio 视口{mode_hint}。当前窗口：{titles_list}；排查：{reasons}；可用 --place lobby|game 或 --project <关键字> 指定。')
     finally:
         comtypes.CoUninitialize()
         u.SetThreadDpiAwarenessContext(previous_dpi)
@@ -204,7 +292,15 @@ class ViewportGuard:
         if data['status'] not in (('approved',) if require_review else ('pending_review', 'approved')):
             raise CaptureInvalid(f"校准状态为 {data['status']}，需重新校准/核验边界。")
         try:
-            compare_layout(data['layout'], inspect_studio(data['layout']['hwnd'], data['project']))
+            compare_layout(
+                data['layout'],
+                inspect_studio(
+                    data['layout']['hwnd'],
+                    project=data.get('project'),
+                    place=data.get('place'),
+                    allow_edit=data.get('allow_edit', False),
+                ),
+            )
             self.validate_obs(data)
         except Exception as error:
             self.invalidate(error)
@@ -218,9 +314,9 @@ class ViewportGuard:
         video = request('GetVideoSettings')
         if video != data['video']:
             raise CaptureInvalid('OBS 画布、输出尺寸或帧率改变。')
-        width, height = data['layout']['viewport'][2:]
-        if (video['baseWidth'], video['baseHeight'], video['outputWidth'], video['outputHeight']) != (width, height, width, height):
-            raise CaptureInvalid('OBS 实际输出尺寸与原生视口不符，请调整客户端布局后重新校准。')
+        canvas_w, canvas_h = expected_canvas_size(data)
+        if (video['baseWidth'], video['baseHeight'], video['outputWidth'], video['outputHeight']) != (canvas_w, canvas_h, canvas_w, canvas_h):
+            raise CaptureInvalid('OBS 实际输出尺寸与校准画布不符，请重新校准。')
         inputs = request('GetInputSettings', {'inputName': SOURCE})
         if inputs['inputKind'] != 'window_capture':
             raise CaptureInvalid('捕获源类型改变。')
@@ -242,7 +338,28 @@ class ViewportGuard:
         if [transform['sourceWidth'], transform['sourceHeight']] != data['layout']['client_size']:
             raise CaptureInvalid('OBS 原始捕获尺寸与校准客户区不符。')
 
-    def calibrate(self, project=PROJECT):
+    def ensure_calibrated(self, project=PROJECT, place=None, allow_edit=False, auto_approve=True):
+        keyword = resolve_project_filter(project, place)
+        try:
+            data = self.validate(require_review=False)
+        except Exception:
+            return self.calibrate(project=project, place=place, allow_edit=allow_edit, auto_approve=auto_approve)
+
+        compatible = True
+        if keyword and keyword.lower() not in data.get('layout', {}).get('title', '').lower():
+            compatible = False
+        if not allow_edit and data.get('allow_edit', False):
+            compatible = False
+        if not compatible:
+            return self.calibrate(project=project, place=place, allow_edit=allow_edit, auto_approve=auto_approve)
+
+        if data.get('status') != 'approved' and auto_approve:
+            data['status'] = 'approved'
+            data['boundary_reviewed_at'] = utc_now()
+            write_json(self.path, data)
+        return data
+
+    def calibrate(self, project=PROJECT, place=None, allow_edit=False, auto_approve=False):
         request = self.obs.send_request
         try:
             replay_active = request('GetReplayBufferStatus')['outputActive']
@@ -252,10 +369,10 @@ class ViewportGuard:
             replay_active = False
         if request('GetRecordStatus')['outputActive'] or request('GetStreamStatus')['outputActive'] or request('GetVirtualCamStatus')['outputActive'] or replay_active:
             raise CaptureInvalid('先停止 OBS 当前录像、直播、虚拟摄像头和回放缓冲，再校准。')
-        layout = inspect_studio(project=project)
+        layout = inspect_studio(project=project, place=place, allow_edit=allow_edit)
         x, y, width, height = layout['viewport']
-        if width % 2 or height % 2:
-            raise CaptureInvalid('视口像素宽高须为偶数以兼容当前录像编码器；请微调固定布局后重新校准，禁止裁掉一列/行凑数。')
+        canvas_w, canvas_h = even_canvas_size(width, height)
+        padding = [canvas_w - width, canvas_h - height]
         transitions = request('GetSceneTransitionList')['transitions']
         cuts = [t for t in transitions if t['transitionKind'] == 'cut_transition']
         if not cuts:
@@ -293,8 +410,8 @@ class ViewportGuard:
         request('SetSceneItemLocked', dict(sceneName=SCENE, sceneItemId=item_id, sceneItemLocked=True))
         request('SetCurrentSceneTransition', {'transitionName': cuts[0]['transitionName']})
         request('SetCurrentProgramScene', {'sceneName': SCENE})
-        request('SetVideoSettings', dict(baseWidth=width, baseHeight=height, outputWidth=width,
-                                         outputHeight=height, fpsNumerator=60, fpsDenominator=1))
+        request('SetVideoSettings', dict(baseWidth=canvas_w, baseHeight=canvas_h, outputWidth=canvas_w,
+                                         outputHeight=canvas_h, fpsNumerator=60, fpsDenominator=1))
         # Changing the base canvas makes OBS rescale existing scene items. Reapply
         # the physical-pixel transform after the video reset, never before it only.
         request('SetSceneItemTransform', dict(sceneName=SCENE, sceneItemId=item_id, sceneItemTransform=transform))
@@ -315,9 +432,15 @@ class ViewportGuard:
                                                      sceneItemTransform=writable))
         import time
         time.sleep(1.2)  # WGC must have delivered frames before the dimensions are checked.
-        data = dict(version=1, status='pending_review', calibrated_at=utc_now(), project=project,
+        calibrated_at = utc_now()
+        data = dict(version=1, status='approved' if auto_approve else 'pending_review',
+                    calibrated_at=calibrated_at, project=project, place=place,
+                    allow_edit=bool(allow_edit), auto_calibrated=bool(auto_approve),
+                    canvas_size=[canvas_w, canvas_h], canvas_padding=padding,
                     scene=SCENE, source=SOURCE, layout=layout, input_settings=settings,
                     transform=transform, video=request('GetVideoSettings'))
+        if auto_approve:
+            data['boundary_reviewed_at'] = calibrated_at
         write_json(self.path, data)
-        self.validate(require_review=False)
+        self.validate(require_review=auto_approve)
         return data

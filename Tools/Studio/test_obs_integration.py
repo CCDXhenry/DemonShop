@@ -11,7 +11,19 @@ from unittest.mock import Mock, patch
 from PIL import Image
 from obs_controller import OBSController
 from obs_studio_bridge import RobloxMediaBridge, RobloxRecordSession
-from obs_viewport import CaptureInvalid, ViewportGuard, compare_layout, obs_window_pattern, write_json
+from obs_viewport import (
+    CaptureInvalid,
+    PLACE_ALIASES,
+    SCENE,
+    SOURCE,
+    ViewportGuard,
+    compare_layout,
+    even_canvas_size,
+    expected_canvas_size,
+    obs_window_pattern,
+    resolve_project_filter,
+    write_json,
+)
 
 
 class TestCaptureSafety(unittest.TestCase):
@@ -69,14 +81,14 @@ class TestCaptureSafety(unittest.TestCase):
     def test_layout_change_during_screenshot_does_not_write_file(self):
         obs = OBSController()
         obs.guard = Mock()
-        obs.guard.validate.side_effect = [{'layout': {'viewport': [0, 0, 100, 80]}}, CaptureInvalid('resized')]
+        obs.guard.validate.side_effect = [{'layout': {'viewport': [0, 0, 100, 80], 'title': 'T'}}, CaptureInvalid('resized')]
         image = Image.new('RGB', (100, 80), 'red')
         image.paste('blue', (0, 0, 50, 40))
         obs._scene_image = Mock(return_value=image)
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'capture.png'
             with self.assertRaises(CaptureInvalid):
-                obs.take_screenshot(save_path=str(path))
+                obs.take_screenshot(save_path=str(path), auto_calibrate=False)
             self.assertFalse(path.exists())
 
     def test_obs_failure_never_falls_back_to_mcp(self):
@@ -113,17 +125,132 @@ class TestCaptureSafety(unittest.TestCase):
         obs.guard.invalidate.assert_called_once()
         self.assertIn('Play stopped', obs._record_error)
 
-    def test_odd_viewport_fails_before_obs_configuration_changes(self):
-        obs = Mock()
+    def test_odd_viewport_rounds_canvas_up_without_cropping_game_pixels(self):
+        layout = {
+            'hwnd': 101,
+            'pid': 202,
+            'executable': r'C:\Roblox\RobloxStudioBeta.exe',
+            'title': '（游戏）开发人员_恶魔商店 - Roblox Studio',
+            'window_class': 'Qt6Window',
+            'dpi': 96,
+            'client_size': [300, 200],
+            'client_origin': [0, 0],
+            'window_rect': [0, 0, 320, 240],
+            'viewport_hwnd': 303,
+            'viewport': [10, 20, 101, 81],
+        }
+        state = {
+            'video': {'baseWidth': 1920, 'baseHeight': 1080, 'outputWidth': 1920, 'outputHeight': 1080, 'fpsNumerator': 60, 'fpsDenominator': 1},
+            'input_settings': {},
+            'transform': {},
+        }
+
         def request(kind, args=None):
-            return {'outputActive': False}
+            args = args or {}
+            if kind in ('GetReplayBufferStatus', 'GetRecordStatus', 'GetStreamStatus', 'GetVirtualCamStatus'):
+                return {'outputActive': False}
+            if kind == 'GetSceneTransitionList':
+                return {'transitions': [{'transitionKind': 'cut_transition', 'transitionName': 'Cut'}]}
+            if kind == 'GetSceneList':
+                return {'scenes': [{'sceneName': SCENE}]}
+            if kind == 'GetSceneItemList':
+                return {'sceneItems': [{'sceneItemId': 1, 'sourceName': SOURCE, 'sceneItemEnabled': True, 'sceneItemTransform': state['transform']}]}
+            if kind == 'GetInputList':
+                return {'inputs': [{'inputName': SOURCE, 'inputKind': 'window_capture'}]}
+            if kind == 'GetCurrentProgramScene':
+                return {'currentProgramSceneName': SCENE}
+            if kind == 'GetCurrentSceneTransition':
+                return {'transitionName': 'Cut'}
+            if kind == 'SetInputSettings':
+                state['input_settings'] = copy.deepcopy(args['inputSettings'])
+                return {}
+            if kind == 'GetInputSettings':
+                return {'inputKind': 'window_capture', 'inputSettings': state['input_settings']}
+            if kind == 'SetSceneItemTransform':
+                state['transform'] = copy.deepcopy(args['sceneItemTransform'])
+                return {}
+            if kind == 'GetSceneItemTransform':
+                return {'sceneItemTransform': {**state['transform'], 'sourceWidth': layout['client_size'][0], 'sourceHeight': layout['client_size'][1]}}
+            if kind == 'SetVideoSettings':
+                state['video'] = copy.deepcopy(args)
+                return {}
+            if kind == 'GetVideoSettings':
+                return copy.deepcopy(state['video'])
+            if kind == 'GetSourceFilterList':
+                return {'filters': []}
+            return {}
+
+        obs = Mock()
         obs.send_request.side_effect = request
-        guard = ViewportGuard(obs)
-        with patch('obs_viewport.inspect_studio', return_value={'viewport': [0, 0, 101, 80]}):
-            with self.assertRaises(CaptureInvalid):
-                guard.calibrate()
-        self.assertFalse(any(call.args[0].startswith(('Set', 'Create', 'Remove'))
-                             for call in obs.send_request.call_args_list))
+        with tempfile.TemporaryDirectory() as temp:
+            guard = ViewportGuard(obs, Path(temp) / 'calibration.json')
+            with patch('obs_viewport.inspect_studio', return_value=layout), patch('time.sleep'):
+                data = guard.calibrate(place='game', allow_edit=True, auto_approve=True)
+        self.assertEqual(data['status'], 'approved')
+        self.assertEqual(data['canvas_size'], [102, 82])
+        self.assertEqual(data['canvas_padding'], [1, 1])
+        self.assertEqual(expected_canvas_size(data), [102, 82])
+        self.assertEqual(data['transform']['cropLeft'], 10)
+        self.assertEqual(data['transform']['cropTop'], 20)
+        self.assertEqual(data['transform']['cropRight'], 300 - 10 - 101)
+        self.assertEqual(data['transform']['cropBottom'], 200 - 20 - 81)
+        self.assertEqual(data['video']['baseWidth'], 102)
+        self.assertEqual(data['video']['baseHeight'], 82)
+
+    def test_even_canvas_size(self):
+        self.assertEqual(even_canvas_size(1920, 1080), [1920, 1080])
+        self.assertEqual(even_canvas_size(1281, 719), [1282, 720])
+        self.assertEqual(even_canvas_size(100, 81), [100, 82])
+
+    def test_resolve_project_filter(self):
+        self.assertEqual(resolve_project_filter(place='lobby'), PLACE_ALIASES['lobby'])
+        self.assertEqual(resolve_project_filter(place='GAME'), PLACE_ALIASES['game'])
+        self.assertEqual(resolve_project_filter(project='  DemonShop  '), 'DemonShop')
+        self.assertIsNone(resolve_project_filter())
+        self.assertIsNone(resolve_project_filter(project='   '))
+        with self.assertRaises(ValueError):
+            resolve_project_filter(place='unknown')
+
+    def test_ensure_calibrated_reuses_valid_and_recalibrates_on_change(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'calibration.json'
+            guard = ViewportGuard(Mock(), path)
+            existing = {
+                'status': 'pending_review',
+                'allow_edit': False,
+                'layout': {'title': f"{PLACE_ALIASES['lobby']} - Roblox Studio", 'viewport': [0, 0, 100, 80]},
+            }
+            with patch.object(guard, 'validate', return_value=copy.deepcopy(existing)), \
+                 patch.object(guard, 'calibrate') as mock_cal:
+                res = guard.ensure_calibrated(place='lobby', allow_edit=False, auto_approve=True)
+                mock_cal.assert_not_called()
+                self.assertEqual(res['status'], 'approved')
+                self.assertEqual(guard.load()['status'], 'approved')
+
+            with patch.object(guard, 'validate', side_effect=CaptureInvalid('resized')), \
+                 patch.object(guard, 'calibrate', return_value={'status': 'approved'}) as mock_cal:
+                res = guard.ensure_calibrated(place='game', allow_edit=True, auto_approve=True)
+                mock_cal.assert_called_once_with(project=None, place='game', allow_edit=True, auto_approve=True)
+                self.assertEqual(res['status'], 'approved')
+
+            with patch.object(guard, 'validate', return_value=copy.deepcopy(existing)), \
+                 patch.object(guard, 'calibrate', return_value={'status': 'approved'}) as mock_cal:
+                guard.ensure_calibrated(place='game', allow_edit=False, auto_approve=True)
+                mock_cal.assert_called_once_with(project=None, place='game', allow_edit=False, auto_approve=True)
+
+    def test_ensure_calibrated_does_not_reuse_edit_for_play(self):
+        with tempfile.TemporaryDirectory() as temp:
+            guard = ViewportGuard(Mock(), Path(temp) / 'calibration.json')
+            edit_data = {
+                'status': 'approved',
+                'allow_edit': True,
+                'layout': {'title': f"{PLACE_ALIASES['game']} - Roblox Studio", 'viewport': [0, 0, 100, 80]},
+            }
+            with patch.object(guard, 'validate', return_value=edit_data), \
+                 patch.object(guard, 'calibrate', return_value={'status': 'approved', 'allow_edit': False}) as mock_cal:
+                res = guard.ensure_calibrated(place='game', allow_edit=False, auto_approve=True)
+                mock_cal.assert_called_once_with(project=None, place='game', allow_edit=False, auto_approve=True)
+                self.assertFalse(res['allow_edit'])
 
     def test_session_start_and_stop_errors_propagate(self):
         obs = Mock()

@@ -1278,11 +1278,14 @@ export type PermanentItemConfig = {
 	id: number, -- 配表正整数主键（1..N，全端及存档唯一标识）
 	productId: number, -- 关联的 DeveloperProduct ID（自购专用）
 	giftProductId: number, -- 独立赠礼 DeveloperProduct ID（0 表示暂未开放赠礼，严禁与 productId 复用）
+	showInShop: boolean, -- 是否在商城、大厅展台与装备库展示上架（false 表示下架，拦截新购与赠礼但保留已拥有兼容）
 	priority: string, -- 优先级分组（"P0" / "P1" / "P2"）
 	sortOrder: number, -- 商城列表显示排序序号，升序
 	name_t: string, -- 道具标题源文案（配表驱动，供自动本地化）
 	slot_t: string, -- 槽位与形态源文案（配表驱动，供自动本地化）
 	desc_t: string, -- 效果说明源文案（配表驱动）
+	standSubtitle_t: string, -- 展台 3D 信息卡副标题源文案（配表驱动，供自动本地化）
+	standBullets_t: { string }, -- 展台 3D 信息卡要点列表源文案（配表驱动，支持任意条数，供自动本地化）
 	priceRobux: number, -- 当前售卖 Robux 价格
 	originalPriceRobux: number?, -- 划线原价（可选，用于限时折扣展示）
 	equipMode: string, -- 道具穿戴触发形态（"Bundle" | "Accessory" | "AutoBrush"）
@@ -1376,6 +1379,7 @@ for index, row in rawPermanentItems do
 		"PermanentItemData[" .. tostring(index) .. "].giftProductId must differ from productId"
 	)
 	local sortOrder = if typeof(row.sortOrder) == "number" then row.sortOrder else id
+	local showInShop = if typeof(row.showInShop) == "boolean" then row.showInShop else true
 	local origPriceRaw = row.originalPriceRobux
 	local originalPrice: number? = if typeof(origPriceRaw) == "number" and origPriceRaw > 0 then origPriceRaw else nil
 	local toggleRaw = row.toggleSettingKey
@@ -1387,11 +1391,14 @@ for index, row in rawPermanentItems do
 		id = id,
 		productId = productId,
 		giftProductId = giftProductId,
+		showInShop = showInShop,
 		priority = if typeof(row.priority) == "string" then row.priority else "P0",
 		sortOrder = sortOrder,
 		name_t = if typeof(row.name_t) == "string" then row.name_t else tostring(id),
 		slot_t = if typeof(row.slot_t) == "string" then row.slot_t else "",
 		desc_t = if typeof(row.desc_t) == "string" then row.desc_t else "",
+		standSubtitle_t = if typeof(row.standSubtitle_t) == "string" then row.standSubtitle_t else "",
+		standBullets_t = ParsePermanentStringList(row.standBullets_t),
 		priceRobux = if typeof(row.priceRobux) == "number" then row.priceRobux else 0,
 		originalPriceRobux = originalPrice,
 		equipMode = if typeof(row.equipMode) == "string" then row.equipMode else "Accessory",

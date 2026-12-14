@@ -53,7 +53,7 @@ SFX_GROUPS = {
     "Potions": ("PotionPickup",),
     "Rewards": ("CoinReward",),
     "UI": ("UIClick", "UIClose", "UIOpen"),
-    "Horror": _HORROR_NAMES,
+    "Horror": (*_HORROR_NAMES, "MonsterBDeathFX", "MonsterCDeathFX"),
 }
 SFX_CATEGORIES = {name: group for group, names in SFX_GROUPS.items() for name in names}
 
@@ -143,6 +143,13 @@ for name, item in pairs(sounds) do
             sound = Instance.new("Sound")
             sound.Name = name
             sound.Looped = (not category) or (name == "RitualRiftLoop")
+            if name == "MonsterBDeathFX" or name == "MonsterCDeathFX" then
+                local isB = name == "MonsterBDeathFX"
+                sound.Volume = if isB then 0.65 else 0.72
+                sound.RollOffMode = Enum.RollOffMode.InverseTapered
+                sound.RollOffMinDistance = if isB then 6 else 8
+                sound.RollOffMaxDistance = if isB then 72 else 100
+            end
         end
     end
     sound.SoundId = "rbxassetid://" .. item.assetId

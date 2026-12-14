@@ -1,0 +1,314 @@
+{
+  "Seal": {
+    "sha256": "8eaade1c0c647dde57b099d5d3a42962eb6b49ea2f74bf86754b6b3522ace635",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/1059cdd8-a33d-4b0d-ac45-da195b06852a",
+    "assetId": "127537802782731",
+    "result": {
+      "path": "operations/1059cdd8-a33d-4b0d-ac45-da195b06852a",
+      "operationId": "1059cdd8-a33d-4b0d-ac45-da195b06852a",
+      "metadata": {
+        "progress": 1,
+        "childOperations": [
+          "operations/cedb5933-0205-43fc-9d18-80edc9556c0e"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/127537802782731",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T06:13:15.153Z",
+        "assetId": "127537802782731",
+        "displayName": "DemonShop_Death_Seal",
+        "description": "Monster death visual effect",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "imageUri": "rbxassetid://116406164761973"
+  },
+  "Compass": {
+    "sha256": "4cce4d4b12cac4042d8ab08ee5b5d0e563ad8b10a08dadd004bc7ad6f93ad9cc",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/41c39652-c301-465b-87b8-ced07c115ac1",
+    "assetId": "116458702496565",
+    "result": {
+      "path": "operations/41c39652-c301-465b-87b8-ced07c115ac1",
+      "operationId": "41c39652-c301-465b-87b8-ced07c115ac1",
+      "metadata": {
+        "progress": 1,
+        "childOperations": [
+          "operations/070f8991-327f-48bc-92c6-0d429d4991d4"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/116458702496565",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T06:13:21.912Z",
+        "assetId": "116458702496565",
+        "displayName": "DemonShop_Death_Compass",
+        "description": "Monster death visual effect",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "imageUri": "rbxassetid://89800688056244"
+  },
+  "Halo": {
+    "sha256": "154acb048ab914474e765f7999be898839009e5eeef04be5465911ed71416962",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/b078659b-8e88-4940-aa70-2c63bbea349d",
+    "assetId": "83660258444123",
+    "result": {
+      "path": "operations/b078659b-8e88-4940-aa70-2c63bbea349d",
+      "operationId": "b078659b-8e88-4940-aa70-2c63bbea349d",
+      "metadata": {
+        "progress": 1,
+        "childOperations": [
+          "operations/cf32ac00-d6c0-4f2d-8692-633ef5dee9d7"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/83660258444123",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T06:13:26.188Z",
+        "assetId": "83660258444123",
+        "displayName": "DemonShop_Death_Halo",
+        "description": "Monster death visual effect",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "imageUri": "rbxassetid://138956535013725"
+  },
+  "Smoke": {
+    "sha256": "f1c830a15b0816dc589f88f1fb03fc44c67497e1c4df6e8ce7db845476ee2b7a",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/e17ab56e-5393-4e2a-ab69-3599c1a8b744",
+    "assetId": "92695307731377",
+    "result": {
+      "path": "operations/e17ab56e-5393-4e2a-ab69-3599c1a8b744",
+      "operationId": "e17ab56e-5393-4e2a-ab69-3599c1a8b744",
+      "metadata": {
+        "progress": 1,
+        "childOperations": [
+          "operations/dfb35088-76cf-4012-9587-5678797d363e"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/92695307731377",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T06:13:32.582Z",
+        "assetId": "92695307731377",
+        "displayName": "DemonShop_Death_Smoke",
+        "description": "Monster death visual effect",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "imageUri": "rbxassetid://79342988517129"
+  },
+  "Shard": {
+    "sha256": "0d14742c3c5703607e341aa3acba011fa8556684a24eda1b6f7db0304b90d186",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/8b5bfb6c-2301-453f-9da9-eac044a17f2a",
+    "assetId": "99311386660700",
+    "result": {
+      "path": "operations/8b5bfb6c-2301-453f-9da9-eac044a17f2a",
+      "operationId": "8b5bfb6c-2301-453f-9da9-eac044a17f2a",
+      "metadata": {
+        "progress": 1,
+        "childOperations": [
+          "operations/8e343d15-e492-4842-9075-3ba21f27a2f0"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/99311386660700",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T06:13:37.672Z",
+        "assetId": "99311386660700",
+        "displayName": "DemonShop_Death_Shard",
+        "description": "Monster death visual effect",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "imageUri": "rbxassetid://84951647113042"
+  },
+  "Mycelium": {
+    "sha256": "df02390d7692db2681136b3b0d268b26581280d7472629c9bdbe57027025abeb",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/e782ec05-a8af-4ba8-8723-3ed3da9f8310",
+    "assetId": "70374413381141",
+    "result": {
+      "path": "operations/e782ec05-a8af-4ba8-8723-3ed3da9f8310",
+      "operationId": "e782ec05-a8af-4ba8-8723-3ed3da9f8310",
+      "metadata": {
+        "progress": 1,
+        "childOperations": [
+          "operations/d42b36e1-ad13-42cf-8fd4-e3104618e01a"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/70374413381141",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T06:13:44.873Z",
+        "assetId": "70374413381141",
+        "displayName": "DemonShop_Death_Mycelium",
+        "description": "Monster death visual effect",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "imageUri": "rbxassetid://75960587456342"
+  },
+  "MotesV2": {
+    "sha256": "6be6721219578336b6113f07d5fd886a3ccca05aba1b0ae7edd85a270b2a1b0e",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/cfef8e1a-88d5-4f7b-87c2-9f3e17643a69",
+    "assetId": "136091262011071",
+    "result": {
+      "path": "operations/cfef8e1a-88d5-4f7b-87c2-9f3e17643a69",
+      "operationId": "cfef8e1a-88d5-4f7b-87c2-9f3e17643a69",
+      "metadata": {
+        "progress": 1,
+        "childOperations": [
+          "operations/9d9fbfeb-caf8-4e65-9a51-f33f19e5f369"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/136091262011071",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T06:13:50.151Z",
+        "assetId": "136091262011071",
+        "displayName": "DemonShop_Death_MotesV2",
+        "description": "Monster death visual effect",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "imageUri": "rbxassetid://132997816483009"
+  },
+  "AmnionVeins": {
+    "sha256": "af4c437c80ac7a0bc854d890581a4c4b65202c36ea41d89557439d3cb7260252",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/ba5d7b6b-9642-4be7-9969-9e7dfa028f9e",
+    "assetId": "73096261408079",
+    "result": {
+      "path": "operations/ba5d7b6b-9642-4be7-9969-9e7dfa028f9e",
+      "operationId": "ba5d7b6b-9642-4be7-9969-9e7dfa028f9e",
+      "metadata": {
+        "progress": 1,
+        "childOperations": [
+          "operations/b6117f0e-b704-42ad-bc71-67bf22148719"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/73096261408079",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T06:13:57.381Z",
+        "assetId": "73096261408079",
+        "displayName": "DemonShop_Death_AmnionVeins",
+        "description": "Monster death visual effect",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "imageUri": "rbxassetid://81050622714665"
+  }
+}

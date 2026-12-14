@@ -305,12 +305,12 @@ function Manager.OnPlayerInfo(
 	if self.started then
 		return
 	end
+	self.started = true
 	local gui = UIManager.CreateGameScreenGui()
 	self.gui = gui
 	if self.scene then
 		self.scene:Start(gui)
 	end
-	self.started = true
 	Players.LocalPlayer:SetAttribute("PreloadHudReady", true)
 	Sound.PlayBGM()
 end

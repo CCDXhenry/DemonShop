@@ -5,6 +5,7 @@ local Sound = require(ReplicatedStorage.Scripts.Shared.GameSoundTool)
 
 local HorrorAudio = {}
 export type Loop = { name: string, handle: Sound.SoundHandle }
+export type DeathHandles = { Sound.SoundHandle }
 
 function HorrorAudio.Cue(name: string, fallback: string): string
 	return if Sound.GetSoundTemplate(name) then name else fallback
@@ -112,6 +113,23 @@ function HorrorAudio.PlayModelCue(
 		return nil
 	end
 	return Sound.PlayTemplate(tpl, position, multiplier, false)
+end
+
+-- 模型保留原叫声，拟音模板只含动作和环境声。两个句柄均由回合持有，回池后旧句柄自动失效。
+function HorrorAudio.PlayDeath(
+	handles: DeathHandles,
+	kind: string,
+	template: Instance?,
+	position: Vector3,
+	lastPicked: { [string]: Sound }?
+): ()
+	local voice = HorrorAudio.ResolveModelSound(template, "Die", lastPicked)
+	if voice then
+		local handle = Sound.PlayTemplateHandle(voice, position, if kind == "MonsterC" then 0.85 else 0.9, false)
+		if handle then table.insert(handles, handle) end
+	end
+	local foley = Sound.PlayHandle(kind .. "DeathFX", position, nil, false)
+	if foley then table.insert(handles, foley) end
 end
 
 function HorrorAudio.SyncModelLoop(current: Loop?, modelTemplate: Instance?, cueName: string?, position: Vector3?): Loop?

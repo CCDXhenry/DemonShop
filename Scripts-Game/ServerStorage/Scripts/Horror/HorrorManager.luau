@@ -31,6 +31,8 @@ export type Host = {
 	releasePlayer: (player: Player) -> (),
 	reserveMutatingBody: (allowFallbackBody: boolean?) -> (Types.Item?, CorpseEggEvent.SourceCage?),
 	destroyMutatingBody: (itemId: string) -> (),
+	stowMutatingBody: (itemId: string) -> (),
+	rescueMutatingBody: (itemId: string, dropPosition: Vector3) -> boolean,
 	onPlayerDisplaced: ((player: Player, position: Vector3) -> ())?,
 	resetSession: () -> (),
 	resetSessionCoins: () -> (),
@@ -128,6 +130,8 @@ function HorrorManager.new(host: Host): Manager
 		IsPlayerDead,
 		host.reserveMutatingBody,
 		host.destroyMutatingBody,
+		host.stowMutatingBody,
+		host.rescueMutatingBody,
 		host.onPlayerDisplaced
 	)
 

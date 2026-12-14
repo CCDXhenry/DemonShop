@@ -1,0 +1,26 @@
+{
+  "results": [
+    {
+      "ok": true,
+      "assetId": 81095372367207,
+      "name": "MonsterB_Death",
+      "version": 1,
+      "mode": "create",
+      "uri": "rbxassetid://81095372367207",
+      "detail": "Created rbxassetid://81095372367207"
+    },
+    {
+      "ok": true,
+      "assetId": 111677581860768,
+      "name": "MonsterC_Death",
+      "version": 1,
+      "mode": "create",
+      "uri": "rbxassetid://111677581860768",
+      "detail": "Created rbxassetid://111677581860768"
+    }
+  ],
+  "uris": {
+    "MonsterC_Death": "rbxassetid://111677581860768",
+    "MonsterB_Death": "rbxassetid://81095372367207"
+  }
+}

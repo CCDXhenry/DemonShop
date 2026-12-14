@@ -90,6 +90,8 @@ export type Event = typeof(setmetatable({} :: {
 	isPlayerDead: (player: Player) -> boolean,
 	reserveMutatingBody: (allowFallbackBody: boolean?) -> (Types.Item?, SourceCage?),
 	destroyMutatingBody: (itemId: string) -> (),
+	stowMutatingBody: (itemId: string) -> (),
+	rescueMutatingBody: (itemId: string, dropPosition: Vector3) -> boolean,
 	onPlayerDisplaced: ((player: Player, position: Vector3) -> ())?,
 	mutating: MutatingBodySession?,
 	activeEgg: ActiveEggSession?,
@@ -103,6 +105,8 @@ function CorpseEggEvent.new(
 	isPlayerDead: (player: Player) -> boolean,
 	reserveMutatingBody: (allowFallbackBody: boolean?) -> (Types.Item?, SourceCage?),
 	destroyMutatingBody: (itemId: string) -> (),
+	stowMutatingBody: (itemId: string) -> (),
+	rescueMutatingBody: (itemId: string, dropPosition: Vector3) -> boolean,
 	onPlayerDisplaced: ((player: Player, position: Vector3) -> ())?
 ): Event
 	return setmetatable({
@@ -112,6 +116,8 @@ function CorpseEggEvent.new(
 		isPlayerDead = isPlayerDead,
 		reserveMutatingBody = reserveMutatingBody,
 		destroyMutatingBody = destroyMutatingBody,
+		stowMutatingBody = stowMutatingBody,
+		rescueMutatingBody = rescueMutatingBody,
 		onPlayerDisplaced = onPlayerDisplaced,
 		mutating = nil,
 		activeEgg = nil,
@@ -438,7 +444,7 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 		mut.mover:Destroy()
 		mut.mover = nil
 	end
-	self.destroyMutatingBody(sourceId)
+	self.stowMutatingBody(sourceId)
 
 	local template = ModelTemplates.FindEffect("MonsterEgg")
 	local model: Model
@@ -705,7 +711,10 @@ function CorpseEggEvent.ResolveEgg(self: Event, outcome: "Broken" | "Hatched", d
 		hatchDuration = egg.hatchDuration,
 		warning = false,
 	})
-	if outcome == "Hatched" then
+	if outcome == "Broken" then
+		self.rescueMutatingBody(egg.sourceItemId, pos)
+	elseif outcome == "Hatched" then
+		self.destroyMutatingBody(egg.sourceItemId)
 		SpawnMonsterC(self, pos, dayIndex, playerCount)
 	end
 end
@@ -784,6 +793,7 @@ function CorpseEggEvent.ClearAll(self: Event, silent: boolean?): ()
 		if egg.model.Parent then
 			egg.model:Destroy()
 		end
+		self.destroyMutatingBody(egg.sourceItemId)
 		HorrorNet.Broadcast({
 			kind = "CorpseEggState",
 			eggId = egg.eggId,

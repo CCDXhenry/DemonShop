@@ -11,12 +11,18 @@ from obs_viewport import CaptureInvalid, DEFAULT_CALIBRATION, PROJECT
 from websockets.exceptions import WebSocketException
 
 
+def _add_target_args(subparser):
+    subparser.add_argument('--place', choices=['lobby', 'game'], help='目标场景别名：lobby（大厅）或 game（游戏）')
+    subparser.add_argument('--project', default=PROJECT, help='窗口标题关键字，留空则自动识别唯一可用窗口')
+    subparser.add_argument('--allow-edit', action='store_true', help='允许捕获 Edit 编辑模式视口（默认仅限 Play 客户端）')
+
+
 def main():
     parser = argparse.ArgumentParser(description='OBS Studio 准确视口采集')
     parser.add_argument('--calibration', default=str(DEFAULT_CALIBRATION))
     sub = parser.add_subparsers(dest='command', required=True)
-    cal = sub.add_parser('calibrate', help='识别当前 Play 客户端并生成边界预览，等待复核')
-    cal.add_argument('--project', default=PROJECT)
+    cal = sub.add_parser('calibrate', help='识别目标视口并生成边界预览，等待复核')
+    _add_target_args(cal)
     cal.add_argument('--preview-dir', default='.cache/obs-viewport/acceptance')
     sub.add_parser('approve', help='查看预览并确认四边完整后，批准当前校准')
     sub.add_parser('check', help='只读验证校准；无效时返回非零退出码')
@@ -26,16 +32,20 @@ def main():
     shot.add_argument('--width', type=int, default=0, help='准确采集不允许缩放；保留参数以明确拒绝旧调用')
     shot.add_argument('--format', default='png', choices=['png', 'jpg', 'webp'])
     shot.add_argument('--quality', type=int, default=-1)
+    shot.add_argument('--no-auto-calibrate', action='store_true', help='禁用采集前自动重校准，严格沿用已有校准')
+    _add_target_args(shot)
     rec = sub.add_parser('record')
     rec.add_argument('action', choices=['start', 'status', 'chapter'])
     rec.add_argument('--duration', type=float, default=10, help='本命令持续守卫并自动停止，最大 300 秒')
     rec.add_argument('--expect-motion', action='store_true')
     rec.add_argument('--name', default='Mark')
+    rec.add_argument('--no-auto-calibrate', action='store_true', help='禁用录像前自动重校准，严格沿用已有校准')
+    _add_target_args(rec)
     args = parser.parse_args()
     controller = OBSController(calibration_path=args.calibration)
     try:
         if args.command == 'calibrate':
-            controller.guard.calibrate(args.project)
+            controller.guard.calibrate(project=args.project, place=args.place, allow_edit=args.allow_edit)
             result = controller.calibration_preview(args.preview_dir)
             result['status'] = 'pending_boundary_review'
         elif args.command == 'approve':
@@ -44,15 +54,31 @@ def main():
             result = controller.guard.validate()
         elif args.command == 'screenshot':
             path = args.save or str(Path('.cache/obs-viewport') / f'capture_{time.time_ns()}.{args.format}')
-            result = controller.take_screenshot(source_name=args.source, save_path=path,
-                                                image_format=args.format, image_width=args.width or None, quality=args.quality)
+            result = controller.take_screenshot(
+                source_name=args.source,
+                save_path=path,
+                image_format=args.format,
+                image_width=args.width or None,
+                quality=args.quality,
+                auto_calibrate=not args.no_auto_calibrate,
+                project=args.project,
+                place=args.place,
+                allow_edit=args.allow_edit,
+            )
         elif args.action == 'status':
             result = controller.get_record_status()
         elif args.action == 'chapter':
             controller.guard.validate()
             result = {'marked': controller.create_record_chapter(args.name)}
         else:
-            controller.start_record(expect_motion=args.expect_motion, max_duration_sec=args.duration)
+            controller.start_record(
+                expect_motion=args.expect_motion,
+                max_duration_sec=args.duration,
+                auto_calibrate=not args.no_auto_calibrate,
+                project=args.project,
+                place=args.place,
+                allow_edit=args.allow_edit,
+            )
             print(json.dumps({'status': 'recording', 'duration_limit': min(args.duration, 300)}), flush=True)
             try:
                 deadline = time.monotonic() + min(args.duration, 300)

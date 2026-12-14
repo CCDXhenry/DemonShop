@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 import cv2
-from obs_viewport import CaptureInvalid, write_json, utc_now
+from obs_viewport import CaptureInvalid, expected_canvas_size, utc_now, write_json
 
 
 def verify_video(video, output_dir):
@@ -24,7 +24,7 @@ def verify_video(video, output_dir):
                                      '-show_entries', 'stream=width,height,avg_frame_rate,nb_frames:format=duration',
                                      '-of', 'json', str(video)], check=True, capture_output=True, text=True).stdout)
     stream = meta['streams'][0]
-    if [stream['width'], stream['height']] != calibration['layout']['viewport'][2:] or Fraction(stream['avg_frame_rate']) != 60:
+    if [stream['width'], stream['height']] != expected_canvas_size(calibration) or Fraction(stream['avg_frame_rate']) != 60:
         raise CaptureInvalid('录像尺寸或帧率不符合校准。')
     decode = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(video), '-map', '0:v:0', '-f', 'null', '-'],
                             capture_output=True, text=True, timeout=180)

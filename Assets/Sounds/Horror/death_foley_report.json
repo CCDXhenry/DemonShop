@@ -1,0 +1,90 @@
+{
+  "items": [
+    {
+      "name": "MonsterBDeathFX",
+      "status": "passed",
+      "outputFile": "Assets/Sounds/Horror/MonsterBDeathFX.wav",
+      "qa": {
+        "passed": true,
+        "reasons": [],
+        "metrics": {
+          "sampleRate": 44100.0,
+          "channels": 1.0,
+          "duration": 2.8,
+          "peakDbfs": -3.1,
+          "rmsDbfs": -16.56,
+          "crestDb": 13.46,
+          "clipRatio": 0.0,
+          "spectralFlatness": 0.0275,
+          "hfEnergyRatio": 0.0102,
+          "onsetSeconds": 0.0002,
+          "activeRatio": 0.8786,
+          "seamDeltaRatio": 0.0,
+          "loopEnergyDiffDb": 0.0
+        }
+      },
+      "masterSha256": "41b6923753cf535d4c7a233dfa9fb0d5b695846b98452bd27b117e16a14c39b0",
+      "template": "ReplicatedStorage.Sounds.Horror.MonsterBDeathFX",
+      "provenance": {
+        "source": "Tools/Audio/build_death_foley.py",
+        "seed": 38176,
+        "license": "Original DSP and local synthesis per Commercial/provenance.json",
+        "inputs": {
+          "HitImpact": "1426919fbd33ee7c72fb0512522e758a628efcc42bb7e8094cbf04abc6497630",
+          "AltarLoop": "b0dc39ec896972b8ff0f100656ca44e14f52673e33fae0998e8cb78b563c0909",
+          "ExplosionSound": "9b80e427b013224364d235c7ad01129991c96438cb985a9846464a299baa0023"
+        },
+        "numpy": "2.4.2",
+        "scipy": "1.17.1"
+      },
+      "assetId": "74856552772313",
+      "moderation": "Approved"
+    },
+    {
+      "name": "MonsterCDeathFX",
+      "status": "passed",
+      "outputFile": "Assets/Sounds/Horror/MonsterCDeathFX.wav",
+      "qa": {
+        "passed": true,
+        "reasons": [],
+        "metrics": {
+          "sampleRate": 44100.0,
+          "channels": 1.0,
+          "duration": 4.0,
+          "peakDbfs": -3.1,
+          "rmsDbfs": -17.01,
+          "crestDb": 13.91,
+          "clipRatio": 0.0,
+          "spectralFlatness": 0.1072,
+          "hfEnergyRatio": 0.0102,
+          "onsetSeconds": 0.0014,
+          "activeRatio": 0.885,
+          "seamDeltaRatio": 0.0,
+          "loopEnergyDiffDb": 0.0
+        }
+      },
+      "masterSha256": "e138670388814ba149480127e7e0e6c3c579baa50826c014220d95e88581bd0f",
+      "template": "ReplicatedStorage.Sounds.Horror.MonsterCDeathFX",
+      "provenance": {
+        "source": "Tools/Audio/build_death_foley.py",
+        "seed": 90280,
+        "license": "Original DSP and local synthesis per Commercial/provenance.json",
+        "inputs": {
+          "BodyDrop": "131f2613a9a796ee3174bfa6150d3350f0a8292dac45242279c2d7cfac7ce69f",
+          "PoolRetrieve": "2384c0bf783b8a85f57fd0c4b3d1e455fe9fec488fe8b888b24e63ca39293acf",
+          "PaintStroke": "e9d5e1f0f164652afc212083a862486abc7ec7dd8d9f1c454de48dfac7f2a741",
+          "PoolDeposit": "4491d1a390e379c5143d03216115d921b41d0a3d42a0866993dbc74223ece081",
+          "HitImpact": "1426919fbd33ee7c72fb0512522e758a628efcc42bb7e8094cbf04abc6497630"
+        },
+        "numpy": "2.4.2",
+        "scipy": "1.17.1"
+      },
+      "assetId": "100126722647470",
+      "moderation": "Approved"
+    }
+  ],
+  "placeId": 91202462830255,
+  "universeId": 10776291771,
+  "groupId": 33977495,
+  "checkedAt": "2026-12-14T06:29:19.390396+00:00"
+}

@@ -114,6 +114,15 @@ check(Info.GetPlayerInfo(B.player).coins==421 and not Info.GetPlayerInfo(B.playe
 check(Info.GetPlayerInfo(B.player).loginDays==1,'same UTC day rejoin keeps login count')
 -- 自购 DeveloperProduct 挂单与 ProcessReceipt 幂等及防重复购买校验 + 配表装载校验
 check(#Config.PermanentItemOrder==5 and Config.PermanentItems[1].id==1 and Config.PermanentItems[1].name_t=='STARTER GEAR BOX' and Config.PermanentItems[1].productId==3742241085,'PermanentItems table data loaded with integer id')
+check(Config.PermanentItems[1].giftProductId==0 and Config.PermanentItems[1].showInShop==true,'PermanentItems[1] exposes giftProductId and showInShop=true')
+check(Config.PermanentItems[5]~=nil and Config.PermanentItems[5].giftProductId==0 and Config.PermanentItems[5].showInShop==false,'PermanentItems[5] kept in table with showInShop=false')
+local blockedReadyCount=0
+local blockedNoticeConn=B.notify:Connect(function(kind)
+ if kind=='GiftPurchaseReady' then blockedReadyCount+=1 end
+end)
+B.request:Fire(B.player,{action='PrepareGiftPurchase',targetUserId=1001,itemId=5})
+blockedNoticeConn:Disconnect()
+check(blockedReadyCount==0 and next(B.giftPendingMap.data)==nil,'showInShop=false item rejects PrepareGiftPurchase without ready notice or pending gift')
 B.request:Fire(B.player,{action='PrepareGiftPurchase',targetUserId=1001,itemId=1})
 check(Market.ProcessReceipt({PlayerId=1001,ProductId=3742241085,PurchaseId='self-1'})==R.Enum.ProductPurchaseDecision.PurchaseGranted,'self purchase DevProduct granted')
 check(Info.HasPermanentItem(B.player,1) and Info.GetPlayerInfo(B.player).permanentData.reviveTalismanStock==2,'self purchase grants item and starter talismans')

@@ -66,6 +66,9 @@ function Manager.Init(self: Manager): ()
 end
 
 function Manager.Start(self: Manager, gui: ScreenGui): ()
+	if self.gui ~= nil then
+		return
+	end
 	self.gui = gui
 	UIManager.RegisterWindow(Config.WindowId.PermanentShop, {
 		frameName = "PermanentShopWindow",

@@ -45,6 +45,7 @@ type CardEntry = {
 type ToggleRow = {
 	itemId: number,
 	settingKey: string,
+	frame: Frame,
 	labelText: TextLabel,
 	stateLabel: TextLabel,
 	button: ImageButton,
@@ -285,7 +286,9 @@ local function RefreshAll(self: PermanentShopWindow): ()
 
 	local loadoutMap = (perm.loadoutSettings :: unknown) :: { [string]: unknown }
 	for _, row in self.toggleRows do
+		local cfg = Config.PermanentItems[row.itemId]
 		local owned = ClientGameInfo.HasPermanentItem(row.itemId)
+		row.frame.Visible = (cfg ~= nil and cfg.showInShop) or owned
 		local isShown = loadoutMap[row.settingKey] ~= false
 		row.button.Interactable = owned
 		if not owned then
@@ -343,7 +346,10 @@ end
 function PermanentShopWindow.new(frame: Frame, windowId: string, uiActions: UIActions, launchParams: { focusItemId: number?, initialTab: ("Shop" | "Loadout")? }?): PermanentShopWindow
 	local base = WindowBase.new(frame, windowId, uiActions, WindowBase.OpenAnimation.Scale)
 	local self = setmetatable(base :: PermanentShopWindow, PermanentShopWindow)
-	local focusId = if launchParams and launchParams.focusItemId and Config.PermanentItems[launchParams.focusItemId]
+	local focusId = if launchParams
+		and launchParams.focusItemId
+		and Config.PermanentItems[launchParams.focusItemId]
+		and Config.PermanentItems[launchParams.focusItemId].showInShop
 		then launchParams.focusItemId
 		else nil
 	self.activeTab = if launchParams and launchParams.initialTab == "Loadout" then "Loadout" else "Shop"
@@ -395,7 +401,7 @@ function PermanentShopWindow.OnInit(self: PermanentShopWindow): ()
 
 	for _, itemId in Config.PermanentItemOrder do
 		local cfg = Config.PermanentItems[itemId]
-		if cfg then
+		if cfg and cfg.showInShop then
 			local cardFrame = self.cardTemplate:Clone()
 			cardFrame.Name = "Card_" .. tostring(itemId)
 			cardFrame.LayoutOrder = cfg.sortOrder
@@ -483,6 +489,7 @@ function PermanentShopWindow.OnInit(self: PermanentShopWindow): ()
 		local entry: ToggleRow = {
 			itemId = spec.itemId,
 			settingKey = spec.settingKey,
+			frame = row,
 			labelText = labelText,
 			stateLabel = stateLabel,
 			button = btn,

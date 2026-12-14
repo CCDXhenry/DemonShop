@@ -12,6 +12,7 @@ import logging
 from typing import Optional, Dict, Any
 
 from obs_controller import OBSController, DEFAULT_SOURCE_NAME
+from obs_viewport import PROJECT
 
 logger = logging.getLogger("RobloxMediaBridge")
 
@@ -34,17 +35,31 @@ class RobloxRecordSession:
         self,
         session_name: str = "RobloxTestSession",
         max_duration_sec: int = 300,
-        obs_controller: Optional[OBSController] = None
+        obs_controller: Optional[OBSController] = None,
+        project: Optional[str] = PROJECT,
+        place: Optional[str] = None,
+        allow_edit: bool = False,
+        auto_calibrate: bool = True,
     ):
         self.session_name = session_name
         self.max_duration_sec = max_duration_sec
         self.obs = obs_controller or OBSController()
+        self.project = project
+        self.place = place
+        self.allow_edit = allow_edit
+        self.auto_calibrate = auto_calibrate
         self.video_output_path: Optional[str] = None
         self.is_recording = False
         self.start_timestamp = 0.0
 
     def __enter__(self):
-        self.obs.start_record(max_duration_sec=self.max_duration_sec)
+        self.obs.start_record(
+            max_duration_sec=self.max_duration_sec,
+            auto_calibrate=self.auto_calibrate,
+            project=self.project,
+            place=self.place,
+            allow_edit=self.allow_edit,
+        )
         self.is_recording = True
         self.start_timestamp = time.monotonic()
         self.obs.create_record_chapter(f'Start_{self.session_name}')
@@ -93,7 +108,11 @@ class RobloxMediaBridge:
         prefer_obs: bool = True,
         camera_position=None,
         look_at_position=None,
-        studio_id: Optional[str] = None
+        studio_id: Optional[str] = None,
+        project: Optional[str] = PROJECT,
+        place: Optional[str] = None,
+        allow_edit: bool = False,
+        auto_calibrate: bool = True,
     ) -> Dict[str, Any]:
         """
         截取 Studio 画面。
@@ -107,7 +126,13 @@ class RobloxMediaBridge:
             return self._capture_native_mcp(save_path, camera_position, look_at_position, studio_id)
 
         # No automatic fallback: a failed calibrated capture is invalid evidence.
-        res = self.obs.take_screenshot(save_path=save_path)
+        res = self.obs.take_screenshot(
+            save_path=save_path,
+            auto_calibrate=auto_calibrate,
+            project=project,
+            place=place,
+            allow_edit=allow_edit,
+        )
         res['provider'] = 'OBS'
         return res
 
@@ -133,17 +158,44 @@ class RobloxMediaBridge:
             "save_path": save_path
         }
 
-    def start_recording(self) -> bool:
+    def start_recording(
+        self,
+        project: Optional[str] = PROJECT,
+        place: Optional[str] = None,
+        allow_edit: bool = False,
+        auto_calibrate: bool = True,
+    ) -> bool:
         """开始视频录制"""
-        return self.obs.start_record()
+        return self.obs.start_record(
+            auto_calibrate=auto_calibrate,
+            project=project,
+            place=place,
+            allow_edit=allow_edit,
+        )
 
     def stop_recording(self) -> str:
         """停止视频录制并返回绝对路径"""
         return self.obs.stop_record()
 
-    def record_session(self, session_name: str, max_duration_sec: int = 300) -> RobloxRecordSession:
+    def record_session(
+        self,
+        session_name: str,
+        max_duration_sec: int = 300,
+        project: Optional[str] = PROJECT,
+        place: Optional[str] = None,
+        allow_edit: bool = False,
+        auto_calibrate: bool = True,
+    ) -> RobloxRecordSession:
         """创建录制上下文管理器"""
-        return RobloxRecordSession(session_name, max_duration_sec, self.obs)
+        return RobloxRecordSession(
+            session_name,
+            max_duration_sec,
+            self.obs,
+            project=project,
+            place=place,
+            allow_edit=allow_edit,
+            auto_calibrate=auto_calibrate,
+        )
 
 
 if __name__ == "__main__":

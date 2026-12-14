@@ -96,7 +96,8 @@ class AiAudioPipelineTests(unittest.TestCase):
 
     def test_catalog_schema_and_pilot_selection(self):
         catalog = load_catalog()
-        self.assertEqual(len(catalog), 48)
+        self.assertEqual(len(catalog), 55)
+        self.assertEqual(len({item["name"] for item in catalog}), len(catalog))
         valid_categories = {
             "bgm",
             "ambience",

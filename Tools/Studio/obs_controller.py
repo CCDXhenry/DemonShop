@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
 import websockets
 from PIL import Image, ImageStat
-from obs_viewport import CaptureInvalid, ViewportGuard, SCENE, SOURCE, utc_now, write_json
+from obs_viewport import CaptureInvalid, PROJECT, SCENE, SOURCE, ViewportGuard, expected_canvas_size, utc_now, write_json
 
 logger = logging.getLogger("OBSController")
 
@@ -188,7 +188,7 @@ class OBSController:
         return Image.open(io.BytesIO(base64.b64decode(result['imageData'].split(',', 1)[-1]))).convert('RGB')
 
     def _validate_image(self, image, data, sample=False):
-        if not sample and list(image.size) != data['layout']['viewport'][2:]:
+        if not sample and list(image.size) != expected_canvas_size(data):
             raise CaptureInvalid('截图尺寸与已校准视口不符。')
         stats = ImageStat.Stat(image.resize((64, 64)))
         if max(stats.mean) < 2 or max(stats.stddev) < 0.5:
@@ -219,21 +219,32 @@ class OBSController:
         image_format: str = "png",
         image_width: Optional[int] = None,
         image_height: Optional[int] = None,
-        quality: int = -1
+        quality: int = -1,
+        auto_calibrate: bool = True,
+        project: Optional[str] = PROJECT,
+        place: Optional[str] = None,
+        allow_edit: bool = False,
     ) -> Dict[str, Any]:
         """
         截取指定源的画面。
-        :param source_name: OBS 来源名称，默认为 'RobloxStudio'
+        :param source_name: OBS 来源名称，默认为已校准场景名
         :param save_path: 若提供本地文件路径，则直接落盘保存
         :param image_format: 格式 ('png', 'jpg', 'webp')
-        :param image_width: 目标宽度 (可选，默认保持源分辨率)
-        :param image_height: 目标高度 (可选)
+        :param image_width: 目标宽度 (禁止缩放，仅保留拒绝旧调用)
+        :param image_height: 目标高度 (禁止缩放)
         :param quality: 压缩质量 1-100，默认 -1
+        :param auto_calibrate: 是否在采集前自动检查并按当前窗口尺寸重校准
+        :param project: 窗口标题关键字
+        :param place: 场景别名 ('lobby' | 'game')
+        :param allow_edit: 是否允许捕获 Edit 编辑视口
         :return: 包含 'image_data' (Base64) 与 'save_path' 的字典
         """
         if source_name != SCENE or image_width or image_height:
             raise CaptureInvalid('准确采集仅允许最终视口场景的原始分辨率截图。')
-        data = self.guard.validate()
+        if auto_calibrate:
+            data = self.guard.ensure_calibrated(project=project, place=place, allow_edit=allow_edit, auto_approve=True)
+        else:
+            data = self.guard.validate()
         image = self._scene_image()
         try:
             self._validate_image(image, data)
@@ -242,25 +253,45 @@ class OBSController:
             raise
         self.guard.validate()  # Discard the image if layout changed while OBS rendered it.
         captured_at = utc_now()
+        common = dict(
+            success=True,
+            source_name=SCENE,
+            format=image_format,
+            dimensions=list(image.size),
+            viewport_size=data['layout']['viewport'][2:],
+            canvas_padding=data.get('canvas_padding', [0, 0]),
+            title=data['layout']['title'],
+            captured_at=captured_at,
+        )
         if save_path:
             path = Path(save_path).resolve()
             path.parent.mkdir(parents=True, exist_ok=True)
             options = {} if image_format == 'png' or quality == -1 else {'quality': quality}
             image.save(path, format='JPEG' if image_format == 'jpg' else image_format.upper(), **options)
-            result = dict(success=True, save_path=str(path), source_name=SCENE, format=image_format,
-                          dimensions=list(image.size), captured_at=captured_at, calibration=str(self.guard.path))
+            result = dict(**common, save_path=str(path), calibration=str(self.guard.path))
             write_json(str(path) + '.json', result)
             return result
         buffer = io.BytesIO()
         image.save(buffer, format='JPEG' if image_format == 'jpg' else image_format.upper())
         encoded = base64.b64encode(buffer.getvalue()).decode()
-        return dict(success=True, image_data=encoded, data_uri=f'data:image/{image_format};base64,{encoded}',
-                    source_name=SCENE, format=image_format, dimensions=list(image.size), captured_at=captured_at)
-    def start_record(self, expect_motion=False, max_duration_sec=MAX_RECORDING_DURATION_SEC) -> bool:
+        return dict(**common, image_data=encoded, data_uri=f'data:image/{image_format};base64,{encoded}')
+
+    def start_record(
+        self,
+        expect_motion=False,
+        max_duration_sec=MAX_RECORDING_DURATION_SEC,
+        auto_calibrate: bool = True,
+        project: Optional[str] = PROJECT,
+        place: Optional[str] = None,
+        allow_edit: bool = False,
+    ) -> bool:
         """Start only a calibrated recording; a non-daemon watchdog remains alive until stop."""
         if self.get_record_status().get('outputActive'):
             raise CaptureInvalid('OBS 已有录像，不接管或停止其他录像。')
-        data = self.guard.validate()
+        if auto_calibrate:
+            data = self.guard.ensure_calibrated(project=project, place=place, allow_edit=allow_edit, auto_approve=True)
+        else:
+            data = self.guard.validate()
         self._validate_image(self._scene_image(), data)
         self._record_calibration = data
         self._record_stats = self.send_request('GetStats')

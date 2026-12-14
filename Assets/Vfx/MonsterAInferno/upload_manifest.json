@@ -1,0 +1,78 @@
+{
+  "InfernoBed3": {
+    "sha256": "b4e6bb63466fea180ab949b723bdf751c99827ab801f64de74d63896813da9e2",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/bd3a1baf-382b-405e-b7c1-7cee8cbe25e6",
+    "assetId": "98028536964960",
+    "result": {
+      "path": "operations/bd3a1baf-382b-405e-b7c1-7cee8cbe25e6",
+      "operationId": "bd3a1baf-382b-405e-b7c1-7cee8cbe25e6",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/67387be1-5b17-4374-9820-ededc08b968a"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/98028536964960",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T03:24:36.711Z",
+        "assetId": "98028536964960",
+        "displayName": "DemonShop_MonsterA_InfernoBed3",
+        "description": "Fog stalker infernal vortex InfernoBed3",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "InfernoFlow3": {
+    "sha256": "3eb51edfbdab8fe5dcac010fada26c23b75c15284b6214ec3ad7f286413c8e2b",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/f0c151ec-10d3-45cb-8fc2-c8be8eeacc0b",
+    "assetId": "126253079241249",
+    "result": {
+      "path": "operations/f0c151ec-10d3-45cb-8fc2-c8be8eeacc0b",
+      "operationId": "f0c151ec-10d3-45cb-8fc2-c8be8eeacc0b",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/8e6b1e8e-c075-4d76-b049-08cfc572522c"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/126253079241249",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-14T03:24:43.685Z",
+        "assetId": "126253079241249",
+        "displayName": "DemonShop_MonsterA_InfernoFlow3",
+        "description": "Fog stalker infernal vortex InfernoFlow3",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

@@ -60,6 +60,7 @@ type PlayerData = {
 }
 type PaintSession = Painting.Session
 type DepositBatch = CarryThrowController.DepositBatch
+type StowedEggBody = { item: Types.Item, preStage: string }
 type PlayerRecord = {
 	scope: Lifecycle.Lifecycle,
 	characterScope: Lifecycle.Lifecycle?,
@@ -128,6 +129,8 @@ export type Manager = typeof(setmetatable(
 		bruteUpgrades: BruteRules.BruteUpgradeState,
 		gunCombat: ServerGunCombat.Controller?,
 		horror: HorrorManager.Manager?,
+		mutatingPreStages: { [string]: string },
+		stowedEggBodies: { [string]: StowedEggBody },
 		padRestores: { () -> () },
 		coverRestores: { () -> () },
 		tableId: string?,
@@ -215,6 +218,8 @@ function Manager.new(data: PlayerData?): Manager
 		bruteUpgrades = BruteRules.New(),
 		gunCombat = nil,
 		horror = nil,
+		mutatingPreStages = {},
+		stowedEggBodies = {},
 		padRestores = {},
 		coverRestores = {},
 		tableId = nil,
@@ -1008,6 +1013,21 @@ local function MutationFlightPose(item: Types.Item, now: number): CFrame?
 	return CFrame.new(position) * toss.from.Rotation:Lerp(toss.target.Rotation, alpha)
 end
 
+local function CloneVisualState(state: Types.VisualState?): Types.VisualState?
+	if not state then
+		return nil
+	end
+	local segments: { [string]: Types.VisualSegment } = {}
+	for key, segment in state.segments do
+		segments[key] = table.clone(segment)
+	end
+	return {
+		segments = segments,
+		count = state.count,
+		revision = state.revision,
+	}
+end
+
 function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?): (Types.Item?, ("Pool" | "Chute")?)
 	local now = workspace:GetServerTimeNow()
 	if #self.pool == 0 and self.poolOverflowCount > 0 then
@@ -1030,12 +1050,15 @@ function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?)
 		local item = if allowFallbackBody then CarryThrowController.CreateStationBody(self.runtime, self.items, "Mutating", "Mutating", Scene.PoolPose(1)) else nil
 		if not item then return nil, nil end
 		item.mutatedOnce = true
+		self.mutatingPreStages[item.id] = "Unpainted"
 		self:Changed()
 		return item, "Pool"
 	end
 
 	local item = candidates[random:NextInteger(1, #candidates)]
 	local id, location, carrier = item.id, item.location, item.holder
+	local preStage = if item.stage ~= "" and item.stage ~= "Mutating" then item.stage else "Unpainted"
+	self.mutatingPreStages[id] = preStage
 	local flightPose = MutationFlightPose(item, now)
 	local position = (flightPose or ModelPivot(item.model)).Position
 	local poolIndex, chuteIndex = table.find(self.pool, id), table.find(self.chuteVisible, id)
@@ -1064,8 +1087,8 @@ function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?)
 	if location == "Table" then
 		BodyPlacementMarkers.RestoreModel(item.model)
 		item.paintSlot = nil
+		item.visualState = CloneVisualState(item.visualState)
 		PaintSessionController.RemoveMutatingBodyFromPaint(PaintCtx(self), item)
-		item.visualState = nil
 	end
 	if carrier then
 		local record = self.players[carrier]
@@ -1083,7 +1106,115 @@ function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?)
 	return item, sourceCage
 end
 
+function Manager.StowMutatingBody(self: Manager, itemId: string): ()
+	local preStage = self.mutatingPreStages[itemId] or "Unpainted"
+	self.mutatingPreStages[itemId] = nil
+	local item = self.items[itemId]
+	if not item then
+		return
+	end
+	Carry.Detach(item, false)
+	NPC.StopMotion(item)
+	item.model.Parent = nil
+	self.items[itemId] = nil
+	self.stowedEggBodies[itemId] = {
+		item = item,
+		preStage = preStage,
+	}
+	self:Changed()
+end
+
+function Manager.RescueMutatingBody(self: Manager, itemId: string, dropPosition: Vector3): boolean
+	local stowed = self.stowedEggBodies[itemId]
+	if not stowed then
+		return false
+	end
+	self.stowedEggBodies[itemId] = nil
+	self.mutatingPreStages[itemId] = nil
+	local item = stowed.item
+	self.items[itemId] = item
+
+	item.stage = stowed.preStage
+	item.mutatedOnce = false
+	item.holder = nil
+	item.owner = nil
+	item.streetSlot = false
+	item.convertEnds = nil
+	item.cageState = nil
+	item.fall = nil
+	item.poolToss = nil
+	item.altarToss = nil
+	item.carryTransition = nil
+	item.paintArrival = nil
+	item.model:SetAttribute("Mutating", nil)
+
+	for _, desc in item.model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.AssemblyLinearVelocity = Vector3.zero
+			desc.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+
+	local dropOrigin = Vector3.new(dropPosition.X, 2.6, dropPosition.Z)
+	local yaw = random:NextNumber(0, math.pi * 2)
+	item.model:PivotTo(CFrame.new(dropOrigin) * CFrame.Angles(0, yaw, 0))
+	item.model.Parent = self.runtime
+	Ragdoll.SetMode(item.model, "Loose", nil)
+	Carry.FinishGround(item, false)
+
+	local angle = random:NextNumber(0, math.pi * 2)
+	local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
+	local linVel = dir * random:NextNumber(2.5, 4.5) + Vector3.new(0, random:NextNumber(5.5, 7.5), 0)
+	local angVel = Vector3.new(random:NextNumber(-2.5, 2.5), random:NextNumber(-2.5, 2.5), random:NextNumber(-2.5, 2.5))
+	for _, desc in item.model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.AssemblyLinearVelocity = linVel
+		end
+	end
+	local spinPart = item.model:FindFirstChild("UpperTorso") or item.model.PrimaryPart
+	if spinPart and spinPart:IsA("BasePart") then
+		spinPart.AssemblyAngularVelocity = angVel
+	end
+
+	self:Changed()
+
+	local state = item.visualState
+	if state and state.count > 0 then
+		local segments: { Types.VisualSegment } = {}
+		for _, segment in state.segments do
+			table.insert(segments, segment)
+		end
+		local revision = state.revision
+		self.scope:Spawn(function(): ()
+			local packets = 0
+			for first = 1, #segments, Config.Paint.Network.VisualBatchSize do
+				if self.closing or self.items[itemId] ~= item or item.visualState ~= state then
+					break
+				end
+				local chunk: { Types.VisualSegment } = {}
+				for index = first, math.min(first + Config.Paint.Network.VisualBatchSize - 1, #segments) do
+					table.insert(chunk, segments[index])
+				end
+				Net.Broadcast({ kind = "VisualSnapshot", id = item.id, segments = chunk, visualRevision = revision })
+				packets += 1
+				if packets % Config.Paint.Network.VisualPacketsPerTick == 0 then
+					task.wait()
+				end
+			end
+		end)
+	end
+
+	return true
+end
+
 function Manager.DestroyMutatingBody(self: Manager, itemId: string): ()
+	self.mutatingPreStages[itemId] = nil
+	local stowed = self.stowedEggBodies[itemId]
+	if stowed then
+		self.stowedEggBodies[itemId] = nil
+		stowed.item.model:Destroy()
+		return
+	end
 	local item = self.items[itemId]
 	if not item then
 		return
@@ -1141,6 +1272,11 @@ function Manager.ResetSession(self: Manager): ()
 			item.model:Destroy()
 		end
 	end
+	for _, stowed in self.stowedEggBodies do
+		stowed.item.model:Destroy()
+	end
+	table.clear(self.stowedEggBodies)
+	table.clear(self.mutatingPreStages)
 	table.clear(self.items)
 	table.clear(self.pool)
 	table.clear(self.poolStack)
@@ -1620,6 +1756,11 @@ function Manager.Update(self: Manager): ()
 end
 function Manager.Close(self: Manager): ()
 	self.closing = true
+	for _, stowed in self.stowedEggBodies do
+		stowed.item.model:Destroy()
+	end
+	table.clear(self.stowedEggBodies)
+	table.clear(self.mutatingPreStages)
 	for _, slide in self.autoOverflowSlides do
 		self.items[slide.id] = nil
 		if slide.model.Parent ~= nil then
@@ -1689,6 +1830,12 @@ function Manager.Init(self: Manager): ()
 		end,
 		destroyMutatingBody = function(itemId: string): ()
 			self:DestroyMutatingBody(itemId)
+		end,
+		stowMutatingBody = function(itemId: string): ()
+			self:StowMutatingBody(itemId)
+		end,
+		rescueMutatingBody = function(itemId: string, dropPosition: Vector3): boolean
+			return self:RescueMutatingBody(itemId, dropPosition)
 		end,
 		onPlayerDisplaced = function(player: Player, position: Vector3): ()
 			local record = self.players[player]

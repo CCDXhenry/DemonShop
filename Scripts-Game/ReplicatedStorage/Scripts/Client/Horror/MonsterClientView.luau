@@ -11,6 +11,8 @@ local Audio = require(script.Parent.HorrorAudio)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
 local MonsterBRitualPose = require(script.Parent.MonsterBRitualPose)
+local MonsterAInferno = require(script.Parent.MonsterAInferno)
+local MonsterDeathFX = require(script.Parent.MonsterDeathFX)
 local ProcessingText = require(script.Parent.Parent.ProcessingTextTool)
 
 local MonsterClientView = {}
@@ -123,6 +125,8 @@ export type View = typeof(setmetatable({} :: {
 	monsters: { [string]: MonsterRuntime },
 	bars: { [string]: TargetBar },
 	resolved: { [string]: boolean },
+	deaths: { [string]: MonsterAInferno.Playback },
+	deathSounds: Audio.DeathHandles,
 	localFolder: Folder?,
 	cachedEggId: string?,
 	cachedEggModel: Model?,
@@ -443,6 +447,8 @@ local function LoadAnimTrack(entry: MonsterRuntime, model: Model, animator: Anim
 		return animator:LoadAnimation(animObj)
 	end)
 	if ok and loaded then
+		-- 死亡轨道随演出单独释放，不放入即将清空的移动/攻击缓存。
+		if animName == "Death" then return loaded end
 		local isAction = animName == "Attack" or animName == "Emerge"
 		loaded.Looped = not isAction
 		loaded.Priority = if isAction then Enum.AnimationPriority.Action else Enum.AnimationPriority.Movement
@@ -831,6 +837,8 @@ function MonsterClientView.new(): View
 		monsters = {},
 		bars = {},
 		resolved = {},
+		deaths = {},
+		deathSounds = {},
 		localFolder = nil,
 		cachedEggId = nil,
 		cachedEggModel = nil,
@@ -884,12 +892,35 @@ function MonsterClientView.ApplyMonsterState(
 		self.resolved[id] = true
 		if entry then
 			entry.breathing = Audio.SyncModelLoop(entry.breathing, nil, nil)
+			-- 将模型交给死亡演出，避免后续快照和位姿插值干扰。
+			if reason == "Killed" then
+				local model = EnsureLocalMonsterModel(self, entry)
+				for part, color in entry.savedColors do
+					if part.Parent then part.Color = color end
+				end
+				local animator = ResolveAnimator(model)
+				local track = if animator then LoadAnimTrack(entry, model, animator, "Death") else nil
+				local playback = if view.kind == "MonsterA"
+					then MonsterAInferno.start(model, track)
+					else MonsterDeathFX.start(model, track, view.kind, entry.renderCFrame)
+				if playback then
+					entry.model = nil
+					self.deaths[id] = playback
+				elseif track then
+					track:Destroy()
+				end
+			end
 			DestroyMonsterModel(entry)
 		end
 		local template = ResolveMonsterTemplate(if entry then entry.modelName else view.modelName, view.kind)
 		local lastPicked = if entry then entry.lastSoundPicked else nil
 		if reason == "Killed" then
-			Audio.PlayModelCue(template, "Die", view.cframe.Position, nil, lastPicked)
+			if view.kind == "MonsterB" or view.kind == "MonsterC" then
+				local origin = if entry then entry.renderCFrame.Position else view.cframe.Position
+				Audio.PlayDeath(self.deathSounds, view.kind, template, origin, lastPicked)
+			else
+				Audio.PlayModelCue(template, "Die", view.cframe.Position, nil, lastPicked)
+			end
 		elseif reason ~= "Reset" then
 			Audio.PlayModelCue(template, "Despawn", view.cframe.Position, nil, lastPicked)
 		end
@@ -1150,6 +1181,12 @@ end
 
 function MonsterClientView.Update(self: View, dt: number?): ()
 	local now = os.clock()
+	for id, playback in self.deaths do
+		if not playback.update(now) then
+			playback.destroy()
+			self.deaths[id] = nil
+		end
+	end
 	local serverNow = workspace:GetServerTimeNow()
 	local safeDt = math.clamp(dt or (1 / 60), 0, 0.1)
 	local posAlpha = 1 - math.exp(-POSE_POS_RATE * safeDt)
@@ -1456,6 +1493,14 @@ function MonsterClientView.GetAliveMonsterHp(self: View, kind: HorrorTypes.Monst
 end
 
 function MonsterClientView.ResetForRound(self: View): ()
+	for _, handle in self.deathSounds do
+		handle:Stop()
+	end
+	table.clear(self.deathSounds)
+	for _, playback in self.deaths do
+		playback.destroy()
+	end
+	table.clear(self.deaths)
 	for _, entry in self.monsters do
 		entry.breathing = Audio.SyncModelLoop(entry.breathing, nil, nil)
 		DestroyMonsterModel(entry)

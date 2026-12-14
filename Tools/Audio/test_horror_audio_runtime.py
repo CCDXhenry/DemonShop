@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-Horror = ROOT / "Scripts/ReplicatedStorage/Scripts/Client/Horror"
+Horror = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client/Horror"
 
 
 class HorrorAudioRuntimeTest(unittest.TestCase):
@@ -19,6 +19,8 @@ class HorrorAudioRuntimeTest(unittest.TestCase):
         horror_hit_block = monsters.split("function MonsterClientView.OnHorrorHit(", 1)[1]
         horror_hit_block = horror_hit_block.split("function MonsterClientView.SyncEggBar(", 1)[0]
 
+        reset = monsters.split("function MonsterClientView.ResetForRound(", 1)[1]
+        reset = reset.split("function MonsterClientView.Destroy(", 1)[0]
         harness = """
 local played, positions, stopped = {}, {}, 0
 local function makeSound(name, soundId)
@@ -66,7 +68,7 @@ local Sound = {}
 function Sound.GetSoundTemplate(name) return name ~= "Missing" end
 function Sound.Play(name) table.insert(played, name) end
 function Sound.PlayHandle(name, position, _, looped)
-    assert(looped)
+    assert(looped == (not name:find("DeathFX")))
     table.insert(played, name)
     table.insert(positions, position)
     return {
@@ -80,7 +82,7 @@ function Sound.PlayTemplate(tpl, position, _, looped)
     return tpl
 end
 function Sound.PlayTemplateHandle(tpl, position, _, looped)
-    assert(looped)
+    assert(looped == (tpl.Name == "Breathing"))
     table.insert(played, tpl.Name .. "@" .. tpl.SoundId)
     table.insert(positions, position)
     return {
@@ -140,7 +142,7 @@ local workspace = { GetServerTimeNow = function() return 0 end }
 local Config = { Horror = { Sounds = { EggHit = "EggHit" } } }
 local ModelTemplates = {
     FindCharacter = function(name)
-        if name == "MonsterC_Hatch" then return modelC end
+        if name == "MonsterC_Hatch" or name == "MonsterB_Ritual" or name == "MonsterA_Fog" then return modelC end
         return nil
     end
 }
@@ -164,12 +166,15 @@ local function SyncMonsterHighlight() end
 local function ResolveEggModel() return nil end
 local function FindRuntimeModel() return nil end
 
+local function ResolveAnimator() return nil end
+local MonsterDeathFX = {start = function() return nil end}
 local MonsterClientView = {}
+function MonsterClientView.ResetForRound(""" + reset + """
 function MonsterClientView.ApplyMonsterState(""" + apply_block + """
 function MonsterClientView.PlayHitPlayerSound(""" + hit_player_block + """
 function MonsterClientView.OnHorrorHit(""" + horror_hit_block + """
 
-local state = setmetatable({ monsters = {}, resolved = {} }, { __index = MonsterClientView })
+local state = setmetatable({ monsters = {}, resolved = {}, deaths = {}, bars = {}, deathSounds = {} }, { __index = MonsterClientView })
 local view = { monsterId = "test", kind = "MonsterC", cframe = { Position = 4 }, state = "Attack", hp = 15, maxHp = 15 }
 state:ApplyMonsterState(view, false, nil, nil, true)
 assert(#played == 0)
@@ -188,7 +193,24 @@ assert(played[1] ~= played[2])
 assert(played[3] == "Hurt@rbxassetid://107")
 assert(played[4] == "HitPlayer@rbxassetid://108")
 assert(played[5] == "Die@rbxassetid://105")
-assert(#played == 5)
+assert(played[6] == "MonsterCDeathFX" and #played == 6)
+view.monsterId, view.kind = "other", "MonsterB"
+state:ApplyMonsterState(view, true, "Killed")
+state:ApplyMonsterState(view, true, "Killed")
+assert(played[7] == "Die@rbxassetid://105" and played[8] == "MonsterBDeathFX")
+view.monsterId = "expired"
+state:ApplyMonsterState(view, true, "Timeout")
+assert(played[9] == "Despawn@rbxassetid://106")
+view.monsterId = "reset"
+state:ApplyMonsterState(view, true, "Reset")
+view.monsterId, view.kind = "fog", "MonsterA"
+state:ApplyMonsterState(view, true, "Killed")
+assert(played[10] == "Die@rbxassetid://105" and #played == 10)
+assert(#state.deathSounds == 4 and positions[#positions] == 4)
+local before = stopped
+state:ResetForRound()
+state:ResetForRound()
+assert(stopped == before + 4 and #state.deathSounds == 0)
 """
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "horror-audio.luau"

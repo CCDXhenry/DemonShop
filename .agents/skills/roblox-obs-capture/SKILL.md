@@ -11,7 +11,7 @@ Play 录像先走 Roblox Studio MCP。静止画面继续用 `screen_capture`，�
 
 - 录像只用于动作、闪烁、时机，或用户明确要求录屏。单帧继续 `screen_capture`。
 - 确认当前任务已授权 Play 再启动 Play。调用本 skill 本身不构成启动游戏的授权。不修改游戏源码来实现捕获。不改 `CameraType`，不用 `camera_position` 锁视角。
-- 先 `list_roblox_studios`，取本项目 PlaceId `110812537538556` 的 `studio_id`，再读当次工具 schema。有 `video_capture` 就用它。没有时，若 `screen_capture` 的实时参数包含录像模式，按该 schema 调用。参数与文档不一致时以实时 schema 为准。
+- 先 `list_roblox_studios`，按目标场景取 PlaceId（大厅 `110812537538556` / 游戏 `91202462830255`）的 `studio_id`，再读当次工具 schema。有 `video_capture` 就用它。没有时，若 `screen_capture` 的实时参数包含录像模式，按该 schema 调用。参数与文档不一致时以实时 schema 为准。
 - 预期调用仅在 schema 仍是这一形时使用：Play 的 Client 上 `is_start: true`，动作结束后 `is_start: false`。核验返回的视频、manifest、frame_times 和 warnings。`status` 为 `partial`，或没有视频文件，不算通过。
 - 工具不在列表中，或调用失败（含 `Target is not reachable`、VRAM 不足、超时）时，说明原因后进入 OBS 流程。MCP 失败后不得仍宣称 MCP 验收通过，也不得跳过 OBS 的校准和丢帧检查。
 - 用户点名要 OBS，或要求 60 FPS、客户区裁切和丢帧连续性证明时，直接用 OBS。
@@ -24,25 +24,35 @@ OBS 采集走本地 WebSocket，不依赖 Studio MCP。普通 MCP 截图无需�
 - 确认当前任务已授权 Play 验证再启动 Play；配置 OBS 或调用本 skill 本身不构成启动游戏的授权。不修改游戏源码来实现捕获。
 - OBS 已启动并开启本地 WebSocket 服务，默认 `127.0.0.1:4455`。需要认证时使用环境变量 `OBS_WEBSOCKET_PASSWORD`，不打印、提交密码或为方便连接关闭认证。
 - Python 依赖声明在 `Tools/Studio/requirements-obs.txt`；视频文件核验需要 PATH 中的 `ffmpeg`、`ffprobe`。先检查现有环境，缺失时才安装所需依赖。
-- 保持唯一目标项目窗口、选中 Play 的“客户端 / Client”文档标签，采用固定窗口与面板布局。窗口不要最小化；被其他窗口遮挡时是否仍更新，应在当前机器验证。
+- 保持目标窗口未最小化、选中对应视图（默认要求 Play 的“客户端 / Client”文档标签；仅在显式需要捕获编辑视口时加 `--allow-edit`）。支持多窗口同时开启：不指定 `--place`/`--project` 时自动识别唯一可用视口，也可通过 `--place lobby|game`（对应大厅 `110812537538556` / 游戏 `91202462830255`）或 `--project <标题关键字>` 指定。
 
 ## 校准与采集
 
-以下命令在项目根目录运行。场景、来源与 Studio 标题关键字由项目配置提供；工具使用 ROBLOX_OBS_SCENE、ROBLOX_OBS_SOURCE、ROBLOX_OBS_PROJECT 环境变量覆盖项目默认值。
+以下命令在项目根目录运行。场景、来源与默认标题关键字可使用 `ROBLOX_OBS_SCENE`、`ROBLOX_OBS_SOURCE`、`ROBLOX_OBS_PROJECT` 环境变量覆盖。
+
+`screenshot` 与 `record start` **默认在采集前自动重校准**（无需每次手动 `calibrate` + `approve`）：若窗口位置、尺寸或面板变化导致原校准失效，会自动按当前 `QEngineWidget` 物理像素重设 1:1 裁剪与 60 FPS 画布；若当前布局未变则直接复用，零额外重配。录像进行期间若窗口或布局发生变化，后台守卫仍会立即中止录像并标为 `invalid`。
 
 ```powershell
-python Tools/Studio/obs_media_tool.py calibrate
+# 自动识别唯一 Play 窗口（或指定 --place lobby|game / --project <关键字>）
+python Tools/Studio/obs_media_tool.py screenshot --place game --save .cache/obs-viewport/example.png
+python Tools/Studio/obs_media_tool.py record start --place game --duration 15 --expect-motion
+
+# 按需捕获 Edit 编辑模式视口（不启动 Play）
+python Tools/Studio/obs_media_tool.py screenshot --place game --allow-edit --save .cache/obs-viewport/edit.png
+
+# 只读检查当前校准状态
+python Tools/Studio/obs_media_tool.py check
 ```
 
-工具通过只读 Win32 / UI Automation 识别 `QEngineWidget`，按实际物理像素裁剪客户区、设置 1:1 画布与输出及 60 FPS。不要根据桌面截图的逻辑坐标手填裁剪值，也不要套用历史分辨率。当前编码器要求偶数宽高；遇到奇数尺寸需调整布局再校准，不能裁掉一行或一列凑数。
+工具通过只读 Win32 / UI Automation 识别 `QEngineWidget`，按实际物理像素裁剪客户区、设置 1:1 画布与输出及 60 FPS。不要根据桌面截图的逻辑坐标手填裁剪值，也不要套用历史分辨率。当前编码器要求偶数宽高；遇到奇数像素视口时，工具会自动**向上取偶数**（画布最多 +1px，游戏画面 1:1 完整保留不裁剪，右侧/底部最多多 1px 黑边）。
 
-校准只产生 `pending_review` 状态。打开 `.cache/obs-viewport/acceptance/window-reference.png` 与 `viewport.png`，对照四角、四边和边缘 HUD；完整保留游戏自身菜单、提示和背包，排除 Studio 工具栏、面板及窗口边框。完成视觉复核后才执行 `approve`，无需为已授权的视觉验收另向用户重复请求确认。
+如需在正式采集前人工核验边界预览并锁定静态校准，仍可使用手动两步流程，并在采集时传入 `--no-auto-calibrate`：
 
 ```powershell
+python Tools/Studio/obs_media_tool.py calibrate --place game
+# 打开 .cache/obs-viewport/acceptance/window-reference.png 与 viewport.png 确认四边完整
 python Tools/Studio/obs_media_tool.py approve
-python Tools/Studio/obs_media_tool.py check
-python Tools/Studio/obs_media_tool.py screenshot --save .cache/obs-viewport/example.png
-python Tools/Studio/obs_media_tool.py record start --duration 15 --expect-motion
+python Tools/Studio/obs_media_tool.py screenshot --no-auto-calibrate --save .cache/obs-viewport/example.png
 ```
 
 仅在测试安排了持续运动时加 `--expect-motion`，静止场景应省略。录像命令在前台持续守卫并自动停止，最长 300 秒；Python 调用方在完成 Play 校准后使用 `RobloxRecordSession` 上下文。不要使用旧版跨进程 `record start/stop` 调用，也不要直接点击 OBS 录制按钮或用热键绕过守卫。
