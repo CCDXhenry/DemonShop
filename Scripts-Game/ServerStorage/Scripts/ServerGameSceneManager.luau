@@ -7,11 +7,13 @@ local Shared = game:GetService("ReplicatedStorage").Scripts.Shared
 local Lifecycle = require(Shared.LifecycleTool)
 local Config = require(Shared.GameConfig)
 local NetMsg = require(Shared.NetMsg)
+local OpeningNet = require(Shared.OpeningNet)
 local LobbyTeamRules = require(Shared.LobbyTeamRules)
 local TeleportTool = require(ServerStorage.Core.Scripts.TeleportTool)
 local Info = require(script.Parent.ServerGameInfo)
 local Processing = require(script.Parent.ProcessingManager)
 local QuickCommand = require(script.Parent.QuickCommandService)
+local OpeningGuard = require(script.Parent.OpeningGuard)
 
 export type ServerSceneHost = {
 	IsClosing: () -> boolean,
@@ -20,7 +22,6 @@ export type ServerSceneHost = {
 	SavePlayer: (player: Player) -> (),
 }
 
-local OpeningGuard = require(script.Parent.OpeningGuard)
 local Manager = {}
 Manager.__index = Manager
 
@@ -73,9 +74,9 @@ end
 
 function Manager.Init(self: Manager): ()
 	self.quickCommand:Init()
-	local finish = game:GetService("ReplicatedStorage"):FindFirstChild("FinishOpening")
-	if finish and finish:IsA("RemoteEvent") then
-		self.scope:Connect(finish.OnServerEvent:Connect(OpeningGuard.Finish))
+	local finishConn = OpeningNet.ConnectFinishOpening(OpeningGuard.Finish)
+	if finishConn then
+		self.scope:Connect(finishConn)
 	end
 	self.processing:Init()
 	self.matchStarted = false
@@ -122,8 +123,9 @@ function Manager.OnPlayerJoinStart(self: Manager, player: Player): ()
 end
 
 function Manager.AddPlayer(self: Manager, player: Player): ()
-	local finish = game:GetService("ReplicatedStorage"):FindFirstChild("FinishOpening")
-	if finish and finish:IsA("RemoteEvent") then OpeningGuard.Begin(player) end
+	if OpeningNet.IsAvailable() then
+		OpeningGuard.Begin(player)
+	end
 	self.processing:AddPlayer(player)
 	self.quickCommand:AddPlayer(player)
 end

@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local Shared = ReplicatedStorage.Scripts.Shared
 local QuickCommandNet = require(Shared.QuickCommandNet)
+local OpeningNet = require(Shared.OpeningNet)
 local Config = require(Shared.GameConfig)
 local GameTexts = require(Shared.GameTexts)
 local Lifecycle = require(Shared.LifecycleTool)
@@ -112,10 +113,7 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		self.stopOpening = result
 	else
 		warn("[Opening] startup", result)
-		local remote = ReplicatedStorage:FindFirstChild("FinishOpening")
-		if remote and remote:IsA("RemoteEvent") then
-			remote:FireServer()
-		end
+		OpeningNet.FireFinishOpening()
 	end
 	local center = gui:FindFirstChild("CenterFrame")
 	if center then

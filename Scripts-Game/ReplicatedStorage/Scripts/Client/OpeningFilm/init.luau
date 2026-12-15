@@ -12,9 +12,9 @@ local Audio = require(script.OpeningAudio)
 local Texts = require(RS.Scripts.Shared.GameTexts).Opening
 local Translator = require(RS.Core.Scripts.Client.TranslationTool)
 local Fit = require(script.Parent.UIManager.TextFitting)
+local OpeningNet = require(RS.Scripts.Shared.OpeningNet)
 local ease = Actors.ease
 local studio = Run:IsStudio()
-local finish = assert(RS:WaitForChild("FinishOpening", 10), "Opening assets missing") :: RemoteEvent
 local function start(gui: ScreenGui): () -> ()
 	local alive = true
 	local stop: (() -> ())? = nil
@@ -60,7 +60,7 @@ local function start(gui: ScreenGui): () -> ()
 				camera.CFrame = cf
 				camera.Focus = focus
 			end
-			finish:FireServer()
+			OpeningNet.FireFinishOpening()
 		end
 		stop = close
 		local function setup()
@@ -424,7 +424,7 @@ local function start(gui: ScreenGui): () -> ()
 	if alive and me:GetAttribute("OpeningActive") ~= false then
 		play()
 	else
-		finish:FireServer()
+		OpeningNet.FireFinishOpening()
 	end
 	return function()
 		alive = false
