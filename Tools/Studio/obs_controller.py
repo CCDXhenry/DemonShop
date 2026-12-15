@@ -212,6 +212,12 @@ class OBSController:
         write_json(self.guard.path, data)
         return data
 
+    def _release_idle_best_effort(self):
+        try:
+            self.guard.release_to_idle()
+        except Exception as error:
+            logger.warning('释放 OBS 至空闲场景失败: %s', error)
+
     def take_screenshot(
         self,
         source_name: str = DEFAULT_SOURCE_NAME,
@@ -224,6 +230,7 @@ class OBSController:
         project: Optional[str] = PROJECT,
         place: Optional[str] = None,
         allow_edit: bool = False,
+        release_idle: bool = True,
     ) -> Dict[str, Any]:
         """
         截取指定源的画面。
@@ -237,44 +244,49 @@ class OBSController:
         :param project: 窗口标题关键字
         :param place: 场景别名 ('lobby' | 'game')
         :param allow_edit: 是否允许捕获 Edit 编辑视口
+        :param release_idle: 非录像状态下采集完成后是否自动停用捕获源并切回空闲场景
         :return: 包含 'image_data' (Base64) 与 'save_path' 的字典
         """
         if source_name != SCENE or image_width or image_height:
             raise CaptureInvalid('准确采集仅允许最终视口场景的原始分辨率截图。')
-        if auto_calibrate:
-            data = self.guard.ensure_calibrated(project=project, place=place, allow_edit=allow_edit, auto_approve=True)
-        else:
-            data = self.guard.validate()
-        image = self._scene_image()
         try:
-            self._validate_image(image, data)
-        except CaptureInvalid as error:
-            self.guard.invalidate(error)
-            raise
-        self.guard.validate()  # Discard the image if layout changed while OBS rendered it.
-        captured_at = utc_now()
-        common = dict(
-            success=True,
-            source_name=SCENE,
-            format=image_format,
-            dimensions=list(image.size),
-            viewport_size=data['layout']['viewport'][2:],
-            canvas_padding=data.get('canvas_padding', [0, 0]),
-            title=data['layout']['title'],
-            captured_at=captured_at,
-        )
-        if save_path:
-            path = Path(save_path).resolve()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            options = {} if image_format == 'png' or quality == -1 else {'quality': quality}
-            image.save(path, format='JPEG' if image_format == 'jpg' else image_format.upper(), **options)
-            result = dict(**common, save_path=str(path), calibration=str(self.guard.path))
-            write_json(str(path) + '.json', result)
-            return result
-        buffer = io.BytesIO()
-        image.save(buffer, format='JPEG' if image_format == 'jpg' else image_format.upper())
-        encoded = base64.b64encode(buffer.getvalue()).decode()
-        return dict(**common, image_data=encoded, data_uri=f'data:image/{image_format};base64,{encoded}')
+            if auto_calibrate:
+                data = self.guard.ensure_calibrated(project=project, place=place, allow_edit=allow_edit, auto_approve=True)
+            else:
+                data = self.guard.validate()
+            image = self._scene_image()
+            try:
+                self._validate_image(image, data)
+            except CaptureInvalid as error:
+                self.guard.invalidate(error)
+                raise
+            self.guard.validate()  # Discard the image if layout changed while OBS rendered it.
+            captured_at = utc_now()
+            common = dict(
+                success=True,
+                source_name=SCENE,
+                format=image_format,
+                dimensions=list(image.size),
+                viewport_size=data['layout']['viewport'][2:],
+                canvas_padding=data.get('canvas_padding', [0, 0]),
+                title=data['layout']['title'],
+                captured_at=captured_at,
+            )
+            if save_path:
+                path = Path(save_path).resolve()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                options = {} if image_format == 'png' or quality == -1 else {'quality': quality}
+                image.save(path, format='JPEG' if image_format == 'jpg' else image_format.upper(), **options)
+                result = dict(**common, save_path=str(path), calibration=str(self.guard.path))
+                write_json(str(path) + '.json', result)
+                return result
+            buffer = io.BytesIO()
+            image.save(buffer, format='JPEG' if image_format == 'jpg' else image_format.upper())
+            encoded = base64.b64encode(buffer.getvalue()).decode()
+            return dict(**common, image_data=encoded, data_uri=f'data:image/{image_format};base64,{encoded}')
+        finally:
+            if release_idle and not self._owns_recording:
+                self._release_idle_best_effort()
 
     def start_record(
         self,
@@ -392,6 +404,8 @@ class OBSController:
             write_json(self.guard.path.parent / 'last-recording.json',
                        dict(status='invalid', error=self._record_error, video=output_path, finished_at=utc_now()))
             raise
+        finally:
+            self._release_idle_best_effort()
         if self._record_error:
             raise CaptureInvalid(self._record_error)
         return output_path

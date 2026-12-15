@@ -1,0 +1,88 @@
+{
+  "placeId": 91202462830255,
+  "creator": {
+    "groupId": "33977495"
+  },
+  "manifest": "C:\\Users\\herong\\Desktop\\work\\DemonShop\\Assets\\Sounds\\Opening\\candidate.json",
+  "checkedAt": "2026-12-14T08:10:32.220519+00:00",
+  "sounds": {
+    "OpeningDarkDrone": {
+      "assetId": "115820036364260",
+      "sha256": "c61b0c41afff7bf358292aad107e36a8ea3f9d37d5b7b67e8e2a2cf4d2750178",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningDemonEyes": {
+      "assetId": "98391835341869",
+      "sha256": "9e15817b825b074d712185f5157137a3bc48857c64271ac6d21a0ab56af84de4",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningDollAwaken": {
+      "assetId": "117001714853231",
+      "sha256": "da9798df65e9ca13b8ce78e817ebf8cae976d6f93a4b802acdf9d3823f195c2e",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningDollEscape": {
+      "assetId": "114981052219255",
+      "sha256": "54b584c2dc3e3b98d98bf22717a9a1ab647c3244682c7a37ec0c68c6647c59ad",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningEscapePulse": {
+      "assetId": "123081452130513",
+      "sha256": "8a4d87ce45c711de8ec6f2249cc3699995e7ccab6843a5c31783fa6235098595",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningSoulDive": {
+      "assetId": "86724825566109",
+      "sha256": "4025069ed8c14185680bb530fe738a019f2fafecddee38b46c8a382deccb761f",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningSoulExtract": {
+      "assetId": "119624013460950",
+      "sha256": "ab1fcc88f1bd4c3bb815dacdab0a1ce3d4e6e4c6297d5242194ce23c88b86781",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningSoulFade": {
+      "assetId": "106054950688301",
+      "sha256": "812d0615e175fdba61e5cfa2b70fc1b4d8f8443df2b672485da861b721df79c6",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningSoulImpact": {
+      "assetId": "74845422424802",
+      "sha256": "d73a65ab2cc3f6cbf39945996adfe28f7ed999f7d0e20fef3318d1f2c0932276",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningSoulMerge": {
+      "assetId": "106419265343086",
+      "sha256": "c1a28ce2ffc186b8d235417930aa1661f6018f2c4123706034f100ee34abf13d",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningSoulTheme": {
+      "assetId": "115004752192543",
+      "sha256": "114d58fe9f9ced28133b0d936a3b0022ebccf33a8f701dc837cf3f79f7c95c83",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningSoulThreadBreak": {
+      "assetId": "92344369085676",
+      "sha256": "212215aa23d384f0af4abe6d4e9e0406e91e564f219b6d5841bf2cd08eb82a7f",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "OpeningTitleReveal": {
+      "assetId": "115363394399208",
+      "sha256": "a7fdfcb880857f7095068d54fba56d73e79cef5d35e775aed6018bd579af72fc",
+      "status": "approved",
+      "moderationState": "Approved"
+    }
+  }
+}

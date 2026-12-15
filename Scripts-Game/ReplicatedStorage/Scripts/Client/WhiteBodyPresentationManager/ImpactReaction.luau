@@ -1,7 +1,7 @@
 -- 参考 HitReact_Stagger 四拍失衡节奏与重心下沉，将 360° 冲击映射为全身动态受击表现。
 --!strict
-local Physics = require(script.Parent.Parent.Shared.PhysicsConfig)
-local GameConfig = require(script.Parent.Parent.Shared.GameConfig)
+local Physics = require(script.Parent.Parent.Parent.Shared.PhysicsConfig)
+local GameConfig = require(script.Parent.Parent.Parent.Shared.GameConfig)
 local Adapter = require(script.Parent.JointAdapter)
 local Spring = require(script.Parent.Spring)
 local Impact = {}

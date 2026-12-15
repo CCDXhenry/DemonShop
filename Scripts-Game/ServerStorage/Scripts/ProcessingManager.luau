@@ -802,6 +802,7 @@ function Manager.TryBruteUpgrade(self: Manager, player: Player, _record: PlayerR
 	PotionEconomyController.TryBruteUpgrade(EconomyCtx(self), player, request)
 end
 function Manager.OnRequest(self: Manager, player: Player, request: Types.Request): ()
+	if player:GetAttribute("OpeningActive") and request.action ~= "Sync" then return end
 	local record = self.players[player]
 	if not record or record.closing or self.closing or not self.data.IsActive(player) then
 		return
@@ -1813,6 +1814,7 @@ function Manager.Init(self: Manager): ()
 		getActivePlayers = function(): { Player }
 			local list: { Player } = {}
 			for player, record in self.players do
+				if player:GetAttribute("OpeningActive") then continue end
 				if not record.closing and self.data.IsActive(player) then
 					table.insert(list, player)
 				end
@@ -1890,7 +1892,7 @@ function Manager.Init(self: Manager): ()
 				end
 				local player = if ancestor and ancestor:IsA("Model") then Players:GetPlayerFromCharacter(ancestor) else nil
 				if player then
-					self:TryUnlockFacility(player, facilityId)
+					if not player:GetAttribute("OpeningActive") then self:TryUnlockFacility(player, facilityId) end
 				end
 			end))
 		end

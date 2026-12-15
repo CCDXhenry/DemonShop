@@ -20,6 +20,7 @@ export type ServerSceneHost = {
 	SavePlayer: (player: Player) -> (),
 }
 
+local OpeningGuard = require(script.Parent.OpeningGuard)
 local Manager = {}
 Manager.__index = Manager
 
@@ -72,6 +73,10 @@ end
 
 function Manager.Init(self: Manager): ()
 	self.quickCommand:Init()
+	local finish = game:GetService("ReplicatedStorage"):FindFirstChild("FinishOpening")
+	if finish and finish:IsA("RemoteEvent") then
+		self.scope:Connect(finish.OnServerEvent:Connect(OpeningGuard.Finish))
+	end
 	self.processing:Init()
 	self.matchStarted = false
 	self.matchStartWaitElapsed = 0
@@ -117,15 +122,19 @@ function Manager.OnPlayerJoinStart(self: Manager, player: Player): ()
 end
 
 function Manager.AddPlayer(self: Manager, player: Player): ()
+	local finish = game:GetService("ReplicatedStorage"):FindFirstChild("FinishOpening")
+	if finish and finish:IsA("RemoteEvent") then OpeningGuard.Begin(player) end
 	self.processing:AddPlayer(player)
 	self.quickCommand:AddPlayer(player)
 end
 
 function Manager.RemovePlayer(self: Manager, player: Player): ()
+	OpeningGuard.Finish(player)
 	self.processing:RemovePlayer(player)
 end
 
 function Manager.OnSessionExpired(self: Manager, player: Player): ()
+	OpeningGuard.Finish(player)
 	self.processing:RemovePlayer(player)
 end
 

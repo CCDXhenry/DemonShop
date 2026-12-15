@@ -2,9 +2,9 @@
 --!strict
 local Players = game:GetService("Players")
 
-local AssetPreloader = require(script.Parent.AssetPreloader)
-local AssetWarmup = require(script.Parent.AssetWarmup)
-local Manifest = require(script.Parent.ClientPreloadManifest)
+local AssetPreloader = require(script.AssetPreloader)
+local AssetWarmup = require(script.AssetWarmup)
+local Manifest = require(script.ClientPreloadManifest)
 
 local Manager = {}
 

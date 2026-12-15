@@ -13,6 +13,7 @@ from obs_controller import OBSController
 from obs_studio_bridge import RobloxMediaBridge, RobloxRecordSession
 from obs_viewport import (
     CaptureInvalid,
+    IDLE_SCENE,
     PLACE_ALIASES,
     SCENE,
     SOURCE,
@@ -251,6 +252,69 @@ class TestCaptureSafety(unittest.TestCase):
                 res = guard.ensure_calibrated(place='game', allow_edit=False, auto_approve=True)
                 mock_cal.assert_called_once_with(project=None, place='game', allow_edit=False, auto_approve=True)
                 self.assertFalse(res['allow_edit'])
+
+    def test_release_to_idle_disables_source_and_switches_to_idle_scene(self):
+        calls = []
+
+        def request(kind, args=None):
+            calls.append((kind, args or {}))
+            if kind in ('GetReplayBufferStatus', 'GetRecordStatus', 'GetStreamStatus', 'GetVirtualCamStatus'):
+                return {'outputActive': False}
+            if kind == 'GetSceneList':
+                return {'scenes': [{'sceneName': SCENE}, {'sceneName': IDLE_SCENE}]}
+            if kind == 'GetSceneItemList':
+                return {'sceneItems': [{'sceneItemId': 7, 'sourceName': SOURCE, 'sceneItemEnabled': True}]}
+            if kind == 'GetCurrentProgramScene':
+                return {'currentProgramSceneName': SCENE}
+            return {}
+
+        obs = Mock()
+        obs.send_request.side_effect = request
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'calibration.json'
+            write_json(path, {'status': 'approved', 'idle': False})
+            guard = ViewportGuard(obs, path)
+            res = guard.release_to_idle()
+            self.assertEqual(res, {'released': True, 'idle_scene': IDLE_SCENE})
+            saved = guard.load()
+            self.assertEqual(saved['status'], 'approved')
+            self.assertTrue(saved['idle'])
+        self.assertIn(('SetSceneItemEnabled', {'sceneName': SCENE, 'sceneItemId': 7, 'sceneItemEnabled': False}), calls)
+        self.assertIn(('SetCurrentProgramScene', {'sceneName': IDLE_SCENE}), calls)
+
+    def test_release_to_idle_skips_when_recording_active(self):
+        def request(kind, args=None):
+            if kind == 'GetRecordStatus':
+                return {'outputActive': True}
+            return {'outputActive': False}
+
+        obs = Mock()
+        obs.send_request.side_effect = request
+        guard = ViewportGuard(obs)
+        res = guard.release_to_idle()
+        self.assertEqual(res, {'released': False, 'reason': 'output_active'})
+        self.assertFalse(any(call.args[0].startswith('Set') for call in obs.send_request.call_args_list))
+
+    def test_take_screenshot_releases_to_idle_after_capture(self):
+        obs = OBSController()
+        cal_data = {'layout': {'viewport': [0, 0, 100, 80], 'title': 'T'}, 'canvas_size': [100, 80]}
+        obs.guard = Mock()
+        obs.guard.ensure_calibrated.return_value = cal_data
+        obs.guard.validate.return_value = cal_data
+        obs.guard.path = Path('calibration.json')
+        image = Image.new('RGB', (100, 80), 'red')
+        image.paste('blue', (0, 0, 50, 40))
+        obs._scene_image = Mock(return_value=image)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'capture.png'
+            obs.take_screenshot(save_path=str(path), release_idle=True)
+            self.assertTrue(path.exists())
+            obs.guard.release_to_idle.assert_called_once()
+
+            obs.guard.release_to_idle.reset_mock()
+            obs._owns_recording = True
+            obs.take_screenshot(save_path=str(path), release_idle=True)
+            obs.guard.release_to_idle.assert_not_called()
 
     def test_session_start_and_stop_errors_propagate(self):
         obs = Mock()

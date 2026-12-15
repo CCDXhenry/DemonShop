@@ -458,6 +458,7 @@ function PlayerHealthBarView.Update(self: View, dt: number, hideAllBars: boolean
 
 		local alive = hum.Health > 0 and hum:GetState() ~= Enum.HumanoidStateType.Dead
 		local shouldShow = entry.visible and not hideAllBars and alive and entry.rootPart ~= nil
+			and not entry.player:GetAttribute("OpeningActive") and not workspace:FindFirstChild("OpeningLocal")
 
 		if entry.headGui.Enabled ~= shouldShow then
 			entry.headGui.Enabled = shouldShow

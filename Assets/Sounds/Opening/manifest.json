@@ -1,0 +1,139 @@
+{
+  "kind": "roblox_audio_manifest",
+  "creator": {
+    "groupId": "33977495"
+  },
+  "sounds": {
+    "OpeningDarkDrone": {
+      "name": "OpeningDarkDrone",
+      "assetId": "115820036364260",
+      "rbxassetid": "rbxassetid://115820036364260",
+      "file": "OpeningDarkDrone.wav",
+      "fileSize": 793844,
+      "sha256": "c61b0c41afff7bf358292aad107e36a8ea3f9d37d5b7b67e8e2a2cf4d2750178",
+      "uploadedAt": "2026-12-14T08:07:24.776411+00:00",
+      "history": []
+    },
+    "OpeningDemonEyes": {
+      "name": "OpeningDemonEyes",
+      "assetId": "98391835341869",
+      "rbxassetid": "rbxassetid://98391835341869",
+      "file": "OpeningDemonEyes.wav",
+      "fileSize": 158804,
+      "sha256": "9e15817b825b074d712185f5157137a3bc48857c64271ac6d21a0ab56af84de4",
+      "uploadedAt": "2026-12-14T08:07:26.786747+00:00",
+      "history": []
+    },
+    "OpeningDollAwaken": {
+      "name": "OpeningDollAwaken",
+      "assetId": "117001714853231",
+      "rbxassetid": "rbxassetid://117001714853231",
+      "file": "OpeningDollAwaken.wav",
+      "fileSize": 141164,
+      "sha256": "da9798df65e9ca13b8ce78e817ebf8cae976d6f93a4b802acdf9d3823f195c2e",
+      "uploadedAt": "2026-12-14T08:07:28.702518+00:00",
+      "history": []
+    },
+    "OpeningDollEscape": {
+      "name": "OpeningDollEscape",
+      "assetId": "114981052219255",
+      "rbxassetid": "rbxassetid://114981052219255",
+      "file": "OpeningDollEscape.wav",
+      "fileSize": 273464,
+      "sha256": "54b584c2dc3e3b98d98bf22717a9a1ab647c3244682c7a37ec0c68c6647c59ad",
+      "uploadedAt": "2026-12-14T08:07:32.680506+00:00",
+      "history": []
+    },
+    "OpeningEscapePulse": {
+      "name": "OpeningEscapePulse",
+      "assetId": "123081452130513",
+      "rbxassetid": "rbxassetid://123081452130513",
+      "file": "OpeningEscapePulse.wav",
+      "fileSize": 352844,
+      "sha256": "8a4d87ce45c711de8ec6f2249cc3699995e7ccab6843a5c31783fa6235098595",
+      "uploadedAt": "2026-12-14T08:07:36.370397+00:00",
+      "history": []
+    },
+    "OpeningSoulDive": {
+      "name": "OpeningSoulDive",
+      "assetId": "86724825566109",
+      "rbxassetid": "rbxassetid://86724825566109",
+      "file": "OpeningSoulDive.wav",
+      "fileSize": 83834,
+      "sha256": "4025069ed8c14185680bb530fe738a019f2fafecddee38b46c8a382deccb761f",
+      "uploadedAt": "2026-12-14T08:07:40.000644+00:00",
+      "history": []
+    },
+    "OpeningSoulExtract": {
+      "name": "OpeningSoulExtract",
+      "assetId": "119624013460950",
+      "rbxassetid": "rbxassetid://119624013460950",
+      "file": "OpeningSoulExtract.wav",
+      "fileSize": 194084,
+      "sha256": "ab1fcc88f1bd4c3bb815dacdab0a1ce3d4e6e4c6297d5242194ce23c88b86781",
+      "uploadedAt": "2026-12-14T08:07:43.600977+00:00",
+      "history": []
+    },
+    "OpeningSoulFade": {
+      "name": "OpeningSoulFade",
+      "assetId": "106054950688301",
+      "rbxassetid": "rbxassetid://106054950688301",
+      "file": "OpeningSoulFade.wav",
+      "fileSize": 105884,
+      "sha256": "812d0615e175fdba61e5cfa2b70fc1b4d8f8443df2b672485da861b721df79c6",
+      "uploadedAt": "2026-12-14T08:07:45.558682+00:00",
+      "history": []
+    },
+    "OpeningSoulImpact": {
+      "name": "OpeningSoulImpact",
+      "assetId": "74845422424802",
+      "rbxassetid": "rbxassetid://74845422424802",
+      "file": "OpeningSoulImpact.wav",
+      "fileSize": 149984,
+      "sha256": "d73a65ab2cc3f6cbf39945996adfe28f7ed999f7d0e20fef3318d1f2c0932276",
+      "uploadedAt": "2026-12-14T08:07:49.215469+00:00",
+      "history": []
+    },
+    "OpeningSoulMerge": {
+      "name": "OpeningSoulMerge",
+      "assetId": "106419265343086",
+      "rbxassetid": "rbxassetid://106419265343086",
+      "file": "OpeningSoulMerge.wav",
+      "fileSize": 158804,
+      "sha256": "c1a28ce2ffc186b8d235417930aa1661f6018f2c4123706034f100ee34abf13d",
+      "uploadedAt": "2026-12-14T08:07:52.825298+00:00",
+      "history": []
+    },
+    "OpeningSoulTheme": {
+      "name": "OpeningSoulTheme",
+      "assetId": "115004752192543",
+      "rbxassetid": "rbxassetid://115004752192543",
+      "file": "OpeningSoulTheme.wav",
+      "fileSize": 617444,
+      "sha256": "114d58fe9f9ced28133b0d936a3b0022ebccf33a8f701dc837cf3f79f7c95c83",
+      "uploadedAt": "2026-12-14T08:07:56.587727+00:00",
+      "history": []
+    },
+    "OpeningSoulThreadBreak": {
+      "name": "OpeningSoulThreadBreak",
+      "assetId": "92344369085676",
+      "rbxassetid": "rbxassetid://92344369085676",
+      "file": "OpeningSoulThreadBreak.wav",
+      "fileSize": 57374,
+      "sha256": "212215aa23d384f0af4abe6d4e9e0406e91e564f219b6d5841bf2cd08eb82a7f",
+      "uploadedAt": "2026-12-14T08:07:58.443912+00:00",
+      "history": []
+    },
+    "OpeningTitleReveal": {
+      "name": "OpeningTitleReveal",
+      "assetId": "115363394399208",
+      "rbxassetid": "rbxassetid://115363394399208",
+      "file": "OpeningTitleReveal.wav",
+      "fileSize": 308744,
+      "sha256": "a7fdfcb880857f7095068d54fba56d73e79cef5d35e775aed6018bd579af72fc",
+      "uploadedAt": "2026-12-14T08:08:00.431544+00:00",
+      "history": []
+    }
+  },
+  "updatedAt": "2026-12-14T08:08:00.431628+00:00"
+}

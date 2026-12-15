@@ -5,12 +5,16 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / ".cache" / "white-presentation-tests"
 CLIENT = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client"
+WHITE_BODY = CLIENT / "WhiteBodyPresentationManager"
 SHARED = CLIENT.parent / "Shared"
 OUT.mkdir(parents=True, exist_ok=True)
 
 
 def module(name, path, start, prefix, replacements=()):
-    source = (path / (name + ".luau")).read_text(encoding="utf-8")
+    file_path = path / (name + ".luau")
+    if not file_path.is_file():
+        file_path = path / name / "init.luau"
+    source = file_path.read_text(encoding="utf-8")
     source = prefix + "\n" + source[source.index(start):]
     for before, after in replacements:
         assert before in source, before
@@ -22,11 +26,11 @@ roblox = "local R=require('@lune/roblox')\nlocal Vector3,CFrame,Instance,Color3=
 module("PhysicsConfig", SHARED, "export type Joint", roblox)
 module("CarryLayoutRules", SHARED, "local CarryLayoutRules =", roblox + "\nlocal PhysicsConfig=require('./PhysicsConfig')")
 module("ThrowArc", SHARED, "local Config =", roblox + "\nlocal Physics=require('./PhysicsConfig')")
-module("ManualThrowPresentation", CLIENT, "local Visual =", roblox + """
+module("ManualThrowPresentation", WHITE_BODY, "local Visual =", roblox + """
 local Arc=require('./ThrowArc')
 local workspace=require('./Boundary').world
 """)
-module("JointAdapter", CLIENT, "local Adapter =", "local Physics=require('./PhysicsConfig')")
+module("JointAdapter", WHITE_BODY, "local Adapter =", "local Physics=require('./PhysicsConfig')")
 module("PresentationTuning", CLIENT, "local Tuning =", "local Physics=require('./PhysicsConfig')\nlocal RunService=require('./Boundary').run")
 for name,marker,dependencies in (
     ("Spring","local Spring =",()),
@@ -39,7 +43,7 @@ for name,marker,dependencies in (
     imports="\n".join(f"local {aliases.get(dep, dep)}=require('./{dep}')" for dep in dependencies)
     if name == "ImpactReaction":
         imports += "\nlocal GameConfig={Npc={Street={StunHits=3}}}"
-    module(name,CLIENT,marker,roblox+"\n"+imports)
+    module(name,WHITE_BODY,marker,roblox+"\n"+imports)
 module("WhiteBodyPresentationManager", CLIENT, "local StreetPositionResponse", """
 local B=require('./Boundary')
 local workspace,RunService=B.world,B.run

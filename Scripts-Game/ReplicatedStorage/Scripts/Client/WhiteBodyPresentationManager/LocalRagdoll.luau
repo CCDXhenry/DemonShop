@@ -1,6 +1,6 @@
 -- 从上一帧可见骨架交接到六条以内的本地物理链，落地后冻结求解后的相对姿态。
 --!strict
-local Shared = script.Parent.Parent.Shared
+local Shared = script.Parent.Parent.Parent.Shared
 local Physics = require(Shared.PhysicsConfig)
 local Types = require(Shared.GameTypes)
 local Adapter = require(script.Parent.JointAdapter)

@@ -510,11 +510,11 @@ function HorrorHudView.Update(
 
 	if self.dayPhaseText then
 		if phase == "Day" then
-			self.texts:Bind(self.dayPhaseText, { textId = "HorrorDayLabel", args = { tostring(dayIndex), FormatTime(remaining) } })
+			self.texts:Bind(self.dayPhaseText, { textId = "HorrorDayLabel", args = { HorrorRules.SurvivalProgress(dayIndex), FormatTime(remaining) } })
 		elseif phase == "Night" then
-			self.texts:Bind(self.dayPhaseText, { textId = "HorrorNightLabel", args = { tostring(dayIndex), FormatTime(remaining) } })
+			self.texts:Bind(self.dayPhaseText, { textId = "HorrorNightLabel", args = { HorrorRules.SurvivalProgress(dayIndex), FormatTime(remaining) } })
 		elseif phase == "DawnBlocked" then
-			self.texts:Bind(self.dayPhaseText, { textId = "HorrorDawnBlocked", args = { tostring(dayIndex) } })
+			self.texts:Bind(self.dayPhaseText, { textId = "HorrorDawnBlocked", args = { HorrorRules.SurvivalProgress(dayIndex) } })
 		else
 			self.texts:Bind(self.dayPhaseText, { textId = "HorrorWipeBanner" })
 		end

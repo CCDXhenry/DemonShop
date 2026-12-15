@@ -22,15 +22,15 @@ OBS 采集走本地 WebSocket，不依赖 Studio MCP。普通 MCP 截图无需�
 
 - 复用仓库 `Tools/Studio/obs_media_tool.py`、`obs_controller.py`、`obs_studio_bridge.py` 和 `obs_verify_video.py`，不要临时另写一套截屏或自动绑定脚本。
 - 确认当前任务已授权 Play 验证再启动 Play；配置 OBS 或调用本 skill 本身不构成启动游戏的授权。不修改游戏源码来实现捕获。
-- OBS 已启动并开启本地 WebSocket 服务，默认 `127.0.0.1:4455`。需要认证时使用环境变量 `OBS_WEBSOCKET_PASSWORD`，不打印、提交密码或为方便连接关闭认证。
+- OBS 已启动并开启本地 WebSocket 服务，默认 `127.0.0.1:4455`。需要认证时使用环境变量 `OBS_WEBSOCKET_PASSWORD`，不打印、提交密码或为方便连接关闭认证。建议在 OBS 保持禁用实时预览（`PreviewEnabled=false`），减少对桌面/高分屏合成的影响。
 - Python 依赖声明在 `Tools/Studio/requirements-obs.txt`；视频文件核验需要 PATH 中的 `ffmpeg`、`ffprobe`。先检查现有环境，缺失时才安装所需依赖。
 - 保持目标窗口未最小化、选中对应视图（默认要求 Play 的“客户端 / Client”文档标签；仅在显式需要捕获编辑视口时加 `--allow-edit`）。支持多窗口同时开启：不指定 `--place`/`--project` 时自动识别唯一可用视口，也可通过 `--place lobby|game`（对应大厅 `110812537538556` / 游戏 `91202462830255`）或 `--project <标题关键字>` 指定。
 
 ## 校准与采集
 
-以下命令在项目根目录运行。场景、来源与默认标题关键字可使用 `ROBLOX_OBS_SCENE`、`ROBLOX_OBS_SOURCE`、`ROBLOX_OBS_PROJECT` 环境变量覆盖。
+以下命令在项目根目录运行。公共专用场景/来源与空闲场景默认为 `Roblox_Studio_Viewport` / `Roblox_Studio_Window` / `场景`，可通过 `ROBLOX_OBS_SCENE`、`ROBLOX_OBS_SOURCE`、`ROBLOX_OBS_IDLE_SCENE`、`ROBLOX_OBS_PROJECT` 环境变量覆盖。
 
-`screenshot` 与 `record start` **默认在采集前自动重校准**（无需每次手动 `calibrate` + `approve`）：若窗口位置、尺寸或面板变化导致原校准失效，会自动按当前 `QEngineWidget` 物理像素重设 1:1 裁剪与 60 FPS 画布；若当前布局未变则直接复用，零额外重配。录像进行期间若窗口或布局发生变化，后台守卫仍会立即中止录像并标为 `invalid`。
+`screenshot` 与 `record start` **默认在采集前自动重校准，并在采集结束后自动停用捕获源并切回空闲场景 `场景`**（避免 WGC 长期常驻导致鼠标/桌面延迟；下次采集自动快速唤醒，布局变化则自动重校准）。如需手动切回空闲态可执行 `obs_media_tool.py idle`；截图时加 `--keep-active` 可保持源激活。录像进行期间若窗口或布局发生变化，后台守卫仍会立即中止录像并标为 `invalid`。
 
 ```powershell
 # 自动识别唯一 Play 窗口（或指定 --place lobby|game / --project <关键字>）
@@ -40,8 +40,9 @@ python Tools/Studio/obs_media_tool.py record start --place game --duration 15 --
 # 按需捕获 Edit 编辑模式视口（不启动 Play）
 python Tools/Studio/obs_media_tool.py screenshot --place game --allow-edit --save .cache/obs-viewport/edit.png
 
-# 只读检查当前校准状态
+# 只读检查当前校准状态 / 手动切回空闲态
 python Tools/Studio/obs_media_tool.py check
+python Tools/Studio/obs_media_tool.py idle
 ```
 
 工具通过只读 Win32 / UI Automation 识别 `QEngineWidget`，按实际物理像素裁剪客户区、设置 1:1 画布与输出及 60 FPS。不要根据桌面截图的逻辑坐标手填裁剪值，也不要套用历史分辨率。当前编码器要求偶数宽高；遇到奇数像素视口时，工具会自动**向上取偶数**（画布最多 +1px，游戏画面 1:1 完整保留不裁剪，右侧/底部最多多 1px 黑边）。

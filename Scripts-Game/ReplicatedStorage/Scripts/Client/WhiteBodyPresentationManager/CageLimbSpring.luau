@@ -1,6 +1,6 @@
 -- 客户端池内白膜事件驱动二阶阻尼弹簧四肢控制器：世界重力自然下垂、池底防穿模、静止零开销休眠与 LOD 预算
 --!strict
-local Shared = script.Parent.Parent.Shared
+local Shared = script.Parent.Parent.Parent.Shared
 local Physics = require(Shared.PhysicsConfig)
 local CageStackRules = require(Shared.CageStackRules)
 local Adapter = require(script.Parent.JointAdapter)

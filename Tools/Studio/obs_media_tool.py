@@ -26,6 +26,7 @@ def main():
     cal.add_argument('--preview-dir', default='.cache/obs-viewport/acceptance')
     sub.add_parser('approve', help='查看预览并确认四边完整后，批准当前校准')
     sub.add_parser('check', help='只读验证校准；无效时返回非零退出码')
+    sub.add_parser('idle', help='停用窗口捕获源并切回空闲场景，避免 WGC 常驻影响鼠标/桌面')
     shot = sub.add_parser('screenshot')
     shot.add_argument('--save')
     shot.add_argument('--source', default=DEFAULT_SOURCE_NAME)
@@ -33,6 +34,7 @@ def main():
     shot.add_argument('--format', default='png', choices=['png', 'jpg', 'webp'])
     shot.add_argument('--quality', type=int, default=-1)
     shot.add_argument('--no-auto-calibrate', action='store_true', help='禁用采集前自动重校准，严格沿用已有校准')
+    shot.add_argument('--keep-active', action='store_true', help='截图后保持窗口捕获源激活，不切回空闲场景')
     _add_target_args(shot)
     rec = sub.add_parser('record')
     rec.add_argument('action', choices=['start', 'status', 'chapter'])
@@ -52,6 +54,8 @@ def main():
             result = controller.approve_boundaries()
         elif args.command == 'check':
             result = controller.guard.validate()
+        elif args.command == 'idle':
+            result = controller.guard.release_to_idle()
         elif args.command == 'screenshot':
             path = args.save or str(Path('.cache/obs-viewport') / f'capture_{time.time_ns()}.{args.format}')
             result = controller.take_screenshot(
@@ -64,6 +68,7 @@ def main():
                 project=args.project,
                 place=args.place,
                 allow_edit=args.allow_edit,
+                release_idle=not args.keep_active,
             )
         elif args.action == 'status':
             result = controller.get_record_status()

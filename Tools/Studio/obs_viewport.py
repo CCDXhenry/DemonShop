@@ -11,8 +11,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CALIBRATION = ROOT / '.cache' / 'obs-viewport' / 'calibration.json'
-SCENE = os.environ.get('ROBLOX_OBS_SCENE', 'DemonShop_Studio_Viewport')
-SOURCE = os.environ.get('ROBLOX_OBS_SOURCE', 'DemonShop_Studio_Window')
+SCENE = os.environ.get('ROBLOX_OBS_SCENE', 'Roblox_Studio_Viewport')
+SOURCE = os.environ.get('ROBLOX_OBS_SOURCE', 'Roblox_Studio_Window')
+IDLE_SCENE = os.environ.get('ROBLOX_OBS_IDLE_SCENE', '场景')
 PROJECT = os.environ.get('ROBLOX_OBS_PROJECT') or None
 PLACE_ALIASES = {
     'lobby': '（大厅）开发人员-恶魔商店',
@@ -338,19 +339,98 @@ class ViewportGuard:
         if [transform['sourceWidth'], transform['sourceHeight']] != data['layout']['client_size']:
             raise CaptureInvalid('OBS 原始捕获尺寸与校准客户区不符。')
 
+    def _has_active_output(self):
+        request = self.obs.send_request
+        try:
+            replay_active = request('GetReplayBufferStatus')['outputActive']
+        except RuntimeError as error:
+            if 'code 604' not in str(error):
+                raise
+            replay_active = False
+        return bool(
+            request('GetRecordStatus')['outputActive']
+            or request('GetStreamStatus')['outputActive']
+            or request('GetVirtualCamStatus')['outputActive']
+            or replay_active
+        )
+
+    def release_to_idle(self):
+        """Disable active window capture and switch to the blank idle scene when no output is active."""
+        request = self.obs.send_request
+        if self._has_active_output():
+            return {'released': False, 'reason': 'output_active'}
+        scenes = [s['sceneName'] for s in request('GetSceneList')['scenes']]
+        if SCENE in scenes:
+            for item in request('GetSceneItemList', {'sceneName': SCENE})['sceneItems']:
+                if item['sourceName'] == SOURCE and item.get('sceneItemEnabled'):
+                    request('SetSceneItemEnabled', {
+                        'sceneName': SCENE,
+                        'sceneItemId': item['sceneItemId'],
+                        'sceneItemEnabled': False,
+                    })
+        idle_switched = False
+        if IDLE_SCENE and IDLE_SCENE in scenes:
+            if request('GetCurrentProgramScene')['currentProgramSceneName'] != IDLE_SCENE:
+                request('SetCurrentProgramScene', {'sceneName': IDLE_SCENE})
+            idle_switched = True
+        if self.path.exists():
+            data = self.load()
+            if data.get('status') in ('approved', 'pending_review'):
+                data['idle'] = True
+                data['idle_since'] = utc_now()
+                write_json(self.path, data)
+        return {'released': True, 'idle_scene': IDLE_SCENE if idle_switched else None}
+
+    def _is_compatible_calibration(self, data, keyword, allow_edit):
+        if keyword and keyword.lower() not in data.get('layout', {}).get('title', '').lower():
+            return False
+        if not allow_edit and data.get('allow_edit', False):
+            return False
+        return True
+
     def ensure_calibrated(self, project=PROJECT, place=None, allow_edit=False, auto_approve=True):
         keyword = resolve_project_filter(project, place)
+        if self.path.exists():
+            cached = self.load()
+            if cached.get('idle') and cached.get('status') in ('approved', 'pending_review'):
+                if self._is_compatible_calibration(cached, keyword, allow_edit):
+                    try:
+                        compare_layout(
+                            cached['layout'],
+                            inspect_studio(
+                                cached['layout']['hwnd'],
+                                project=cached.get('project'),
+                                place=cached.get('place'),
+                                allow_edit=cached.get('allow_edit', False),
+                            ),
+                        )
+                        items = self.obs.send_request('GetSceneItemList', {'sceneName': SCENE})['sceneItems']
+                        if len(items) != 1 or items[0]['sourceName'] != SOURCE:
+                            raise CaptureInvalid('专用场景内容变化，需重新校准。')
+                        self.obs.send_request('SetSceneItemEnabled', {
+                            'sceneName': SCENE,
+                            'sceneItemId': items[0]['sceneItemId'],
+                            'sceneItemEnabled': True,
+                        })
+                        self.obs.send_request('SetCurrentProgramScene', {'sceneName': SCENE})
+                        import time
+                        time.sleep(0.4)
+                        cached['idle'] = False
+                        if cached.get('status') != 'approved' and auto_approve:
+                            cached['status'] = 'approved'
+                            cached['boundary_reviewed_at'] = utc_now()
+                        write_json(self.path, cached)
+                        return self.validate(require_review=False)
+                    except Exception:
+                        pass
+                return self.calibrate(project=project, place=place, allow_edit=allow_edit, auto_approve=auto_approve)
+
         try:
             data = self.validate(require_review=False)
         except Exception:
             return self.calibrate(project=project, place=place, allow_edit=allow_edit, auto_approve=auto_approve)
 
-        compatible = True
-        if keyword and keyword.lower() not in data.get('layout', {}).get('title', '').lower():
-            compatible = False
-        if not allow_edit and data.get('allow_edit', False):
-            compatible = False
-        if not compatible:
+        if not self._is_compatible_calibration(data, keyword, allow_edit):
             return self.calibrate(project=project, place=place, allow_edit=allow_edit, auto_approve=auto_approve)
 
         if data.get('status') != 'approved' and auto_approve:
@@ -361,13 +441,7 @@ class ViewportGuard:
 
     def calibrate(self, project=PROJECT, place=None, allow_edit=False, auto_approve=False):
         request = self.obs.send_request
-        try:
-            replay_active = request('GetReplayBufferStatus')['outputActive']
-        except RuntimeError as error:
-            if 'code 604' not in str(error):
-                raise
-            replay_active = False
-        if request('GetRecordStatus')['outputActive'] or request('GetStreamStatus')['outputActive'] or request('GetVirtualCamStatus')['outputActive'] or replay_active:
+        if self._has_active_output():
             raise CaptureInvalid('先停止 OBS 当前录像、直播、虚拟摄像头和回放缓冲，再校准。')
         layout = inspect_studio(project=project, place=place, allow_edit=allow_edit)
         x, y, width, height = layout['viewport']
@@ -436,6 +510,7 @@ class ViewportGuard:
         data = dict(version=1, status='approved' if auto_approve else 'pending_review',
                     calibrated_at=calibrated_at, project=project, place=place,
                     allow_edit=bool(allow_edit), auto_calibrated=bool(auto_approve),
+                    idle=False,
                     canvas_size=[canvas_w, canvas_h], canvas_padding=padding,
                     scene=SCENE, source=SOURCE, layout=layout, input_settings=settings,
                     transform=transform, video=request('GetVideoSettings'))

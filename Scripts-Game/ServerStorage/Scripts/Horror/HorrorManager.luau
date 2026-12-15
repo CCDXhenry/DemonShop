@@ -108,6 +108,7 @@ function HorrorManager.new(host: Host): Manager
 		return self.clock:IsPlayerDead(player)
 	end
 	local function IsPlayerAlive(player: Player): boolean
+		if player:GetAttribute("OpeningActive") then return false end
 		return not self.clock:IsPlayerDead(player)
 	end
 

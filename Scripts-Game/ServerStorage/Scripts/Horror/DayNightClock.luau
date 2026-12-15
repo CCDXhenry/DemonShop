@@ -158,6 +158,7 @@ end
 
 function DayNightClock.BroadcastPhase(self: Clock, now: number, reason: string?): ()
 	workspace:SetAttribute("HorrorPhase", self.phase)
+	workspace:SetAttribute("SurvivalGoalComplete", self.dayIndex > HorrorRules.SurvivalDays)
 	local blocked = self.callbacks.getBlockedReasons()
 	HorrorNet.Broadcast({
 		kind = "DayNightState",

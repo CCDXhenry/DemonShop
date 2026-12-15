@@ -1,6 +1,6 @@
 -- 按部件有向连接解析 R15，保存局部坐标、限位及每步唯一姿态提交记录。
 --!strict
-local Physics = require(script.Parent.Parent.Shared.PhysicsConfig)
+local Physics = require(script.Parent.Parent.Parent.Shared.PhysicsConfig)
 local Adapter = {}
 type Drive = Motor6D | AnimationConstraint
 export type Joint = {

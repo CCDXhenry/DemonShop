@@ -24,7 +24,7 @@ local CorpseEggView = require(script.Parent.CorpseEggView)
 local MonsterClientView = require(script.Parent.MonsterClientView)
 local Audio = require(script.Parent.HorrorAudio)
 local QuickCommandView = require(script.Parent.Parent.QuickCommandView)
-local PlayerDamagePresentationView = require(script.Parent.Parent.PlayerDamagePresentationView)
+local PlayerDamagePresentationView = require(script.Parent.PlayerDamagePresentationView)
 
 local ClientHorrorManager = {}
 ClientHorrorManager.__index = ClientHorrorManager
@@ -46,6 +46,7 @@ export type Manager = typeof(setmetatable({} :: {
 	damageView: PlayerDamagePresentationView.View,
 	quickCommand: QuickCommandView.View?,
 	dayIndex: number,
+	announcedDay: number,
 	phase: HorrorTypes.PhaseKind,
 	phaseEndsAt: number,
 	serverOffset: number,
@@ -331,6 +332,7 @@ function ClientHorrorManager.new(
 		damageView = PlayerDamagePresentationView.new(gui),
 		quickCommand = quickCommand,
 		dayIndex = 1,
+		announcedDay = 0,
 		phase = "Day" :: HorrorTypes.PhaseKind,
 		phaseEndsAt = workspace:GetServerTimeNow() + Config.Horror.Cycle.DayDuration,
 		serverOffset = 0,
@@ -524,6 +526,20 @@ local function ResetClientHorrorState(self: Manager): ()
 	Sound.StopAllEffects()
 end
 
+local function AnnounceDay(self: Manager): ()
+	if self.phase ~= "Day" or self.announcedDay == self.dayIndex then return end
+	self.announcedDay = self.dayIndex
+	local sound = Audio.Cue("DayStart", Config.Horror.Sounds.DayStart)
+	local gold = Color3.fromRGB(255, 215, 110)
+	if self.dayIndex <= HorrorRules.SurvivalDays then
+		self.hud:ShowAlert("HorrorSurvivalDay", gold, 4, sound, tostring(self.dayIndex))
+	elseif self.dayIndex == HorrorRules.SurvivalDays + 1 then
+		self.hud:ShowAlert("HorrorSurvivalComplete", gold, 6, sound)
+	else
+		self.hud:ShowAlert("HorrorDawnArrive", gold, 4, sound)
+	end
+end
+
 function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorNotify): ()
 	local kind = notice.kind
 	if kind == "HorrorSnapshot" and notice.snapshot then
@@ -573,6 +589,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		else
 			self.spectator:Exit(false)
 		end
+		AnnounceDay(self)
 	elseif kind == "DayNightState" then
 		local prevPhase = self.phase
 		self.audioReady = self.phase ~= "WipeResetting"
@@ -608,8 +625,8 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		end
 		if prevPhase ~= "Night" and self.phase == "Night" then
 			self.hud:ShowAlert("HorrorNightBegin", Color3.fromRGB(115, 165, 255), 4.0, Audio.Cue("NightStart", Config.Horror.Sounds.NightStart))
-		elseif prevPhase ~= "Day" and self.phase == "Day" and notice.reason ~= "RoundReset" then
-			self.hud:ShowAlert("HorrorDawnArrive", Color3.fromRGB(255, 215, 110), 4.0, Audio.Cue("DayStart", Config.Horror.Sounds.DayStart))
+		elseif self.phase == "Day" then
+			AnnounceDay(self)
 		end
 	elseif kind == "FogDangerUpdate" then
 		local wasCleared = self.fogClearedByKill
@@ -869,6 +886,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		end
 	elseif kind == "RoundReset" then
 		if notice.wipeState == "WipeBanner" then
+			self.announcedDay = 0
 			ResetClientHorrorState(self)
 			self.hud:SetWipeOverlay(true)
 			self.ui:SetHorrorState(false, true, nil)

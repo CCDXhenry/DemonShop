@@ -1,6 +1,6 @@
 -- 白膜手动投掷的本地翻滚、关节滞后、碰撞避让和落地缓冲。
 --!strict
-local Shared = script.Parent.Parent.Shared
+local Shared = script.Parent.Parent.Parent.Shared
 local Arc = require(Shared.ThrowArc)
 local Types = require(Shared.GameTypes)
 local Adapter = require(script.Parent.JointAdapter)

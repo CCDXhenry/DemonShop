@@ -30,6 +30,7 @@ export type Manager = typeof(setmetatable(
 		quickCommand: QuickCommandView.View,
 		healthBars: PlayerHealthBarView.View?,
 		quickCommandAllowed: boolean,
+		stopOpening: (() -> ())?,
 	},
 	Manager
 ))
@@ -43,6 +44,7 @@ function Manager.new(): Manager
 		quickCommand = QuickCommandView.new(),
 		healthBars = nil,
 		quickCommandAllowed = false,
+		stopOpening = nil,
 	}, Manager)
 end
 
@@ -103,6 +105,18 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		activeBars:Update(dt, isLocalPainting or isWallRitualActive)
 	end))
 
+	local ok, result = pcall(function()
+		return (require(script.Parent.OpeningFilm) :: (ScreenGui) -> () -> ())(gui)
+	end)
+	if ok then
+		self.stopOpening = result
+	else
+		warn("[Opening] startup", result)
+		local remote = ReplicatedStorage:FindFirstChild("FinishOpening")
+		if remote and remote:IsA("RemoteEvent") then
+			remote:FireServer()
+		end
+	end
 	local center = gui:FindFirstChild("CenterFrame")
 	if center then
 		local waitingBanner = center:FindFirstChild("WaitingTeamBanner")
@@ -166,6 +180,7 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 end
 
 function Manager.Destroy(self: Manager): ()
+	if self.stopOpening then self.stopOpening() end
 	self.scope:Destroy()
 	if self.processing then
 		self.processing:Destroy()

@@ -3,6 +3,11 @@
 local HorrorTypes = require(script.Parent.HorrorTypes)
 
 local HorrorRules = {}
+HorrorRules.SurvivalDays = 7
+
+function HorrorRules.SurvivalProgress(dayIndex: number): string
+	return if dayIndex > HorrorRules.SurvivalDays then tostring(dayIndex) else string.format("%d/%d", dayIndex, HorrorRules.SurvivalDays)
+end
 
 HorrorRules.IndoorHuntZones = table.freeze({
 	BasementSafe = true,

@@ -1,6 +1,6 @@
 -- 以已绑定街道躯干和角色躯干的相对扫掠驱动有滞回的柔性让位。
 --!strict
-local Physics = require(script.Parent.Parent.Shared.PhysicsConfig)
+local Physics = require(script.Parent.Parent.Parent.Shared.PhysicsConfig)
 local Spring = require(script.Parent.Spring)
 local Contact = {}
 export type Actor = {part: BasePart, previous: Vector3, radius: number}

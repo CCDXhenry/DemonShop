@@ -275,7 +275,7 @@ local ClientGunController = {}
         gun_view_prefix + gun[reticle_start:reticle_end] + gun[update_start:update_end] + "\nreturn ClientGunController\n",
         encoding="utf-8",
     )
-    source = (ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client/ManualThrowController.luau").read_text(encoding="utf-8")
+    source = (ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client/ManualThrowController/init.luau").read_text(encoding="utf-8")
     controller_prefix = """local B = require('./AttackFeedbackBoundary')
 local R = require('@lune/roblox')
 local Vector2, UDim2, Enum = R.Vector2, R.UDim2, R.Enum
@@ -340,20 +340,20 @@ def write_model_templates(out_name, rs_expr):
     (OUT / out_name).write_text(f"local ReplicatedStorage = {rs_expr}\n" + body, encoding="utf-8")
 
 write_model_templates("ClientPreloadModelTemplates.luau", "require('./ClientPreloadBoundary').ReplicatedStorage")
-preloader_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/AssetPreloader.luau").read_text(encoding="utf-8")
+preloader_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientPreloadManager/AssetPreloader.luau").read_text(encoding="utf-8")
 preloader_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloadBoundary')\nlocal ContentProvider,RunService=B.ContentProvider,B.RunService\nlocal Instance,Enum,UDim2,warn=B.Instance,B.Enum,B.UDim2,B.warn\n"
 (OUT/"AssetPreloader.luau").write_text(preloader_prefix+preloader_src[preloader_src.index("local AssetPreloader = {}"):],encoding="utf-8")
 
-warmup_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/AssetWarmup.luau").read_text(encoding="utf-8")
+warmup_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientPreloadManager/AssetWarmup.luau").read_text(encoding="utf-8")
 warmup_src=warmup_src.replace("workspace.CurrentCamera", "B.GetCurrentCamera()").replace("clone:PivotTo(EffectWarmupPose)", "B.PivotTo(clone, EffectWarmupPose)")
 warmup_prefix="local task=require('@lune/task')\nlocal B=require('./ClientPreloadBoundary')\nlocal Players,RunService,workspace=B.Players,B.RunService,B.workspace\nlocal Instance,Vector3,CFrame,Enum,UDim2=B.Instance,B.Vector3,B.CFrame,B.Enum,B.UDim2\n"
 (OUT/"AssetWarmup.luau").write_text(warmup_prefix+warmup_src[warmup_src.index("local AssetWarmup = {}"):],encoding="utf-8")
 
-manifest_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientPreloadManifest.luau").read_text(encoding="utf-8")
+manifest_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientPreloadManager/ClientPreloadManifest.luau").read_text(encoding="utf-8")
 manifest_prefix="local B=require('./ClientPreloadBoundary')\nlocal ReplicatedStorage,Lighting,SoundService=B.ReplicatedStorage,B.Lighting,B.SoundService\nlocal Config=require('./GameConfig')\nlocal GameData=require('./GameData')\nlocal ModelTemplates=require('./ClientPreloadModelTemplates')\nlocal TotemConfig=require('./RuneTotemConfig')\n"
 (OUT/"ClientPreloadManifest.luau").write_text(manifest_prefix+manifest_src[manifest_src.index("local Manifest = {}"):],encoding="utf-8")
 
-text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientPreloadManager.luau").read_text(encoding="utf-8")
+text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientPreloadManager/init.luau").read_text(encoding="utf-8")
 prefix="local B=require('./ClientPreloadBoundary')\nlocal Players=B.Players\nlocal AssetPreloader=require('./AssetPreloader')\nlocal AssetWarmup=require('./AssetWarmup')\nlocal Manifest=require('./ClientPreloadManifest')\n"
 (OUT/"ClientPreloadManager.luau").write_text(prefix+text[text.index("local Manager = {}"):],encoding="utf-8")
 for name in ("ClientPreloadBoundary","test_client_preload"):
@@ -1240,7 +1240,7 @@ def check_w50_regressions() -> None:
         "MonsterCore Search pause must not pass mutable lastMoveCheckAt/logicalFacing"
     )
 
-    wbpm = (client / "WhiteBodyPresentationManager.luau").read_text(encoding="utf-8")
+    wbpm = (client / "WhiteBodyPresentationManager/init.luau").read_text(encoding="utf-8")
     assert "overlay.LocalTransparencyModifier = baseDecal.LocalTransparencyModifier" in wbpm, (
         "EnsureOverlayDecal must inherit LocalTransparencyModifier"
     )
