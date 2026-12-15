@@ -176,6 +176,24 @@ function CustomerController.FlushPayouts(state: State, payCallback: (count: numb
 	end
 end
 
+function CustomerController.ForceSwitch(state: State, now: number, targetIndex: number?): (string, number, number)
+	local names = Config.Customer.TemplateNames
+	local total = #names
+	local nextIdx = 1
+	if targetIndex ~= nil then
+		nextIdx = math.clamp(math.floor(targetIndex), 1, total)
+	else
+		local currentIdx = table.find(names, state.templateName)
+		nextIdx = if currentIdx then (currentIdx % total) + 1 else 1
+	end
+	state.templateName = names[nextIdx]
+	state.phase = "Ready"
+	state.phaseStarted = now
+	state.phaseEnds = 0
+	state.serial += 1
+	return state.templateName, nextIdx, total
+end
+
 function CustomerController.Reset(state: State, now: number): ()
 	table.clear(state.pendingPayouts)
 	state.templateName = ""

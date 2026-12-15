@@ -149,7 +149,7 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 	panel.Name = "PanelFrame"
 	panel.AnchorPoint = Vector2.new(1, 0)
 	panel.Position = UDim2.fromOffset(540, 52)
-	panel.Size = UDim2.fromOffset(540, 680)
+	panel.Size = UDim2.fromOffset(540, 736)
 	panel.BackgroundColor3 = Color3.fromRGB(18, 16, 28)
 	panel.BackgroundTransparency = 0.08
 	panel.BorderSizePixel = 0
@@ -223,7 +223,7 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 	local pagesContainer = Instance.new("Frame")
 	pagesContainer.Name = "PagesContainer"
 	pagesContainer.Position = UDim2.fromOffset(12, 116)
-	pagesContainer.Size = UDim2.fromOffset(516, 278)
+	pagesContainer.Size = UDim2.fromOffset(516, 334)
 	pagesContainer.BackgroundTransparency = 1
 	pagesContainer.ZIndex = 162
 	pagesContainer.Parent = panel
@@ -232,6 +232,7 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 		General = {
 			{ id = "coins10000", text = "金币 +1万", cmd = "addcoins", args = "10000" },
 			{ id = "carrybody", text = "携带白膜 +1", cmd = "carrybody", args = "" },
+			{ id = "nextcustomer", text = "切换下一位客人", cmd = "customer", args = "next" },
 			{ id = "solonowipe", text = "单人免团灭：关", cmd = "horror", args = "solonowipe", toggleKey = "SoloNoWipe" },
 			{ id = "hitbox", text = "怪物碰撞盒：关", cmd = "horror", args = "hitbox", toggleKey = "Hitbox" },
 			{ id = "lockhp", text = "锁血：关", cmd = "lockhp", args = "", toggleKey = "HealthLock" },
@@ -313,7 +314,7 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 	-- 快捷命令输入栏
 	local inputBar = Instance.new("Frame")
 	inputBar.Name = "CommandInputBar"
-	inputBar.Position = UDim2.fromOffset(12, 402)
+	inputBar.Position = UDim2.fromOffset(12, 458)
 	inputBar.Size = UDim2.fromOffset(516, 42)
 	inputBar.BackgroundTransparency = 1
 	inputBar.ZIndex = 162
@@ -362,7 +363,7 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 	-- 最近一次执行结果反馈条
 	local feedbackBar = Instance.new("Frame")
 	feedbackBar.Name = "FeedbackBar"
-	feedbackBar.Position = UDim2.fromOffset(12, 452)
+	feedbackBar.Position = UDim2.fromOffset(12, 508)
 	feedbackBar.Size = UDim2.fromOffset(516, 34)
 	feedbackBar.BackgroundColor3 = Color3.fromRGB(26, 24, 38)
 	feedbackBar.BorderSizePixel = 0
@@ -386,7 +387,7 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 	-- 中文状态监控区
 	local statusBox = Instance.new("Frame")
 	statusBox.Name = "StatusBox"
-	statusBox.Position = UDim2.fromOffset(12, 494)
+	statusBox.Position = UDim2.fromOffset(12, 550)
 	statusBox.Size = UDim2.fromOffset(516, 174)
 	statusBox.BackgroundColor3 = Color3.fromRGB(12, 12, 20)
 	statusBox.BackgroundTransparency = 0.15

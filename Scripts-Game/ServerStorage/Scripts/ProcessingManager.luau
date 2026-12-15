@@ -1977,6 +1977,29 @@ function Manager.Init(self: Manager): ()
 		end
 		return self:GiveDebugBody(player)
 	end)
+	QuickCommandService.RegisterHandler("customer", function(_player: Player, args: { string }): (boolean, string)
+		local total = #Config.Customer.TemplateNames
+		local targetIndex: number? = nil
+		if #args == 1 then
+			local raw = string.lower(args[1])
+			if raw ~= "next" then
+				local parsed = tonumber(raw)
+				if not parsed or parsed % 1 ~= 0 or parsed < 1 or parsed > total then
+					return false, string.format("用法：/customer [next | 1~%d]", total)
+				end
+				targetIndex = parsed
+			end
+		elseif #args > 1 then
+			return false, string.format("用法：/customer [next | 1~%d]", total)
+		end
+		CustomerController.FlushPayouts(self.customer, function(count: number, warnIfBlocked: boolean): boolean
+			return self:PayPotionSale(count, warnIfBlocked)
+		end)
+		local name, idx, count = CustomerController.ForceSwitch(self.customer, workspace:GetServerTimeNow(), targetIndex)
+		self.stationVersions.Sigil += 1
+		self:Changed()
+		return true, string.format("已切换客人：%s (%d/%d)", name, idx, count)
+	end)
 end
 function Manager.StartMatchClock(self: Manager): ()
 	self.roundStartedAt = workspace:GetServerTimeNow()
@@ -2009,6 +2032,7 @@ function Manager.Destroy(self: Manager): ()
 	end
 	self.initialized = false
 	QuickCommandService.UnregisterHandler("carrybody")
+	QuickCommandService.UnregisterHandler("customer")
 	self:Close()
 	if self.horror then
 		self.horror:Destroy()

@@ -234,7 +234,7 @@ local function BuildCustomerModel(container: Folder, templateName: string): Acti
 		groundHalfHeight = primary.Position.Y - (cf.Position.Y - size.Y * 0.5)
 	end
 
-	model:PivotTo(CFrame.new(0, -200, 0))
+	model:PivotTo(CFrame.new(0, 200, 0))
 	model.Parent = container
 
 	local walkTrack: AnimationTrack? = nil
@@ -317,7 +317,7 @@ local function CreateCrystalVisual(container: Folder): Model?
 		return nil
 	end
 	model.PrimaryPart = primary
-	model:PivotTo(CFrame.new(0, -200, 0))
+	model:PivotTo(CFrame.new(0, 200, 0))
 	model.Parent = container
 	return model
 end
@@ -354,7 +354,7 @@ local function CreateCoinVisual(container: Folder): (Model?, BasePart?, Trail?, 
 		emitter.Enabled = false
 	end
 	local light = clone:FindFirstChildWhichIsA("PointLight", true)
-	clone:PivotTo(CFrame.new(0, -200, 0))
+	clone:PivotTo(CFrame.new(0, 200, 0))
 	clone.Parent = container
 	return clone, core, trail, emitter, light, visualParts
 end
@@ -524,7 +524,7 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 				entry.part.LocalTransparencyModifier = 1
 			end
 		end
-		self.activeModel.model:PivotTo(CFrame.new(0, -200, 0))
+		self.activeModel.model:PivotTo(CFrame.new(0, 200, 0))
 	end
 
 	local active = self.activeModel
@@ -600,7 +600,7 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 				entry.part.LocalTransparencyModifier = 1
 			end
 		end
-		active.model:PivotTo(CFrame.new(0, -200, 0))
+		active.model:PivotTo(CFrame.new(0, 200, 0))
 	end
 
 	-- 2. 更新晶石飞向客人演出
