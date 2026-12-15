@@ -2,7 +2,7 @@ return {
 	[1] = {
 		["passiveLightning"] = 0,
 		["cost"] = 0,
-		["range"] = 200,
+		["range"] = 5,
 		["passiveIonCannon"] = 0,
 		["passivePierce"] = 0,
 		["pelletHalfCount"] = 0,

@@ -155,6 +155,15 @@ export type Item = {
 	mutatedOnce: boolean?,
 	poseBody: BodyPose?,
 	streetSlot: boolean,
+	streetPhase: ("Entering" | "Strolling" | "Exiting")?,
+	entryTunnel: ("East" | "West")?,
+	exitTunnel: ("East" | "West")?,
+	strollStopsRemaining: number?,
+	tunnelApproachTarget: Vector3?,
+	tunnelTarget: Vector3?,
+	tunnelPhaseStartedAt: number?,
+	tunnelProtected: boolean?,
+	strollSpeedScale: number?,
 	nextWalk: number,
 	carryWeld: Weld?,
 	carryTween: Tween?,
@@ -212,6 +221,23 @@ export type ItemView =
 	{ id: string, kind: string, stage: string, location: string, version: number, model: Model, hits: number, hp: number?, maxHp: number?, progress: number, holder: number?, carryOrder: number?, paintSlot: number?, paintArrival: PaintArrival?, visualCount: number?, paintFlipped: boolean?, totemId: string?, fall: GroundFall?, flyEnds: number?, convertEnds: number?, toss: PoolToss?, cageState: CageStateView?, altarToss: AltarTossView?, altarTossStarted: number? }
 export type PotionShelfStock = { [string]: { count: number, pose: CFrame } }
 
+export type CustomerPhase = "Ready" | "Trading" | "Leaving" | "Waiting" | "Entering"
+export type CustomerState = {
+	phase: CustomerPhase,
+	templateName: string,
+	serial: number,
+	phaseStarted: number,
+	phaseEnds: number,
+}
+export type CustomerTrade = {
+	tradeId: number,
+	templateName: string,
+	submitterUserId: number?,
+	fromPosition: Vector3,
+	potionCount: number,
+	started: number,
+}
+
 export type Snapshot = {
 	bodyPose: BodyPose?,
 	revision: number,
@@ -235,7 +261,8 @@ export type Snapshot = {
 	autoRuneEnds: number?,
 	autoSmelterEnds: number?,
 	bruteUpgrades: { [number]: { [string]: number } }?,
+	customer: CustomerState?,
 }
 export type AltarOutput = { bodyIds: { string }, shelfKey: string }
-export type Notice = { paintAssist: PaintAssist?, wall: BasePart?, altarOutput: AltarOutput?, kind: string, paintBatch: { string }?, readyAt: number?, altarBatchEnds: number?, personalLevels: { [string]: number }?, bruteUpgrades: { [number]: { [string]: number } }?, bruteWeapon: boolean?, attackSequence: number?, hit: boolean?, acceptedTargets: { string }?, version: number?, hits: number?, hp: number?, maxHp: number?, weaponLevel: number?, attackPose: CFrame?, direction: Vector3?, position: Vector3?, removed: { string }?, actor: number?, started: number?, altarToss: AltarTossView?, text: string?, textId: GameTexts.TextId?, textArgs: {string}?, snapshot: Snapshot?, id: string?, totemId: string?, cells: { string }?, session: string?, orientation: CFrame?, flipped: boolean?, progress: number?, sequence: number?, stroke: Stroke?, strokes: { Stroke }?, segments: { VisualSegment }?, visualRevision: number?, bodyPose: BodyPose?, bullets: { FireBulletNetInfo }?, explosionRadius: number?, chainPoints: { Vector3 }?, chainLevel: number?, statusKind: ("Burn" | "Freeze")?, statusDuration: number?, targetId: string?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
+export type Notice = { customerTrade: CustomerTrade?, paintAssist: PaintAssist?, wall: BasePart?, altarOutput: AltarOutput?, kind: string, paintBatch: { string }?, readyAt: number?, altarBatchEnds: number?, personalLevels: { [string]: number }?, bruteUpgrades: { [number]: { [string]: number } }?, bruteWeapon: boolean?, attackSequence: number?, hit: boolean?, acceptedTargets: { string }?, version: number?, hits: number?, hp: number?, maxHp: number?, weaponLevel: number?, attackPose: CFrame?, direction: Vector3?, position: Vector3?, removed: { string }?, actor: number?, started: number?, altarToss: AltarTossView?, text: string?, textId: GameTexts.TextId?, textArgs: {string}?, snapshot: Snapshot?, id: string?, totemId: string?, cells: { string }?, session: string?, orientation: CFrame?, flipped: boolean?, progress: number?, sequence: number?, stroke: Stroke?, strokes: { Stroke }?, segments: { VisualSegment }?, visualRevision: number?, bodyPose: BodyPose?, bullets: { FireBulletNetInfo }?, explosionRadius: number?, chainPoints: { Vector3 }?, chainLevel: number?, statusKind: ("Burn" | "Freeze")?, statusDuration: number?, targetId: string?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
 return {}
