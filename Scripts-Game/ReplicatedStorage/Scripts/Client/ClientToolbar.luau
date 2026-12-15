@@ -363,6 +363,9 @@ function Toolbar.Init(self: Controller, gui: ScreenGui): ()
 		if processed or input.UserInputType ~= Enum.UserInputType.Keyboard then
 			return
 		end
+		if player:GetAttribute("OpeningActive") == true or player:GetAttribute("CutsceneActive") == true then
+			return
+		end
 		for index, code in KeyCodes do
 			if input.KeyCode == code then
 				local tool = self.ordered[index]

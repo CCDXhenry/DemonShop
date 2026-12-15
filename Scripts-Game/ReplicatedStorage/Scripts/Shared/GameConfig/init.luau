@@ -371,7 +371,7 @@ GameConfig.Assets = {
 		WeaponSlash = "rbxassetid://91452841866894", -- 武器 Tool 未挂 SlashSound 时的回退挥击音效
 	},
 	Icons = {
-		Potion = "rbxassetid://123588533133210", -- 工具栏药水槽图标
+		Potion = "rbxassetid://82740491616950", -- 工具栏晶石槽图标（原药水槽位）
 	},
 }
 
@@ -492,10 +492,23 @@ GameConfig.Npc = {
 	Street = {
 		MaximumBodies = 60, -- 同服身体总量保护，避免反复丢弃后无限堆积
 		Population = 18, -- 街道闲逛或晕倒的目标总数，具
-		SpawnInterval = 2, -- 捕获后补充间隔，秒
+		SpawnInterval = 1.4, -- 捕获或离场后从通道补充的间隔，秒
+		InitialStreetCount = 7, -- 开局或重置时直接预铺在街道上行走的白膜数量，其余名额从东西两侧通道陆续走出
+		StrollStopsMin = 1, -- 白膜进街后触发离场前至少完成的闲逛或橱窗驻足次数
+		StrollStopsMax = 3, -- 白膜进街后触发离场前至多完成的闲逛或橱窗驻足次数
+		TunnelSpawnZMargin = 4.0, -- 通道内生成与离场采样点距通道南北侧墙的横向安全边距，studs
+		TunnelExitArriveRadius = 2.6, -- 白膜进入离场通道内部后触发销毁回收的判定半径，studs
+		TunnelDespawnTimeout = 18.0, -- 白膜处于进出通道阶段卡住时的超时保护时长，秒
 		MaxHp = 30, -- 街道白膜生成时的最大生命值，生命值点数
 		StunHits = 3, -- 累计命中击晕次数，无自动苏醒
 		StunImpulseSpeed = 3, -- 最后一击的受控水平倒地冲量，studs/s
+		SpawnIntervalJitter = 0.30, -- 通道补充间隔的随机抖动比例（±30%），避免行人按固定节拍排队走出
+		TunnelFadeShadowColor = Color3.fromRGB(10, 11, 16), -- 白膜步入通道暗影区时的目标压暗剪影色
+		TunnelFadeMouthPadding = 2.0, -- 通道口外侧提前开始暗影压暗过渡的距离，studs
+		TunnelFadeDeepMargin = 0.6, -- 通道深处提前完成完全渐隐距生成/销毁点的余量，studs
+		TunnelShadowEndRatio = 0.58, -- 通道深度归一化区间内完成剪影压暗的终点比例，0～1
+		TunnelAlphaStartRatio = 0.32, -- 通道深度归一化区间内开始透明渐隐的起点比例，0～1
+		TunnelAlphaEndRatio = 0.94, -- 通道深度归一化区间内完成完全透明的终点比例，0～1
 	},
 	Movement = {
 		StrollSpeed = 4.5, -- 街道白膜平时闲逛的移动速度，studs/s
@@ -511,6 +524,9 @@ GameConfig.Npc = {
 		HitPushSeconds = 0.12, -- 普通受击的物理击退时长，秒
 		HitStaggerSeconds = 0.8, -- 从命中到开始逃跑的僵直时长，秒，用于保留补击窗口
 		HitStaggerFade = 0.08, -- 白膜受击僵直动画淡入淡出时长，秒
+		StrollSpeedVariance = 0.12, -- 街道白膜个体步行速度随机浮动比例（±12%），消除同速齐步机械感
+		TunnelExitGlanceChance = 0.45, -- 白膜走出通道进入街道时偶发边走边微张望的概率，0～1
+		TunnelExitGlanceDuration = 1.44, -- 边走边微张望的单次左右轻转完整时长，秒
 	},
 	Rvo = {
 		Radius = 1.8, -- 街道白膜在 RVO 避障模拟中的水平占位半径，studs
@@ -717,6 +733,13 @@ GameConfig.Automation = {
 		WalkSpeed = 8, -- A05 自动售货员搬运移动速度，studs/s
 		PickupRange = 4.0, -- A05 自动售货员在自动药水架取货距离，studs
 		SubmitRange = 5.0, -- A05 自动售货员在召唤法阵提交距离，studs
+	},
+	FastChuteDoor = {
+		OpenDurationSeconds = 1.6, -- 快速通道解锁时面馆卷帘门向上卷收的过渡时长，秒
+		OpenRemainingHeight = 0.8, -- 卷帘门完全卷起后在顶部门楣处保留的门板余边高度，studs
+		OpenSoundName = "FastChuteDoorOpen", -- 卷帘门开启时在门体位置播放的 3D 空间音效模板名（位于 ReplicatedStorage.Sounds）
+		OpenSoundVolumeMultiplier = 1.0, -- 卷帘门开启音效的播放音量倍率
+		OpenSoundMaxDistance = 72, -- 触发卷帘门开启 3D 空间音效的最大玩家听觉距离，studs
 	},
 	AgentRootHeight = 3.01, -- R15 AI 代理根节点相对地面的标准站立高度，studs
 }
@@ -1101,6 +1124,17 @@ GameConfig.Horror = {
 		EggBreak = "BodyStun", -- 玩家打破怪物蛋
 		EggHatch = "ExplosionSound", -- 怪物蛋孵化
 	},
+	Settlement = {
+		VoteCountdownSeconds = 30, -- 多人局至少 1 人同意同队再次挑战后启动的自动倒计时时长，秒（超时后已同意者同队重开，未同意者返回大厅）
+		ResetTimeoutSeconds = 12, -- 客户端进入重置锁定态后等待服务端新局就绪信号的最长兜底时长，秒（超时则提示重置失败并允许重试）
+		WinSkullIcon = "rbxassetid://74497663048178", -- 通关胜利结算页顶部断角怒目冒气恶魔骷髅图标资源 ID（上传后回填 rbxassetid://）
+		FailSkullIcon = "rbxassetid://136989248123003", -- 全员阵亡结算页顶部挑眉得意恶魔骷髅图标资源 ID（上传后回填 rbxassetid://）
+	},
+	SoulSearch = {
+		BaseChance = 0.05, -- 进入第 7 天后，单具白膜完成祭坛转化/自动炼化时找到灵魂的基础概率（0~1）
+		StepChance = 0.02, -- 每次转化未找到灵魂后累加的概率步长（手动祭坛与自动炼化台共享计数，0~1）
+		MaxChance = 1.0, -- 祭坛寻找灵魂的单次判定概率上限（0~1）
+	},
 }
 
 -- ============================================================================
@@ -1210,6 +1244,7 @@ end
 GameConfig.WindowId = {
 	CreateTeam = "CreateTeam", -- 大厅建队参数配置弹窗标识
 	PermanentShop = "PermanentShop", -- 跨场景永久道具商城与装备库弹窗标识
+	Settlement = "Settlement", -- 局内胜利与失败团队结算弹窗标识
 }
 
 -- 大厅组队区域状态枚举（通过 TeamArea Model 的 State 属性同步给客户端）
@@ -1484,6 +1519,36 @@ GameConfig.PermanentTuning = {
 	NightGogglesAtmosphereDensity = 0.45, -- PERM-05 夜间一楼浓雾目标密度（原 0.68，等效提升约 40% 可视距离）
 	NightGogglesAtmosphereHaze = 2.7, -- PERM-05 夜间一楼浓雾目标 Haze（原 4.5）
 	NightGogglesFogParticleAlphaOffset = 0.25, -- PERM-05 夜间减弱一楼雾粒子遮挡的不透明度增量
+}
+
+-- 地下室召唤阵客人轮换与交易演出配置
+GameConfig.Customer = {
+	TemplateNames = {
+		"Customer_01", -- 客人模板 1（assetId: 13642239001）
+		"Customer_02", -- 客人模板 2（assetId: 6211841600）
+		"Customer_03", -- 客人模板 3（assetId: 14478219044）
+		"Customer_04", -- 客人模板 4（assetId: 16528705435）
+		"Customer_05", -- 客人模板 5（assetId: 1011341742）
+		"Customer_06", -- 客人模板 6（assetId: 3448980062）
+		"Customer_07", -- 客人模板 7（assetId: 518653498）
+		"Customer_08", -- 客人模板 8（assetId: 157599653）
+	}, -- 客人模型模板名称列表（位于 ReplicatedStorage.Models.Characters）
+	InitialReady = true, -- 开局后首位客人是否立即处于待命可提交状态
+	WaitMinSeconds = 3.0, -- 客人离开黑雾后等待下一位客人出场的最小间隔，秒
+	WaitMaxSeconds = 5.0, -- 客人离开黑雾后等待下一位客人出场的最大间隔，秒
+	WalkSpeed = 7.5, -- 客人进出黑雾的行走移动速度，studs/秒
+	WalkDistance = 12.0, -- 客人进出黑雾往返的单程位移距离，studs
+	StandOffset = Vector3.new(0, 0, 0), -- 相对 SummoningCircle 基准站位的三维微调偏移，studs
+	CrystalFlySeconds = 0.52, -- 提交晶石（药水）飞向客人胸口的单枚飞行时长，秒
+	CrystalStaggerSeconds = 0.06, -- 多枚晶石依次起飞的错峰间隔，秒
+	CrystalVisualMax = 6, -- 单次提交最多同时飞出的晶石视觉数量，枚
+	CoinTossDelaySeconds = 0.45, -- 客人收下晶石后开始抛出金币的延迟时长，秒
+	CoinFlySeconds = 0.65, -- 单枚金币飞向目标玩家的飞行时长，秒
+	CoinStaggerSeconds = 0.05, -- 多枚金币依次抛出的错峰间隔，秒
+	CoinVisualMin = 3, -- 单次交易最少抛出的金币视觉数量，枚
+	CoinVisualMax = 8, -- 单次交易最多抛出的金币视觉数量，枚
+	PayoutDelaySeconds = 1.05, -- 服务端从交易发起到金币抵达玩家并入账的延迟时长，秒
+	LeaveDelaySeconds = 1.05, -- 客人等待接收晶石并抛出金币后再转身离场的停留时长，秒
 }
 
 return GameConfig

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class CarrySoundTest(unittest.TestCase):
     def test_stack_and_landing_feedback(self):
-        client = (ROOT / "Scripts/ReplicatedStorage/Scripts/Client/Processing/ClientHudAndNoticeController.luau").read_text("utf-8")
+        client = (ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client/Processing/ClientHudAndNoticeController.luau").read_text("utf-8")
         start = client.index("local currentHeld = callbacks.held()")
         end = client.index("local waiting = state.waitingHits", start)
         harness = """

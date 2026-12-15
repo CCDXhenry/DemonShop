@@ -55,6 +55,7 @@ local TouchJumpController = require(script.Parent.TouchJumpController)
 local ClientGunController = require(script.Parent.ClientGunController)
 local ClientGunStrafe = require(script.Parent.ClientGunStrafe)
 local ClientCarryCart = require(script.Parent.ClientCarryCart)
+local CustomerView = require(script.Parent.CustomerView)
 local ClientHorrorManager = require(script.Parent.Horror.ClientHorrorManager)
 local ClientVfxMountManager = require(script.Parent.ClientVfxMountManager)
 local QuickCommandView = require(script.Parent.QuickCommandView)
@@ -62,6 +63,9 @@ local Client = {}
 Client.__index = Client
 local player = Players.LocalPlayer
 local ShelfVisibilityInterval = 0.10
+local function IsCutsceneActive(): boolean
+	return player:GetAttribute("OpeningActive") == true or player:GetAttribute("CutsceneActive") == true
+end
 export type Client = typeof(setmetatable(
 	{} :: {
 		scope: Lifecycle.Lifecycle,
@@ -93,6 +97,7 @@ export type Client = typeof(setmetatable(
 		potionShelf: PotionShelf.View,
 		autoPotionShelf: PotionShelf.View?,
 		automationView: AutomationLineView.View?,
+		customerView: CustomerView.View?,
 		lastHeldId: string?,
 		lastHeldKind: string?,
 		lastPoolCount: number?,
@@ -291,6 +296,20 @@ function Client.new(): Client
 	bodies:SetAltarEnvironment(furnaceMouth, altarSea, function(position: Vector3, intensity: number)
 		altarFx:PlaySplash(position, intensity)
 	end)
+	local potionShelf = PotionShelf.new(positions.Shelf, playerGui, GetShelfPickupRange(interactionAnchors.Shelf))
+	local autoPotionShelf = PotionShelf.new(positions.AutoShelf or Vector3.new(9.50, 2.10, -25.20), playerGui, GetShelfPickupRange(autoShelfPickup), "AutoPotionShelfPresentation")
+	local automationView = AutomationLineView.new(district, paint)
+	local customerView = CustomerView.new(district)
+	altarFx:SetArrivalCallback(function(shelfKey: string, count: number)
+		potionShelf:ReleaseArrival(shelfKey, count, os.clock())
+	end)
+	if automationView then
+		automationView:SetArrivalCallbacks(function(shelfKey: string, count: number)
+			autoPotionShelf:HoldArrival(shelfKey, count)
+		end, function(shelfKey: string, count: number)
+			autoPotionShelf:ReleaseArrival(shelfKey, count, os.clock())
+		end)
+	end
 	return setmetatable(
 		{
 			scope = Lifecycle.new(),
@@ -318,9 +337,10 @@ function Client.new(): Client
 			bodies = bodies,
 			altarFx = altarFx,
 			altarLoopSound = nil,
-			potionShelf = PotionShelf.new(positions.Shelf, playerGui, GetShelfPickupRange(interactionAnchors.Shelf)),
-			autoPotionShelf = PotionShelf.new(positions.AutoShelf or Vector3.new(9.50, 2.10, -25.20), playerGui, GetShelfPickupRange(autoShelfPickup), "AutoPotionShelfPresentation"),
-			automationView = AutomationLineView.new(district, paint),
+			potionShelf = potionShelf,
+			autoPotionShelf = autoPotionShelf,
+			automationView = automationView,
+			customerView = customerView,
 			lastHeldId = nil,
 			lastHeldKind = nil,
 			lastPoolCount = nil,
@@ -482,6 +502,12 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		ClientCombatController.HandleSwing(notice)
 		return
 	end
+	if notice.kind == "CustomerTrade" and notice.customerTrade then
+		if self.customerView then
+			self.customerView:PlayTrade(notice.customerTrade)
+		end
+		return
+	end
 	ClientHudAndNoticeController.HandleNotice(AsHudState(self), HudCallbacks(self), positions, notice)
 	if self.tutorial then
 		if notice.kind == "FinishPaint" and notice.session == self.session then
@@ -545,6 +571,7 @@ function Client.Update(self: Client, dt: number): ()
 end
 function Client.OnInput(self: Client, input: InputObject, processed: boolean): ()
 	if self.visualClosing then return end
+	if IsCutsceneActive() then return end
 	if processed then
 		return
 	end
@@ -577,8 +604,8 @@ end
 function Client.ResetPaintView(self: Client): ()
 	ClientPaintController.ResetPaintView(AsPaintState(self))
 end
-function Client.PlayAltarOutput(self: Client, output: Types.AltarOutput, slots: Types.PotionShelfStock): ()
-	ClientHudAndNoticeController.PlayAltarOutput(AsHudState(self), output, slots)
+function Client.PlayAltarOutput(self: Client, output: Types.AltarOutput, slots: Types.PotionShelfStock): number
+	return ClientHudAndNoticeController.PlayAltarOutput(AsHudState(self), output, slots)
 end
 
 function Client.UpdateAltar(self: Client, now: number): ()
@@ -611,6 +638,9 @@ local function AutomationHost(self: Client): ClientAutomationController.Host
 end
 function Client.UpdateAutomationViews(self: Client, snapshot: Types.Snapshot?): ()
 	ClientAutomationController.UpdateAutomationViews(AutomationHost(self), snapshot)
+	if self.customerView then
+		self.customerView:ApplySnapshot(snapshot)
+	end
 end
 function Client.BindBruteNameplates(self: Client): ()
 	ClientAutomationController.BindBruteNameplates(AutomationHost(self))
@@ -818,6 +848,17 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 			self.throw:Cancel()
 		end
 	end))
+	self.scope:Connect(player:GetAttributeChangedSignal("CutsceneActive"):Connect(function(): ()
+		if player:GetAttribute("CutsceneActive") ~= true then
+			return
+		end
+		ClientPaintController.OnPaintInputInterrupted(AsPaintState(self))
+		self:SetAttackHeld(false)
+		self:CancelHitFeedback()
+		if self.throw then
+			self.throw:Cancel()
+		end
+	end))
 	self.scope:Connect(GuiService.MenuOpened:Connect(function(): ()
 		ClientPaintController.OnPaintInputInterrupted(AsPaintState(self))
 		self:SetAttackHeld(false)
@@ -892,6 +933,9 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		if self.automationView then
 			self.automationView:Step(self.snapshot, self.items, os.clock(), workspace:GetServerTimeNow())
 		end
+		if self.customerView then
+			self.customerView:Update(workspace:GetServerTimeNow(), dt)
+		end
 		if self.gun then
 			self.gun:Update(dt)
 		end
@@ -908,6 +952,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 				carried = self:Carried(),
 				potions = self:Potions(),
 				isPainting = self.paintId ~= nil or self.paintCamera.follow ~= nil,
+				guiEnabled = gui.Enabled,
 			})
 		end
 		self:Update(dt)
@@ -918,7 +963,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		end
 	end)
 end
-function Client.OnHorrorRoundReset(self: Client, _wipeState: string): ()
+function Client.OnHorrorRoundReset(self: Client, wipeState: string): ()
 	if self.altarLoopSound then
 		Sound.Stop(self.altarLoopSound)
 		self.altarLoopSound = nil
@@ -940,6 +985,9 @@ function Client.OnHorrorRoundReset(self: Client, _wipeState: string): ()
 	ClientPaintController.RestoreHiddenPlayers(AsPaintState(self))
 	ClientPaintController.ClearRitualVisuals(AsPaintState(self))
 	self.completeRitualEnds = 0
+	if self.tutorial and wipeState == "Complete" then
+		self.tutorial:Reset()
+	end
 	UIManager.CloseAllWindow()
 end
 function Client.Destroy(self: Client): ()
@@ -1000,6 +1048,10 @@ function Client.Destroy(self: Client): ()
 	if self.automationView then
 		self.automationView:Destroy()
 		self.automationView = nil
+	end
+	if self.customerView then
+		self.customerView:Destroy()
+		self.customerView = nil
 	end
 	if self.altarLoopSound then
 		Sound.Stop(self.altarLoopSound)
@@ -1100,8 +1152,8 @@ HudCallbacks = function(self: Client): ClientHudAndNoticeController.Callbacks
 		onHit = function(notice: Types.Notice): ()
 			self:OnHit(notice)
 		end,
-		playAltarOutput = function(output: Types.AltarOutput, slots: Types.PotionShelfStock): ()
-			self:PlayAltarOutput(output, slots)
+		playAltarOutput = function(output: Types.AltarOutput, slots: Types.PotionShelfStock): number
+			return self:PlayAltarOutput(output, slots)
 		end,
 		updateAutomationViews = function(snapshot: Types.Snapshot?): ()
 			if self.UpdateAutomationViews then

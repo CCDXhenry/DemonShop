@@ -8,10 +8,11 @@ local Release = Physics.ReleaseGroup
 local Cage, Baffle = Physics.CageWallGroup, Physics.ChuteBaffleGroup
 local Fall, Scenery = Physics.FallGroup, Physics.SceneryGroup
 local Walking = Physics.WalkingNpcGroup
+local TunnelBarrier = Physics.TunnelBarrierGroup
 local HorrorMonster, HorrorEscape = Physics.HorrorMonsterGroup, Physics.HorrorEscapeGroup
 
 function CollisionGroups.Init(): ()
-	for _, name in { Body, Release, Contained, Cage, Baffle, Fall, Scenery, Walking } do
+	for _, name in { Body, Release, Contained, Cage, Baffle, Fall, Scenery, Walking, TunnelBarrier } do
 		if not PhysicsService:IsCollisionGroupRegistered(name) then
 			PhysicsService:RegisterCollisionGroup(name)
 		end
@@ -20,9 +21,10 @@ function CollisionGroups.Init(): ()
 	PhysicsService:CollisionGroupSetCollidable(Release, Release, true)
 	PhysicsService:CollisionGroupSetCollidable(Contained, Contained, false)
 	PhysicsService:CollisionGroupSetCollidable(Walking, Walking, false)
+	PhysicsService:CollisionGroupSetCollidable(TunnelBarrier, TunnelBarrier, false)
 	for _, group in PhysicsService:GetRegisteredCollisionGroups() do
 		local name = group.name
-		if name ~= Contained and name ~= Release and name ~= Cage and name ~= Baffle and name ~= Fall and name ~= Scenery and name ~= Walking then
+		if name ~= Contained and name ~= Release and name ~= Cage and name ~= Baffle and name ~= Fall and name ~= Scenery and name ~= Walking and name ~= TunnelBarrier then
 			PhysicsService:CollisionGroupSetCollidable(Contained, name, PhysicsService:CollisionGroupsAreCollidable(Body, name))
 			PhysicsService:CollisionGroupSetCollidable(Scenery, name, PhysicsService:CollisionGroupsAreCollidable("Default", name))
 			PhysicsService:CollisionGroupSetCollidable(Walking, name, PhysicsService:CollisionGroupsAreCollidable(Body, name))
@@ -30,6 +32,7 @@ function CollisionGroups.Init(): ()
 		PhysicsService:CollisionGroupSetCollidable(Cage, name, false)
 		PhysicsService:CollisionGroupSetCollidable(Baffle, name, name == Body or name == Contained or name == Release)
 		PhysicsService:CollisionGroupSetCollidable(Fall, name, name == Scenery)
+		PhysicsService:CollisionGroupSetCollidable(TunnelBarrier, name, name ~= Walking and name ~= Cage and name ~= Baffle and name ~= TunnelBarrier)
 	end
 	PhysicsService:CollisionGroupSetCollidable(Release, "Default", false)
 	PhysicsService:CollisionGroupSetCollidable(Release, Body, true)
@@ -45,6 +48,12 @@ function CollisionGroups.Init(): ()
 	PhysicsService:CollisionGroupSetCollidable(Walking, Baffle, false)
 	PhysicsService:CollisionGroupSetCollidable(Walking, Fall, false)
 	PhysicsService:CollisionGroupSetCollidable(Walking, Scenery, PhysicsService:CollisionGroupsAreCollidable(Body, Scenery))
+	PhysicsService:CollisionGroupSetCollidable(Walking, TunnelBarrier, false)
+	PhysicsService:CollisionGroupSetCollidable(TunnelBarrier, "Default", true)
+	PhysicsService:CollisionGroupSetCollidable(TunnelBarrier, Body, true)
+	PhysicsService:CollisionGroupSetCollidable(TunnelBarrier, Release, true)
+	PhysicsService:CollisionGroupSetCollidable(TunnelBarrier, Contained, true)
+	PhysicsService:CollisionGroupSetCollidable(TunnelBarrier, Fall, true)
 	PhysicsService:CollisionGroupSetCollidable(Scenery, Contained, PhysicsService:CollisionGroupsAreCollidable(Scenery, Body))
 	PhysicsService:CollisionGroupSetCollidable(Scenery, Scenery, PhysicsService:CollisionGroupsAreCollidable("Default", Scenery))
 end

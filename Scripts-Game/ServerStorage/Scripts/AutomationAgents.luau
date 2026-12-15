@@ -32,6 +32,9 @@ export type Host = {
 	getAutoShelfCount: () -> number,
 	takeAutoShelf: () -> number,
 	payPotionSale: (count: number, warnIfBlocked: boolean) -> boolean,
+	canPayPotionSale: (count: number) -> boolean,
+	isCustomerReady: () -> boolean,
+	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean) -> boolean,
 	pushChuteItem: (item: Types.Item) -> (),
 	stepAutomation: (now: number) -> boolean,
 	applyBruteGunPassives: ((bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, now: number) -> ())?,
@@ -513,7 +516,7 @@ local function AdvanceWaypoints(
 end
 
 local function IsTargetClaimable(host: Host, state: State, agentId: string, item: Types.Item?): boolean
-	if not item or item.kind ~= "Body" or item.location ~= "Street" then
+	if not item or item.kind ~= "Body" or item.location ~= "Street" or item.tunnelProtected == true then
 		return false
 	end
 	if item.holder ~= nil or item.poolToss ~= nil or item.altarToss ~= nil then
@@ -1261,7 +1264,7 @@ local function CollectRayTargets(
 	local band = 2.5 + radiusBonus
 	local hits: { { item: Types.Item, pos: Vector3, proj: number } } = {}
 	for _, candidate in host.items do
-		if candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
+		if candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits and candidate.tunnelProtected ~= true then
 			local pos = TargetPosition(candidate)
 			if pos then
 				local toCandidate = pos - origin
@@ -1349,7 +1352,7 @@ local function FireBruteWeapon(
 		local sweepOrigin = pose.Position + Vector3.new(0, 1.5, 0)
 		local hitTargets: { { item: Types.Item, dir: Vector3 } } = {}
 		for _, candidate in host.items do
-			if candidate.kind ~= "Body" or candidate.location ~= "Street" or candidate.hits >= Config.Npc.Street.StunHits then continue end
+			if candidate.kind ~= "Body" or candidate.location ~= "Street" or candidate.hits >= Config.Npc.Street.StunHits or candidate.tunnelProtected == true then continue end
 			local candPos = if candidate == targetItem then targetPos else TargetPosition(candidate)
 			local rayOrigin = if candidate == targetItem then muzzlePos else sweepOrigin
 			if not candPos or MeleeHitbox.GetTargetDistance(pose, candPos, tier.range) == nil
@@ -1431,7 +1434,7 @@ local function FireBruteWeapon(
 		local radiusSq = tier.explosionRadius * tier.explosionRadius
 		local aoeTargets: { Types.Item } = {}
 		for _, candidate in host.items do
-			if candidate ~= targetItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
+			if candidate ~= targetItem and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits and candidate.tunnelProtected ~= true then
 				local candidatePos = TargetPosition(candidate)
 				if candidatePos then
 					local dx = candidatePos.X - targetPos.X
@@ -1765,8 +1768,17 @@ local function TrySubmitClerkPotions(host: Host, agent: ClerkAgent): (boolean, b
 	if count <= 0 then
 		return false, true
 	end
-	if not host.payPotionSale(count, not agent.warnedLimit) then
-		agent.warnedLimit = true
+	if not host.isCustomerReady() then
+		return false, false
+	end
+	if not host.canPayPotionSale(count) then
+		if not agent.warnedLimit then
+			host.payPotionSale(count, true)
+			agent.warnedLimit = true
+		end
+		return false, false
+	end
+	if not host.beginCustomerTrade(nil, agent.floorPos + Vector3.new(0, 3, 0), count, not agent.warnedLimit) then
 		return false, false
 	end
 	agent.carryingPotions = 0

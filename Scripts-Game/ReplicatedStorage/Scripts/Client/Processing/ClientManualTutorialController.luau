@@ -19,6 +19,7 @@ local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGu
 local player = Players.LocalPlayer
 
 local PATH_HEIGHT_OFFSET = 0.22
+local TUTORIAL_ROUND_COMPLETED_ATTR = "ManualTutorialRoundCompleted"
 local FLOOR_RING_OFFSET = 0.06
 local GUIDE_DEFAULT_Y = 128
 local IDLE_PULSE_INTERVAL = 2.4
@@ -78,6 +79,7 @@ export type StepInput = {
 	carried: { Types.ItemView },
 	potions: Hints.Potions,
 	isPainting: boolean,
+	guiEnabled: boolean?,
 }
 
 export type Controller = typeof(setmetatable(
@@ -86,6 +88,7 @@ export type Controller = typeof(setmetatable(
 		scope: Lifecycle.Lifecycle,
 		currentStep: number,
 		lastPotionCount: number,
+		lastDebugAttrCompleted: boolean?,
 		lockedStreetNpcId: string?,
 		lockedStunnedBodyId: string?,
 		stairCache: StairWaypoints?,
@@ -530,7 +533,7 @@ local function ResolveTargetAndInput(
 		if item.kind ~= "Body" or item.holder ~= nil or item.stage == "Mutating" then
 			continue
 		end
-		if item.location == "Street" and item.hits < Config.Npc.Street.StunHits then
+		if item.location == "Street" and item.hits < Config.Npc.Street.StunHits and not (item.model and item.model:GetAttribute("TunnelProtected") == true) then
 			local pos = ItemWorldPosition(item)
 			if pos then
 				local dist = (pos - playerPos).Magnitude
@@ -636,14 +639,37 @@ local function HideGuide(self: Controller, clearText: boolean): ()
 	HideAll3DVisuals(self)
 end
 
+function ClientManualTutorialController.Reset(self: Controller): ()
+	if self.destroyed then
+		return
+	end
+	self.currentStep = ManualTutorialRules.Step.StunNpc
+	self.lastStep = 0
+	self.lastTextId = nil
+	self.lastPotionCount = 0
+	self.lockedStreetNpcId = nil
+	self.lockedStunnedBodyId = nil
+	HideGuide(self, false)
+end
+
+function ClientManualTutorialController.Complete(self: Controller): ()
+	if self.destroyed then
+		return
+	end
+	self.currentStep = ManualTutorialRules.Step.Completed
+	HideGuide(self, true)
+end
+
 function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): Controller
-	local completed = player:GetAttribute("ManualTutorialCompleted") == true
+	local completed = player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true
 	local initialStep = if completed then ManualTutorialRules.Step.Completed else ManualTutorialRules.Step.StunNpc
+	local rawDebugAttr = player:GetAttribute("ManualTutorialCompleted")
 	local self: Controller = setmetatable({
 		ui = ui,
 		scope = Lifecycle.new(),
 		currentStep = initialStep,
 		lastPotionCount = 0,
+		lastDebugAttrCompleted = if type(rawDebugAttr) == "boolean" then rawDebugAttr else nil,
 		lockedStreetNpcId = nil,
 		lockedStunnedBodyId = nil,
 		stairCache = nil,
@@ -659,21 +685,32 @@ function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): C
 		destroyed = false,
 	}, ClientManualTutorialController) :: any
 
+	self.scope:Connect(player:GetAttributeChangedSignal(TUTORIAL_ROUND_COMPLETED_ATTR):Connect(function(): ()
+		if self.destroyed then
+			return
+		end
+		if player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true then
+			self:Complete()
+		else
+			self:Reset()
+		end
+	end))
+
 	self.scope:Connect(player:GetAttributeChangedSignal("ManualTutorialCompleted"):Connect(function(): ()
 		if self.destroyed then
 			return
 		end
-		local nowCompleted = player:GetAttribute("ManualTutorialCompleted") == true
-		if nowCompleted then
-			self.currentStep = ManualTutorialRules.Step.Completed
-			HideGuide(self, true)
-		else
-			self.currentStep = ManualTutorialRules.Step.StunNpc
-			self.lastStep = 0
-			self.lastTextId = nil
-			self.lastPotionCount = 0
-			self.lockedStreetNpcId = nil
-			self.lockedStunnedBodyId = nil
+		local raw = player:GetAttribute("ManualTutorialCompleted")
+		local nextVal: boolean? = if type(raw) == "boolean" then raw else nil
+		local prev = self.lastDebugAttrCompleted
+		self.lastDebugAttrCompleted = nextVal
+		-- 仅响应首次存档下发之后的明确变化，避免 /tutorial 调试指令外的首次同步误关本局引导
+		if prev ~= nil and nextVal ~= nil and prev ~= nextVal then
+			if nextVal then
+				self:Complete()
+			else
+				self:Reset()
+			end
 		end
 	end))
 
@@ -688,7 +725,7 @@ function ClientManualTutorialController.OnAttackTarget(self: Controller, itemId:
 end
 
 function ClientManualTutorialController.OnAction(self: Controller, action: ManualTutorialRules.ActionName): ()
-	if self.destroyed or player:GetAttribute("ManualTutorialCompleted") == true then
+	if self.destroyed or player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true then
 		return
 	end
 	if self.currentStep <= ManualTutorialRules.Step.Completed then
@@ -707,8 +744,8 @@ function ClientManualTutorialController.OnAction(self: Controller, action: Manua
 end
 
 function ClientManualTutorialController.OnCoinsAwarded(self: Controller): ()
-	if self.currentStep == ManualTutorialRules.Step.SubmitPotion and self.lastPotionCount > 0 then
-		self:OnAction("SubmitPotion")
+	if not self.destroyed and self.currentStep > ManualTutorialRules.Step.Completed then
+		self:Complete()
 	end
 end
 
@@ -716,7 +753,7 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	if self.destroyed then
 		return
 	end
-	if player:GetAttribute("ManualTutorialCompleted") == true or self.currentStep <= ManualTutorialRules.Step.Completed then
+	if player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true or self.currentStep <= ManualTutorialRules.Step.Completed then
 		self.lastPotionCount = input.potions.stored
 		HideGuide(self, true)
 		return
@@ -745,7 +782,7 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	end
 
 	local windowOpen = UIManager.HasShowingWindow()
-	if input.isPainting or windowOpen or self.ui:IsHorrorSuppressed() then
+	if input.guiEnabled == false or input.isPainting or windowOpen or self.ui:IsHorrorSuppressed() then
 		HideGuide(self, false)
 		return
 	end

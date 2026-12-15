@@ -423,7 +423,7 @@ end
 
 local function IsTargetAliveAfterHit(self: Controller, targetId: string, item: Types.Item?): boolean
 	if item then
-		return item.kind == "Body" and item.location == "Street" and item.hits < Config.Npc.Street.StunHits
+		return NPC.IsTargetable(item)
 	end
 	if self.host.getHorrorTarget then
 		local ht = self.host.getHorrorTarget(targetId)
@@ -499,7 +499,7 @@ local function ApplyHitPassives(
 			local bestPos: Vector3? = nil
 			local bestDistSq = radiusSq
 			for id, candidate in self.host.items do
-				if not visited[id] and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
+				if not visited[id] and NPC.IsTargetable(candidate) then
 					local cPos = TargetPosition(candidate)
 					if cPos then
 						local dx = cPos.X - curPos.X
@@ -595,7 +595,7 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 	local horrorTarget = if not item and self.host.getHorrorTarget then self.host.getHorrorTarget(targetId) else nil
 	local targetPos: Vector3? = nil
 	if item then
-		if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+		if not NPC.IsTargetable(item) then
 			return
 		end
 		targetPos = TargetPosition(item)
@@ -656,7 +656,7 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		local radiusSq = tier.explosionRadius * tier.explosionRadius
 		local aoeTargets: { Types.Item } = {}
 		for _, candidate in self.host.items do
-			if candidate ~= item and candidate.kind == "Body" and candidate.location == "Street" and candidate.hits < Config.Npc.Street.StunHits then
+			if candidate ~= item and NPC.IsTargetable(candidate) then
 				local candidatePos = TargetPosition(candidate)
 				if candidatePos then
 					local dx = candidatePos.X - explosionCenter.X
@@ -717,7 +717,7 @@ function ServerGunCombat.Step(self: Controller, now: number): ()
 		local item = self.host.items[targetId]
 		local horrorTarget = if not item and self.host.getHorrorTarget then self.host.getHorrorTarget(targetId) else nil
 		if item then
-			if item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+			if not NPC.IsTargetable(item) then
 				table.insert(toRemove, targetId)
 				continue
 			end

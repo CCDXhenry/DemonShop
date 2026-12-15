@@ -9,6 +9,7 @@ local Lifecycle = require(Shared.LifecycleTool)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
+local SettlementRules = require(Shared.SettlementRules)
 local CollisionGroups = require(script.Parent.Parent.CollisionGroups)
 local ServerChat = require(script.Parent.Parent.ServerGameManager.ServerPlayerChatCommandManager)
 local ServerGameInfo = require(script.Parent.Parent.ServerGameInfo)
@@ -34,6 +35,8 @@ export type Host = {
 	stowMutatingBody: (itemId: string) -> (),
 	rescueMutatingBody: (itemId: string, dropPosition: Vector3) -> boolean,
 	onPlayerDisplaced: ((player: Player, position: Vector3) -> ())?,
+	getRoundMetrics: () -> (number, number),
+	returnPlayerToLobby: ((player: Player) -> ())?,
 	resetSession: () -> (),
 	resetSessionCoins: () -> (),
 }
@@ -53,6 +56,11 @@ export type Manager = typeof(setmetatable({} :: {
 	lastDebugBroadcastAt: number,
 	hitboxDebugPlayers: { [Player]: boolean },
 	debugHost: HorrorDebugService.Host,
+	settlement: SettlementRules.SettlementState?,
+	settlementRoundSeq: number,
+	settlementResetInFlight: boolean,
+	soulSearchMissCount: number,
+	destroyed: boolean,
 }, HorrorManager))
 
 local function BuildBlockedReasons(self: Manager): { HorrorTypes.BlockReason }
@@ -84,6 +92,122 @@ local function BuildDebugPlayers(self: Manager): { HorrorTypes.DebugMonitorEntry
 	return list
 end
 
+local function StopActiveThreats(self: Manager): ()
+	self.fog:StopNight(true)
+	self.ritual:ClearAll(true)
+	self.egg:ClearAll(true)
+	self.monsterCore:ClearAll()
+	self.nightCrisisCount = 0
+	self.nextScheduleCheckAt = 0
+	self.cooldownUntil = 0
+	self.wasActiveCrisis = false
+end
+
+local function BuildSettlementSnapshot(state: SettlementRules.SettlementState, now: number): HorrorTypes.SettlementSnapshot
+	return {
+		roundId = state.roundId,
+		outcome = state.outcome,
+		stage = state.stage,
+		survivedDays = state.survivedDays,
+		durationSeconds = state.durationSeconds,
+		producedCount = state.producedCount,
+		memberUserIds = table.clone(state.memberUserIds),
+		agreedUserIds = SettlementRules.GetAgreedUserIds(state),
+		countdownEndsAt = state.countdownEndsAt,
+		serverNow = now,
+	}
+end
+
+local function BroadcastSettlementState(self: Manager, now: number): ()
+	local state = self.settlement
+	if not state then
+		return
+	end
+	HorrorNet.Broadcast({
+		kind = "SettlementState",
+		settlement = BuildSettlementSnapshot(state, now),
+	})
+end
+
+local function BeginSettlementReset(self: Manager, now: number): ()
+	local state = self.settlement
+	if not state or self.settlementResetInFlight then
+		return
+	end
+	state.stage = "Resetting"
+	state.countdownEndsAt = nil
+	self.settlementResetInFlight = true
+	local expectedRoundId = state.roundId
+	BroadcastSettlementState(self, now)
+
+	task.delay(0.25, function(): ()
+		if self.destroyed or not self.settlement or self.settlement.roundId ~= expectedRoundId then
+			self.settlementResetInFlight = false
+			return
+		end
+		local ok, err = pcall(function(): boolean
+			self.clock:ExecuteSettlementReset(workspace:GetServerTimeNow())
+			return true
+		end)
+		if ok then
+			self.settlement = nil
+			self.settlementResetInFlight = false
+			HorrorNet.Broadcast({ kind = "SettlementResetReady" })
+		else
+			warn("[HorrorManager] Settlement reset failed:", err)
+			if self.settlement and self.settlement.roundId == expectedRoundId then
+				self.settlement.stage = "Waiting"
+				self.settlementResetInFlight = false
+				HorrorNet.Broadcast({
+					kind = "SettlementResetFailed",
+					settlement = BuildSettlementSnapshot(self.settlement, workspace:GetServerTimeNow()),
+				})
+			else
+				self.settlementResetInFlight = false
+			end
+		end
+	end)
+end
+
+local function TriggerSettlement(self: Manager, outcome: SettlementRules.SettlementOutcome, now: number): boolean
+	if self.settlement ~= nil then
+		return false
+	end
+	if not self.clock:EnterSettling(now) then
+		return false
+	end
+	StopActiveThreats(self)
+
+	local startedAt, producedCount = self.host.getRoundMetrics()
+	local durationSeconds = if startedAt > 0 then math.max(0, now - startedAt) else 0
+	local survivedDays = SettlementRules.ComputeOutcomeSurvivedDays(self.clock.dayIndex, outcome, HorrorRules.SurvivalDays)
+
+	local memberUserIds: { number } = {}
+	for _, p in self.host.getActivePlayers() do
+		table.insert(memberUserIds, p.UserId)
+	end
+	if #memberUserIds == 0 then
+		for _, p in Players:GetPlayers() do
+			if p.Parent then
+				table.insert(memberUserIds, p.UserId)
+			end
+		end
+	end
+
+	self.settlementRoundSeq += 1
+	self.settlement = SettlementRules.CreateState(
+		self.settlementRoundSeq,
+		outcome,
+		survivedDays,
+		durationSeconds,
+		producedCount,
+		memberUserIds
+	)
+	self.settlementResetInFlight = false
+	BroadcastSettlementState(self, now)
+	return true
+end
+
 function HorrorManager.new(host: Host): Manager
 	CollisionGroups.InitHorror()
 	local scope = Lifecycle.new()
@@ -102,6 +226,11 @@ function HorrorManager.new(host: Host): Manager
 		lastDebugBroadcastAt = 0,
 		hitboxDebugPlayers = {},
 		debugHost = nil :: any,
+		settlement = nil,
+		settlementRoundSeq = 0,
+		settlementResetInFlight = false,
+		soulSearchMissCount = 0,
+		destroyed = false,
 	}, HorrorManager)
 
 	local function IsPlayerDead(player: Player): boolean
@@ -148,11 +277,14 @@ function HorrorManager.new(host: Host): Manager
 			self.nextScheduleCheckAt = self.cooldownUntil
 			self.fog:StartNight(dayIndex, #host.getActivePlayers())
 		end,
-		onEnterDay = function(_dayIndex: number, _now: number): ()
+		onEnterDay = function(dayIndex: number, now: number): ()
 			self.fog:StopNight(true)
 			self.ritual:ClearAll(true)
 			self.egg:ClearAll(true)
 			self.wasActiveCrisis = false
+			if dayIndex > HorrorRules.SurvivalDays and self.settlement == nil then
+				TriggerSettlement(self, "Victory", now)
+			end
 		end,
 		onEnterDawnBlocked = function(_dayIndex: number, _reasons: { HorrorTypes.BlockReason }, _now: number): ()
 			-- 黑夜归零进入阻塞态：停止新预约，保留现有浓雾与危机直至解除
@@ -175,20 +307,24 @@ function HorrorManager.new(host: Host): Manager
 			return ServerGameInfo.TryConsumeReviveTalisman(player)
 		end,
 		onExecuteRoundReset = function(): ()
-			self.fog:StopNight(true)
-			self.ritual:ClearAll(true)
-			self.egg:ClearAll(true)
-			self.monsterCore:ClearAll()
-			self.nightCrisisCount = 0
-			self.nextScheduleCheckAt = 0
-			self.cooldownUntil = 0
-			self.wasActiveCrisis = false
+			StopActiveThreats(self)
+			self.soulSearchMissCount = 0
 			host.resetSession()
 			host.resetSessionCoins()
+		end,
+		onWipeTriggered = function(wipeNow: number): ()
+			TriggerSettlement(self, "Defeat", wipeNow)
 		end,
 	})
 
 	self.debugHost = {
+		nextDay = function(days: number?): string
+			local ok, newDay = self.clock:AdvanceDay(days or 1, workspace:GetServerTimeNow())
+			if not ok then
+				return "当前处于结算或重置阶段，无法推进天数"
+			end
+			return string.format("已推进至第 %d 天（白天）", newDay)
+		end,
 		setDay = function(): string
 			self.clock:ForceSetPhase("Day", workspace:GetServerTimeNow())
 			return "已切换为白天"
@@ -288,7 +424,11 @@ function HorrorManager.new(host: Host): Manager
 		end,
 		forceWipe = function(): string
 			self.clock:TriggerWipe(workspace:GetServerTimeNow())
-			return "已触发强制团灭重置"
+			return "已触发全员阵亡失败结算"
+		end,
+		triggerVictory = function(): string
+			local ok = self:TriggerVictory()
+			return if ok then "已触发通关胜利结算" else "当前已处于结算或重置状态"
 		end,
 		getStatusSummary = function(): string
 			local now = workspace:GetServerTimeNow()
@@ -326,6 +466,9 @@ function HorrorManager.new(host: Host): Manager
 			return
 		elseif req.action == "DeclineReviveTalisman" then
 			self.clock:HandleTalismanDecision(player, false, now)
+			return
+		elseif req.action == "SettlementVote" and typeof(req.agree) == "boolean" then
+			self:HandleSettlementVote(player, req.agree :: boolean)
 			return
 		end
 		if self.clock:IsPlayerDead(player) then
@@ -368,7 +511,64 @@ function HorrorManager.BuildSnapshotFor(self: Manager, player: Player): HorrorTy
 		soloNoWipe = self.clock.soloNoWipe,
 		canUseDebug = canDebug,
 		debugPlayers = if canDebug then BuildDebugPlayers(self) else nil,
+		settlement = if self.settlement then BuildSettlementSnapshot(self.settlement, now) else nil,
 	}
+end
+
+function HorrorManager.TriggerVictory(self: Manager): boolean
+	return TriggerSettlement(self, "Victory", workspace:GetServerTimeNow())
+end
+
+function HorrorManager.OnAltarBodyConverted(self: Manager): boolean
+	if self.destroyed or self.settlement ~= nil or self.clock.phase == "Settling" or self.clock.phase == "WipeResetting" then
+		return false
+	end
+	if not HorrorRules.IsSoulSearchActive(self.clock.dayIndex) then
+		return false
+	end
+	local found, nextMissCount = HorrorRules.RollSoulSearch(
+		self.clock.dayIndex,
+		self.soulSearchMissCount,
+		math.random(),
+		Config.Horror.SoulSearch
+	)
+	self.soulSearchMissCount = nextMissCount
+	if found then
+		return self:TriggerVictory()
+	end
+	return false
+end
+
+function HorrorManager.HandleSettlementVote(self: Manager, player: Player, agree: boolean): ()
+	local state = self.settlement
+	if not state or self.settlementResetInFlight then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	local res = SettlementRules.SetVote(state, player.UserId, agree, now, Config.Horror.Settlement.VoteCountdownSeconds)
+	if not res.changed then
+		return
+	end
+	if res.startReset then
+		BeginSettlementReset(self, now)
+	else
+		BroadcastSettlementState(self, now)
+	end
+end
+
+function HorrorManager.OnPlayerReturningToLobby(self: Manager, player: Player): ()
+	if self.settlement then
+		local res = SettlementRules.RemoveMember(self.settlement, player.UserId)
+		HorrorNet.FireNotify(player, { kind = "SettlementResetReady" })
+		if res.allLeft then
+			self.settlement = nil
+			self.settlementResetInFlight = false
+		elseif res.startReset and not self.settlementResetInFlight then
+			BeginSettlementReset(self, workspace:GetServerTimeNow())
+		elseif res.removed then
+			BroadcastSettlementState(self, workspace:GetServerTimeNow())
+		end
+	end
 end
 
 function HorrorManager.AddPlayer(self: Manager, player: Player): ()
@@ -384,6 +584,17 @@ function HorrorManager.RemovePlayer(self: Manager, player: Player): ()
 	self.ritual:ExitPainterLocked(player, "PlayerRemoving")
 	self.fog:RemovePlayer(player)
 	self.clock:RemovePlayer(player)
+	if self.settlement then
+		local res = SettlementRules.RemoveMember(self.settlement, player.UserId)
+		if res.allLeft then
+			self.settlement = nil
+			self.settlementResetInFlight = false
+		elseif res.startReset and not self.settlementResetInFlight then
+			BeginSettlementReset(self, workspace:GetServerTimeNow())
+		elseif res.removed then
+			BroadcastSettlementState(self, workspace:GetServerTimeNow())
+		end
+	end
 end
 
 function HorrorManager.OnCharacterAdded(self: Manager, player: Player): ()
@@ -432,6 +643,29 @@ end
 
 function HorrorManager.Step(self: Manager, dt: number, now: number): ()
 	self.clock:Step(now)
+	if self.clock.phase == "Settling" then
+		local state = self.settlement
+		if state and state.stage == "Waiting" and not self.settlementResetInFlight then
+			local stepRes = SettlementRules.StepCountdown(state, now)
+			if stepRes.timedOut then
+				for _, uid in stepRes.unagreedUserIds do
+					local target = Players:GetPlayerByUserId(uid)
+					if target then
+						HorrorNet.FireNotify(target, { kind = "SettlementResetReady" })
+						if self.host.returnPlayerToLobby then
+							self.host.returnPlayerToLobby(target)
+						end
+					end
+				end
+				if #stepRes.agreedUserIds > 0 then
+					BeginSettlementReset(self, now)
+				else
+					self.settlement = nil
+				end
+			end
+		end
+		return
+	end
 	if not self.clock.started then
 		return
 	end
@@ -512,6 +746,7 @@ function HorrorManager.Step(self: Manager, dt: number, now: number): ()
 end
 
 function HorrorManager.Destroy(self: Manager): ()
+	self.destroyed = true
 	QuickCommandService.UnregisterHandler("horror")
 	ServerChat.SetHorrorDebugHandler(nil)
 	self.ritual:ClearAll()

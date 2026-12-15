@@ -1,0 +1,59 @@
+{
+  "kind": "roblox_audio_manifest",
+  "creator": {
+    "groupId": "33977495"
+  },
+  "sounds": {
+    "FinaleAir": {
+      "name": "FinaleAir",
+      "assetId": "116894108374578",
+      "rbxassetid": "rbxassetid://116894108374578",
+      "file": "FinaleAir.wav",
+      "fileSize": 1940444,
+      "sha256": "f609459ae4944bdc372adc94ec1d8e7c668a6f88b0c9aa89a6c27ad79e2a75eb",
+      "uploadedAt": "2026-12-15T02:24:21.811601+00:00",
+      "history": []
+    },
+    "FinaleFoley": {
+      "name": "FinaleFoley",
+      "assetId": "71001512532308",
+      "rbxassetid": "rbxassetid://71001512532308",
+      "file": "FinaleFoley.wav",
+      "fileSize": 1940444,
+      "sha256": "5b1d92cf50eaf4e63dabc1f6c485019eb949266892db6457975fe273d94979be",
+      "uploadedAt": "2026-12-15T02:24:24.685677+00:00",
+      "history": []
+    },
+    "FinaleResolve": {
+      "name": "FinaleResolve",
+      "assetId": "75345148464492",
+      "rbxassetid": "rbxassetid://75345148464492",
+      "file": "FinaleResolve.wav",
+      "fileSize": 176444,
+      "sha256": "eb48a38a48b1fc2d9f853c078ac10446d0586b56648031b69fc6cd2d21b24420",
+      "uploadedAt": "2026-12-15T02:24:27.444237+00:00",
+      "history": []
+    },
+    "FinaleScore": {
+      "name": "FinaleScore",
+      "assetId": "111174708078047",
+      "rbxassetid": "rbxassetid://111174708078047",
+      "file": "FinaleScore.wav",
+      "fileSize": 1940444,
+      "sha256": "ae7f0a1cc6880e467e600c92e148c3fd8dd23a3120c996bd0d3bb0d3e8ee2244",
+      "uploadedAt": "2026-12-15T02:24:30.970644+00:00",
+      "history": []
+    },
+    "FinaleVictoryLoop": {
+      "name": "FinaleVictoryLoop",
+      "assetId": "121656510618024",
+      "rbxassetid": "rbxassetid://121656510618024",
+      "file": "FinaleVictoryLoop.wav",
+      "fileSize": 2822444,
+      "sha256": "5cb8ed5ba1593db1dc081fe53b897b9d36aabb70c04d5b05fe7bd4926dee7c0a",
+      "uploadedAt": "2026-12-15T02:24:34.803260+00:00",
+      "history": []
+    }
+  },
+  "updatedAt": "2026-12-15T02:24:34.803370+00:00"
+}

@@ -9,9 +9,25 @@ local HorrorRules = require(Shared.HorrorRules)
 local HorrorTypes = require(Shared.HorrorTypes)
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local ProcessingText = require(script.Parent.Parent.ProcessingTextTool)
+local TextFitting = require(script.Parent.Parent.UIManager.TextFitting)
 
 local HorrorHudView = {}
 HorrorHudView.__index = HorrorHudView
+
+type DawnDiamondSlot = {
+	image: ImageLabel,
+	scale: UIScale?,
+}
+
+type DawnDecorLine = {
+	frame: Frame,
+	baseAlpha: number,
+}
+
+type DawnDecorStroke = {
+	stroke: UIStroke,
+	baseAlpha: number,
+}
 
 export type View = typeof(setmetatable({} :: {
 	gui: ScreenGui,
@@ -43,12 +59,29 @@ export type View = typeof(setmetatable({} :: {
 	wipeOverlay: Frame?,
 	wipeTitleText: TextLabel?,
 	wipeSubText: TextLabel?,
+	talismanBackdrop: GuiObject?,
 	talismanModal: Frame?,
 	talismanStockText: TextLabel?,
 	talismanCountdownText: TextLabel?,
 	talismanConfirmBtn: ImageButton?,
 	talismanDeclineBtn: ImageButton?,
 	talismanConns: { RBXScriptConnection },
+	dawnBanner: Frame?,
+	dawnBackdrop: Frame?,
+	dawnBackdropBaseAlpha: number,
+	dawnSunrise: ImageLabel?,
+	dawnGoalText: TextLabel?,
+	dawnGoalStroke: UIStroke?,
+	dawnDayText: TextLabel?,
+	dawnDayStroke: UIStroke?,
+	dawnDecorLines: { DawnDecorLine },
+	dawnDecorStrokes: { DawnDecorStroke },
+	dawnDiamonds: { DawnDiamondSlot },
+	dawnActive: boolean,
+	dawnElapsed: number,
+	dawnDuration: number,
+	dawnDayIndex: number,
+	dawnComplete: boolean,
 	alertEndsAt: number,
 	alertTextId: GameTexts.TextId?,
 	lastBannerPaintState: boolean?,
@@ -317,6 +350,7 @@ function HorrorHudView.new(gui: ScreenGui): View
 	local fogBackdrop = gui:FindFirstChild("FogVignetteBackdrop")
 	local respawnBackdrop = gui:FindFirstChild("RespawnBackdrop")
 	local wipeBackdrop = gui:FindFirstChild("WipeResetBackdrop")
+	local talismanBackdrop = gui:FindFirstChild("TalismanBackdrop")
 
 	local respawnOverlay = if horrorCanvas then horrorCanvas:FindFirstChild("RespawnOverlayFrame") else nil
 	local respawnTitleText = FindDescendantOfType(respawnOverlay, "RespawnTitleText", "TextLabel") :: TextLabel?
@@ -332,6 +366,51 @@ function HorrorHudView.new(gui: ScreenGui): View
 	local talismanCountdownText = FindDescendantOfType(talismanCard, "CountdownText", "TextLabel") :: TextLabel?
 	local talismanConfirmBtn = if talismanCard then talismanCard:FindFirstChild("ConfirmButton") else nil
 	local talismanDeclineBtn = if talismanCard then talismanCard:FindFirstChild("DeclineButton") else nil
+
+	local dawnBannerInst = if center then center:FindFirstChild("SurvivalDawnBanner") else nil
+	local dawnBanner = if dawnBannerInst and dawnBannerInst:IsA("Frame") then dawnBannerInst else nil
+	local dawnBackdropInst = if dawnBanner then dawnBanner:FindFirstChild("BackdropFrame") else nil
+	local dawnBackdrop = if dawnBackdropInst and dawnBackdropInst:IsA("Frame") then dawnBackdropInst else nil
+	local dawnBackdropBaseAlpha = if dawnBackdrop then dawnBackdrop.BackgroundTransparency else 0.22
+	local dawnSunriseInst = if dawnBanner then dawnBanner:FindFirstChild("SunriseIcon") else nil
+	local dawnSunrise = if dawnSunriseInst and dawnSunriseInst:IsA("ImageLabel") then dawnSunriseInst else nil
+	local dawnGoalText = FindDescendantOfType(dawnBanner, "GoalText", "TextLabel") :: TextLabel?
+	local dawnGoalStroke = if dawnGoalText then dawnGoalText:FindFirstChildOfClass("UIStroke") else nil
+	local dawnDayText = FindDescendantOfType(dawnBanner, "DayMainText", "TextLabel") :: TextLabel?
+	local dawnDayStroke = if dawnDayText then dawnDayText:FindFirstChildOfClass("UIStroke") else nil
+
+	local dawnDecorLines: { DawnDecorLine } = {}
+	local dawnDecorStrokes: { DawnDecorStroke } = {}
+	if dawnBanner then
+		for _, lineName in { "TopLeftLine", "TopRightLine", "BottomLeftLine", "BottomRightLine" } do
+			local line = dawnBanner:FindFirstChild(lineName)
+			if line and line:IsA("Frame") then
+				table.insert(dawnDecorLines, { frame = line, baseAlpha = line.BackgroundTransparency })
+			end
+		end
+		for _, dotName in { "TopLeftDot", "TopRightDot", "BottomLeftDot", "BottomRightDot" } do
+			local dot = dawnBanner:FindFirstChild(dotName)
+			local stroke = if dot then dot:FindFirstChildOfClass("UIStroke") else nil
+			if stroke then
+				table.insert(dawnDecorStrokes, { stroke = stroke, baseAlpha = stroke.Transparency })
+			end
+		end
+	end
+
+	local dawnDiamonds: { DawnDiamondSlot } = {}
+	local diamondsRow = if dawnBanner then dawnBanner:FindFirstChild("DiamondsRow") else nil
+	if diamondsRow then
+		for i = 1, HorrorRules.SurvivalDays do
+			local d = diamondsRow:FindFirstChild("Diamond" .. tostring(i))
+			if d and d:IsA("ImageLabel") then
+				local pScale = d:FindFirstChild("PulseScale")
+				table.insert(dawnDiamonds, {
+					image = d,
+					scale = if pScale and pScale:IsA("UIScale") then pScale else nil,
+				})
+			end
+		end
+	end
 
 	if respawnTitleText then
 		texts:Bind(respawnTitleText, { textId = "HorrorRespawnTitle" })
@@ -373,12 +452,29 @@ function HorrorHudView.new(gui: ScreenGui): View
 		wipeOverlay = if wipeOverlay and wipeOverlay:IsA("Frame") then wipeOverlay else nil,
 		wipeTitleText = wipeTitleText,
 		wipeSubText = wipeSubText,
+		talismanBackdrop = if talismanBackdrop and talismanBackdrop:IsA("GuiObject") then talismanBackdrop else nil,
 		talismanModal = if talismanModal and talismanModal:IsA("Frame") then talismanModal else nil,
 		talismanStockText = talismanStockText,
 		talismanCountdownText = talismanCountdownText,
 		talismanConfirmBtn = if talismanConfirmBtn and talismanConfirmBtn:IsA("ImageButton") then talismanConfirmBtn else nil,
 		talismanDeclineBtn = if talismanDeclineBtn and talismanDeclineBtn:IsA("ImageButton") then talismanDeclineBtn else nil,
 		talismanConns = {},
+		dawnBanner = dawnBanner,
+		dawnBackdrop = dawnBackdrop,
+		dawnBackdropBaseAlpha = dawnBackdropBaseAlpha,
+		dawnSunrise = dawnSunrise,
+		dawnGoalText = dawnGoalText,
+		dawnGoalStroke = dawnGoalStroke,
+		dawnDayText = dawnDayText,
+		dawnDayStroke = dawnDayStroke,
+		dawnDecorLines = dawnDecorLines,
+		dawnDecorStrokes = dawnDecorStrokes,
+		dawnDiamonds = dawnDiamonds,
+		dawnActive = false,
+		dawnElapsed = 0,
+		dawnDuration = 4,
+		dawnDayIndex = 1,
+		dawnComplete = false,
 		alertEndsAt = 0,
 		alertTextId = nil,
 		lastBannerPaintState = nil,
@@ -386,6 +482,125 @@ function HorrorHudView.new(gui: ScreenGui): View
 		fogRedIntensity = 0,
 		fogPulsePhase = 0,
 	}, HorrorHudView)
+end
+
+local function ApplyDawnBannerAlpha(self: View, alpha01: number): ()
+	local a = math.clamp(alpha01, 0, 1)
+	if self.dawnBackdrop then
+		self.dawnBackdrop.BackgroundTransparency = 1 - (1 - self.dawnBackdropBaseAlpha) * a
+	end
+	if self.dawnSunrise then
+		self.dawnSunrise.ImageTransparency = 1 - a
+	end
+	if self.dawnGoalText then
+		self.dawnGoalText.TextTransparency = 1 - a
+	end
+	if self.dawnGoalStroke then
+		self.dawnGoalStroke.Transparency = 1 - a
+	end
+	if self.dawnDayText then
+		self.dawnDayText.TextTransparency = 1 - a
+	end
+	if self.dawnDayStroke then
+		self.dawnDayStroke.Transparency = 1 - a
+	end
+	for _, entry in self.dawnDecorLines do
+		entry.frame.BackgroundTransparency = 1 - (1 - entry.baseAlpha) * a
+	end
+	for _, entry in self.dawnDecorStrokes do
+		entry.stroke.Transparency = 1 - (1 - entry.baseAlpha) * a
+	end
+	for _, slot in self.dawnDiamonds do
+		slot.image.ImageTransparency = 1 - a
+	end
+end
+
+local function ResolveDiamondIcons(banner: Frame): (string, string, string)
+	local filled = banner:GetAttribute("FilledIcon")
+	local active = banner:GetAttribute("ActiveIcon")
+	local empty = banner:GetAttribute("EmptyIcon")
+	return if typeof(filled) == "string" then filled else "",
+		if typeof(active) == "string" then active else "",
+		if typeof(empty) == "string" then empty else ""
+end
+
+local function ResetDawnBanner(self: View): ()
+	self.dawnActive = false
+	self.dawnElapsed = 0
+	for _, slot in self.dawnDiamonds do
+		if slot.scale then
+			slot.scale.Scale = 1
+		end
+	end
+	if self.dawnBanner then
+		self.dawnBanner.Visible = false
+	end
+end
+
+local function StepDawnSurvivalBanner(self: View, dt: number): ()
+	local banner = self.dawnBanner
+	if not self.dawnActive or not banner then
+		return
+	end
+	self.dawnElapsed += math.max(0, dt)
+	local t = self.dawnElapsed
+	local dur = self.dawnDuration
+	if t >= dur then
+		ResetDawnBanner(self)
+		return
+	end
+
+	local fadeOutStart = math.max(0.5, dur - 0.5)
+	local alpha = 1
+	if t < 0.4 then
+		local p = t / 0.4
+		alpha = 1 - (1 - p) * (1 - p)
+	elseif t >= fadeOutStart then
+		local p = math.clamp((t - fadeOutStart) / math.max(0.05, dur - fadeOutStart), 0, 1)
+		alpha = 1 - p * p
+	end
+	ApplyDawnBannerAlpha(self, alpha)
+
+	local filledIcon, activeIcon, _ = ResolveDiamondIcons(banner)
+	if not self.dawnComplete then
+		local slot = self.dawnDiamonds[self.dawnDayIndex]
+		if slot and slot.scale then
+			if t < 0.4 then
+				slot.scale.Scale = 1
+			elseif t < 1.0 then
+				local p = (t - 0.4) / 0.6
+				if p < 0.45 then
+					slot.scale.Scale = 1 + 0.38 * math.sin((p / 0.45) * (math.pi * 0.5))
+				else
+					slot.scale.Scale = 1.38 - 0.26 * ((p - 0.45) / 0.55)
+				end
+			else
+				slot.scale.Scale = 1.12
+			end
+		end
+	else
+		for i, slot in self.dawnDiamonds do
+			local startT = 0.4 + (i - 1) * 0.08
+			local pulseEndT = startT + 0.26
+			local inPulse = t >= startT and t <= pulseEndT
+			if inPulse then
+				if activeIcon ~= "" and slot.image.Image ~= activeIcon then
+					slot.image.Image = activeIcon
+				end
+				if slot.scale then
+					local p = (t - startT) / 0.26
+					slot.scale.Scale = 1 + 0.32 * math.sin(p * math.pi)
+				end
+			else
+				if filledIcon ~= "" and slot.image.Image ~= filledIcon then
+					slot.image.Image = filledIcon
+				end
+				if slot.scale then
+					slot.scale.Scale = 1
+				end
+			end
+		end
+	end
 end
 
 function HorrorHudView.ShowAlert(self: View, textId: GameTexts.TextId, color: Color3, duration: number, soundName: string?, arg1: string?): ()
@@ -403,6 +618,76 @@ function HorrorHudView.ShowAlert(self: View, textId: GameTexts.TextId, color: Co
 	if soundName and soundName ~= "" then
 		Sound.Play(soundName, nil, nil, false)
 	end
+end
+
+function HorrorHudView.ShowDawnSurvivalBanner(self: View, dayIndex: number, isComplete: boolean, duration: number, soundName: string?): ()
+	if soundName and soundName ~= "" then
+		Sound.Play(soundName, nil, nil, false)
+	end
+	local banner = self.dawnBanner
+	if not banner then
+		return
+	end
+
+	local clampedDay = math.clamp(dayIndex, 1, HorrorRules.SurvivalDays)
+	if self.dawnGoalText then
+		self.dawnGoalText.Text = FormatEntryText(self.dawnGoalText, GameTexts.Horror.HorrorSurvivalGoal)
+		self.texts:Bind(self.dawnGoalText, { textId = "HorrorSurvivalGoal" })
+	end
+
+	local filledIcon, activeIcon, emptyIcon = ResolveDiamondIcons(banner)
+	if self.dawnDayText then
+		if isComplete then
+			self.dawnDayText.RichText = false
+			self.dawnDayText.TextColor3 = Color3.fromRGB(255, 228, 132)
+			self.dawnDayText.Text = FormatEntryText(self.dawnDayText, GameTexts.Horror.HorrorSurvivalCompleteMain)
+			self.texts:Bind(self.dawnDayText, { textId = "HorrorSurvivalCompleteMain" })
+		else
+			self.texts:Clear(self.dawnDayText)
+			self.dawnDayText.RichText = true
+			self.dawnDayText.TextColor3 = Color3.fromRGB(255, 247, 230)
+			local plainText = FormatEntryText(self.dawnDayText, GameTexts.Horror.HorrorSurvivalDayMain, { tostring(clampedDay) })
+			self.dawnDayText.Text = plainText
+			local fittedBase = TextFitting.FitTextLabel(self.dawnDayText)
+			if fittedBase <= 0 then
+				fittedBase = self.dawnDayText.TextSize
+			end
+			local bigSize = math.max(fittedBase + 4, math.round(fittedBase * 1.35))
+			local styledDay = string.format('<font color="#FFD84D" size="%d">%d</font>', bigSize, clampedDay)
+			self.dawnDayText.Text = FormatEntryText(self.dawnDayText, GameTexts.Horror.HorrorSurvivalDayMain, { styledDay })
+		end
+	end
+
+	for i, slot in self.dawnDiamonds do
+		if slot.scale then
+			slot.scale.Scale = 1
+		end
+		if isComplete then
+			if filledIcon ~= "" then
+				slot.image.Image = filledIcon
+			end
+		elseif i < clampedDay then
+			if filledIcon ~= "" then
+				slot.image.Image = filledIcon
+			end
+		elseif i == clampedDay then
+			if activeIcon ~= "" then
+				slot.image.Image = activeIcon
+			end
+		else
+			if emptyIcon ~= "" then
+				slot.image.Image = emptyIcon
+			end
+		end
+	end
+
+	self.dawnActive = true
+	self.dawnElapsed = 0
+	self.dawnDuration = math.max(1.0, duration)
+	self.dawnDayIndex = clampedDay
+	self.dawnComplete = isComplete
+	ApplyDawnBannerAlpha(self, 0)
+	banner.Visible = true
 end
 
 function HorrorHudView.SetWipeOverlay(self: View, visible: boolean): ()
@@ -436,7 +721,10 @@ function HorrorHudView.SetTalismanCallbacks(self: View, onConfirm: () -> (), onD
 end
 
 function HorrorHudView.UpdateTalismanModal(self: View, pendingEndsAt: number?, stock: number, now: number, phase: HorrorTypes.PhaseKind): boolean
-	local show = pendingEndsAt ~= nil and now < pendingEndsAt and phase ~= "WipeResetting"
+	local show = pendingEndsAt ~= nil and now < pendingEndsAt and phase ~= "WipeResetting" and phase ~= "Settling"
+	if self.talismanBackdrop then
+		self.talismanBackdrop.Visible = show
+	end
 	if self.talismanModal then
 		self.talismanModal.Visible = show
 		if show and pendingEndsAt then
@@ -457,6 +745,7 @@ function HorrorHudView.ClearTransientAlerts(self: View): ()
 	self.alertTextId = nil
 	self.fogRedIntensity = 0
 	self.fogPulsePhase = 0
+	ResetDawnBanner(self)
 	if self.alertBanner then
 		self.alertBanner.Visible = false
 	end
@@ -483,6 +772,9 @@ function HorrorHudView.ClearTransientAlerts(self: View): ()
 	end
 	if self.respawnOverlay then
 		self.respawnOverlay.Visible = false
+	end
+	if self.talismanBackdrop then
+		self.talismanBackdrop.Visible = false
 	end
 	if self.talismanModal then
 		self.talismanModal.Visible = false
@@ -515,7 +807,7 @@ function HorrorHudView.Update(
 			self.texts:Bind(self.dayPhaseText, { textId = "HorrorNightLabel", args = { HorrorRules.SurvivalProgress(dayIndex), FormatTime(remaining) } })
 		elseif phase == "DawnBlocked" then
 			self.texts:Bind(self.dayPhaseText, { textId = "HorrorDawnBlocked", args = { HorrorRules.SurvivalProgress(dayIndex) } })
-		else
+		elseif phase == "WipeResetting" then
 			self.texts:Bind(self.dayPhaseText, { textId = "HorrorWipeBanner" })
 		end
 	end
@@ -532,7 +824,7 @@ function HorrorHudView.Update(
 	end
 
 	local isDawnBlocked = phase == "DawnBlocked"
-	local showBasementEvent = basementEvent ~= nil and phase ~= "WipeResetting" and self.basementEventFrame ~= nil
+	local showBasementEvent = basementEvent ~= nil and phase ~= "WipeResetting" and phase ~= "Settling" and self.basementEventFrame ~= nil
 	local showBlocked = isDawnBlocked and #blockedReasons > 0 and not showBasementEvent
 	local nextY = 74
 
@@ -631,6 +923,8 @@ function HorrorHudView.Update(
 		end
 	end
 
+	StepDawnSurvivalBanner(self, dt)
+
 	if self.fogBackdrop then
 		local cfg = Config.Horror.FogHunt
 		local targetFogRed = 0
@@ -677,7 +971,7 @@ function HorrorHudView.Update(
 		end
 	end
 
-	local showRespawn = respawnEndsAt ~= nil and phase ~= "WipeResetting" and suppressRespawnOverlay ~= true
+	local showRespawn = respawnEndsAt ~= nil and phase ~= "WipeResetting" and phase ~= "Settling" and suppressRespawnOverlay ~= true
 	if self.respawnBackdrop then
 		self.respawnBackdrop.Visible = showRespawn
 	end
@@ -698,6 +992,7 @@ end
 function HorrorHudView.Destroy(self: View): ()
 	self.fogRedIntensity = 0
 	self.fogPulsePhase = 0
+	ResetDawnBanner(self)
 	if self.alertBanner then
 		self.alertBanner.Visible = false
 	end
@@ -724,6 +1019,9 @@ function HorrorHudView.Destroy(self: View): ()
 	end
 	if self.wipeOverlay then
 		self.wipeOverlay.Visible = false
+	end
+	if self.talismanBackdrop then
+		self.talismanBackdrop.Visible = false
 	end
 	if self.talismanModal then
 		self.talismanModal.Visible = false

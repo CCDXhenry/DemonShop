@@ -48,6 +48,7 @@ local AutomationController = require(script.Parent.Processing.AutomationControll
 local PaintSessionController = require(script.Parent.Processing.PaintSessionController)
 local PotionEconomyController = require(script.Parent.Processing.PotionEconomyController)
 local CarryThrowController = require(script.Parent.Processing.CarryThrowController)
+local CustomerController = require(script.Parent.Processing.CustomerController)
 type PlayerData = {
 	IsActive: (Player) -> boolean,
 	CanAddCoins: (Player, number) -> boolean,
@@ -78,6 +79,7 @@ type PlayerRecord = {
 	closing: boolean,
 }
 local PotionReserveName = "PotionReserve"
+local TUTORIAL_ROUND_COMPLETED_ATTR = "ManualTutorialRoundCompleted"
 local FacilityId = GameData.FacilityId
 local Manager = {}
 local random = Random.new()
@@ -127,6 +129,7 @@ export type Manager = typeof(setmetatable(
 		autoShelfTakeSerial: number,
 		agents: AutomationAgents.State?,
 		bruteUpgrades: BruteRules.BruteUpgradeState,
+		customer: CustomerController.State,
 		gunCombat: ServerGunCombat.Controller?,
 		horror: HorrorManager.Manager?,
 		mutatingPreStages: { [string]: string },
@@ -146,6 +149,9 @@ export type Manager = typeof(setmetatable(
 		nextCrowdStep: number,
 		nextMagnetScan: number,
 		nextToolbarOrder: number,
+		roundStartedAt: number,
+		roundProducedSoulStones: number,
+		returnToLobbyHandler: ((player: Player) -> ())?,
 		_cageCtx: StorageCageController.Context?,
 		_automationCtx: AutomationController.Context?,
 		_paintCtx: PaintSessionController.Context?,
@@ -216,6 +222,7 @@ function Manager.new(data: PlayerData?): Manager
 		autoShelfTakeSerial = 0,
 		agents = nil,
 		bruteUpgrades = BruteRules.New(),
+		customer = CustomerController.New(workspace:GetServerTimeNow()),
 		gunCombat = nil,
 		horror = nil,
 		mutatingPreStages = {},
@@ -245,6 +252,9 @@ function Manager.new(data: PlayerData?): Manager
 		nextCrowdStep = 0,
 		nextMagnetScan = 0,
 		nextToolbarOrder = 0,
+		roundStartedAt = 0,
+		roundProducedSoulStones = 0,
+		returnToLobbyHandler = nil,
 		_cageCtx = nil :: StorageCageController.Context?,
 		_automationCtx = nil :: AutomationController.Context?,
 		_paintCtx = nil :: PaintSessionController.Context?,
@@ -460,6 +470,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 		autoRuneEnds = self.autoRuneEnds,
 		autoSmelterEnds = self.autoSmelterEnds,
 		bruteUpgrades = BruteRules.CloneState(self.bruteUpgrades),
+		customer = CustomerController.Snapshot(self.customer),
 	}
 end
 function Manager.Changed(self: Manager, altarOutput: Types.AltarOutput?): ()
@@ -487,21 +498,14 @@ function Manager.Changed(self: Manager, altarOutput: Types.AltarOutput?): ()
 	self.replication:Broadcast(self:Snapshot(), altarOutput)
 	AutomationController.FlushAutoRuneVisuals(AutomationCtx(self))
 end
-local function IsTutorialCompletedForPlayer(self: Manager, player: Player): boolean
-	if self.data.IsManualTutorialCompleted then
-		return self.data.IsManualTutorialCompleted(player)
-	end
-	return player:GetAttribute("ManualTutorialCompleted") == true
+local function IsTutorialCompletedForPlayer(_self: Manager, player: Player): boolean
+	return player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true
 end
 local function MarkTutorialCompleted(self: Manager, player: Player): ()
 	if not self.data.IsActive(player) or IsTutorialCompletedForPlayer(self, player) then
 		return
 	end
-	if self.data.SetManualTutorialCompleted then
-		self.data.SetManualTutorialCompleted(player, true)
-	else
-		player:SetAttribute("ManualTutorialCompleted", true)
-	end
+	player:SetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR, true)
 end
 function Manager.Tell(_self: Manager, player: Player, textId: GameTexts.TextId, args: {string}?): ()
 	Net.FireNotify(player, { kind = "Message", textId = textId, textArgs = args })
@@ -572,8 +576,15 @@ end
 function Manager.LaunchToAltar(self: Manager, item: Types.Item, started: number?): ()
 	CarryThrowController.LaunchToAltar(CarryCtx(self), item, started)
 end
+function Manager.RecordAltarPotionProduced(self: Manager): ()
+	self.roundProducedSoulStones += 1
+	if self.horror then
+		self.horror:OnAltarBodyConverted()
+	end
+end
 function Manager.SpawnAltarPotion(self: Manager, item: Types.Item): ()
 	PotionEconomyController.SpawnAltarPotion(EconomyCtx(self), item)
+	self:RecordAltarPotionProduced()
 end
 function Manager.EndPaint(self: Manager, player: Player, allowContinuation: boolean?): ()
 	PaintSessionController.EndPaint(PaintCtx(self), player, allowContinuation)
@@ -622,6 +633,22 @@ function Manager.OwnedPotions(self: Manager, player: Player): ({ Types.Item }, n
 end
 function Manager.PayPotionSale(self: Manager, count: number, warnIfBlocked: boolean): boolean
 	return PotionEconomyController.PayPotionSale(EconomyCtx(self), count, warnIfBlocked)
+end
+function Manager.CanPayPotionSale(self: Manager, count: number): boolean
+	return PotionEconomyController.CanPayPotionSale(EconomyCtx(self), count)
+end
+function Manager.IsCustomerReady(self: Manager): boolean
+	return CustomerController.IsReady(self.customer)
+end
+function Manager.BeginCustomerTrade(self: Manager, submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean): boolean
+	local now = workspace:GetServerTimeNow()
+	local trade = CustomerController.BeginTrade(self.customer, now, submitterUserId, fromPosition, count, warnIfBlocked)
+	if not trade then
+		return false
+	end
+	Net.Broadcast({ kind = "CustomerTrade", customerTrade = trade })
+	self:Changed()
+	return true
 end
 function Manager.Submit(self: Manager, player: Player): boolean
 	local ok = PotionEconomyController.Submit(EconomyCtx(self), player)
@@ -745,7 +772,7 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 			continue
 		end
 		local item = self.items[id]
-		if not item or item.kind ~= "Body" or item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+		if not NPC.IsTargetable(item) then
 			continue
 		end
 		local part = item.model.PrimaryPart
@@ -1260,6 +1287,7 @@ function Manager.ResetSession(self: Manager): ()
 		record.movement = PersonalMovement.New()
 		record.carryOverflowCount = 0
 		record.depositQueue = nil
+		player:SetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR, false)
 	end
 	for _, slide in self.autoOverflowSlides do
 		if slide.model.Parent ~= nil then
@@ -1292,22 +1320,28 @@ function Manager.ResetSession(self: Manager): ()
 	self.chuteOverflowCount = 0
 	self.autoPaintedOverflowCount = 0
 	self.autoShelfCount = 0
+	self.roundStartedAt = workspace:GetServerTimeNow()
+	self.roundProducedSoulStones = 0
 	self.tableId = nil
 	self.altarId = nil
 	self.altarEnds = 0
 	self.altarHeld = false
 	BruteRules.Reset(self.bruteUpgrades)
 	AutomationController.ResetAutomation(AutomationCtx(self))
+	CustomerController.Reset(self.customer, workspace:GetServerTimeNow())
+	self.stationVersions.Sigil += 1
 
 	if NPC and NPC.ResetCrowd then
 		NPC.ResetCrowd()
 	end
-	for _ = 1, Config.Npc.Street.Population do
-		local item = NPC.Spawn(self.runtime, self.items)
+	local initialCount = math.min(Config.Npc.Street.InitialStreetCount or Config.Npc.Street.Population, Config.Npc.Street.Population)
+	for _ = 1, initialCount do
+		local item = NPC.Spawn(self.runtime, self.items, { fromTunnel = false })
 		if item then
 			self.items[item.id] = item
 		end
 	end
+	self.nextSpawn = workspace:GetServerTimeNow() + 0.5
 	for player, record in self.players do
 		self:SyncPersonal(player, record)
 	end
@@ -1441,6 +1475,7 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 		levels = PersonalRules.New(), movement = PersonalMovement.New(), carryOverflowCount = 0,
 	}
 	self.players[player] = record
+	player:SetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR, false)
 	record.scope:Connect(player.CharacterRemoving:Connect(function(character: Model): ()
 		record.movement = PersonalMovement.New()
 		if record.characterScope then
@@ -1591,6 +1626,12 @@ function Manager.Update(self: Manager): ()
 	if Manager.StepAutomationAgents and self:StepAutomationAgents(now) then
 		changedMotion = true
 	end
+	if CustomerController.Step(self.customer, now, function(count: number, warnIfBlocked: boolean): boolean
+		return self:PayPotionSale(count, warnIfBlocked)
+	end) then
+		self.stationVersions.Sigil += 1
+		changedMotion = true
+	end
 	if self.gunCombat and self.gunCombat.Step then
 		self.gunCombat:Step(now)
 	end
@@ -1635,7 +1676,18 @@ function Manager.Update(self: Manager): ()
 				end
 			end
 		end
-		NPC.StepCrowd(self.items, obstacles, now, stepDt)
+		local despawnedIds = NPC.StepCrowd(self.items, obstacles, now, stepDt)
+		if despawnedIds and #despawnedIds > 0 then
+			for _, id in despawnedIds do
+				local despawnItem = self.items[id]
+				if despawnItem then
+					NPC.StopMotion(despawnItem)
+					despawnItem.model:Destroy()
+					self.items[id] = nil
+					changedMotion = true
+				end
+			end
+		end
 	end
 	if now < self.nextUpdate then
 		if changedMotion then
@@ -1710,7 +1762,9 @@ function Manager.Update(self: Manager): ()
 			self.items[item.id] = item
 			changed = true
 		end
-		self.nextSpawn = now + Config.Npc.Street.SpawnInterval
+		local jitter = Config.Npc.Street.SpawnIntervalJitter or 0
+		local intervalScale = if jitter > 0 then 1 + (math.random() * 2 - 1) * jitter else 1
+		self.nextSpawn = now + math.max(0.35, Config.Npc.Street.SpawnInterval * intervalScale)
 	end
 	local ready: { Types.Item } = {}
 	for _, item in self.items do
@@ -1756,6 +1810,9 @@ function Manager.Update(self: Manager): ()
 	end
 end
 function Manager.Close(self: Manager): ()
+	CustomerController.FlushPayouts(self.customer, function(count: number, warnIfBlocked: boolean): boolean
+		return self:PayPotionSale(count, warnIfBlocked)
+	end)
 	self.closing = true
 	for _, stowed in self.stowedEggBodies do
 		stowed.item.model:Destroy()
@@ -1845,6 +1902,14 @@ function Manager.Init(self: Manager): ()
 				PersonalMovement.SyncPosition(record.movement, position)
 			end
 		end,
+		getRoundMetrics = function(): (number, number)
+			return self.roundStartedAt, self.roundProducedSoulStones
+		end,
+		returnPlayerToLobby = function(player: Player): ()
+			if self.returnToLobbyHandler then
+				self.returnToLobbyHandler(player)
+			end
+		end,
 		resetSession = function(): ()
 			self:ResetSession()
 		end,
@@ -1897,12 +1962,14 @@ function Manager.Init(self: Manager): ()
 			end))
 		end
 	end
-	for _ = 1, Config.Npc.Street.Population do
-		local item = NPC.Spawn(self.runtime, self.items)
+	local initialCount = math.min(Config.Npc.Street.InitialStreetCount or Config.Npc.Street.Population, Config.Npc.Street.Population)
+	for _ = 1, initialCount do
+		local item = NPC.Spawn(self.runtime, self.items, { fromTunnel = false })
 		if item then
 			self.items[item.id] = item
 		end
 	end
+	self.nextSpawn = workspace:GetServerTimeNow() + 0.5
 	self:Changed()
 	QuickCommandService.RegisterHandler("carrybody", function(player: Player, args: { string }): (boolean, string)
 		if #args ~= 0 then
@@ -1912,9 +1979,28 @@ function Manager.Init(self: Manager): ()
 	end)
 end
 function Manager.StartMatchClock(self: Manager): ()
+	self.roundStartedAt = workspace:GetServerTimeNow()
+	self.roundProducedSoulStones = 0
 	if self.horror then
 		self.horror:StartClock()
 	end
+end
+
+function Manager.SetReturnToLobbyHandler(self: Manager, handler: (player: Player) -> ()): ()
+	self.returnToLobbyHandler = handler
+end
+
+function Manager.OnPlayerReturningToLobby(self: Manager, player: Player): ()
+	if self.horror then
+		self.horror:OnPlayerReturningToLobby(player)
+	end
+end
+
+function Manager.TriggerVictory(self: Manager): boolean
+	if self.horror then
+		return self.horror:TriggerVictory()
+	end
+	return false
 end
 
 function Manager.Destroy(self: Manager): ()
@@ -2048,6 +2134,9 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		incrementAutoShelfTakeSerial = function(): ()
 			self.autoShelfTakeSerial += 1
 		end,
+		onAutoPotionProduced = function(): ()
+			self:RecordAltarPotionProduced()
+		end,
 		getAutoRuneItemId = function(): string?
 			return self.autoRuneItemId
 		end,
@@ -2132,6 +2221,15 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		end,
 		payPotionSale = function(count: number, warnIfBlocked: boolean): boolean
 			return self:PayPotionSale(count, warnIfBlocked)
+		end,
+		canPayPotionSale = function(count: number): boolean
+			return self:CanPayPotionSale(count)
+		end,
+		isCustomerReady = function(): boolean
+			return self:IsCustomerReady()
+		end,
+		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean): boolean
+			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, warnIfBlocked)
 		end,
 		applyBruteGunPassives = function(bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, stepNow: number): ()
 			local combat = EnsureGunCombat(self)
@@ -2280,6 +2378,9 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		incrementAutoShelfTakeSerial = function(): ()
 			self.autoShelfTakeSerial += 1
 		end,
+		onAutoPotionProduced = function(): ()
+			self:RecordAltarPotionProduced()
+		end,
 		nextToolbarOrder = function(): number
 			self.nextToolbarOrder += 1
 			return self.nextToolbarOrder
@@ -2320,6 +2421,15 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		end,
 		payPotionSale = function(count: number, warnIfBlocked: boolean): boolean
 			return self:PayPotionSale(count, warnIfBlocked)
+		end,
+		canPayPotionSale = function(count: number): boolean
+			return self:CanPayPotionSale(count)
+		end,
+		isCustomerReady = function(): boolean
+			return self:IsCustomerReady()
+		end,
+		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean): boolean
+			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, warnIfBlocked)
 		end,
 		giveWeapon = function(player: Player, level: number): ()
 			self:GiveWeapon(player, level)

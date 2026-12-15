@@ -18,6 +18,7 @@ local Info = require(script.Parent.ClientGameInfo)
 local ClientMsg = require(script.Parent.ClientMsg)
 local UIManager = require(script.Parent.UIManager)
 local PermanentShopWindow = require(script.Parent.UIManager.PermanentShopWindow)
+local SettlementWindow = require(script.Parent.Horror.SettlementWindow)
 
 local Manager = {}
 Manager.__index = Manager
@@ -80,6 +81,17 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		openAnimation = "Scale",
 		newWindow = function(frame: Frame, windowId: string, uiActions: any, launchParams: any)
 			return PermanentShopWindow.new(frame, windowId, uiActions, launchParams)
+		end,
+	})
+	UIManager.RegisterWindow(Config.WindowId.Settlement, {
+		frameName = "SettlementWindow",
+		isModal = true,
+		containsModalPoint = function(): boolean
+			return true
+		end,
+		openAnimation = "Scale",
+		newWindow = function(frame: Frame, windowId: string, uiActions: any)
+			return SettlementWindow.new(frame, windowId, uiActions)
 		end,
 	})
 	local toolbar = Toolbar.new()

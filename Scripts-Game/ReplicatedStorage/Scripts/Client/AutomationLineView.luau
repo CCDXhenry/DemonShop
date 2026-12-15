@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
+local GameData = require(Shared:WaitForChild("GameData"))
 local Types = require(Shared:WaitForChild("GameTypes"))
 local AutoRunePattern = require(Shared:WaitForChild("AutoRunePattern"))
 local Sound = require(Shared:WaitForChild("GameSoundTool"))
@@ -15,6 +16,7 @@ View.__index = View
 local Cyan = Color3.fromRGB(108, 241, 255)
 local Violet = Color3.fromRGB(187, 93, 255)
 local Magenta = Color3.fromRGB(255, 68, 214)
+local FacilityId = GameData.FacilityId
 
 local RipplePoolSize = 8
 local RippleSeconds = 0.45
@@ -30,7 +32,7 @@ local SmelterStartVolumeMultiplier = 0.42
 local SmelterCompleteVolumeMultiplier = 0.48
 
 type Ripple = { part: BasePart, origin: Vector3, started: number }
-type Flight = { target: Vector3, origin: Vector3, started: number, parts: { BasePart } }
+type Flight = { shelfKey: string, count: number, target: Vector3, origin: Vector3, started: number, parts: { BasePart } }
 type Impact = { part: BasePart, started: number }
 type RuneFlash = { id: string, started: number }
 type ChimneySpark = { part: BasePart, phase: number, offsetX: number, offsetZ: number }
@@ -77,7 +79,11 @@ export type View = typeof(setmetatable(
 		runeFlashes: { [string]: RuneFlash },
 		lastSmelterEnds: number,
 		lastAutoShelfCount: number,
+		lastFastChuteUnlocked: boolean?,
+		fastChuteDoorPart: BasePart?,
 		lastSoundAt: { [string]: number },
+		onHoldArrival: ((shelfKey: string, count: number) -> ())?,
+		onArrive: ((shelfKey: string, count: number) -> ())?,
 	},
 	View
 ))
@@ -209,6 +215,13 @@ function View.new(district: Instance, paintView: PaintView.View): View?
 	local smelterCenter = FindBasePart(smelterMachine, "MachineCenterAnchor")
 	local furnaceBelt = FindBasePart(smelterMachine, "Colliders", "FurnaceBelt")
 	local rampPart = FindBasePart(runeMachine, "Colliders", "Ramp")
+	local fastChuteDoorPart = FindBasePart(
+		district,
+		"UpperStreetCompletion",
+		"NewShop_Noodles",
+		"Bldg_E_Bot_15_GarageDoor_a",
+		"Bldg_A_Bot_15_GarageDoor_a_rollup"
+	)
 
 	local emitters: { BasePart } = {}
 	for _, name in { "LaserEmitter_1", "LaserEmitter_2", "LaserEmitter_3" } do
@@ -312,8 +325,21 @@ function View.new(district: Instance, paintView: PaintView.View): View?
 		runeFlashes = {},
 		lastSmelterEnds = 0,
 		lastAutoShelfCount = -1,
+		lastFastChuteUnlocked = nil,
+		fastChuteDoorPart = fastChuteDoorPart,
 		lastSoundAt = {},
+		onHoldArrival = nil,
+		onArrive = nil,
 	}, View)
+end
+
+function View.SetArrivalCallbacks(
+	self: View,
+	onHoldArrival: ((shelfKey: string, count: number) -> ())?,
+	onArrive: ((shelfKey: string, count: number) -> ())?
+): ()
+	self.onHoldArrival = onHoldArrival
+	self.onArrive = onArrive
 end
 
 local function SpawnRipple(self: View, pos: Vector3, now: number): ()
@@ -358,9 +384,36 @@ function View.OnSnapshot(
 	local prevShelfCount = self.lastAutoShelfCount
 	local nextShelfCount = snapshot.autoShelfCount or 0
 	self.lastAutoShelfCount = nextShelfCount
+	local nextFastChuteUnlocked = (snapshot.unlockedFacilities ~= nil and snapshot.unlockedFacilities[FacilityId.FastChute] == true)
+	local prevFastChuteUnlocked = self.lastFastChuteUnlocked
+	self.lastFastChuteUnlocked = nextFastChuteUnlocked
 	if not animate then
 		self.lastSmelterEnds = snapshot.autoSmelterEnds or 0
+		for index = #self.flights, 1, -1 do
+			local flight = self.flights[index]
+			for _, part in flight.parts do
+				part.Transparency = 1
+			end
+			table.insert(self.freeTrails, flight.parts)
+			table.remove(self.flights, index)
+		end
 		return
+	end
+
+	if prevFastChuteUnlocked == false and nextFastChuteUnlocked then
+		local doorPos = if self.fastChuteDoorPart then self.fastChuteDoorPart.Position else nil
+		if doorPos and Sound and Sound.Play then
+			local localPlayer = Players.LocalPlayer
+			local char = if localPlayer then localPlayer.Character else nil
+			local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if root and root:IsA("BasePart") and (root.Position - doorPos).Magnitude <= Config.Automation.FastChuteDoor.OpenSoundMaxDistance then
+				Sound.Play(
+					Config.Automation.FastChuteDoor.OpenSoundName,
+					doorPos,
+					Config.Automation.FastChuteDoor.OpenSoundVolumeMultiplier
+				)
+			end
+		end
 	end
 
 	for id, item in nextItems do
@@ -396,17 +449,24 @@ function View.OnSnapshot(
 	self.lastSmelterEnds = nextSmelterEnds
 
 	if prevShelfCount >= 0 and nextShelfCount > prevShelfCount then
+		local delta = nextShelfCount - prevShelfCount
+		local shelfKey = tostring(Config.Player.Economy.DefaultPotionQuality)
 		local center = if self.smelterCenter then self.smelterCenter.Position else Vector3.new(-3.78, 4.45, -26.53)
 		local origin = center + Vector3.new(5.2, 1.0, -2.8)
 		local shelf = snapshot.autoShelfItems
-		local stock = if shelf then shelf[tostring(Config.Player.Economy.DefaultPotionQuality)] else nil
+		local stock = if shelf then shelf[shelfKey] else nil
 		local target = if stock then stock.pose.Position + Vector3.yAxis * 0.4 else Vector3.new(9.50, 5.70, -29.50)
 		table.insert(self.flights, {
+			shelfKey = shelfKey,
+			count = delta,
 			target = target,
 			origin = origin,
 			started = now,
 			parts = AcquireTrail(self),
 		})
+		if self.onHoldArrival then
+			self.onHoldArrival(shelfKey, delta)
+		end
 		PlayLocalAutoSound(self, "AltarComplete", origin, SmelterCompleteVolumeMultiplier, now)
 	end
 end
@@ -453,6 +513,9 @@ local function StepFlights(self: View, now: number): ()
 			end
 			table.insert(self.freeTrails, flight.parts)
 			table.remove(self.flights, index)
+			if self.onArrive then
+				self.onArrive(flight.shelfKey, flight.count)
+			end
 			continue
 		end
 		for step, part in flight.parts do

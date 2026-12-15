@@ -135,6 +135,7 @@ end
 
 function ClientCombatController.IsCombatInputAllowed(state: CombatState, callbacks: Callbacks): boolean
 	return state.initialized and not state.paintId and not state.visualClosing and not callbacks.shoulderOccupied()
+		and player:GetAttribute("OpeningActive") ~= true and player:GetAttribute("CutsceneActive") ~= true
 		and not UIManager.HasShowingWindow() and not GuiService.MenuIsOpen
 		and not (state.combatModal and state.combatModal.Visible)
 		and not (state.horror and state.horror:IsActionBlocked())

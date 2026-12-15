@@ -61,7 +61,12 @@ local function FlatDist(a: Vector3, b: Vector3): number
 end
 
 local function IsActiveStreetWalker(item: Types.Item): boolean
-	return item.kind == "Body" and item.location == "Street" and item.hits < Config.Npc.Street.StunHits and item.model.Parent ~= nil
+	return item.kind == "Body"
+		and item.location == "Street"
+		and item.hits < Config.Npc.Street.StunHits
+		and item.tunnelProtected ~= true
+		and item.streetPhase ~= "Entering"
+		and item.model.Parent ~= nil
 end
 
 local function IsStreetDownedBody(item: Types.Item): boolean
@@ -327,7 +332,7 @@ function StreetCrowd.NotifyIncident(
 	local victimPos = Flat(incidentPos)
 	local index = 0
 	for id, other in itemsMap do
-		if id == victimId or not IsActiveStreetWalker(other) then
+		if id == victimId or not IsActiveStreetWalker(other) or other.tunnelProtected == true or other.streetPhase == "Entering" then
 			continue
 		end
 		if other.staggerEnds and now < other.staggerEnds then

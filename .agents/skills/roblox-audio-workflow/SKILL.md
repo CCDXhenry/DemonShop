@@ -13,6 +13,8 @@ description: >-
 
 ## 入口与边界
 
+- 角色台词生成使用公共库 [voxcpm2-voice](../voxcpm2-voice/SKILL.md)。龙头声线读取[项目复现参数](references/demon-voice.md)，选定台词按下方上传与部署流程接入。
+
 - 时长、起音、尾音、密集叠响或触发前置条件异常：先读 [校准与触发验收](references/audio-calibration.md)。
 - 新增或合成音频：读 [素材设计与生成](references/audio-generation.md)。
 - 在 Codex 中生成、选定或继续部署 SFX：读 [SFX 自动化](references/sfx-automation.md)。

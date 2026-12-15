@@ -90,6 +90,12 @@ export type TargetLeadConfig = {
 	maxSpeed: number,
 }
 
+export type SoulSearchConfig = {
+	BaseChance: number,
+	StepChance: number,
+	MaxChance: number,
+}
+
 function HorrorRules.ComputeScaledHp(
 	baseHp: number,
 	playerCount: number,
@@ -1196,6 +1202,43 @@ function HorrorRules.BuildStairBridgeWaypoints(
 	end
 
 	return nil
+end
+
+-- 第 7 天起开启祭坛寻魂判定（含第 7 天及后续天数）
+function HorrorRules.IsSoulSearchActive(dayIndex: number): boolean
+	return math.floor(dayIndex) >= HorrorRules.SurvivalDays
+end
+
+-- 计算第 7 天祭坛寻魂当前累计概率（基础概率 + 未中次数 * 步长，钳制在 [0, maxChance]）
+function HorrorRules.ComputeSoulSearchChance(
+	missCount: number,
+	baseChance: number,
+	stepChance: number,
+	maxChance: number
+): number
+	local misses = math.max(0, math.floor(missCount))
+	local base = math.max(0, baseChance)
+	local step = math.max(0, stepChance)
+	local cap = math.clamp(maxChance, 0, 1)
+	return math.clamp(base + misses * step, 0, cap)
+end
+
+-- 单次祭坛/自动炼化寻魂判定：返回 (是否找到灵魂, 判定后未中计数, 本次生效概率)
+function HorrorRules.RollSoulSearch(
+	dayIndex: number,
+	missCount: number,
+	roll01: number,
+	cfg: SoulSearchConfig
+): (boolean, number, number)
+	local misses = math.max(0, math.floor(missCount))
+	if not HorrorRules.IsSoulSearchActive(dayIndex) then
+		return false, misses, 0
+	end
+	local chance = HorrorRules.ComputeSoulSearchChance(misses, cfg.BaseChance, cfg.StepChance, cfg.MaxChance)
+	if chance > 0 and roll01 < chance then
+		return true, misses, chance
+	end
+	return false, misses + 1, chance
 end
 
 return HorrorRules

@@ -1,0 +1,158 @@
+{
+  "icon_dawn_sunrise": {
+    "sha256": "04f34422ea3f8b30d0b59cbbab6fbb845fc21f019a1ac77869117329910201d1",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/60d96d8a-3274-49d1-abde-8aae5d2f56d2",
+    "decalAssetId": "123032682080187",
+    "imageAssetId": "110617602527739",
+    "result": {
+      "path": "operations/60d96d8a-3274-49d1-abde-8aae5d2f56d2",
+      "operationId": "60d96d8a-3274-49d1-abde-8aae5d2f56d2",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/34b84929-a22c-476f-a809-7d4928394c6c"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/123032682080187",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-15T02:20:06.447Z",
+        "assetId": "123032682080187",
+        "displayName": "DemonShop_HudIcon_DawnSunrise_v1",
+        "description": "Golden sunrise emblem for Survival 7 Days dawn banner",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_diamond_filled": {
+    "sha256": "5695178906b431045036c641ec0573161f7f6e41746fb4de5650247866b13a99",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/5002b347-5fba-4c1c-8773-49c3848f515e",
+    "decalAssetId": "116888981842425",
+    "imageAssetId": "80525792931371",
+    "result": {
+      "path": "operations/5002b347-5fba-4c1c-8773-49c3848f515e",
+      "operationId": "5002b347-5fba-4c1c-8773-49c3848f515e",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/9e24d19a-f98e-4543-a923-261b5a43fb7b"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/116888981842425",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-15T02:22:16.833Z",
+        "assetId": "116888981842425",
+        "displayName": "DemonShop_HudIcon_DiamondFilled_v1",
+        "description": "Filled golden diamond for survived nights",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_diamond_active": {
+    "sha256": "df47d1a875ed4d704e6bc9a51f45246d69edfd6b26540097de357f48debf8028",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/1b56b867-a242-47b2-8fb5-ffcbc58004e2",
+    "decalAssetId": "112107439518662",
+    "imageAssetId": "91788390936292",
+    "result": {
+      "path": "operations/1b56b867-a242-47b2-8fb5-ffcbc58004e2",
+      "operationId": "1b56b867-a242-47b2-8fb5-ffcbc58004e2",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/a6a9d7a3-2a58-4cc5-ad18-4b996459b720"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/112107439518662",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-15T02:22:24.109Z",
+        "assetId": "112107439518662",
+        "displayName": "DemonShop_HudIcon_DiamondActive_v1",
+        "description": "Glowing active golden diamond for current day",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_diamond_empty": {
+    "sha256": "dd6bab41e770b255d59277cb309cd9035d81cc9d2fd3a3263aa6e72d8b6ff3fa",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/2fdaa72d-ecae-40e4-b13f-fd9ee2856921",
+    "decalAssetId": "107324186120182",
+    "imageAssetId": "127952685784861",
+    "result": {
+      "path": "operations/2fdaa72d-ecae-40e4-b13f-fd9ee2856921",
+      "operationId": "2fdaa72d-ecae-40e4-b13f-fd9ee2856921",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/b86b1f1a-f575-4e14-bb31-2286147e41b0"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/107324186120182",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-15T02:22:31.274Z",
+        "assetId": "107324186120182",
+        "displayName": "DemonShop_HudIcon_DiamondEmpty_v1",
+        "description": "Hollow golden diamond for upcoming days",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

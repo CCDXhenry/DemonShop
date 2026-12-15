@@ -30,6 +30,7 @@ export type Callbacks = {
 	onEnterDawnBlocked: (dayIndex: number, reasons: { HorrorTypes.BlockReason }, now: number) -> (),
 	onPlayerDied: (player: Player) -> (),
 	onExecuteRoundReset: () -> (),
+	onWipeTriggered: ((now: number) -> ())?,
 	hasReviveTalisman: ((player: Player) -> (boolean, number))?,
 	consumeReviveTalisman: ((player: Player) -> boolean)?,
 }
@@ -91,7 +92,7 @@ function DayNightClock.Start(self: Clock, now: number): ()
 end
 
 function DayNightClock.GetRemainingSeconds(self: Clock, now: number): number
-	if self.phase == "DawnBlocked" or self.phase == "WipeResetting" then
+	if self.phase == "DawnBlocked" or self.phase == "WipeResetting" or self.phase == "Settling" then
 		return 0
 	end
 	return math.max(0, self.phaseEndsAt - now)
@@ -140,9 +141,10 @@ function DayNightClock.AddPlayer(self: Clock, player: Player): ()
 			respawnInBasement = false,
 		}
 	end
-	if not player.Character and self.phase ~= "WipeResetting" then
+	if not player.Character and self.phase ~= "WipeResetting" and self.phase ~= "Settling" then
 		task.spawn(function(): ()
-			if player.Parent and not player.Character then
+			local curPhase: string = self.phase
+			if player.Parent and not player.Character and curPhase ~= "Settling" then
 				player:LoadCharacter()
 			end
 		end)
@@ -151,7 +153,7 @@ end
 
 function DayNightClock.RemovePlayer(self: Clock, player: Player): ()
 	self.playerLife[player] = nil
-	if self.phase ~= "WipeResetting" then
+	if self.phase ~= "WipeResetting" and self.phase ~= "Settling" then
 		self:CheckWipe(workspace:GetServerTimeNow())
 	end
 end
@@ -189,7 +191,7 @@ local function FinalizeNormalDeath(self: Clock, player: Player, now: number): ()
 end
 
 function DayNightClock.CheckWipe(self: Clock, now: number): boolean
-	if self.phase == "WipeResetting" then
+	if self.phase == "WipeResetting" or self.phase == "Settling" then
 		return true
 	end
 	local active = self.callbacks.getActivePlayers()
@@ -210,14 +212,13 @@ function DayNightClock.CheckWipe(self: Clock, now: number): boolean
 	return false
 end
 
-function DayNightClock.TriggerWipe(self: Clock, now: number): ()
-	if self.phase == "WipeResetting" then
-		return
+function DayNightClock.EnterSettling(self: Clock, now: number): boolean
+	if self.phase == "WipeResetting" or self.phase == "Settling" then
+		return false
 	end
-	self.phase = "WipeResetting"
+	self.phase = "Settling"
+	self.wipeEndsAt = nil
 	workspace:SetAttribute("HorrorPhase", self.phase)
-	self.phaseEndsAt = now + Config.Horror.Respawn.WipeBannerSeconds
-	self.wipeEndsAt = self.phaseEndsAt
 	for player, life in self.playerLife do
 		life.respawnAt = nil
 		life.respawnInBasement = false
@@ -226,17 +227,67 @@ function DayNightClock.TriggerWipe(self: Clock, now: number): ()
 		life.invulnerableUntil = nil
 		player:SetAttribute("InvulnerableUntil", nil)
 	end
+	self:BroadcastPhase(now, "Settling")
+	return true
+end
+
+function DayNightClock.ExecuteSettlementReset(self: Clock, now: number): ()
+	self.wipeEndsAt = nil
+	self.callbacks.onExecuteRoundReset()
+	self.started = true
+	self.dayIndex = 1
+	local resetPhase: HorrorTypes.PhaseKind = if Config.Horror.Cycle.InitialPhase == "Night" then "Night" else "Day"
+	self.phase = resetPhase
+	local dur = if resetPhase == "Night" then Config.Horror.Cycle.NightDuration else Config.Horror.Cycle.DayDuration
+	self.phaseEndsAt = now + dur
+	self.lastBlockedSignature = ""
+	for player, life in self.playerLife do
+		life.dead = false
+		life.respawnAt = nil
+		life.respawnInBasement = false
+		life.pendingTalismanUntil = nil
+		life.reviveInPlaceCFrame = nil
+		life.invulnerableUntil = nil
+		player:SetAttribute("InvulnerableUntil", nil)
+		HorrorNet.Broadcast({
+			kind = "PlayerRespawnState",
+			userId = player.UserId,
+			dead = false,
+			respawnEndsAt = nil,
+		})
+		if player.Parent then
+			task.spawn(function(): ()
+				if player.Parent then
+					player:LoadCharacter()
+				end
+			end)
+		end
+	end
 	HorrorNet.Broadcast({
 		kind = "RoundReset",
-		wipeState = "WipeBanner",
-		wipeDuration = Config.Horror.Respawn.WipeBannerSeconds,
+		wipeState = "Complete",
+		wipeDuration = 0,
 	})
-	self:BroadcastPhase(now, "Wipe")
+	self:BroadcastPhase(now, "RoundReset")
+	if resetPhase == "Night" then
+		self.callbacks.onEnterNight(self.dayIndex, now)
+	end
+end
+
+function DayNightClock.TriggerWipe(self: Clock, now: number): ()
+	if self.phase == "WipeResetting" or self.phase == "Settling" then
+		return
+	end
+	if self.callbacks.onWipeTriggered then
+		self.callbacks.onWipeTriggered(now)
+	else
+		self:EnterSettling(now)
+	end
 end
 
 function DayNightClock.HandleTalismanDecision(self: Clock, player: Player, confirm: boolean, now: number): ()
 	local life = self.playerLife[player]
-	if self.phase == "WipeResetting" or not life or not life.dead or not life.pendingTalismanUntil then
+	if self.phase == "WipeResetting" or self.phase == "Settling" or not life or not life.dead or not life.pendingTalismanUntil then
 		return
 	end
 	life.pendingTalismanUntil = nil
@@ -273,7 +324,7 @@ function DayNightClock.HandleTalismanDecision(self: Clock, player: Player, confi
 end
 
 function DayNightClock.OnPlayerDied(self: Clock, player: Player): ()
-	if self.phase == "WipeResetting" then
+	if self.phase == "WipeResetting" or self.phase == "Settling" then
 		return
 	end
 	local life = self.playerLife[player]
@@ -379,6 +430,24 @@ function DayNightClock.SetRemainingSeconds(self: Clock, seconds: number, now: nu
 	end
 end
 
+function DayNightClock.AdvanceDay(self: Clock, days: number, now: number): (boolean, number)
+	if self.phase == "WipeResetting" or self.phase == "Settling" then
+		return false, self.dayIndex
+	end
+	local step = math.max(1, math.floor(days))
+	self.wipeEndsAt = nil
+	self.dayIndex += step
+	self.phase = "Day"
+	self.phaseEndsAt = now + Config.Horror.Cycle.DayDuration
+	self.lastBlockedSignature = ""
+	self.callbacks.onEnterDay(self.dayIndex, now)
+	local phaseAfterDay: string = self.phase
+	if phaseAfterDay ~= "Settling" and phaseAfterDay ~= "WipeResetting" then
+		self:BroadcastPhase(now, "DebugNextDay")
+	end
+	return true, self.dayIndex
+end
+
 function DayNightClock.Step(self: Clock, now: number): ()
 	if not self.started then
 		local initialPhase: HorrorTypes.PhaseKind = if Config.Horror.Cycle.InitialPhase == "Night" then "Night" else "Day"
@@ -386,8 +455,11 @@ function DayNightClock.Step(self: Clock, now: number): ()
 		self.phaseEndsAt = now + duration
 		return
 	end
-	-- 1. 团灭结算窗口结束 -> 执行彻底重开本局
+	-- 1. 结算等待/团灭窗口处理
 	local phaseBeforeStep: string = self.phase
+	if phaseBeforeStep == "Settling" then
+		return
+	end
 	if phaseBeforeStep == "WipeResetting" then
 		if self.wipeEndsAt and now >= self.wipeEndsAt then
 			self.wipeEndsAt = nil
@@ -478,7 +550,10 @@ function DayNightClock.Step(self: Clock, now: number): ()
 		self.phaseEndsAt = now + Config.Horror.Cycle.DayDuration
 		self.lastBlockedSignature = ""
 		self.callbacks.onEnterDay(self.dayIndex, now)
-		self:BroadcastPhase(now, "Dawn")
+		local phaseAfterDay: string = self.phase
+		if phaseAfterDay ~= "Settling" and phaseAfterDay ~= "WipeResetting" then
+			self:BroadcastPhase(now, "Dawn")
+		end
 	elseif currentPhase == "DawnBlocked" then
 		local sig = BuildBlockedSignature(blocked)
 		if sig ~= self.lastBlockedSignature then

@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
@@ -15,6 +16,7 @@ local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
 local SpectatorCamera = require(Shared.SpectatorCamera)
 local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
+local UIManager = require(script.Parent.Parent.UIManager)
 local DayNightLightingView = require(script.Parent.DayNightLightingView)
 local SummonFogView = require(script.Parent.SummonFogView)
 local HorrorHudView = require(script.Parent.HorrorHudView)
@@ -25,6 +27,7 @@ local MonsterClientView = require(script.Parent.MonsterClientView)
 local Audio = require(script.Parent.HorrorAudio)
 local QuickCommandView = require(script.Parent.Parent.QuickCommandView)
 local PlayerDamagePresentationView = require(script.Parent.PlayerDamagePresentationView)
+local SettlementWindow = require(script.Parent.SettlementWindow)
 
 local ClientHorrorManager = {}
 ClientHorrorManager.__index = ClientHorrorManager
@@ -47,6 +50,7 @@ export type Manager = typeof(setmetatable({} :: {
 	quickCommand: QuickCommandView.View?,
 	dayIndex: number,
 	announcedDay: number,
+	soulSearchAnnounced: boolean,
 	phase: HorrorTypes.PhaseKind,
 	phaseEndsAt: number,
 	serverOffset: number,
@@ -72,11 +76,121 @@ export type Manager = typeof(setmetatable({} :: {
 	lastWarnedStage: HorrorTypes.DangerStage,
 	enragedMonsters: { [string]: boolean },
 	hasNightGoggles: boolean,
+	activeSettlement: HorrorTypes.SettlementSnapshot?,
+	victoryFinaleRoundId: number?,
+	pendingVictoryOpenRoundId: number?,
+	victoryFinaleBound: boolean,
+	pendingRoundResetCameraUntil: number,
 	onRoundReset: ((wipeState: string) -> ())?,
 	onEnterSpectate: (() -> ())?,
 }, ClientHorrorManager))
 
 local SAFE_FOG_STATE: HorrorTypes.FogPlayerState = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" :: HorrorTypes.DangerStage }
+
+local function IsRoundEndedPhase(phase: HorrorTypes.PhaseKind): boolean
+	return phase == "WipeResetting" or phase == "Settling"
+end
+
+local function ResetCameraToLocalCharacter(character: Model?): ()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	camera.CameraType = Enum.CameraType.Custom
+	camera.FieldOfView = 70
+	local lp = Players.LocalPlayer
+	local targetChar = character or (if lp then lp.Character else nil)
+	if not targetChar or not targetChar.Parent then
+		return
+	end
+	local hum = targetChar:FindFirstChildOfClass("Humanoid")
+	local root = targetChar:FindFirstChild("HumanoidRootPart")
+	if hum then
+		camera.CameraSubject = hum
+	end
+	if root and root:IsA("BasePart") then
+		local look = root.CFrame.LookVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		if flatLook.Magnitude < 0.05 then
+			flatLook = Vector3.new(0, 0, -1)
+		else
+			flatLook = flatLook.Unit
+		end
+		local focus = root.Position + Vector3.new(0, 2, 0)
+		local desiredPos = focus - flatLook * 12 + Vector3.new(0, 4.5, 0)
+		camera.Focus = CFrame.new(focus)
+		camera.CFrame = CFrame.lookAt(desiredPos, focus)
+	end
+end
+
+local function BindVictoryFinaleFinished(self: Manager): ()
+	if self.victoryFinaleBound then
+		return
+	end
+	local ev = self.gui:FindFirstChild("VictoryFinaleFinished")
+	if ev and ev:IsA("BindableEvent") then
+		self.victoryFinaleBound = true
+		self.scope:Connect(ev.Event:Connect(function(): ()
+			if self.pendingVictoryOpenRoundId
+				and self.activeSettlement
+				and self.activeSettlement.roundId == self.pendingVictoryOpenRoundId then
+				self.pendingVictoryOpenRoundId = nil
+				SettlementWindow.PushSnapshot(self.activeSettlement, self.serverOffset)
+				if not UIManager.IsWindowShowing(Config.WindowId.Settlement) then
+					UIManager.OpenWindow(Config.WindowId.Settlement)
+				end
+			end
+		end))
+	end
+end
+
+local function HandleSettlementState(self: Manager, snap: HorrorTypes.SettlementSnapshot): ()
+	self.activeSettlement = snap
+	self.hud:SetWipeOverlay(false)
+	self.hud:ClearTransientAlerts()
+	self.wallRitual:SetLocked(false)
+	self.ui:SetHorrorState(false, self.dead, nil)
+	SettlementWindow.PushSnapshot(snap, self.serverOffset)
+
+	if snap.outcome == "Victory"
+		and self.pendingVictoryOpenRoundId == snap.roundId
+		and not UIManager.IsWindowShowing(Config.WindowId.Settlement) then
+		return
+	end
+
+	if snap.outcome == "Victory"
+		and snap.stage == "Waiting"
+		and self.victoryFinaleRoundId ~= snap.roundId
+		and not UIManager.IsWindowShowing(Config.WindowId.Settlement) then
+		self.victoryFinaleRoundId = snap.roundId
+		BindVictoryFinaleFinished(self)
+		local playEv = self.gui:FindFirstChild("PlayVictoryFinale")
+		if playEv and playEv:IsA("BindableEvent") then
+			self.pendingVictoryOpenRoundId = snap.roundId
+			playEv:Fire()
+			return
+		end
+	end
+
+	self.pendingVictoryOpenRoundId = nil
+	if not UIManager.IsWindowShowing(Config.WindowId.Settlement) then
+		UIManager.OpenWindow(Config.WindowId.Settlement)
+	end
+end
+
+local function CloseSettlementWindow(self: Manager): ()
+	self.activeSettlement = nil
+	self.pendingVictoryOpenRoundId = nil
+	self.victoryFinaleRoundId = nil
+	SettlementWindow.ClearCachedSnapshot()
+	if UIManager.IsWindowShowing(Config.WindowId.Settlement) then
+		UIManager.CloseWindow(Config.WindowId.Settlement)
+	end
+	local closeEv = self.gui:FindFirstChild("CloseVictoryFinale")
+	if closeEv and closeEv:IsA("BindableEvent") then
+		closeEv:Fire()
+	end
+end
 
 local function ResolveEffectiveFogState(self: Manager): (HorrorTypes.FogPlayerState, boolean, string?, number?)
 	if not self.dead then
@@ -84,7 +198,7 @@ local function ResolveEffectiveFogState(self: Manager): (HorrorTypes.FogPlayerSt
 	end
 	local specState = self.spectator:GetState()
 	local target = specState.currentTarget
-	local isActiveTarget = self.phase ~= "WipeResetting"
+	local isActiveTarget = not IsRoundEndedPhase(self.phase)
 		and specState.isSpectating
 		and not specState.isDeathHold
 		and target ~= nil
@@ -96,7 +210,7 @@ local function ResolveEffectiveFogState(self: Manager): (HorrorTypes.FogPlayerSt
 end
 
 local function SyncAmbience(self: Manager): ()
-	local enabled = self.audioReady and self.phase ~= "WipeResetting"
+	local enabled = self.audioReady and not IsRoundEndedPhase(self.phase)
 	local ambience = if enabled then (if self.phase == "Day" then "DayAmbience" else "NightAmbience") else nil
 	self.ambience = Audio.SyncLoop(self.ambience, ambience)
 	self.fogAudio = Audio.SyncLoop(self.fogAudio, if enabled and self.fogActive then "FogAmbience" else nil)
@@ -251,7 +365,7 @@ local function ResolveObservedPosition(self: Manager, isSpectatingTarget: boolea
 end
 
 local function ComputeTargetHorrorTension(self: Manager, isSpectatingTarget: boolean): number
-	if self.phase == "WipeResetting" or (self.dead and not isSpectatingTarget) then
+	if IsRoundEndedPhase(self.phase) or (self.dead and not isSpectatingTarget) then
 		return 0
 	end
 	local obsPos = ResolveObservedPosition(self, isSpectatingTarget)
@@ -281,7 +395,7 @@ end
 
 local function UpdateHorrorHeartbeatAudio(self: Manager, dt: number, targetTension: number): ()
 	local cfg = Config.Horror.FogHunt
-	local targetIntensity = if self.audioReady and self.phase ~= "WipeResetting"
+	local targetIntensity = if self.audioReady and not IsRoundEndedPhase(self.phase)
 		then math.clamp(targetTension, 0, 1)
 		else 0
 	self.heartbeatIntensity = HorrorRules.StepSmoothIntensity(
@@ -291,7 +405,7 @@ local function UpdateHorrorHeartbeatAudio(self: Manager, dt: number, targetTensi
 		cfg.HeartbeatFadeInSeconds,
 		cfg.HeartbeatFadeOutSeconds
 	)
-	if self.audioReady and self.phase ~= "WipeResetting" and self.heartbeatIntensity > 0.005 then
+	if self.audioReady and not IsRoundEndedPhase(self.phase) and self.heartbeatIntensity > 0.005 then
 		self.chaseAudio = Audio.SyncLoop(self.chaseAudio, "ChaseHeartbeat")
 		local speed, volume = HorrorRules.ComputeFogHeartbeatTuning(
 			self.heartbeatIntensity,
@@ -333,6 +447,7 @@ function ClientHorrorManager.new(
 		quickCommand = quickCommand,
 		dayIndex = 1,
 		announcedDay = 0,
+		soulSearchAnnounced = false,
 		phase = "Day" :: HorrorTypes.PhaseKind,
 		phaseEndsAt = workspace:GetServerTimeNow() + Config.Horror.Cycle.DayDuration,
 		serverOffset = 0,
@@ -353,6 +468,11 @@ function ClientHorrorManager.new(
 		lastWarnedStage = "Safe" :: HorrorTypes.DangerStage,
 		enragedMonsters = {},
 		hasNightGoggles = Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("Perm_PERM05") == true,
+		activeSettlement = nil,
+		victoryFinaleRoundId = nil,
+		pendingVictoryOpenRoundId = nil,
+		victoryFinaleBound = false,
+		pendingRoundResetCameraUntil = 0,
 		onRoundReset = onRoundReset,
 		onEnterSpectate = onEnterSpectate,
 	}, ClientHorrorManager) :: Manager
@@ -361,6 +481,31 @@ function ClientHorrorManager.new(
 	if localPlayer then
 		scope:Connect(localPlayer:GetAttributeChangedSignal("Perm_PERM05"):Connect(function(): ()
 			self.hasNightGoggles = localPlayer:GetAttribute("Perm_PERM05") == true
+		end))
+		scope:Connect(localPlayer.CharacterAdded:Connect(function(character: Model): ()
+			if os.clock() > self.pendingRoundResetCameraUntil then
+				return
+			end
+			self.pendingRoundResetCameraUntil = 0
+			scope:Spawn(function(): ()
+				local deadline = os.clock() + 3.0
+				while os.clock() < deadline do
+					if not character.Parent then
+						return
+					end
+					local hum = character:FindFirstChildOfClass("Humanoid")
+					local root = character:FindFirstChild("HumanoidRootPart")
+					if hum and root and root:IsA("BasePart") then
+						break
+					end
+					task.wait(0.05)
+				end
+				RunService.RenderStepped:Wait()
+				RunService.RenderStepped:Wait()
+				if character.Parent and Players.LocalPlayer and Players.LocalPlayer.Character == character then
+					ResetCameraToLocalCharacter(character)
+				end
+			end)
 		end))
 	end
 
@@ -403,7 +548,7 @@ function ClientHorrorManager.new(
 			return list
 		end,
 		canControlCamera = function(): boolean
-			return not self.wallRitual.locked and self.phase ~= "WipeResetting"
+			return not self.wallRitual.locked and not IsRoundEndedPhase(self.phase)
 		end,
 		onBeforeEnter = function(): ()
 			self.wallRitual:SetLocked(false)
@@ -443,6 +588,10 @@ function ClientHorrorManager.new(
 	end))
 
 	scope:Connect(UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean): ()
+		local localPlayer = Players.LocalPlayer
+		if localPlayer and (localPlayer:GetAttribute("OpeningActive") == true or localPlayer:GetAttribute("CutsceneActive") == true) then
+			return
+		end
 		self.wallRitual:OnInputBegan(input, processed)
 	end))
 	scope:Connect(UserInputService.InputChanged:Connect(function(input: InputObject): ()
@@ -452,11 +601,18 @@ function ClientHorrorManager.new(
 		self.wallRitual:OnInputEnded(input)
 	end))
 
+	scope:Connect(gui.ChildAdded:Connect(function(child: Instance): ()
+		if child.Name == "VictoryFinaleFinished" then
+			BindVictoryFinaleFinished(self)
+		end
+	end))
+	BindVictoryFinaleFinished(self)
+
 	return self
 end
 
 function ClientHorrorManager.IsActionBlocked(self: Manager): boolean
-	return self.wallRitual.locked or self.dead or self.phase == "WipeResetting"
+	return self.wallRitual.locked or self.dead or IsRoundEndedPhase(self.phase)
 end
 
 function ClientHorrorManager.GetCombatTargets(self: Manager): { BulletHitbox.TargetCandidate }
@@ -508,6 +664,7 @@ local function ResetClientHorrorState(self: Manager): ()
 	self.lastEggOrigin = nil
 	table.clear(self.enragedMonsters)
 	self.dead = false
+	self.soulSearchAnnounced = false
 	self.respawnEndsAt = nil
 	self.talismanPendingEndsAt = nil
 	self.talismanStock = 0
@@ -526,15 +683,35 @@ local function ResetClientHorrorState(self: Manager): ()
 	Sound.StopAllEffects()
 end
 
+local function TryAnnounceSoulSearch(self: Manager, waitForDawnBanner: boolean): ()
+	if self.soulSearchAnnounced or not HorrorRules.IsSoulSearchActive(self.dayIndex) or IsRoundEndedPhase(self.phase) then
+		return
+	end
+	self.soulSearchAnnounced = true
+	local gold = Color3.fromRGB(255, 220, 120)
+	local function showAlert(): ()
+		if not self.scope.alive or not self.soulSearchAnnounced or IsRoundEndedPhase(self.phase) or not HorrorRules.IsSoulSearchActive(self.dayIndex) then
+			return
+		end
+		self.hud:ShowAlert("HorrorSoulSearchOpen", gold, 5.0)
+	end
+	if waitForDawnBanner then
+		self.scope:Delay(4.2, showAlert)
+	else
+		showAlert()
+	end
+end
+
 local function AnnounceDay(self: Manager): ()
 	if self.phase ~= "Day" or self.announcedDay == self.dayIndex then return end
 	self.announcedDay = self.dayIndex
 	local sound = Audio.Cue("DayStart", Config.Horror.Sounds.DayStart)
 	local gold = Color3.fromRGB(255, 215, 110)
 	if self.dayIndex <= HorrorRules.SurvivalDays then
-		self.hud:ShowAlert("HorrorSurvivalDay", gold, 4, sound, tostring(self.dayIndex))
+		self.hud:ShowDawnSurvivalBanner(self.dayIndex, false, 4, sound)
+		TryAnnounceSoulSearch(self, true)
 	elseif self.dayIndex == HorrorRules.SurvivalDays + 1 then
-		self.hud:ShowAlert("HorrorSurvivalComplete", gold, 6, sound)
+		self.hud:ShowDawnSurvivalBanner(HorrorRules.SurvivalDays, true, 6, sound)
 	else
 		self.hud:ShowAlert("HorrorDawnArrive", gold, 4, sound)
 	end
@@ -570,7 +747,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		self.canUseDebug = snap.canUseDebug
 
 		self.audioReady = true
-		if snap.phase == "WipeResetting" then Sound.StopBGM() else Sound.PlayBGM(snap.phase ~= "Day") end
+		if IsRoundEndedPhase(snap.phase) then Sound.StopBGM() else Sound.PlayBGM(snap.phase ~= "Day") end
 		self.lighting:SetState(snap.phase, snap.fogActive, snap.phaseEndsAt, true)
 		self.wallRitual:ApplySnapshot(snap.activeRitual)
 		self.lastRitualOrigin = if snap.activeRitual then self.wallRitual:GetSoundPosition() else nil
@@ -584,15 +761,21 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			self.quickCommand:UpdateHorrorMonitor(snap.debugPlayers, snap.soloNoWipe)
 		end
 		self.ui:SetHorrorState(self.wallRitual.locked, self.dead, nil)
-		if self.dead and self.phase ~= "WipeResetting" then
+		if self.dead and not IsRoundEndedPhase(self.phase) then
 			self.spectator:Enter(false)
 		else
 			self.spectator:Exit(false)
 		end
-		AnnounceDay(self)
+		if snap.settlement then
+			HandleSettlementState(self, snap.settlement)
+		else
+			CloseSettlementWindow(self)
+			AnnounceDay(self)
+			TryAnnounceSoulSearch(self, false)
+		end
 	elseif kind == "DayNightState" then
 		local prevPhase = self.phase
-		self.audioReady = self.phase ~= "WipeResetting"
+		self.audioReady = not IsRoundEndedPhase(self.phase)
 		if notice.serverNow then
 			self.serverOffset = notice.serverNow - workspace:GetServerTimeNow()
 		end
@@ -612,21 +795,26 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			or notice.reason == "DebugNight"
 			or notice.reason == "DebugTime"
 			or notice.reason == "RoundReset"
-		if self.phase == "Day" or self.phase == "WipeResetting" then
+		if self.phase == "Day" or IsRoundEndedPhase(self.phase) then
 			self.lastRitualOrigin = nil
 			self.lastEggOrigin = nil
 		end
 		self.lighting:SetState(self.phase, self.fogActive, self.phaseEndsAt, snapClock)
-		if self.phase == "WipeResetting" then
+		if IsRoundEndedPhase(self.phase) then
 			Sound.StopBGM()
+			self.audioReady = false
+			self.spectator:Exit(false)
 		elseif self.phase ~= prevPhase then
 			self.audioReady = true
 			Sound.PlayBGM(self.phase ~= "Day")
 		end
 		if prevPhase ~= "Night" and self.phase == "Night" then
 			self.hud:ShowAlert("HorrorNightBegin", Color3.fromRGB(115, 165, 255), 4.0, Audio.Cue("NightStart", Config.Horror.Sounds.NightStart))
+			TryAnnounceSoulSearch(self, false)
 		elseif self.phase == "Day" then
 			AnnounceDay(self)
+		else
+			TryAnnounceSoulSearch(self, false)
 		end
 	elseif kind == "FogDangerUpdate" then
 		local wasCleared = self.fogClearedByKill
@@ -871,7 +1059,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			end
 			self.ui:SetHorrorState(self.wallRitual.locked, self.dead, nil)
 			if self.dead then
-				if self.phase ~= "WipeResetting" then
+				if not IsRoundEndedPhase(self.phase) then
 					if not wasDead then
 						self.spectator:Enter(true)
 					else
@@ -879,11 +1067,28 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 					end
 				end
 			else
-				self.spectator:Exit(self.phase ~= "WipeResetting")
+				self.spectator:Exit(not IsRoundEndedPhase(self.phase))
 			end
 		elseif self.dead then
 			self.spectator:Refresh()
 		end
+	elseif kind == "SettlementState" and notice.settlement then
+		if notice.serverNow then
+			self.serverOffset = notice.serverNow - workspace:GetServerTimeNow()
+		elseif notice.settlement.serverNow then
+			self.serverOffset = notice.settlement.serverNow - workspace:GetServerTimeNow()
+		end
+		HandleSettlementState(self, notice.settlement)
+	elseif kind == "SettlementResetReady" then
+		self.pendingRoundResetCameraUntil = os.clock() + 3.0
+		CloseSettlementWindow(self)
+		ResetCameraToLocalCharacter(nil)
+	elseif kind == "SettlementResetFailed" then
+		if notice.settlement then
+			self.activeSettlement = notice.settlement
+			self.serverOffset = notice.settlement.serverNow - workspace:GetServerTimeNow()
+		end
+		SettlementWindow.ShowResetFailed(notice.settlement, self.serverOffset)
 	elseif kind == "RoundReset" then
 		if notice.wipeState == "WipeBanner" then
 			self.announcedDay = 0
@@ -894,7 +1099,11 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 				self.onRoundReset("WipeBanner")
 			end
 		elseif notice.wipeState == "Complete" then
+			self.announcedDay = 0
+			self.pendingRoundResetCameraUntil = os.clock() + 3.0
+			CloseSettlementWindow(self)
 			ResetClientHorrorState(self)
+			ResetCameraToLocalCharacter(nil)
 			self.hud:SetWipeOverlay(false)
 			self.ui:SetHorrorState(false, false, nil)
 			if self.onRoundReset then
@@ -920,7 +1129,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 end
 
 local function BuildBasementEventHudState(self: Manager): HorrorTypes.BasementEventHudState?
-	if self.phase == "WipeResetting" then
+	if IsRoundEndedPhase(self.phase) then
 		return nil
 	end
 
@@ -1020,7 +1229,7 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	local fogTheme: SummonFogView.ThemeKind? = nil
 	local fogOrigin: Vector3? = nil
 	local fogTargetProgress = 0
-	if self.phase ~= "WipeResetting" then
+	if not IsRoundEndedPhase(self.phase) then
 		if ritualActive then
 			fogTheme = "Ritual"
 			fogOrigin = self.wallRitual:GetSoundPosition() or self.lastRitualOrigin
@@ -1093,7 +1302,7 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	self.monstersView:Update(dt)
 	self.damageView:Update(dt)
 
-	local rem = if self.phase == "DawnBlocked" or self.phase == "WipeResetting"
+	local rem = if self.phase == "DawnBlocked" or IsRoundEndedPhase(self.phase)
 		then 0
 		else math.max(0, self.phaseEndsAt - serverNow)
 	if self.quickCommand then
@@ -1103,6 +1312,7 @@ end
 
 function ClientHorrorManager.Destroy(self: Manager): ()
 	self.audioReady = false
+	CloseSettlementWindow(self)
 	self.spectator:Destroy()
 	self.spectatorView:Destroy()
 	SyncAmbience(self)

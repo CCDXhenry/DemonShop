@@ -34,6 +34,8 @@ export type View = typeof(setmetatable({} :: {
 	countRange: number,
 	near: boolean,
 	bottles: { [string]: Bottle },
+	rawStock: Types.PotionShelfStock,
+	pendingArrivals: { [string]: number },
 	entering: { [string]: number },
 	pulsing: { [string]: number },
 	departing: { [string]: Departure },
@@ -52,6 +54,8 @@ function View.new(pickup: Vector3, playerGui: PlayerGui, pickupRange: number, fo
 		countRange = pickupRange + CountRangeMargin,
 		near = false,
 		bottles = {},
+		rawStock = {},
+		pendingArrivals = {},
 		entering = {},
 		pulsing = {},
 		departing = {},
@@ -113,7 +117,32 @@ function View.UpdateVisibility(self: View, position: Vector3?): ()
 	end
 end
 
-function View.Apply(self: View, stock: Types.PotionShelfStock, animate: boolean, now: number): ()
+local function BuildVisibleStock(self: View): Types.PotionShelfStock
+	local visible: Types.PotionShelfStock = {}
+	for id in self.pendingArrivals do
+		if not self.rawStock[id] then
+			self.pendingArrivals[id] = nil
+		end
+	end
+	for id, entry in self.rawStock do
+		local pending = self.pendingArrivals[id] or 0
+		if pending > entry.count then
+			pending = entry.count
+			if pending > 0 then
+				self.pendingArrivals[id] = pending
+			else
+				self.pendingArrivals[id] = nil
+			end
+		end
+		local visibleCount = entry.count - pending
+		if visibleCount > 0 then
+			visible[id] = { pose = entry.pose, count = visibleCount }
+		end
+	end
+	return visible
+end
+
+local function ApplyVisible(self: View, stock: Types.PotionShelfStock, animate: boolean, now: number): ()
 	if not animate then
 		for _, departure in self.departing do
 			DestroyBottle(departure.bottle)
@@ -181,6 +210,31 @@ function View.Apply(self: View, stock: Types.PotionShelfStock, animate: boolean,
 	end
 end
 
+function View.HoldArrival(self: View, quality: string, amount: number): ()
+	if amount <= 0 then return end
+	self.pendingArrivals[quality] = (self.pendingArrivals[quality] or 0) + amount
+end
+
+function View.ReleaseArrival(self: View, quality: string, amount: number, now: number): ()
+	local pending = self.pendingArrivals[quality]
+	if not pending or amount <= 0 then return end
+	local remaining = pending - amount
+	if remaining > 0 then
+		self.pendingArrivals[quality] = remaining
+	else
+		self.pendingArrivals[quality] = nil
+	end
+	ApplyVisible(self, BuildVisibleStock(self), true, now)
+end
+
+function View.Apply(self: View, stock: Types.PotionShelfStock, animate: boolean, now: number): ()
+	self.rawStock = table.clone(stock)
+	if not animate then
+		table.clear(self.pendingArrivals)
+	end
+	ApplyVisible(self, BuildVisibleStock(self), animate, now)
+end
+
 function View.Step(self: View, now: number): ()
 	for id, started in self.entering do
 		local bottle = self.bottles[id]
@@ -226,6 +280,8 @@ function View.Destroy(self: View): ()
 	end
 	self.folder:Destroy()
 	table.clear(self.bottles)
+	table.clear(self.rawStock)
+	table.clear(self.pendingArrivals)
 	table.clear(self.entering)
 	table.clear(self.pulsing)
 	table.clear(self.departing)

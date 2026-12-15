@@ -18,6 +18,7 @@ local Config = {
 	BodyGroup = "RagdollBodies",
 	ReleaseGroup = "RagdollRelease",
 	WalkingNpcGroup = "WalkingStreetBodies",
+	TunnelBarrierGroup = "TunnelPlayerBarriers",
 	CageContainedGroup = "CageContainedBodies",
 	CageWallGroup = "CageAirWalls",
 	ChuteBaffleGroup = "ChuteBaffleWalls",

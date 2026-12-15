@@ -73,7 +73,8 @@ function Rules.Resolve(target: string, snapshot: Types.Snapshot?, items: {[strin
 		if snapshot.shelf > 0 and not load.body then action = "CollectPotion" end
 	elseif target == "Sigil" then
 		object = "PromptSigil"
-		if potions and (potions.equipped or potions.stored > 0) then action = "PromptOffer" end
+		local customerReady = snapshot.customer == nil or snapshot.customer.phase == "Ready"
+		if customerReady and potions and (potions.equipped or potions.stored > 0) then action = "PromptOffer" end
 	elseif target == "Chute" then
 		object = "PromptChute"
 		if snapshot.unlockedFacilities and snapshot.unlockedFacilities[GameData.FacilityId.FastChute] and load.unfinished then action = "DepositBodies" end
@@ -102,7 +103,8 @@ function Rules.Resolve(target: string, snapshot: Types.Snapshot?, items: {[strin
 	end
 	if not action or not version then return nil end
 	local tableItem = if target == "Table" and snapshot.tableId then items[snapshot.tableId] else nil
-	local signature = table.concat({target, tostring(version), action, if held then held.id else "", tostring(if held then held.version else 0), tostring(if tableItem then tableItem.version else 0), tostring(if target == "Table" then snapshot.stationVersions.Pool else 0), if potions and (potions.equipped or potions.stored > 0) then "1" else "0"}, ":")
+	local customerKey = if target == "Sigil" and snapshot.customer then snapshot.customer.phase .. ":" .. tostring(snapshot.customer.serial) else ""
+	local signature = table.concat({target, tostring(version), action, if held then held.id else "", tostring(if held then held.version else 0), tostring(if tableItem then tableItem.version else 0), tostring(if target == "Table" then snapshot.stationVersions.Pool else 0), if potions and (potions.equipped or potions.stored > 0) then "1" else "0", customerKey}, ":")
 	return {target=target, version=version, action=action, object=object, signature=signature, instant=action == "PromptPickUp" and object == "PromptBody"}
 end
 return Rules

@@ -1,6 +1,6 @@
 -- Edit 资源构建器：幂等创建公共快捷命令网络事件与 QuickCommandFrame 中文 UI 模板，并清理旧 HorrorDebugFrame
 assert(not game:GetService("RunService"):IsRunning(), "Edit mode required")
-assert(game.PlaceId == 110812537538556, "DemonShop Edit required")
+assert(game.PlaceId == 91202462830255, "DemonShop Game Edit required")
 
 local RS = game:GetService("ReplicatedStorage")
 
@@ -88,6 +88,8 @@ type ActionSpec = {
 	args: string,
 	toggleKey: string?,
 	dangerStyle: boolean?,
+	localAction: string?,
+	accentStyle: string?,
 }
 
 local function MakeStyledButton(
@@ -169,7 +171,7 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 	header.ZIndex = 162
 	header.Parent = panel
 
-	local title = MakeSingleLineLabel("TitleText", 24, UDim2.fromOffset(412, 40), UDim2.fromOffset(4, 2), Color3.fromRGB(245, 232, 255))
+	local title = MakeSingleLineLabel("TitleText", 24, UDim2.fromOffset(224, 40), UDim2.fromOffset(4, 2), Color3.fromRGB(245, 232, 255))
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.Text = "公共快捷命令"
 	title.ZIndex = 163
@@ -228,16 +230,19 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 
 	local pageActions: { [string]: { ActionSpec } } = {
 		General = {
-			{ id = "coins1000", text = "金币 +1000", cmd = "addcoins", args = "1000" },
 			{ id = "coins10000", text = "金币 +1万", cmd = "addcoins", args = "10000" },
+			{ id = "carrybody", text = "携带白膜 +1", cmd = "carrybody", args = "" },
 			{ id = "solonowipe", text = "单人免团灭：关", cmd = "horror", args = "solonowipe", toggleKey = "SoloNoWipe" },
 			{ id = "hitbox", text = "怪物碰撞盒：关", cmd = "horror", args = "hitbox", toggleKey = "Hitbox" },
-			{ id = "status", text = "刷新状态摘要", cmd = "horror", args = "status" },
-			{ id = "wipe", text = "强制团灭重置", cmd = "horror", args = "wipe", dangerStyle = true },
 			{ id = "lockhp", text = "锁血：关", cmd = "lockhp", args = "", toggleKey = "HealthLock" },
-			{ id = "carrybody", text = "携带白膜 +1", cmd = "carrybody", args = "" },
+			{ id = "resettutorial", text = "重置引导", cmd = "tutorial", args = "reset" },
+			{ id = "previewOpening", text = "预览开局动画", cmd = "", args = "", localAction = "PreviewOpening" },
+			{ id = "previewFinale", text = "预览通关动画", cmd = "", args = "", localAction = "PreviewFinale" },
+			{ id = "victory", text = "测试胜利", cmd = "horror", args = "victory", accentStyle = "gold" },
+			{ id = "wipe", text = "强制团灭重置", cmd = "horror", args = "wipe", dangerStyle = true },
 		},
 		Horror = {
+			{ id = "nextday", text = "下一天", cmd = "horror", args = "nextday" },
 			{ id = "day", text = "切换白天", cmd = "horror", args = "day" },
 			{ id = "night", text = "切换黑夜", cmd = "horror", args = "night" },
 			{ id = "time5", text = "本阶段剩 5 秒", cmd = "horror", args = "time 5" },
@@ -278,12 +283,23 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 		grid.Parent = page
 
 		for idx, spec in pageActions[key] do
-			local bg = if spec.dangerStyle then Color3.fromRGB(108, 36, 54) else Color3.fromRGB(48, 38, 72)
-			local stroke = if spec.dangerStyle then Color3.fromRGB(255, 115, 135) else Color3.fromRGB(165, 125, 235)
+			local bg = if spec.dangerStyle
+				then Color3.fromRGB(108, 36, 54)
+				elseif spec.accentStyle == "gold" then Color3.fromRGB(130, 96, 28)
+				else Color3.fromRGB(48, 38, 72)
+			local stroke = if spec.dangerStyle
+				then Color3.fromRGB(255, 115, 135)
+				elseif spec.accentStyle == "gold" then Color3.fromRGB(255, 215, 110)
+				else Color3.fromRGB(165, 125, 235)
 			local btn = MakeStyledButton("Btn_" .. spec.id, UDim2.fromOffset(252, 46), UDim2.new(), bg, stroke, spec.text, 20, 163)
 			btn.LayoutOrder = idx
-			btn:SetAttribute("CommandName", spec.cmd)
-			btn:SetAttribute("CommandArgs", spec.args)
+			if spec.cmd ~= "" then
+				btn:SetAttribute("CommandName", spec.cmd)
+				btn:SetAttribute("CommandArgs", spec.args)
+			end
+			if spec.localAction then
+				btn:SetAttribute("LocalAction", spec.localAction)
+			end
 			if spec.toggleKey then
 				btn:SetAttribute("ToggleKey", spec.toggleKey)
 			end

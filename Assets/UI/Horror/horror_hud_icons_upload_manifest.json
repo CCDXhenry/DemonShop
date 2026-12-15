@@ -232,5 +232,13 @@
         "isPublished": true
       }
     }
+  },
+  "icon_respawn_cartoon_skull": {
+    "sha256": "71318ccb78a6e94c20277a39fff17265c7d9188d26252294f67c782d4b99be8b",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/dcad1496-4738-4fe7-bf13-0e427de27157",
+    "decalAssetId": "78257623460963",
+    "imageAssetId": "90721211337320"
   }
 }

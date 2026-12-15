@@ -87,6 +87,37 @@ local function Run(View)
 	view:Apply({}, false, 2.41)
 	assert(not next(view.departing) and #view.folder:GetChildren() == 0 and #playerGui:GetChildren() == 0, "resync cancels an in-flight collection")
 	view:Apply({ a = { pose = first, count = 1 } }, false, 2.5)
+	view:Apply({}, false, 2.55)
+
+	-- 延迟到达与在途暂扣：光迹飞行期间货架实例/增量不提前出现，抵达瞬间才显现并播落位/脉冲
+	view:HoldArrival("a", 1)
+	view:Apply({ a = { pose = first, count = 1 } }, true, 3.0)
+	assert(#view.folder:GetChildren() == 0 and view.bottles.a == nil, "in-flight first output does not appear on shelf prematurely")
+	view:ReleaseArrival("a", 1, 3.32)
+	assert(#view.folder:GetChildren() == 1 and view.bottles.a ~= nil and view.entering.a == 3.32, "bottle appears with drop-in animation on arrival")
+	assert(close(view.bottles.a.model.WorldPivot, first + Vector3.yAxis * 0.42), "arrived bottle starts at deposit height")
+	view:Step(3.60)
+	assert(view.entering.a == nil and close(view.bottles.a.model.WorldPivot, first), "arrived bottle settles onto tray")
+
+	view:HoldArrival("a", 1)
+	view:Apply({ a = { pose = first, count = 2 } }, true, 4.0)
+	assert(view.bottles.a.count == 1 and view.bottles.a.label.Text == "×1" and view.pulsing.a == nil, "in-flight increment does not update count prematurely")
+	view:ReleaseArrival("a", 1, 4.32)
+	assert(view.bottles.a.count == 2 and view.bottles.a.label.Text == "×2" and view.pulsing.a == 4.32, "count increments and pulses when trail arrives")
+
+	-- 飞行中途被玩家领空：清除在途暂扣，到达后绝不残留幽灵实例
+	view:HoldArrival("a", 1)
+	view:Apply({ a = { pose = first, count = 3 } }, true, 5.0)
+	view:Apply({}, true, 5.1)
+	view:ReleaseArrival("a", 1, 5.32)
+	assert(view.bottles.a == nil and next(view.pendingArrivals) == nil, "collecting mid-flight clears pending arrival and leaves no ghost")
+	view:Step(5.6)
+
+	-- 全量重同步：立刻清空在途暂扣并直接落位
+	view:HoldArrival("a", 1)
+	view:Apply({ a = { pose = first, count = 1 } }, false, 6.0)
+	assert(view.bottles.a ~= nil and next(view.pendingArrivals) == nil and view.entering.a == nil, "resync clears pending arrivals and settles stock")
+
 	view:Destroy()
 	assert(#Boundary.workspace:GetChildren() == 0 and #playerGui:GetChildren() == 0, "destroy releases the client folder and local count badges")
 	print("PASS: potion shelf presentation and count lifecycle")

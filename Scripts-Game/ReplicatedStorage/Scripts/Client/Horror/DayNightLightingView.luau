@@ -553,7 +553,7 @@ end
 function DayNightLightingView.Update(self: View, dt: number, serverNow: number?): ()
 	local now = serverNow or workspace:GetServerTimeNow()
 	local cycle = Config.Horror.Cycle
-	local remaining = if self.phase == "DawnBlocked" or self.phase == "WipeResetting"
+	local remaining = if self.phase == "DawnBlocked" or self.phase == "WipeResetting" or self.phase == "Settling"
 		then 0
 		else math.max(0, self.phaseEndsAt - now)
 	local targetClock = HorrorRules.ComputeWorldClockTime(
@@ -607,6 +607,8 @@ function DayNightLightingView.Update(self: View, dt: number, serverNow: number?)
 	self.currentAtmoDecay = self.currentAtmoDecay:Lerp(self.baseAtmoDecay, fogAlpha)
 	self.currentAtmoOffset += (self.baseAtmoOffset - self.currentAtmoOffset) * fogAlpha
 
+	-- 通关镜头独占本地灯光，继续推进内部昼夜时间，退出后下一帧接管。
+	if workspace:FindFirstChild("FinaleLocal") then return end
 	Lighting.ClockTime = self.currentClock
 	Lighting.Brightness = self.currentBrightness
 	Lighting.Ambient = self.currentAmbient

@@ -1,4 +1,4 @@
--- 大厅组队区客户端表现管理器：同步三色指示灯、头顶人数/倒计时/仅好友看板
+-- 大厅组队区客户端表现管理器：同步 DemonLoadingYard.TeamZones.TeamZone1~4 的 CapacityBoard 人数看板、头顶状态/仅好友 BillboardGui 及 VioletLight/QueueOutline 三色信号
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,20 +13,19 @@ local ClientGameInfo = require(script.Parent.Parent.ClientGameInfo)
 
 local attr = Config.LobbyTeamAreaAttribute
 
-local LightVisibleTransparency = 0.2
-local LightHiddenTransparency = 1
-local EnterableTextColor = Color3.fromRGB(98, 255, 134)
-local BlockedTextColor = Color3.fromRGB(255, 92, 92)
+local EnterableColor = Color3.fromRGB(98, 255, 134)
+local WaitingColor = Color3.fromRGB(255, 220, 70)
+local BlockedColor = Color3.fromRGB(255, 92, 92)
 
 type TeamAreaView = {
 	index: number,
 	model: Model,
 	stateText: TextLabel,
-	playerCountText: TextLabel,
 	friendsOnlyText: TextLabel,
-	greenLight: BasePart,
-	yellowLight: BasePart,
-	redLight: BasePart,
+	capacityText: TextLabel,
+	violetLight: BasePart?,
+	violetPointLight: PointLight?,
+	queueOutlines: { BasePart },
 }
 
 local Manager = {}
@@ -76,24 +75,21 @@ local function RefreshAreaEnterableVisuals(area: TeamAreaView): ()
 	local playerCount = GetNumberAttribute(area.model, attr.PlayerCount)
 	local playerCountLimit = GetNumberAttribute(area.model, attr.PlayerCountLimit)
 	local enterable = IsAreaEnterableForLocalPlayer(area)
-	area.playerCountText.Text = tostring(playerCount) .. "/" .. tostring(playerCountLimit)
-	local textColor = if enterable then EnterableTextColor else BlockedTextColor
-	area.stateText.TextColor3 = textColor
-	area.playerCountText.TextColor3 = textColor
+	area.capacityText.Text = tostring(playerCount) .. " / " .. tostring(playerCountLimit)
 
 	local showYellow = state == Config.LobbyTeamAreaState.WaitingToStart and playerCount < playerCountLimit
-	if showYellow then
-		area.yellowLight.Transparency = LightVisibleTransparency
-		area.greenLight.Transparency = LightHiddenTransparency
-		area.redLight.Transparency = LightHiddenTransparency
-	elseif enterable then
-		area.yellowLight.Transparency = LightHiddenTransparency
-		area.greenLight.Transparency = LightVisibleTransparency
-		area.redLight.Transparency = LightHiddenTransparency
-	else
-		area.yellowLight.Transparency = LightHiddenTransparency
-		area.greenLight.Transparency = LightHiddenTransparency
-		area.redLight.Transparency = LightVisibleTransparency
+	local signalColor = if showYellow then WaitingColor elseif enterable then EnterableColor else BlockedColor
+	area.stateText.TextColor3 = signalColor
+	area.capacityText.TextColor3 = signalColor
+
+	if area.violetLight then
+		area.violetLight.Color = signalColor
+	end
+	if area.violetPointLight then
+		area.violetPointLight.Color = signalColor
+	end
+	for _, outline in area.queueOutlines do
+		outline.Color = signalColor
 	end
 end
 
@@ -128,27 +124,32 @@ function Manager.Init(self: Manager): ()
 	local scope = LifecycleTool.new()
 	self.scope = scope
 
-	local folder = workspace:WaitForChild("TeamAreas", 10)
+	local yard = workspace:WaitForChild("DemonLoadingYard", 10)
+	if not yard or not yard:IsA("Folder") then
+		warn("[ClientLobbyTeamAreaManager] Workspace.DemonLoadingYard not found")
+		return
+	end
+
+	local folder = yard:WaitForChild("TeamZones", 10)
 	if not folder or not folder:IsA("Folder") then
-		warn("[ClientLobbyTeamAreaManager] Workspace.TeamAreas not found")
+		warn("[ClientLobbyTeamAreaManager] Workspace.DemonLoadingYard.TeamZones not found")
 		return
 	end
 
 	for index = 1, Config.LobbyTeam.AreaCount do
-		local areaModel = folder:FindFirstChild("TeamArea" .. tostring(index))
+		local areaModel = folder:FindFirstChild("TeamZone" .. tostring(index))
 		if not areaModel or not areaModel:IsA("Model") then
 			continue
 		end
-		local rangePart = areaModel:FindFirstChild("RangePart")
-		local greenLight = areaModel:FindFirstChild("GreenLight")
-		local yellowLight = areaModel:FindFirstChild("YellowLight")
-		local redLight = areaModel:FindFirstChild("RedLight")
-		local attachment = if rangePart then rangePart:FindFirstChild("GuiAttachment") else nil
+		local queueVolume = areaModel:FindFirstChild("QueueVolume")
+		local attachment = if queueVolume then queueVolume:FindFirstChild("GuiAttachment") else nil
 		local gui = if attachment then attachment:FindFirstChild("BillboardGui") else nil
 		local teamFrame = if gui then gui:FindFirstChild("TeamFrame") else nil
 		local stateText = if teamFrame then teamFrame:FindFirstChild("StateText") else nil
-		local playerCountText = if teamFrame then teamFrame:FindFirstChild("PlayerCountText") else nil
 		local friendsOnlyText = if teamFrame then teamFrame:FindFirstChild("FriendsOnlyText") else nil
+		local capacityBoard = areaModel:FindFirstChild("CapacityBoard")
+		local signGui = if capacityBoard then capacityBoard:FindFirstChild("SignGui") else nil
+		local capacityText = if signGui then signGui:FindFirstChild("SignText") else nil
 
 		if
 			not gui
@@ -157,30 +158,34 @@ function Manager.Init(self: Manager): ()
 			or not teamFrame:IsA("Frame")
 			or not stateText
 			or not stateText:IsA("TextLabel")
-			or not playerCountText
-			or not playerCountText:IsA("TextLabel")
 			or not friendsOnlyText
 			or not friendsOnlyText:IsA("TextLabel")
-			or not greenLight
-			or not greenLight:IsA("BasePart")
-			or not yellowLight
-			or not yellowLight:IsA("BasePart")
-			or not redLight
-			or not redLight:IsA("BasePart")
+			or not capacityText
+			or not capacityText:IsA("TextLabel")
 		then
-			warn("[ClientLobbyTeamAreaManager] Incomplete BillboardGui/lights on", areaModel.Name)
+			warn("[ClientLobbyTeamAreaManager] Incomplete BillboardGui/CapacityBoard on", areaModel.Name)
 			continue
+		end
+
+		local violetLightInst = areaModel:FindFirstChild("VioletLight")
+		local violetLight = if violetLightInst and violetLightInst:IsA("BasePart") then violetLightInst else nil
+		local violetPointLight = if violetLight then violetLight:FindFirstChildOfClass("PointLight") else nil
+		local queueOutlines: { BasePart } = {}
+		for _, child in areaModel:GetChildren() do
+			if child.Name == "QueueOutline" and child:IsA("BasePart") then
+				table.insert(queueOutlines, child)
+			end
 		end
 
 		local view: TeamAreaView = {
 			index = index,
 			model = areaModel,
 			stateText = stateText,
-			playerCountText = playerCountText,
 			friendsOnlyText = friendsOnlyText,
-			greenLight = greenLight,
-			yellowLight = yellowLight,
-			redLight = redLight,
+			capacityText = capacityText,
+			violetLight = violetLight,
+			violetPointLight = violetPointLight,
+			queueOutlines = queueOutlines,
 		}
 		table.insert(self.areas, view)
 

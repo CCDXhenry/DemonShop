@@ -33,6 +33,7 @@ local PHASE_LABELS: { [string]: string } = {
 	Night = "黑夜",
 	DawnBlocked = "黎明阻塞",
 	WipeResetting = "团灭重置中",
+	Settling = "团队结算中",
 }
 
 local BLOCK_LABELS: { [string]: string } = {
@@ -261,17 +262,30 @@ function QuickCommandView.SetEnabled(self: View, gui: ScreenGui, enabled: boolea
 						if typeof(toggleKey) == "string" then
 							self.toggleButtons[toggleKey] = btn
 						end
-						local cmd = btn:GetAttribute("CommandName")
-						if typeof(cmd) == "string" then
-							local args = SplitArgs(btn:GetAttribute("CommandArgs"))
+						local localAction = btn:GetAttribute("LocalAction")
+						if localAction == "PreviewOpening" or localAction == "PreviewFinale" then
 							table.insert(self.conns, btn.Activated:Connect(function(): ()
-								QuickCommandNet.FireRequest({
-									command = cmd,
-									args = if toggleKey == "HealthLock"
-										then { if self.healthLocked then "off" else "on" }
-										else args,
-								})
+								local event = gui:FindFirstChild(localAction)
+								if event and event:IsA("BindableEvent") then
+									if self.panel then
+										self.panel.Visible = false
+									end
+									event:Fire()
+								end
 							end))
+						else
+							local cmd = btn:GetAttribute("CommandName")
+							if typeof(cmd) == "string" then
+								local args = SplitArgs(btn:GetAttribute("CommandArgs"))
+								table.insert(self.conns, btn.Activated:Connect(function(): ()
+									QuickCommandNet.FireRequest({
+										command = cmd,
+										args = if toggleKey == "HealthLock"
+											then { if self.healthLocked then "off" else "on" }
+											else args,
+									})
+								end))
+							end
 						end
 					end
 				end

@@ -62,6 +62,7 @@ local function CreateStreetCastParams(): RaycastParams
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { district }
 	params.RespectCanCollide = true
+	params.CollisionGroup = Physics.WalkingNpcGroup
 	return params
 end
 
@@ -125,6 +126,146 @@ function Scene.StreetRoute(from: Vector3, target: Vector3, recovering: boolean?)
 end
 
 export type InterestPoint = StreetZones.InterestPoint
+export type TunnelSide = "East" | "West"
+
+type TunnelSpec = {
+	side: TunnelSide,
+	sign: number,
+	protectX: number,
+	spawnX: number,
+	portalX: number,
+	zMin: number,
+	zMax: number,
+	floorY: number,
+}
+
+local function BuildTunnelSpec(side: TunnelSide, model: Model?): TunnelSpec?
+	if not model then
+		return nil
+	end
+	local sign = if side == "East" then 1 else -1
+	local header = model:FindFirstChild("EntranceHeader")
+	local blocker = model:FindFirstChild("BlackExitBlocker")
+	local protectX = if header and header:IsA("BasePart")
+		then (if side == "East" then header.Position.X - 1.3 else header.Position.X + 1.1)
+		else (if side == "East" then 87.5 else -84.5)
+	local spawnX: number
+	if blocker and blocker:IsA("BasePart") then
+		if side == "East" then
+			local innerFace = blocker.Position.X - blocker.Size.X * 0.5
+			spawnX = math.max(innerFace - 2.8, protectX + 2.5)
+		else
+			local innerFace = blocker.Position.X + blocker.Size.X * 0.5
+			spawnX = math.min(innerFace + 2.8, protectX - 2.5)
+		end
+	else
+		spawnX = if side == "East" then 96.75 else -93.55
+	end
+	local portalX = if side == "East" then 78.5 else -78.5
+	local zMin = if side == "East" then -82.0 else -72.5
+	local zMax = if side == "East" then -53.0 else -61.5
+	local margin = math.max(0, (Config.Npc.Street.TunnelSpawnZMargin or 4.0) - 4.0)
+	if margin > 0 and zMax - zMin > margin * 2 + 2 then
+		zMin += margin
+		zMax -= margin
+	end
+	local floorY = 20.08
+	local probe = Scene.StreetFloor(Vector3.new(portalX, floorY, (zMin + zMax) * 0.5))
+	if probe then
+		floorY = probe.Y
+	end
+	return {
+		side = side,
+		sign = sign,
+		protectX = protectX,
+		spawnX = spawnX,
+		portalX = portalX,
+		zMin = zMin,
+		zMax = zMax,
+		floorY = floorY,
+	}
+end
+
+local upperStreet = district:FindFirstChild("UpperStreetCompletion")
+local eastTunnelSpec = BuildTunnelSpec("East", if upperStreet then upperStreet:FindFirstChild("EastTunnel") :: Model? else nil)
+local westTunnelSpec = BuildTunnelSpec("West", if upperStreet then upperStreet:FindFirstChild("WestTunnel") :: Model? else nil)
+
+local function GetTunnelSpec(side: TunnelSide): TunnelSpec?
+	return if side == "East" then eastTunnelSpec else westTunnelSpec
+end
+
+local function SnapTunnelFloor(x: number, y: number, z: number): Vector3
+	local raw = Vector3.new(x, y, z)
+	return Scene.StreetFloor(raw) or raw
+end
+
+function Scene.HasStreetTunnels(): boolean
+	return eastTunnelSpec ~= nil and westTunnelSpec ~= nil
+end
+
+function Scene.IsInTunnelProtectedZone(position: Vector3): boolean
+	if eastTunnelSpec and position.X > eastTunnelSpec.protectX then
+		return true
+	end
+	if westTunnelSpec and position.X < westTunnelSpec.protectX then
+		return true
+	end
+	return false
+end
+
+function Scene.NearestTunnelSide(position: Vector3): TunnelSide
+	local eastX = if eastTunnelSpec then eastTunnelSpec.protectX else 87.5
+	local westX = if westTunnelSpec then westTunnelSpec.protectX else -84.5
+	return if math.abs(position.X - eastX) <= math.abs(position.X - westX) then "East" else "West"
+end
+
+function Scene.SampleTunnelSpawn(side: TunnelSide, random: Random, avoidZ: number?): (Vector3, Vector3)
+	local spec = assert(GetTunnelSpec(side), "Missing tunnel spec")
+	local spawnZ = random:NextNumber(spec.zMin, spec.zMax)
+	if avoidZ ~= nil and spec.zMax - spec.zMin > 6 then
+		for _ = 1, 6 do
+			if math.abs(spawnZ - avoidZ) >= 4.5 then
+				break
+			end
+			spawnZ = random:NextNumber(spec.zMin, spec.zMax)
+		end
+	end
+	local portalZ = math.clamp(spawnZ + random:NextNumber(-3.5, 3.5), spec.zMin, spec.zMax)
+	local spawnPos = SnapTunnelFloor(spec.spawnX, spec.floorY, spawnZ)
+	local portalPos = SnapTunnelFloor(spec.portalX, spec.floorY, portalZ)
+	return spawnPos, portalPos
+end
+
+function Scene.SampleTunnelExit(side: TunnelSide, currentZ: number, random: Random): (Vector3, Vector3)
+	local spec = assert(GetTunnelSpec(side), "Missing tunnel spec")
+	local approachZ = math.clamp(currentZ + random:NextNumber(-3.5, 3.5), spec.zMin, spec.zMax)
+	local deepZ = math.clamp(approachZ + random:NextNumber(-2.5, 2.5), spec.zMin, spec.zMax)
+	local approachPos = SnapTunnelFloor(spec.portalX, spec.floorY, approachZ)
+	local deepExitPos = SnapTunnelFloor(spec.spawnX, spec.floorY, deepZ)
+	return approachPos, deepExitPos
+end
+
+function Scene.IsAlignedForTunnelEntry(side: TunnelSide, position: Vector3): boolean
+	local spec = GetTunnelSpec(side)
+	if not spec then
+		return false
+	end
+	return position.Z >= spec.zMin - 0.5
+		and position.Z <= spec.zMax + 0.5
+		and math.abs(position.X - spec.portalX) <= 9.0
+end
+
+function Scene.SampleForwardStreetPoint(from: Vector3, dirX: number, random: Random): Vector3?
+	for _ = 1, 12 do
+		local x = from.X + dirX * random:NextNumber(20, 45)
+		local z = math.clamp(from.Z + random:NextNumber(-14, 14), -82, -52)
+		local candidate = Scene.StreetRoute(from, Vector3.new(x, from.Y, z))
+		if candidate then
+			return candidate
+		end
+	end
+	return nil
+end
 
 function Scene.StreetBoundaryPush(position: Vector3, margin: number?): Vector3
 	return StreetZones.BoundaryPush(streetZones, position, margin or 1.4)
@@ -224,6 +365,8 @@ Scene.Brute2Spawn = OptionalPart(autoLine, "BrutePost", "Brute2SpawnAnchor")
 Scene.AutoClerkStation = OptionalModel(autoLine, "AutoClerkStation")
 Scene.ClerkSpawn = OptionalPart(autoLine, "AutoClerkStation", "ClerkSpawnAnchor")
 Scene.Noodles = OptionalModel(district, "UpperStreetCompletion", "NewShop_Noodles")
+Scene.FastChuteDoor = OptionalModel(Scene.Noodles, "Bldg_E_Bot_15_GarageDoor_a")
+Scene.FastChuteDoorRollup = OptionalPart(Scene.FastChuteDoor, "Bldg_A_Bot_15_GarageDoor_a_rollup")
 local autoPotionPoints: { BasePart } = {}
 local autoPotionFolder = if Scene.AutoPotionRack then Scene.AutoPotionRack:FindFirstChild("PotionPoints") else nil
 if autoPotionFolder then

@@ -11,6 +11,7 @@ local GMConfig = require(ServerStorage.Core.Scripts.GMConfig)
 local HorrorDebugService = {}
 
 export type Host = {
+	nextDay: (days: number?) -> string,
 	setDay: () -> string,
 	setNight: () -> string,
 	setRemainingSeconds: (seconds: number) -> string,
@@ -24,6 +25,7 @@ export type Host = {
 	toggleSoloNoWipe: (arg: string?) -> string,
 	toggleHitbox: (player: Player, arg: string?) -> string,
 	forceWipe: () -> string,
+	triggerVictory: () -> string,
 	getStatusSummary: () -> string,
 }
 
@@ -45,7 +47,16 @@ local function RunSubcommand(host: Host, player: Player, cmd: string, args: { st
 	local a1 = args[1]
 	local a2 = args[2]
 
-	if sub == "day" then
+	if sub == "nextday" then
+		if a1 == nil or a1 == "" then
+			return true, host.nextDay(1)
+		end
+		local days = tonumber(a1)
+		if not days or days ~= days or days < 1 or days > 99 or days % 1 ~= 0 then
+			return false, "用法：/horror nextday [天数(1~99)]"
+		end
+		return true, host.nextDay(days)
+	elseif sub == "day" then
 		return true, host.setDay()
 	elseif sub == "night" then
 		return true, host.setNight()
@@ -85,6 +96,8 @@ local function RunSubcommand(host: Host, player: Player, cmd: string, args: { st
 		return true, host.toggleHitbox(player, a1)
 	elseif sub == "wipe" then
 		return true, host.forceWipe()
+	elseif sub == "victory" then
+		return true, host.triggerVictory()
 	elseif sub == "status" then
 		return true, host.getStatusSummary()
 	end

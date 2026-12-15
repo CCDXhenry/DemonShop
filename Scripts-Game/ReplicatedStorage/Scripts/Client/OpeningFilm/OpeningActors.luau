@@ -13,6 +13,21 @@ local function ease(t: number, a: number, b: number): number
 	local u = math.clamp((t - a) / (b - a), 0, 1)
 	return u * u * (3 - 2 * u)
 end
+local Z_CENTER = 11.24
+local X_BASE = 44.8
+local LANE_SPACING = 4.0
+local LANE_SLOTS = {
+	{ 0 },
+	{ -0.5, 0.5 },
+	{ 0, -1, 1 },
+	{ -0.5, 0.5, -1.5, 1.5 },
+}
+local function teamPosition(index: number, count: number): Vector3
+	local n = math.clamp(count, 1, #LANE_SLOTS)
+	local slot = LANE_SLOTS[n][index] or 0
+	local xOffset = if math.abs(slot) > 0.75 then -0.8 else 0
+	return V(X_BASE + xOffset, 0.1, Z_CENTER + slot * LANE_SPACING)
+end
 local function rig(parent: Folder, m: Model, kind: string): any
 	local h = m:FindFirstChildOfClass("Humanoid") :: Humanoid
 	local root = m:FindFirstChild("HumanoidRootPart") :: BasePart
@@ -62,6 +77,7 @@ local function rig(parent: Folder, m: Model, kind: string): any
 	end
 	return {
 		model = m,
+		face = if kind == "Runner" then m:FindFirstChildWhichIsA("FaceControls", true) else nil,
 		root = root,
 		torso = m:FindFirstChild("UpperTorso") or root,
 		parts = parts,
@@ -77,8 +93,11 @@ local function groundClamp(actor: any, floorY: number)
 		if part.Parent then
 			local cf = part.CFrame
 			local s = part.Size
-			local halfY = (math.abs(cf.RightVector.Y) * s.X + math.abs(cf.UpVector.Y) * s.Y + math.abs(cf.LookVector.Y) * s.Z)
-				* 0.5
+			local halfY = (
+				math.abs(cf.RightVector.Y) * s.X
+				+ math.abs(cf.UpVector.Y) * s.Y
+				+ math.abs(cf.LookVector.Y) * s.Z
+			) * 0.5
 			local bottom = cf.Position.Y - halfY
 			if bottom < minBottom then
 				minBottom = bottom
@@ -126,7 +145,7 @@ local function place(a: any, pos: Vector3, dir: Vector3, angle: number, lift: nu
 	local p = pos + up * (height + lift)
 	a.root.CFrame = CFrame.lookAt(p, p + dir) * CFrame.Angles(math.rad(angle), 0, 0)
 end
-local function roster(): { number }
+local function roster(current: boolean?): { number }
 	local me = Players.LocalPlayer
 	local ids = { me.UserId }
 	local function add(id: number)
@@ -135,6 +154,9 @@ local function roster(): { number }
 		end
 	end
 	pcall(function()
+		if current then
+			return
+		end
 		local data: any = game:GetService("TeleportService"):GetLocalPlayerTeleportData()
 		if data and type(data.teamMemberUserIds) == "table" then
 			for _, id in data.teamMemberUserIds do
@@ -151,33 +173,138 @@ local function roster(): { number }
 	end
 	return ids
 end
-local function new(parent: Folder, simulate: number): any
+local avatarCache: { [number]: Model } = {}
+local avatarInFlight: { [number]: boolean } = {}
+local AVATAR_RETRY_DELAYS = { 0.3, 0.6 }
+
+local function buildDescriptionModel(id: number): Model?
+	local cached = avatarCache[id]
+	if cached then
+		return cached:Clone()
+	end
+	for attempt = 1, #AVATAR_RETRY_DELAYS + 1 do
+		local ok, model = pcall(function()
+			local p = Players:GetPlayerByUserId(id)
+			local h = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+			local desc = if h then h:GetAppliedDescription() else Players:GetHumanoidDescriptionFromUserIdAsync(id)
+			return Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15)
+		end)
+		if ok and model then
+			model.Archivable = true
+			if not avatarCache[id] then
+				avatarCache[id] = model:Clone()
+			end
+			return model
+		end
+		local delaySeconds = AVATAR_RETRY_DELAYS[attempt]
+		if delaySeconds then
+			task.wait(delaySeconds)
+		end
+	end
+	return nil
+end
+
+local function cloneSanitizedCharacter(id: number): Model?
+	local p = Players:GetPlayerByUserId(id)
+	local char = if p then p.Character else nil
+	if not char then
+		return nil
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not hum or hum.RigType ~= Enum.HumanoidRigType.R15 or not root or not root:IsA("BasePart") then
+		return nil
+	end
+	local prevArchivable = char.Archivable
+	char.Archivable = true
+	local clone = char:Clone()
+	char.Archivable = prevArchivable
+	if not clone then
+		return nil
+	end
+	for _, v in clone:GetDescendants() do
+		if not v.Parent then
+			continue
+		end
+		if
+			v:IsA("LuaSourceContainer")
+			or v:IsA("Tool")
+			or v:IsA("BillboardGui")
+			or v:IsA("SurfaceGui")
+			or v:IsA("Highlight")
+			or v:IsA("ForceField")
+			or (v:IsA("Model") and v.Parent == clone)
+		then
+			v:Destroy()
+		end
+	end
+	for _, v in clone:GetDescendants() do
+		if v:IsA("BasePart") then
+			v.LocalTransparencyModifier = 0
+		elseif v:IsA("Decal") or v:IsA("Texture") then
+			(v :: any).LocalTransparencyModifier = 0
+		end
+	end
+	return clone
+end
+
+local function prewarm(id: number)
+	if avatarCache[id] or avatarInFlight[id] then
+		return
+	end
+	avatarInFlight[id] = true
+	task.spawn(function()
+		local model = buildDescriptionModel(id)
+		if model then
+			model:Destroy()
+		end
+		avatarInFlight[id] = nil
+	end)
+end
+
+local function new(parent: Folder, simulate: number, finale: boolean?): any
 	local template = assert(Models.FindCharacter("WhiteR15-People"), "Opening requires WhiteR15-People")
-	local ids = roster()
+	local ids = roster(finale)
+	local role = if finale then "Runner" else "Player"
 	local team: { any } = {}
+	local pending = 0
+	local function isReady(): boolean
+		return pending <= 0
+	end
 	for i = 1, if simulate > 0 then simulate else #ids do
 		local id = ids[i] or ids[1]
-		team[i] = rig(parent, template:Clone(), "Player")
-		task.spawn(function()
-			local ok, model = pcall(function()
-				local p = Players:GetPlayerByUserId(id)
-				local h = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-				local desc = if h then h:GetAppliedDescription() else Players:GetHumanoidDescriptionFromUserIdAsync(id)
-				return Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15)
+		local cached = avatarCache[id]
+		if cached then
+			team[i] = rig(parent, cached:Clone(), role)
+		else
+			team[i] = rig(parent, template:Clone(), role)
+			pending += 1
+			task.spawn(function()
+				local model = buildDescriptionModel(id) or cloneSanitizedCharacter(id)
+				pending = math.max(0, pending - 1)
+				if not model then
+					return
+				end
+				if not parent.Parent then
+					model:Destroy()
+					return
+				end
+				local old = team[i]
+				local replacement = rig(parent, model, role)
+				if old and old.root and old.root.Parent then
+					replacement.root.CFrame = old.root.CFrame
+				end
+				team[i] = replacement
+				if old and old.model then
+					old.model:Destroy()
+				end
 			end)
-			if not ok then
-				return
-			end
-			if not parent.Parent or parent:GetAttribute("Locked") then
-				model:Destroy()
-				return
-			end
-			local replacement = rig(parent, model, "Player")
-			team[i].model:Destroy()
-			team[i] = replacement
-		end)
+		end
 	end
 	local doll = rig(parent, template:Clone(), "Doll")
+	if finale then
+		return { team = team, doll = doll, isReady = isReady }
+	end
 	local extras: { any } = {}
 	local crowdSize = if game:GetService("UserInputService").TouchEnabled then 8 else 12
 	for i = 1, crowdSize do
@@ -216,16 +343,10 @@ local function new(parent: Folder, simulate: number): any
 	end)
 	local function sample(t: number)
 		currentTime = t
-		local teamPositions = {
-			V(45.2, 0.1, 11.24),
-			V(43.6, 0.1, 7.84),
-			V(43.6, 0.1, 14.64),
-			V(42.0, 0.1, 11.24),
-		}
 		for i, a in team do
 			local q = t - (i - 1) * 0.085
 			local wake = q - 14.5
-			local pos = teamPositions[i]
+			local pos = teamPosition(i, #team)
 			if wake < 0 then
 				place(a, pos, X, 0, 0, 0)
 				animate(a, "SoulLoss", q)
@@ -233,14 +354,7 @@ local function new(parent: Folder, simulate: number): any
 				local riseLow = 0.52 * ease(wake, 0.12, 1.08) + 0.48 * ease(wake, 2.02, 2.82)
 				local low = math.max(0, 1 - riseLow)
 				local turn = math.pi * (ease(wake, 1.88, 2.38) - ease(wake, 2.44, 3.1))
-				place(
-					a,
-					pos,
-					V(math.cos(turn), 0, math.sin(turn)),
-					89 * (1 - ease(wake, 0.12, 1.08)),
-					0,
-					low
-				)
+				place(a, pos, V(math.cos(turn), 0, math.sin(turn)), 89 * (1 - ease(wake, 0.12, 1.08)), 0, low)
 				animate(a, "Wake", wake)
 			end
 			groundClamp(a, 0.095)
@@ -297,6 +411,6 @@ local function new(parent: Folder, simulate: number): any
 			animate(a, "Run", t * 0.68 + i * 0.13)
 		end
 	end
-	return { team = team, doll = doll, sample = sample }
+	return { team = team, doll = doll, sample = sample, isReady = isReady }
 end
-return { new = new, ease = ease }
+return { new = new, ease = ease, animate = animate, prewarm = prewarm, teamPosition = teamPosition }

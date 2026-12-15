@@ -23,6 +23,7 @@ export type Service = typeof(setmetatable({} :: {
 local DEFAULT_ADD_COINS_AMOUNT = 1000
 
 local HORROR_SUBCOMMANDS: { [string]: boolean } = {
+	nextday = true,
 	day = true,
 	night = true,
 	time = true,
@@ -36,6 +37,7 @@ local HORROR_SUBCOMMANDS: { [string]: boolean } = {
 	solonowipe = true,
 	hitbox = true,
 	wipe = true,
+	victory = true,
 	status = true,
 }
 

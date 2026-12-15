@@ -1,0 +1,96 @@
+{
+  "generatedAt": "2026-12-15T07:10:39Z",
+  "outputDir": "c:\\Users\\herong\\Desktop\\work\\DemonShop\\Assets\\Sounds\\Pool",
+  "total": 1,
+  "passed": 1,
+  "failed": 0,
+  "items": [
+    {
+      "name": "FastChuteDoorOpen",
+      "category": "sfx",
+      "status": "passed",
+      "outputFile": "Assets/Sounds/Pool/FastChuteDoorOpen.wav",
+      "masterSha256": "dcf64ef6c96e4b4fe073fdb798ab41d09f69e67726799f851c2c280989ed6a2c",
+      "rawSha256": "0d5e7891238a4377cde1ee5de027e31b8aa83c636930043b31ccc93daaba2d52",
+      "winningSeed": 4216,
+      "attempts": 1,
+      "elapsedSeconds": 22.996,
+      "mastering": {
+        "rawSha256": "0d5e7891238a4377cde1ee5de027e31b8aa83c636930043b31ccc93daaba2d52",
+        "masterSha256": "dcf64ef6c96e4b4fe073fdb798ab41d09f69e67726799f851c2c280989ed6a2c",
+        "sampleRate": 44100,
+        "channels": 1,
+        "seconds": 1.6,
+        "peakDbfs": -3.0,
+        "lowpassHz": 12500,
+        "tonePreset": "dark_realistic",
+        "denoised": false,
+        "loop": false,
+        "rawStats": {
+          "rawPeak": 0.34018,
+          "rawRms": 0.03149,
+          "rawCrestDb": 20.67,
+          "rawClipRatio": 0.0
+        }
+      },
+      "qa": {
+        "passed": true,
+        "reasons": [],
+        "metrics": {
+          "sampleRate": 44100.0,
+          "channels": 1.0,
+          "duration": 1.6,
+          "peakDbfs": -3.0,
+          "rmsDbfs": -22.93,
+          "crestDb": 19.93,
+          "clipRatio": 0.0,
+          "spectralFlatness": 0.0089,
+          "hfEnergyRatio": 0.0028,
+          "onsetSeconds": 0.0008,
+          "activeRatio": 1.0,
+          "seamDeltaRatio": 0.0,
+          "loopEnergyDiffDb": 0.0
+        }
+      },
+      "provenance": {
+        "source": "https://huggingface.co/stabilityai/stable-audio-3-small-sfx",
+        "model": "stabilityai/stable-audio-3-small-sfx",
+        "license": "Stability AI Community License (< $1M USD annual revenue)",
+        "licenseUrl": "https://stability.ai/community-license-agreement",
+        "prompt": "Heavy metal roller shutter garage door opening upwards, electric motor hum with corrugated steel slats rattling along side tracks and a solid mechanical stop clunk at the top, dry close-mic foley, no music, no voice, no reverb",
+        "negativePrompt": "music, voice, speech, singing, crowd, reverb, explosion, siren",
+        "modelAlias": "small-sfx",
+        "steps": 8,
+        "cfgScale": 1.0,
+        "requestedSeconds": 6.0,
+        "seed": 4216,
+        "device": "cpu"
+      },
+      "attemptHistory": [
+        {
+          "attempt": 1,
+          "seed": 4216,
+          "qa": {
+            "passed": true,
+            "reasons": [],
+            "metrics": {
+              "sampleRate": 44100.0,
+              "channels": 1.0,
+              "duration": 1.6,
+              "peakDbfs": -3.0,
+              "rmsDbfs": -22.93,
+              "crestDb": 19.93,
+              "clipRatio": 0.0,
+              "spectralFlatness": 0.0089,
+              "hfEnergyRatio": 0.0028,
+              "onsetSeconds": 0.0008,
+              "activeRatio": 1.0,
+              "seamDeltaRatio": 0.0,
+              "loopEnergyDiffDb": 0.0
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

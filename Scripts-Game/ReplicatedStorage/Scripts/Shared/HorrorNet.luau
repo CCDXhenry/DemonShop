@@ -24,6 +24,7 @@ local ALLOWED_DEBUG_CMDS: { [string]: boolean } = {
 	danger = true,
 	solonowipe = true,
 	wipe = true,
+	victory = true,
 	status = true,
 	hitbox = true,
 }
@@ -205,6 +206,8 @@ function HorrorNet.ValidateRequest(value: unknown): boolean
 		return true
 	elseif action == "ConfirmReviveTalisman" or action == "DeclineReviveTalisman" then
 		return true
+	elseif action == "SettlementVote" then
+		return typeof(r.agree) == "boolean"
 	end
 	return false
 end

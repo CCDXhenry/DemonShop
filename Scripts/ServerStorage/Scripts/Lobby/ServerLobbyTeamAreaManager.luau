@@ -1,4 +1,4 @@
--- 大厅组队区服务端总控：维护 TeamArea1~4 状态机、仅好友与满员校验、倒计时及 ReserveServer 整队传送
+-- 大厅组队区服务端总控：维护 Workspace.DemonLoadingYard.TeamZones.TeamZone1~4 状态机、仅好友与满员校验、倒计时及 ReserveServer 整队传送
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -352,26 +352,32 @@ function Manager.Init(self: Manager): ()
 	local scope = LifecycleTool.new()
 	self.scope = scope
 
-	local leavePart = workspace:FindFirstChild("LeaveTeamPart")
-	self.leaveTeamPart = if leavePart and leavePart:IsA("BasePart") then leavePart else nil
-	if not self.leaveTeamPart then
-		warn("[ServerLobbyTeamAreaManager] Workspace.LeaveTeamPart not found; leave teleport skipped")
+	local yard = workspace:FindFirstChild("DemonLoadingYard")
+	if not yard or not yard:IsA("Folder") then
+		warn("[ServerLobbyTeamAreaManager] Workspace.DemonLoadingYard folder not found")
+		return
 	end
 
-	local folder = workspace:FindFirstChild("TeamAreas")
+	local leavePart = yard:FindFirstChild("LeaveTeamPart")
+	self.leaveTeamPart = if leavePart and leavePart:IsA("BasePart") then leavePart else nil
+	if not self.leaveTeamPart then
+		warn("[ServerLobbyTeamAreaManager] Workspace.DemonLoadingYard.LeaveTeamPart not found; leave teleport skipped")
+	end
+
+	local folder = yard:FindFirstChild("TeamZones")
 	if not folder or not folder:IsA("Folder") then
-		warn("[ServerLobbyTeamAreaManager] Workspace.TeamAreas folder not found")
+		warn("[ServerLobbyTeamAreaManager] Workspace.DemonLoadingYard.TeamZones folder not found")
 		return
 	end
 
 	for index = 1, Config.LobbyTeam.AreaCount do
-		local areaModel = folder:FindFirstChild("TeamArea" .. tostring(index))
+		local areaModel = folder:FindFirstChild("TeamZone" .. tostring(index))
 		if not areaModel or not areaModel:IsA("Model") then
-			warn("[ServerLobbyTeamAreaManager] Missing TeamArea" .. tostring(index))
+			warn("[ServerLobbyTeamAreaManager] Missing TeamZone" .. tostring(index))
 			continue
 		end
 		local ground = areaModel:FindFirstChild("Ground")
-		local rangePart = areaModel:FindFirstChild("RangePart")
+		local rangePart = areaModel:FindFirstChild("QueueVolume")
 		local teleportPart = areaModel:FindFirstChild("TeleportPart")
 		if
 			not ground
@@ -381,7 +387,7 @@ function Manager.Init(self: Manager): ()
 			or not teleportPart
 			or not teleportPart:IsA("BasePart")
 		then
-			warn("[ServerLobbyTeamAreaManager] Incomplete TeamArea parts on", areaModel.Name)
+			warn("[ServerLobbyTeamAreaManager] Incomplete TeamZone parts on", areaModel.Name)
 			continue
 		end
 		local record: TeamAreaRecord = {
@@ -397,6 +403,7 @@ function Manager.Init(self: Manager): ()
 		}
 		table.insert(self.teamAreas, record)
 		ResetTeamArea(self, record)
+		rangePart.CanTouch = true
 		scope:Connect(rangePart.Touched:Connect(function(otherPart: BasePart): ()
 			OnRangePartTouched(self, record, otherPart)
 		end))

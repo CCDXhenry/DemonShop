@@ -45,6 +45,9 @@ export type Context = {
 	ownedPotion: (player: Player, quality: number) -> Types.Item?,
 	ownedPotions: (player: Player) -> ({ Types.Item }, number),
 	payPotionSale: (count: number, warnIfBlocked: boolean) -> boolean,
+	canPayPotionSale: (count: number) -> boolean,
+	isCustomerReady: () -> boolean,
+	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean) -> boolean,
 	giveWeapon: (player: Player, level: number) -> (),
 	syncPersonal: (player: Player) -> (),
 	isFacilityUnlocked: (facilityId: number) -> boolean,
@@ -559,6 +562,19 @@ function PotionEconomyController.OwnedPotions(ctx: Context, player: Player): ({ 
 	return list, totalCount
 end
 
+function PotionEconomyController.CanPayPotionSale(ctx: Context, count: number): boolean
+	for _, other in Players:GetPlayers() do
+		if ctx.data.IsActive(other) then
+			local hasGoldPouch = other:GetAttribute("Perm_PERM02") == true
+			local amount = PersonalRules.ComputePlayerPayout(count * Config.Player.Economy.PotionReward, ctx.getPlayerSellBonusLevel(other), hasGoldPouch)
+			if ctx.data.CanAddCoins(other, amount) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function PotionEconomyController.PayPotionSale(ctx: Context, count: number, warnIfBlocked: boolean): boolean
 	local paid = false
 	local blocked: { Player } = {}
@@ -595,13 +611,24 @@ function PotionEconomyController.Submit(ctx: Context, player: Player): boolean
 	if not ctx.data.IsActive(player) then
 		return false
 	end
+	if not ctx.isCustomerReady() then
+		ctx.tell(player, "CustomerNotReady")
+		return false
+	end
 	local potions, totalCount = ctx.ownedPotions(player)
 	if totalCount == 0 then
 		ctx.tell(player, "BringPotionSigil")
 		return false
 	end
-	if not ctx.payPotionSale(totalCount, false) then
+	if not ctx.canPayPotionSale(totalCount) then
 		ctx.tell(player, "CoinLimit")
+		return false
+	end
+	local character = player.Character
+	local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	local fromPos = if hrp and hrp:IsA("BasePart") then hrp.Position else Vector3.zero
+	if not ctx.beginCustomerTrade(player.UserId, fromPos, totalCount, false) then
+		ctx.tell(player, "CustomerNotReady")
 		return false
 	end
 	for _, potion in potions do

@@ -1,7 +1,22 @@
 -- 特殊恐怖事件共享类型契约：昼夜状态、区域归属、三大事件视图及双端协议载荷
 --!strict
 
-export type PhaseKind = "Day" | "Night" | "DawnBlocked" | "WipeResetting"
+export type PhaseKind = "Day" | "Night" | "DawnBlocked" | "WipeResetting" | "Settling"
+export type SettlementOutcome = "Victory" | "Defeat"
+export type SettlementStage = "Waiting" | "Resetting"
+
+export type SettlementSnapshot = {
+	roundId: number,
+	outcome: SettlementOutcome,
+	stage: SettlementStage,
+	survivedDays: number,
+	durationSeconds: number,
+	producedCount: number,
+	memberUserIds: { number },
+	agreedUserIds: { number },
+	countdownEndsAt: number?,
+	serverNow: number,
+}
 export type ZoneKind = "BasementSafe" | "Stair" | "FirstFloorDoor" | "FirstFloor"
 export type DangerStage = "Safe" | "Warn" | "Approach" | "Chase"
 export type MonsterKind = "MonsterA" | "MonsterB" | "MonsterC"
@@ -125,6 +140,7 @@ export type HorrorSnapshot = {
 	soloNoWipe: boolean,
 	canUseDebug: boolean,
 	debugPlayers: { DebugMonitorEntry }?,
+	settlement: SettlementSnapshot?,
 }
 
 export type HorrorRequest = {
@@ -136,6 +152,7 @@ export type HorrorRequest = {
 	u: number?,
 	v: number?,
 	pressed: boolean?,
+	agree: boolean?,
 	cmd: string?,
 	args: { string }?,
 }
@@ -224,6 +241,7 @@ export type HorrorNotify = {
 	showHitbox: boolean?,
 	debugMessage: string?,
 	debugPlayers: { DebugMonitorEntry }?,
+	settlement: SettlementSnapshot?,
 }
 
 return {}

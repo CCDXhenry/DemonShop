@@ -13,7 +13,11 @@ local ThrowSupportDepth = Physics.ManualThrow.WallFloorProbeStuds
 function Ground.Init()
 	for _,part in Scene.District:GetDescendants() do
 		if part:IsA("BasePart") and part.Anchored and part.CanCollide and part.CollisionGroup=="Default" then
-			part.CollisionGroup=Physics.SceneryGroup
+			if part:GetAttribute("TunnelNpcPassThrough") == true then
+				part.CollisionGroup = Physics.TunnelBarrierGroup
+			else
+				part.CollisionGroup = Physics.SceneryGroup
+			end
 		end
 	end
 end

@@ -2,6 +2,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
 local GameData = require(Shared.GameData)
@@ -61,6 +62,7 @@ export type Context = {
 	getAutoShelfCount: () -> number,
 	setAutoShelfCount: (count: number) -> (),
 	incrementAutoShelfTakeSerial: () -> (),
+	onAutoPotionProduced: (() -> ())?,
 	getAutoRuneItemId: () -> string?,
 	setAutoRuneItemId: (id: string?) -> (),
 	getAutoRuneEnds: () -> number,
@@ -88,6 +90,9 @@ export type Context = {
 	takeAutoPaintedOverflow: () -> (),
 	markAutoPaintedAppearance: (item: Types.Item) -> (),
 	payPotionSale: (count: number, warnIfBlocked: boolean) -> boolean,
+	canPayPotionSale: (count: number) -> boolean,
+	isCustomerReady: () -> boolean,
+	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean) -> boolean,
 	applyBruteGunPassives: ((bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, now: number) -> ())?,
 	changed: () -> (),
 }
@@ -102,6 +107,57 @@ local FacilityModels: { [number]: Model? } = {
 }
 
 local AutomationController = {}
+
+local activeFastChuteDoorTween: Tween? = nil
+local fastChuteDoorClosedSize: Vector3? = nil
+local fastChuteDoorClosedCFrame: CFrame? = nil
+
+local function CancelFastChuteDoorTween(): ()
+	if activeFastChuteDoorTween then
+		activeFastChuteDoorTween:Cancel()
+		activeFastChuteDoorTween = nil
+	end
+end
+
+local function ComputeFastChuteDoorOpenTarget(closedSize: Vector3, closedCFrame: CFrame): (Vector3, CFrame)
+	local remainHeight = math.clamp(Config.Automation.FastChuteDoor.OpenRemainingHeight, 0.1, closedSize.Y)
+	local targetSize = Vector3.new(closedSize.X, remainHeight, closedSize.Z)
+	local liftOffset = (closedSize.Y - remainHeight) * 0.5
+	local targetCFrame = closedCFrame * CFrame.new(0, liftOffset, 0)
+	return targetSize, targetCFrame
+end
+
+local function ApplyFastChuteDoorOpen(animate: boolean): ()
+	local rollup = Scene.FastChuteDoorRollup
+	if not rollup then
+		return
+	end
+	CancelFastChuteDoorTween()
+	local closedSize = fastChuteDoorClosedSize or rollup.Size
+	local closedCFrame = fastChuteDoorClosedCFrame or rollup.CFrame
+	local targetSize, targetCFrame = ComputeFastChuteDoorOpenTarget(closedSize, closedCFrame)
+	if Scene.FastChuteDoor then
+		Scene.FastChuteDoor:SetAttribute("Unlocked", true)
+	end
+	local duration = Config.Automation.FastChuteDoor.OpenDurationSeconds
+	if animate and duration > 0 then
+		local tween = TweenService:Create(
+			rollup,
+			TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut),
+			{ Size = targetSize, CFrame = targetCFrame }
+		)
+		activeFastChuteDoorTween = tween
+		tween.Completed:Connect(function(): ()
+			if activeFastChuteDoorTween == tween then
+				activeFastChuteDoorTween = nil
+			end
+		end)
+		tween:Play()
+	else
+		rollup.Size = targetSize
+		rollup.CFrame = targetCFrame
+	end
+end
 
 local function ModelPivot(model: Model): CFrame
 	local ok, pivot = pcall(function(): CFrame
@@ -631,33 +687,56 @@ function AutomationController.InitFacilityWorldState(ctx: Context): ()
 			end
 		end
 	end
-	if #ctx.coverRestores == 0 and Scene.FastChuteCover then
-		local cover = Scene.FastChuteCover
-		local unlockedAttr = cover:GetAttribute("Unlocked")
-		table.insert(ctx.coverRestores, function(): ()
-			cover:SetAttribute("Unlocked", unlockedAttr)
-		end)
-		for _, descendant in cover:GetDescendants() do
-			if descendant:IsA("BasePart") then
-				local trans = descendant.Transparency
-				local col = descendant.CanCollide
-				local qry = descendant.CanQuery
-				local tch = descendant.CanTouch
-				table.insert(ctx.coverRestores, function(): ()
-					descendant.Transparency = trans
-					descendant.CanCollide = col
-					descendant.CanQuery = qry
-					descendant.CanTouch = tch
-				end)
-			elseif descendant:IsA("BillboardGui") or descendant:IsA("SurfaceGui") then
-				local enabled = (descendant :: any).Enabled
-				table.insert(ctx.coverRestores, function(): ()
-					(descendant :: any).Enabled = enabled
-				end)
+	if #ctx.coverRestores == 0 then
+		if Scene.FastChuteCover then
+			local cover = Scene.FastChuteCover
+			local unlockedAttr = cover:GetAttribute("Unlocked")
+			table.insert(ctx.coverRestores, function(): ()
+				cover:SetAttribute("Unlocked", unlockedAttr)
+			end)
+			for _, descendant in cover:GetDescendants() do
+				if descendant:IsA("BasePart") then
+					local trans = descendant.Transparency
+					local col = descendant.CanCollide
+					local qry = descendant.CanQuery
+					local tch = descendant.CanTouch
+					table.insert(ctx.coverRestores, function(): ()
+						descendant.Transparency = trans
+						descendant.CanCollide = col
+						descendant.CanQuery = qry
+						descendant.CanTouch = tch
+					end)
+				elseif descendant:IsA("BillboardGui") or descendant:IsA("SurfaceGui") then
+					local enabled = (descendant :: any).Enabled
+					table.insert(ctx.coverRestores, function(): ()
+						(descendant :: any).Enabled = enabled
+					end)
+				end
 			end
 		end
+		if Scene.FastChuteDoorRollup then
+			local rollup = Scene.FastChuteDoorRollup
+			local door = Scene.FastChuteDoor
+			local closedSize = rollup.Size
+			local closedCFrame = rollup.CFrame
+			local unlockedAttr = if door then door:GetAttribute("Unlocked") else nil
+			fastChuteDoorClosedSize = closedSize
+			fastChuteDoorClosedCFrame = closedCFrame
+			table.insert(ctx.coverRestores, function(): ()
+				CancelFastChuteDoorTween()
+				rollup.Size = closedSize
+				rollup.CFrame = closedCFrame
+				if door then
+					door:SetAttribute("Unlocked", unlockedAttr)
+				end
+			end)
+		end
 	end
-	Scene.SetChuteBarriersEnabled(AutomationController.IsFacilityUnlocked(ctx, FacilityId.FastChute))
+	local fastChuteUnlocked = AutomationController.IsFacilityUnlocked(ctx, FacilityId.FastChute)
+	Scene.SetChuteBarriersEnabled(fastChuteUnlocked)
+	if fastChuteUnlocked then
+		ApplyFastChuteDoorOpen(false)
+	end
 	for facilityId, model in FacilityModels do
 		if model and not AutomationController.IsFacilityUnlocked(ctx, facilityId) then
 			local restoreDescendants = {}
@@ -733,6 +812,7 @@ function AutomationController.ApplyFacilityWorldState(ctx: Context, facilityId: 
 	end
 	if facilityId == FacilityId.FastChute then
 		Scene.SetChuteBarriersEnabled(true)
+		ApplyFastChuteDoorOpen(true)
 		local cover = Scene.FastChuteCover
 		if cover then
 			cover:SetAttribute("Unlocked", true)
@@ -785,6 +865,15 @@ function AutomationController.EnsureAgents(ctx: Context): AutomationAgents.State
 		end,
 		payPotionSale = function(count: number, warnIfBlocked: boolean): boolean
 			return ctx.payPotionSale(count, warnIfBlocked)
+		end,
+		canPayPotionSale = function(count: number): boolean
+			return ctx.canPayPotionSale(count)
+		end,
+		isCustomerReady = function(): boolean
+			return ctx.isCustomerReady()
+		end,
+		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean): boolean
+			return ctx.beginCustomerTrade(submitterUserId, fromPosition, count, warnIfBlocked)
 		end,
 		pushChuteItem = function(item: Types.Item): ()
 			ctx.pushChuteItem(item, false)
@@ -931,6 +1020,9 @@ function AutomationController.StepAutomation(ctx: Context, now: number): boolean
 				doneItem.model:Destroy()
 			end
 			ctx.setAutoShelfCount(ctx.getAutoShelfCount() + 1)
+			if ctx.onAutoPotionProduced then
+				ctx.onAutoPotionProduced()
+			end
 			changed = true
 		end
 		if ctx.getAutoSmelterItemId() == nil and ctx.getAutoPaintedCount() > 0 then
@@ -1061,6 +1153,7 @@ function AutomationController.DestroyAgents(ctx: Context): ()
 end
 
 function AutomationController.CloseAutomation(ctx: Context): ()
+	CancelFastChuteDoorTween()
 	Scene.SetAutoTransferLight(false)
 	table.clear(ctx.autoIntakeSlides)
 	table.clear(ctx.autoIntakeQueue)

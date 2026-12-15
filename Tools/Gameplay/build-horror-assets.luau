@@ -965,6 +965,7 @@ local UI_ASSETS = {
 	icon_night_moon = "rbxassetid://100968094380358",
 	icon_anomaly_warn = "rbxassetid://83186524130584",
 	icon_skull_emblem = "rbxassetid://100390769278736",
+	icon_respawn_cartoon_skull = "rbxassetid://90721211337320",
 	icon_wipe_cartoon_skull = "rbxassetid://101867494399926",
 	icon_event_monster_a = "rbxassetid://125823120305631",
 	icon_event_wall_ritual = "rbxassetid://101868192295474",
@@ -972,6 +973,10 @@ local UI_ASSETS = {
 	icon_event_mutating_corpse = "rbxassetid://95303758206925",
 	icon_event_monster_egg = "rbxassetid://100224465851967",
 	icon_event_monster_c = "rbxassetid://80333521810363",
+	icon_dawn_sunrise = "rbxassetid://110617602527739",
+	icon_diamond_filled = "rbxassetid://80525792931371",
+	icon_diamond_active = "rbxassetid://91788390936292",
+	icon_diamond_empty = "rbxassetid://127952685784861",
 }
 
 local function AddTextStroke(label: TextLabel, thickness: number?, color: Color3?): UIStroke
@@ -1052,6 +1057,19 @@ ReplaceChild(screenGui, "RespawnBackdrop", function(): Instance
 	return f
 end)
 
+ReplaceChild(screenGui, "TalismanBackdrop", function(): Instance
+	local f = Instance.new("Frame")
+	f.Position = UDim2.fromScale(0, 0)
+	f.Size = UDim2.fromScale(1, 1)
+	f.BackgroundColor3 = Color3.fromRGB(10, 6, 16)
+	f.BackgroundTransparency = 0.38
+	f.BorderSizePixel = 0
+	f.ZIndex = 955
+	f.Active = true
+	f.Visible = false
+	return f
+end)
+
 ReplaceChild(screenGui, "WipeResetBackdrop", function(): Instance
 	local f = Instance.new("Frame")
 	f.Position = UDim2.fromScale(0, 0)
@@ -1106,7 +1124,7 @@ ReplaceChild(screenGui, "HorrorOverlayCanvas", function(): Instance
 	rSkull.Position = UDim2.fromOffset(370, 16)
 	rSkull.Size = UDim2.fromOffset(220, 220)
 	rSkull.BackgroundTransparency = 1
-	rSkull.Image = UI_ASSETS.icon_skull_emblem
+	rSkull.Image = UI_ASSETS.icon_respawn_cartoon_skull
 	rSkull.ScaleType = Enum.ScaleType.Fit
 	rSkull.ZIndex = 984
 	rSkull.Parent = rCard
@@ -1489,6 +1507,167 @@ ReplaceChild(centerFrame, "HorrorAlertBanner", function(): Instance
 	txt.ZIndex = 26
 	txt.Parent = f
 	return f
+end)
+
+ReplaceChild(centerFrame, "SurvivalDawnBanner", function(): Instance
+	local banner = Instance.new("Frame")
+	banner.AnchorPoint = Vector2.new(0.5, 0)
+	banner.Position = UDim2.fromOffset(960, 108)
+	banner.Size = UDim2.fromOffset(864, 210)
+	banner.BackgroundTransparency = 1
+	banner.BorderSizePixel = 0
+	banner.ZIndex = 24
+	banner.Active = false
+	banner.Visible = false
+	banner:SetAttribute("FilledIcon", UI_ASSETS.icon_diamond_filled)
+	banner:SetAttribute("ActiveIcon", UI_ASSETS.icon_diamond_active)
+	banner:SetAttribute("EmptyIcon", UI_ASSETS.icon_diamond_empty)
+
+	local backdrop = Instance.new("Frame")
+	backdrop.Name = "BackdropFrame"
+	backdrop.Position = UDim2.fromOffset(0, 38)
+	backdrop.Size = UDim2.fromOffset(864, 168)
+	backdrop.BackgroundColor3 = Color3.fromRGB(16, 13, 22)
+	backdrop.BackgroundTransparency = 0.22
+	backdrop.BorderSizePixel = 0
+	backdrop.ZIndex = 24
+	backdrop.Parent = banner
+
+	local backdropGrad = Instance.new("UIGradient")
+	backdropGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.16, 0),
+		NumberSequenceKeypoint.new(0.84, 0),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	backdropGrad.Parent = backdrop
+
+	local sunrise = Instance.new("ImageLabel")
+	sunrise.Name = "SunriseIcon"
+	sunrise.AnchorPoint = Vector2.new(0.5, 0.5)
+	sunrise.Position = UDim2.fromOffset(432, 24)
+	sunrise.Size = UDim2.fromOffset(128, 64)
+	sunrise.BackgroundTransparency = 1
+	sunrise.Image = UI_ASSETS.icon_dawn_sunrise
+	sunrise.ScaleType = Enum.ScaleType.Fit
+	sunrise.AutoLocalize = false
+	sunrise.ZIndex = 27
+	sunrise.Parent = banner
+
+	local function MakeDecorLine(name: string, anchorX: number, posX: number, posY: number, width: number, fadeLeft: boolean)
+		local line = Instance.new("Frame")
+		line.Name = name
+		line.AnchorPoint = Vector2.new(anchorX, 0.5)
+		line.Position = UDim2.fromOffset(posX, posY)
+		line.Size = UDim2.fromOffset(width, 2)
+		line.BackgroundColor3 = Color3.fromRGB(232, 194, 104)
+		line.BackgroundTransparency = 0.15
+		line.BorderSizePixel = 0
+		line.ZIndex = 26
+		line.Parent = banner
+
+		local grad = Instance.new("UIGradient")
+		if fadeLeft then
+			grad.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.65, 0.1),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+		else
+			grad.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.35, 0.1),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+		end
+		grad.Parent = line
+	end
+
+	local function MakeDecorDot(name: string, posX: number, posY: number, sizePx: number)
+		local dot = Instance.new("Frame")
+		dot.Name = name
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = UDim2.fromOffset(posX, posY)
+		dot.Size = UDim2.fromOffset(sizePx, sizePx)
+		dot.Rotation = 45
+		dot.BackgroundTransparency = 1
+		dot.BorderSizePixel = 0
+		dot.ZIndex = 26
+		dot.Parent = banner
+
+		local stroke = Instance.new("UIStroke")
+		stroke.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
+		stroke.Thickness = 0.18
+		stroke.Color = Color3.fromRGB(246, 217, 139)
+		stroke.Transparency = 0.1
+		stroke.Parent = dot
+	end
+
+	MakeDecorLine("TopLeftLine", 1, 282, 60, 210, true)
+	MakeDecorDot("TopLeftDot", 292, 60, 9)
+	MakeDecorDot("TopRightDot", 572, 60, 9)
+	MakeDecorLine("TopRightLine", 0, 582, 60, 210, false)
+
+	MakeDecorLine("BottomLeftLine", 1, 234, 178, 170, true)
+	MakeDecorDot("BottomLeftDot", 244, 178, 8)
+	MakeDecorDot("BottomRightDot", 620, 178, 8)
+	MakeDecorLine("BottomRightLine", 0, 630, 178, 170, false)
+
+	local goalLabel = MakeSingleLineLabel("GoalText", 26, UDim2.fromOffset(260, 36), UDim2.fromOffset(432, 60), Color3.fromRGB(246, 217, 139))
+	goalLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	goalLabel.TextXAlignment = Enum.TextXAlignment.Center
+	goalLabel.AutoLocalize = false
+	goalLabel.ZIndex = 26
+	goalLabel.Text = "SURVIVE 7 DAYS"
+	local goalStroke = goalLabel:FindFirstChildOfClass("UIStroke")
+	if goalStroke then
+		goalStroke.Thickness = 0.05
+	end
+	goalLabel.Parent = banner
+
+	local dayLabel = MakeSingleLineLabel("DayMainText", 56, UDim2.fromOffset(740, 86), UDim2.fromOffset(432, 118), Color3.fromRGB(255, 247, 230))
+	dayLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	dayLabel.RichText = true
+	dayLabel.TextXAlignment = Enum.TextXAlignment.Center
+	dayLabel.AutoLocalize = false
+	dayLabel.ZIndex = 26
+	dayLabel.Text = "DAY 3 / 7"
+	local dayStroke = dayLabel:FindFirstChildOfClass("UIStroke")
+	if dayStroke then
+		dayStroke.Thickness = 0.05
+	end
+	dayLabel.Parent = banner
+
+	local diamondsRow = Instance.new("Frame")
+	diamondsRow.Name = "DiamondsRow"
+	diamondsRow.AnchorPoint = Vector2.new(0.5, 0.5)
+	diamondsRow.Position = UDim2.fromOffset(432, 178)
+	diamondsRow.Size = UDim2.fromOffset(364, 42)
+	diamondsRow.BackgroundTransparency = 1
+	diamondsRow.BorderSizePixel = 0
+	diamondsRow.ZIndex = 26
+	diamondsRow.Parent = banner
+
+	for i = 1, 7 do
+		local d = Instance.new("ImageLabel")
+		d.Name = "Diamond" .. tostring(i)
+		d.AnchorPoint = Vector2.new(0.5, 0.5)
+		d.Position = UDim2.fromOffset(182 + (i - 4) * 48, 21)
+		d.Size = UDim2.fromOffset(34, 34)
+		d.BackgroundTransparency = 1
+		d.Image = if i < 3 then UI_ASSETS.icon_diamond_filled elseif i == 3 then UI_ASSETS.icon_diamond_active else UI_ASSETS.icon_diamond_empty
+		d.ScaleType = Enum.ScaleType.Fit
+		d.AutoLocalize = false
+		d.ZIndex = 27
+		d.Parent = diamondsRow
+
+		local pScale = Instance.new("UIScale")
+		pScale.Name = "PulseScale"
+		pScale.Scale = 1
+		pScale.Parent = d
+	end
+
+	return banner
 end)
 
 -- 4.4 独立模板：WallRitualSurfaceGui

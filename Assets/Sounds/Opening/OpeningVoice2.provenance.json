@@ -1,0 +1,13 @@
+{
+  "model": "openbmb/VoxCPM2",
+  "source": "https://huggingface.co/openbmb/VoxCPM2",
+  "license": "Apache-2.0",
+  "voxcpmVersion": "2.0.3",
+  "variant": "A",
+  "reference": "original generated voice, take0",
+  "target": "ReplicatedStorage.Sounds.Opening.OpeningVoice2",
+  "take": "1",
+  "seconds": 2.447097505668934,
+  "sha256": "b62fcdefd84dc3241e4cb06ad5ef5a0cc5de130d3dcffda3c03edbf881fe9352",
+  "qa": true
+}

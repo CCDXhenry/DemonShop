@@ -38,6 +38,7 @@ local PortalRotationSpeed = 30 -- Portal 缓慢旋转速度，度/秒
 type Flight = {
 	shelfKey: string,
 	targetId: string?,
+	count: number,
 	origin: Vector3,
 	head: Vector3,
 	started: number,
@@ -125,6 +126,7 @@ export type View = typeof(setmetatable({} :: {
 	recentBodies: { string },
 	completed: { [string]: boolean },
 	active: boolean,
+	onArrive: ((shelfKey: string, count: number, now: number) -> ())?,
 }, View))
 
 local function MakePart(folder: Folder, name: string, color: Color3, ball: boolean?): BasePart
@@ -368,8 +370,12 @@ function View.new(mouth: Attachment, shelfSign: BasePart, sea: BasePart?): View
 		freeSplashDrops = {}, freeRipples = {},
 		flights = {}, impacts = {}, splashDrops = {}, ripples = {}, splashRandom = Random.new(),
 		intakes = {}, lastIntake = -math.huge, pulseStarted = -math.huge, outputStarted = -math.huge,
-		lastNow = nil, recentBodies = {}, completed = {}, active = false,
+		lastNow = nil, recentBodies = {}, completed = {}, active = false, onArrive = nil,
 	}, View)
+end
+
+function View.SetArrivalCallback(self: View, callback: ((shelfKey: string, count: number, now: number) -> ())?): ()
+	self.onArrive = callback
 end
 
 function View.ScheduleIntake(self: View, id: string, ends: number): ()
@@ -499,11 +505,11 @@ local function AcquireTrail(self: View): { BasePart }
 	return parts
 end
 
-function View.PlayOutput(self: View, output: Types.AltarOutput, slots: Types.PotionShelfStock, now: number): boolean
-	local fresh = false
+function View.PlayOutput(self: View, output: Types.AltarOutput, slots: Types.PotionShelfStock, now: number): number
+	local freshCount = 0
 	for _, id in output.bodyIds do
 		if self.completed[id] then continue end
-		fresh = true
+		freshCount += 1
 		self.completed[id] = true
 		table.insert(self.recentBodies, id)
 		if #self.recentBodies > RecentBodyLimit then
@@ -511,16 +517,16 @@ function View.PlayOutput(self: View, output: Types.AltarOutput, slots: Types.Pot
 			if oldest then self.completed[oldest] = nil end
 		end
 	end
-	if not fresh then return false end
+	if freshCount == 0 then return 0 end
 
 	local targetId = FindTarget(self, output.shelfKey, slots)
 	local origin = self.mouth.WorldPosition + self.mouth.WorldCFrame.UpVector * 0.75
 	table.insert(self.flights, {
-		shelfKey = output.shelfKey, targetId = targetId,
+		shelfKey = output.shelfKey, targetId = targetId, count = freshCount,
 		origin = origin, head = origin, started = now, parts = AcquireTrail(self),
 	})
 	self.outputStarted = now
-	return true
+	return freshCount
 end
 
 local function TrailPoint(from: Vector3, to: Vector3, t: number): Vector3
@@ -549,6 +555,9 @@ local function StepOutput(self: View, slots: Types.PotionShelfStock, now: number
 			for _, part in flight.parts do part.Transparency = 1 end
 			table.insert(self.freeTrails, flight.parts)
 			table.remove(self.flights, index)
+			if self.onArrive then
+				self.onArrive(flight.shelfKey, flight.count, now)
+			end
 			continue
 		end
 		for step, part in flight.parts do

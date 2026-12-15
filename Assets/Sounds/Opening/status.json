@@ -83,6 +83,20 @@
       "sha256": "a7fdfcb880857f7095068d54fba56d73e79cef5d35e775aed6018bd579af72fc",
       "status": "approved",
       "moderationState": "Approved"
+    },
+    "OpeningVoice1": {
+      "assetId": "82787699231196",
+      "sha256": "bfc4693876c95b8ec9efaf3c5e690b57048eecded6415a0fddde44c207c34ec7",
+      "status": "approved",
+      "moderationState": "Approved",
+      "checkedAt": "2026-12-15T08:54:16.081576+00:00"
+    },
+    "OpeningVoice2": {
+      "assetId": "94775642412764",
+      "sha256": "b62fcdefd84dc3241e4cb06ad5ef5a0cc5de130d3dcffda3c03edbf881fe9352",
+      "status": "approved",
+      "moderationState": "Approved",
+      "checkedAt": "2026-12-15T08:54:16.081576+00:00"
     }
   }
 }

@@ -79,6 +79,9 @@ function Manager.Init(self: Manager): ()
 		self.scope:Connect(finishConn)
 	end
 	self.processing:Init()
+	self.processing:SetReturnToLobbyHandler(function(targetPlayer: Player): ()
+		self:ReturnPlayerToLobby(targetPlayer)
+	end)
 	self.matchStarted = false
 	self.matchStartWaitElapsed = 0
 	self.hasAnyPlayerJoined = false
@@ -86,35 +89,40 @@ function Manager.Init(self: Manager): ()
 	workspace:SetAttribute(Config.GameAttribute.GamePlayState, Config.GamePlayState.WaitingForPlayers)
 	workspace:SetAttribute("ExpectedStartPlayerCount", Info.GetStartPlayerCount())
 	self.scope:Connect(NetMsg.ConnectRequestReturnToLobby(function(player: Player): ()
-		if self.host.IsClosing() or not Info.IsActive(player) or self.host.IsPlayerRemoving(player) then
-			return
-		end
-		if TeleportTool.IsPlayerTeleporting(player.UserId) then
-			return
-		end
-		self.scope:Spawn(function(): ()
-			self.host.SavePlayer(player)
-			if not player.Parent or self.host.IsClosing() then
-				return
-			end
-			if RunService:IsStudio() then
-				warn("[ServerGameSceneManager] Studio mode skipped return-to-lobby teleport; targetLobbyPlaceId =", Config.LobbyPlaceId)
-				return
-			end
-			if Config.LobbyPlaceId <= 0 then
-				warn("[ServerGameSceneManager] LobbyPlaceId is not configured")
-				return
-			end
-			local options = Instance.new("TeleportOptions")
-			local ok, err = pcall(function(): (boolean, any)
-				return TeleportTool.SafeTeleport(Config.LobbyPlaceId, { player }, options)
-			end)
-			options:Destroy()
-			if not ok then
-				warn("[ServerGameSceneManager] Return to lobby teleport failed:", err)
-			end
-		end)
+		self:ReturnPlayerToLobby(player)
 	end))
+end
+
+function Manager.ReturnPlayerToLobby(self: Manager, player: Player): ()
+	if self.host.IsClosing() or not Info.IsActive(player) or self.host.IsPlayerRemoving(player) then
+		return
+	end
+	if TeleportTool.IsPlayerTeleporting(player.UserId) then
+		return
+	end
+	self.scope:Spawn(function(): ()
+		self.host.SavePlayer(player)
+		if not player.Parent or self.host.IsClosing() then
+			return
+		end
+		if RunService:IsStudio() then
+			warn("[ServerGameSceneManager] Studio mode skipped return-to-lobby teleport; targetLobbyPlaceId =", Config.LobbyPlaceId)
+			self.processing:OnPlayerReturningToLobby(player)
+			return
+		end
+		if Config.LobbyPlaceId <= 0 then
+			warn("[ServerGameSceneManager] LobbyPlaceId is not configured")
+			return
+		end
+		local options = Instance.new("TeleportOptions")
+		local ok, err = pcall(function(): (boolean, any)
+			return TeleportTool.SafeTeleport(Config.LobbyPlaceId, { player }, options)
+		end)
+		options:Destroy()
+		if not ok then
+			warn("[ServerGameSceneManager] Return to lobby teleport failed:", err)
+		end
+	end)
 end
 
 function Manager.OnPlayerJoinStart(self: Manager, player: Player): ()

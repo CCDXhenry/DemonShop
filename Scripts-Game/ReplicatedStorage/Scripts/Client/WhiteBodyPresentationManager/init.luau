@@ -138,6 +138,18 @@ type LocalCageView = {
 	lastDropStarted: number?,
 	prevVel: Vector3,
 }
+type TunnelVisualPart = {
+	part: BasePart,
+	baseColor: Color3,
+	isBodyMesh: boolean,
+	baseCastShadow: boolean,
+}
+type TunnelVisualBounds = {
+	eastMouth: number,
+	eastDeep: number,
+	westMouth: number,
+	westDeep: number,
+}
 type BodyView = {
 	id: string, authorityModel: Model, visualModel: Model?, bindGeneration: number, appliedVersion: number,
 	fall: Fall.State?, history: Fall.History?, sampleDt: number?,
@@ -148,6 +160,8 @@ type BodyView = {
 	manualToss: ManualThrow.State?,
 	manualVisible: boolean?,
 	streetLookYaw: number?,
+	tunnelParts: { TunnelVisualPart }?,
+	tunnelFadeDepth: number?,
 	offsets: {[string]: CFrame}, modelSince: number, boundAt: number, impacts: Impact.State, finalVersion: number?, mode: string, requested: string, jointMap: Adapter.Map, sourceJoints: Adapter.Map, rootTarget: BasePart?,
 	physicsMask: {[string]: boolean}, predictionTokens: {[number]: HitRules.Prediction},
 	cleanup: {RBXScriptConnection}, hidden: {[BasePart]: number}, dirty: boolean, retryAt: number, diagnostic: string?,
@@ -241,6 +255,146 @@ local function SetPartVisibility(part: BasePart, modifier: number): ()
 			end
 		end
 	end
+end
+
+local cachedTunnelBounds: TunnelVisualBounds? = nil
+
+local function GetTunnelVisualBounds(): TunnelVisualBounds
+	if cachedTunnelBounds then
+		return cachedTunnelBounds
+	end
+	local bounds: TunnelVisualBounds = {
+		eastMouth = 88.8,
+		eastDeep = 96.75,
+		westMouth = -85.6,
+		westDeep = -93.55,
+	}
+	local district = workspace:FindFirstChild("NeonContractDistrict")
+	local upper = if district then district:FindFirstChild("UpperStreetCompletion") else nil
+	local east = if upper then upper:FindFirstChild("EastTunnel") else nil
+	local west = if upper then upper:FindFirstChild("WestTunnel") else nil
+	if east and west then
+		local eastHeader = east:FindFirstChild("EntranceHeader")
+		local eastBlocker = east:FindFirstChild("BlackExitBlocker")
+		if eastHeader and eastHeader:IsA("BasePart") then
+			bounds.eastMouth = eastHeader.Position.X
+		end
+		if eastBlocker and eastBlocker:IsA("BasePart") then
+			bounds.eastDeep = math.max(eastBlocker.Position.X - eastBlocker.Size.X * 0.5 - 2.8, bounds.eastMouth + 1.2)
+		end
+		local westHeader = west:FindFirstChild("EntranceHeader")
+		local westBlocker = west:FindFirstChild("BlackExitBlocker")
+		if westHeader and westHeader:IsA("BasePart") then
+			bounds.westMouth = westHeader.Position.X
+		end
+		if westBlocker and westBlocker:IsA("BasePart") then
+			bounds.westDeep = math.min(westBlocker.Position.X + westBlocker.Size.X * 0.5 + 2.8, bounds.westMouth - 1.2)
+		end
+		cachedTunnelBounds = bounds
+	end
+	return bounds
+end
+
+local function Smoothstep(edge0: number, edge1: number, x: number): number
+	if edge1 <= edge0 then
+		return if x >= edge1 then 1 else 0
+	end
+	local t = math.clamp((x - edge0) / (edge1 - edge0), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function ComputeTunnelDepth(worldX: number): number
+	local bounds = GetTunnelVisualBounds()
+	local streetCfg = (GameConfig :: any).Npc.Street
+	local mouthPad = if type(streetCfg.TunnelFadeMouthPadding) == "number" then streetCfg.TunnelFadeMouthPadding else 2.0
+	local deepMargin = if type(streetCfg.TunnelFadeDeepMargin) == "number" then streetCfg.TunnelFadeDeepMargin else 0.6
+	local eastStart = bounds.eastMouth - mouthPad
+	if worldX > eastStart then
+		local eastSpan = math.max(0.5, (bounds.eastDeep - deepMargin) - eastStart)
+		return math.clamp((worldX - eastStart) / eastSpan, 0, 1)
+	end
+	local westStart = bounds.westMouth + mouthPad
+	if worldX < westStart then
+		local westSpan = math.max(0.5, westStart - (bounds.westDeep + deepMargin))
+		return math.clamp((westStart - worldX) / westSpan, 0, 1)
+	end
+	return 0
+end
+
+local function EnsureTunnelParts(v: BodyView): { TunnelVisualPart }?
+	if v.tunnelParts then
+		return v.tunnelParts
+	end
+	local visual = v.visualModel
+	if not visual then
+		return nil
+	end
+	local list: { TunnelVisualPart } = {}
+	for _, desc in visual:GetDescendants() do
+		if desc:IsA("BasePart") then
+			table.insert(list, {
+				part = desc,
+				baseColor = desc.Color,
+				isBodyMesh = desc.Name ~= "HumanoidRootPart" and desc.Name ~= "FaceShell",
+				baseCastShadow = desc.CastShadow,
+			})
+		end
+	end
+	v.tunnelParts = list
+	return list
+end
+
+local function ResetTunnelPresentation(v: BodyView): ()
+	if (v.tunnelFadeDepth or 0) <= 0 then
+		return
+	end
+	local parts = v.tunnelParts
+	if parts then
+		for _, entry in parts do
+			if entry.part.Parent then
+				if entry.isBodyMesh then
+					entry.part.Color = entry.baseColor
+				end
+				if entry.part.Name ~= "HumanoidRootPart" then
+					SetPartVisibility(entry.part, 0)
+				end
+				entry.part.CastShadow = entry.baseCastShadow
+			end
+		end
+	end
+	v.tunnelFadeDepth = 0
+end
+
+local function ApplyTunnelPresentation(v: BodyView, worldX: number): ()
+	local u = ComputeTunnelDepth(worldX)
+	if u <= 0 then
+		ResetTunnelPresentation(v)
+		return
+	end
+	local parts = EnsureTunnelParts(v)
+	if not parts then
+		return
+	end
+	local streetCfg = (GameConfig :: any).Npc.Street
+	local shadowEnd = if type(streetCfg.TunnelShadowEndRatio) == "number" then streetCfg.TunnelShadowEndRatio else 0.58
+	local alphaStart = if type(streetCfg.TunnelAlphaStartRatio) == "number" then streetCfg.TunnelAlphaStartRatio else 0.32
+	local alphaEnd = if type(streetCfg.TunnelAlphaEndRatio) == "number" then streetCfg.TunnelAlphaEndRatio else 0.94
+	local shadowColor = if typeof(streetCfg.TunnelFadeShadowColor) == "Color3" then streetCfg.TunnelFadeShadowColor else Color3.fromRGB(10, 11, 16)
+	local shadowAlpha = Smoothstep(0, shadowEnd, u)
+	local fadeAlpha = Smoothstep(alphaStart, alphaEnd, u)
+	for _, entry in parts do
+		local part = entry.part
+		if part.Parent then
+			if entry.isBodyMesh then
+				part.Color = entry.baseColor:Lerp(shadowColor, shadowAlpha)
+			end
+			if part.Name ~= "HumanoidRootPart" then
+				SetPartVisibility(part, fadeAlpha)
+			end
+			part.CastShadow = entry.baseCastShadow and fadeAlpha <= 0.5
+		end
+	end
+	v.tunnelFadeDepth = u
 end
 
 local function SyncFaceShell(model: Model, tremorOffset: CFrame?): ()
@@ -640,6 +794,9 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 		if forArrival and item.paintArrival then StepPaintArrival(clone, item.paintArrival, now) end
 		UpdateItemFace(self, item, now)
 	end
+	if v.requested == "Street" then
+		ApplyTunnelPresentation(v, root.Position.X)
+	end
 	clone.Parent = workspace
 	for part in v.hidden do SetPartVisibility(part, 1) end
 	v.mode = v.requested
@@ -657,6 +814,7 @@ local function FollowStreetRoot(current: CFrame, target: CFrame, dt: number): CF
 end
 
 local function BeginFall(self: Manager,v: BodyView,fall: Types.GroundFall,late: boolean)
+	ResetTunnelPresentation(v)
 	local cfg=Tuning.GetEffectiveConfig()
 	local cap=math.floor(if Input.TouchEnabled then cfg.Fall.MobileBodies else cfg.Fall.DesktopBodies)
 	local active=if self.tableView.dynamic then 1 else 0
@@ -680,6 +838,7 @@ local function BeginFall(self: Manager,v: BodyView,fall: Types.GroundFall,late: 
 	self.hitView:Remove(v.id)
 end
 local function BeginHandoff(v: BodyView, version: number, duration: number, altar: boolean): boolean
+	ResetTunnelPresentation(v)
 	local visual = v.visualModel
 	local visualRoot = visual and visual.PrimaryPart
 	local sourceRoot = v.authorityModel.PrimaryPart
@@ -3014,6 +3173,7 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		local root = v.visualModel and v.visualModel.PrimaryPart
 		if not root or not v.rootTarget then v.dirty = true; continue end
 		root.CFrame = FollowStreetRoot(root.CFrame, v.rootTarget.CFrame, dt)
+		ApplyTunnelPresentation(v, root.Position.X)
 		local source = v.authorityModel
 		local motionState = source:GetAttribute("MotionState")
 		local hasStaggerAnim = typeof((GameConfig :: any).Assets.Animations.R15.HitStagger) == "string" and (GameConfig :: any).Assets.Animations.R15.HitStagger ~= ""
@@ -3022,9 +3182,20 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		if self.impactEnabled and next(v.impacts) then rotations,shift=Impact.Step(v.impacts,now+dt,cfg,motionState=="Hit",hasStaggerAnim) end
 		local legacy=if self.impactEnabled then nil else function(name: string) return self.hitView:Sample(v.id,name,now) end
 		local lookStart = source:GetAttribute("StreetLookStarted")
+		local glanceStart = source:GetAttribute("StreetGlanceStarted")
 		local yaw = v.streetLookYaw or 0
 		if motionState == "LookAround" and typeof(lookStart) == "number" then
 			yaw = Mixer.StreetLookYaw(lookStart, now)
+		elseif motionState == "Walking" and typeof(glanceStart) == "number" then
+			local glanceDuration = (GameConfig :: any).Npc.Movement.TunnelExitGlanceDuration or 1.44
+			local age = now - math.abs(glanceStart)
+			if age >= 0 and age < glanceDuration then
+				local envelope = math.sin(math.clamp(age / glanceDuration, 0, 1) * math.pi)
+				yaw = Mixer.StreetLookYaw(glanceStart, now) * 0.55 * envelope
+			else
+				yaw *= math.exp(-16 * dt)
+				if math.abs(yaw) < 0.001 then yaw = 0 end
+			end
 		else
 			yaw *= math.exp(-16 * dt)
 			if math.abs(yaw) < 0.001 then yaw = 0 end

@@ -28,10 +28,34 @@ local PoiArriveRadius = 1.35
 local StuckCheckDistance = 0.8
 local YieldSpeedThreshold = 0.6
 
+local TunnelArriveRadius = 1.2
+
 local crowd: StreetCrowd.Crowd? = if StreetCrowd then StreetCrowd.new() else nil
+local lastTunnelSpawnZ: { [Scene.TunnelSide]: number } = {}
 
 local function Flat(vector: Vector3): Vector3
 	return Vector3.new(vector.X, 0, vector.Z)
+end
+
+local function GetStrollSpeed(item: Types.Item): number
+	return Config.Npc.Movement.StrollSpeed * (item.strollSpeedScale or 1)
+end
+
+local function SetTunnelProtected(item: Types.Item, protected: boolean): ()
+	if item.tunnelProtected == protected then
+		return
+	end
+	item.tunnelProtected = protected
+	item.model:SetAttribute("TunnelProtected", protected)
+end
+
+function NPC.IsTargetable(item: Types.Item?): boolean
+	return item ~= nil
+		and item.kind == "Body"
+		and item.location == "Street"
+		and item.hits < Config.Npc.Street.StunHits
+		and item.tunnelProtected ~= true
+		and item.model.Parent ~= nil
 end
 
 local function ApplyFreezeSpeed(item: Types.Item, speed: number, now: number): number
@@ -72,6 +96,7 @@ local function SetMotion(item: Types.Item, state: string): ()
 	item.motionState = state
 	item.model:SetAttribute("MotionState", state)
 	if state ~= "LookAround" then item.model:SetAttribute("StreetLookStarted", nil) end
+	if state ~= "Walking" then item.model:SetAttribute("StreetGlanceStarted", nil) end
 	if state ~= "Fleeing" then
 		StopTrack(item.runTrack)
 		item.runRequestedAt = nil
@@ -145,6 +170,7 @@ function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
 	if item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
 		item.freezeUntil = nil
 		item.freezeFactor = nil
+		SetTunnelProtected(item, false)
 	end
 	item.staggerEnds = nil
 	item.fleeUntil = nil
@@ -152,6 +178,9 @@ function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
 	item.panicUntil = nil
 	item.panicHeading = nil
 	item.walkTarget = nil
+	item.tunnelApproachTarget = nil
+	item.tunnelTarget = nil
+	item.tunnelPhaseStartedAt = nil
 	item.stuckAnchor = nil
 	item.stuckSince = nil
 	item.runRequestedAt = nil
@@ -161,47 +190,96 @@ function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
 	item.poiId = nil
 	item.poiLookDir = nil
 	item.model:SetAttribute("StreetLookStarted", nil)
+	item.model:SetAttribute("StreetGlanceStarted", nil)
 end
 
-function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }): Types.Item?
+export type SpawnOptions = {
+	fromTunnel: boolean?,
+	side: Scene.TunnelSide?,
+}
+
+local function IsSpawnOccupied(candidate: Vector3, items: { [string]: Types.Item }, minSpacing: number, overlap: OverlapParams): boolean
+	for _, item in items do
+		if item.model.PrimaryPart and (item.model.PrimaryPart.Position - candidate).Magnitude < minSpacing then
+			return true
+		end
+	end
+	return #workspace:GetPartBoundsInBox(CFrame.new(candidate + Vector3.new(0, 3, 0)), Vector3.new(3, 5.5, 3), overlap) > 0
+end
+
+function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }, options: SpawnOptions?): Types.Item?
 	local point: Vector3? = nil
+	local entryPortal: Vector3? = nil
+	local entrySide: Scene.TunnelSide = if options and options.side then options.side elseif random:NextNumber() < 0.5 then "East" else "West"
+	local useTunnel = if options and options.fromTunnel ~= nil then options.fromTunnel else true
 	local overlap = OverlapParams.new()
 	overlap.FilterType = Enum.RaycastFilterType.Exclude
 	overlap.FilterDescendantsInstances = { Scene.Deck, runtime }
 	overlap.MaxParts = 1
 	overlap.RespectCanCollide = true
-	local preferredSpacing = Config.Npc.Rvo.TargetMinSpacing or 7
-	for attempt = 1, 24 do
-		local candidate = Scene.StreetFloor(Scene.StreetPoint(random))
-		if not candidate then continue end
-		local minSpacing = if attempt <= 16 then preferredSpacing else 5
-		local occupied = false
-		for _, item in items do
-			if item.model.PrimaryPart and (item.model.PrimaryPart.Position - candidate).Magnitude < minSpacing then
-				occupied = true
+
+	if useTunnel and Scene.HasStreetTunnels() then
+		local firstSide: Scene.TunnelSide = entrySide
+		local otherSide: Scene.TunnelSide = if firstSide == "East" then "West" else "East"
+		for attemptSide = 1, 2 do
+			local side: Scene.TunnelSide = if attemptSide == 1 then firstSide else otherSide
+			for _ = 1, 8 do
+				local spawnPos, portalPos = Scene.SampleTunnelSpawn(side, random, lastTunnelSpawnZ[side])
+				if not IsSpawnOccupied(spawnPos, items, 4.5, overlap) then
+					point = spawnPos
+					entryPortal = portalPos
+					entrySide = side
+					break
+				end
+			end
+			if point then
 				break
 			end
 		end
-		if #workspace:GetPartBoundsInBox(CFrame.new(candidate + Vector3.new(0, 3, 0)), Vector3.new(3, 5.5, 3), overlap) > 0 then
-			occupied = true
+		if not point then
+			return nil
 		end
-		if not occupied then
-			point = candidate
-			break
+	else
+		local preferredSpacing = Config.Npc.Rvo.TargetMinSpacing or 7
+		for attempt = 1, 24 do
+			local candidate = Scene.StreetFloor(Scene.StreetPoint(random))
+			if not candidate then continue end
+			local minSpacing = if attempt <= 16 then preferredSpacing else 5
+			if not IsSpawnOccupied(candidate, items, minSpacing, overlap) then
+				point = candidate
+				break
+			end
+		end
+		if not point then
+			return nil
 		end
 	end
-	if not point then
-		return nil
+
+	local spawnPoint = assert(point)
+	local exitSide: Scene.TunnelSide = if entrySide == "East" then "West" else "East"
+	local fromTunnel = useTunnel and entryPortal ~= nil
+	if fromTunnel then
+		lastTunnelSpawnZ[entrySide] = spawnPoint.Z
 	end
 	local model = ModelTemplates.WaitCharacter("WhiteR15-People"):Clone()
 	local id = HttpService:GenerateGUID(false)
 	model.Name = "WhiteNPC"
 	model:SetAttribute("ItemId", id)
 	model:SetAttribute("GroundPresentation", Physics.GroundRootEnabled)
-	model:PivotTo(CFrame.new(point + Vector3.yAxis * RootHeight))
+	if fromTunnel then
+		local portalVec = Flat(assert(entryPortal) - spawnPoint)
+		local facingDir = if portalVec.Magnitude > 0.01 then portalVec.Unit else Vector3.new(if entrySide == "East" then -1 else 1, 0, 0)
+		model:PivotTo(CFrame.lookAlong(spawnPoint + Vector3.yAxis * RootHeight, facingDir))
+	else
+		model:PivotTo(CFrame.new(spawnPoint + Vector3.yAxis * RootHeight))
+	end
 	model.Parent = runtime
 	Ragdoll.Setup(model)
 	Ragdoll.SetMode(model, "Walking")
+	local minStops = Config.Npc.Street.StrollStopsMin or 1
+	local maxStops = math.max(minStops, Config.Npc.Street.StrollStopsMax or 3)
+	local speedVariance = Config.Npc.Movement.StrollSpeedVariance or 0.12
+	local speedScale = if speedVariance > 0 then 1 + random:NextNumber(-speedVariance, speedVariance) else 1
 	local item: Types.Item = {
 		id = id,
 		kind = "Body",
@@ -221,11 +299,20 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }): Types.Item
 		progress = 0,
 		paintSeconds = 0,
 		streetSlot = true,
+		streetPhase = if fromTunnel then "Entering" else "Strolling",
+		entryTunnel = entrySide,
+		exitTunnel = exitSide,
+		strollStopsRemaining = random:NextInteger(minStops, maxStops),
+		tunnelTarget = entryPortal,
+		tunnelPhaseStartedAt = if fromTunnel then workspace:GetServerTimeNow() else nil,
+		tunnelProtected = fromTunnel,
+		strollSpeedScale = speedScale,
 		nextWalk = 0,
-		streetSafePoint = point,
+		streetSafePoint = entryPortal or spawnPoint,
 		carryWeld = nil,
 		walkTrack = nil,
 	}
+	model:SetAttribute("TunnelProtected", fromTunnel)
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	assert(humanoid)
 	local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator")
@@ -234,7 +321,7 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }): Types.Item
 	item.runTrack = LoadTrack(animator, Config.Assets.Animations.R15.Run, Enum.AnimationPriority.Movement)
 	item.idleTrack = LoadTrack(animator, Config.Assets.Animations.R15.Idle, Enum.AnimationPriority.Idle)
 	item.staggerTrack = LoadTrack(animator, Config.Assets.Animations.R15.HitStagger, Enum.AnimationPriority.Action)
-	SetMotion(item, "Idle")
+	SetMotion(item, if fromTunnel then "Walking" else "Idle")
 	return item
 end
 
@@ -333,17 +420,45 @@ local function CheckStuck(item: Types.Item, position: Vector3, now: number): boo
 	return false
 end
 
-local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now: number): (StreetCrowd.AgentGoal?, boolean)
+local function BeginExiting(item: Types.Item, position: Vector3, side: Scene.TunnelSide, now: number): ()
+	ClearPoi(item, now, false)
+	local approachPos, deepExitPos = Scene.SampleTunnelExit(side, position.Z, random)
+	item.streetPhase = "Exiting"
+	item.exitTunnel = side
+	item.tunnelApproachTarget = approachPos
+	item.tunnelTarget = deepExitPos
+	item.tunnelPhaseStartedAt = now
+	item.walkTarget = approachPos
+	item.stuckAnchor = position
+	item.stuckSince = now
+end
+
+local function DriveTunnelCorridor(
+	item: Types.Item,
+	humanoid: Humanoid,
+	target: Vector3,
+	moveSpeed: number,
+	actualSpeed: number,
+	running: boolean,
+	now: number
+): ()
+	humanoid.WalkSpeed = moveSpeed
+	MoveTo(item, humanoid, target)
+	SetMotion(item, if running then "Fleeing" else "Walking")
+	PlayLocomotion(item, math.max(actualSpeed, moveSpeed * 0.8), running, now)
+end
+
+local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now: number): (StreetCrowd.AgentGoal?, boolean, boolean)
 	if item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
-		return nil, false
+		return nil, false, false
 	end
 	local root = item.model.PrimaryPart
 	local humanoid = item.model:FindFirstChildOfClass("Humanoid")
 	if not root or not humanoid then
-		return nil, false
+		return nil, false, false
 	end
 	if item.staggerEnds then
-		if now < item.staggerEnds then return nil, false end
+		if now < item.staggerEnds then return nil, false, false end
 		item.staggerEnds = nil
 		if item.pushConnection then
 			item.pushConnection:Disconnect()
@@ -355,29 +470,132 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 	local position = root.Position
 	local velocity = Flat(root.AssemblyLinearVelocity)
 	local speed = velocity.Magnitude
+	SetTunnelProtected(item, Scene.IsInTunnelProtectedZone(position))
 
 	local fleeing = item.fleeUntil ~= nil and now < item.fleeUntil
 	if not fleeing and item.fleeUntil then
 		item.fleeUntil, item.fleeHeading, item.walkTarget = nil, nil, nil
 		item.stuckAnchor, item.stuckSince = nil, nil
 		humanoid:MoveTo(position)
-		item.nextWalk = now
+		item.nextWalk = 0
 	end
 
 	local panicking = not fleeing and item.panicUntil ~= nil and now < item.panicUntil
 	if not panicking and item.panicUntil then
 		item.panicUntil, item.panicHeading = nil, nil
-		if not fleeing then
+		if not fleeing and item.streetPhase ~= "Exiting" then
 			item.walkTarget = nil
 			item.stuckAnchor, item.stuckSince = nil, nil
 			humanoid:MoveTo(position)
-			item.nextWalk = now
+			item.nextWalk = 0
 		end
 	end
 
 	local escaping = fleeing or panicking
-	local baseMoveSpeed = if fleeing then Config.Npc.Movement.FleeSpeed elseif panicking then (Config.Npc.Rvo.PanicSpeed or 11.0) else Config.Npc.Movement.StrollSpeed
+	local baseMoveSpeed = if fleeing then Config.Npc.Movement.FleeSpeed elseif panicking then (Config.Npc.Rvo.PanicSpeed or 11.0) else GetStrollSpeed(item)
 	local desiredMoveSpeed = ApplyFreezeSpeed(item, baseMoveSpeed, now)
+
+	if item.streetPhase == "Entering" then
+		if fleeing then
+			item.streetPhase = "Strolling"
+			item.tunnelApproachTarget = nil
+			item.tunnelTarget = nil
+			item.tunnelPhaseStartedAt = nil
+		else
+			item.panicUntil = nil
+			item.panicHeading = nil
+			local entryTarget = item.tunnelTarget
+			local entryTimeout = Config.Npc.Street.TunnelDespawnTimeout or 18.0
+			local enteredStreet = Scene.IsInStreetWalkZones(position)
+				or not entryTarget
+				or Flat(entryTarget - position).Magnitude <= TunnelArriveRadius
+				or now - (item.tunnelPhaseStartedAt or now) >= entryTimeout
+			if enteredStreet then
+				item.streetPhase = "Strolling"
+				item.tunnelTarget = nil
+				item.tunnelPhaseStartedAt = nil
+				item.stuckAnchor = nil
+				item.stuckSince = nil
+				local forwardDirX = if item.entryTunnel == "East" then -1 else 1
+				local forwardDest = Scene.SampleForwardStreetPoint(position, forwardDirX, random)
+				if forwardDest then
+					item.walkTarget = forwardDest
+					item.streetSafePoint = forwardDest
+					item.stuckAnchor = position
+					item.stuckSince = now
+					local travelDist = Flat(forwardDest - position).Magnitude
+					local travelBudget = travelDist / math.max(GetStrollSpeed(item), 1) + 4.0
+					item.nextWalk = now + math.clamp(travelBudget, 4.0, 32.0)
+				else
+					item.walkTarget = nil
+					item.nextWalk = 0
+					item.streetSafePoint = Scene.ClampToStreetWalkZones(position) or position
+				end
+				if random:NextNumber() < (Config.Npc.Movement.TunnelExitGlanceChance or 0.45) then
+					item.model:SetAttribute("StreetGlanceStarted", if random:NextNumber() < 0.5 then -now else now)
+				end
+			else
+				DriveTunnelCorridor(item, humanoid, assert(entryTarget), desiredMoveSpeed, speed, false, now)
+				return nil, false, false
+			end
+		end
+	end
+
+	if fleeing then
+		if item.streetPhase == "Exiting" then
+			item.streetPhase = "Strolling"
+			item.strollStopsRemaining = 0
+			item.tunnelApproachTarget = nil
+			item.tunnelTarget = nil
+			item.tunnelPhaseStartedAt = nil
+		end
+	elseif panicking and item.streetPhase ~= "Exiting" and Scene.HasStreetTunnels() then
+		BeginExiting(item, position, Scene.NearestTunnelSide(position), now)
+	end
+
+	if not fleeing and item.streetPhase == "Exiting" then
+		ClearPoi(item, now, false)
+		local approachTarget = item.tunnelApproachTarget
+		if approachTarget then
+			local distToMouth = Flat(approachTarget - position).Magnitude
+			local stuckNearMouth = distToMouth <= 12.0 and CheckStuck(item, position, now)
+			local alignedForEntry = item.exitTunnel ~= nil and Scene.IsAlignedForTunnelEntry(item.exitTunnel, position)
+			if distToMouth <= 3.5 or not Scene.IsInStreetWalkZones(position) or stuckNearMouth or alignedForEntry then
+				item.tunnelApproachTarget = nil
+				item.tunnelPhaseStartedAt = now
+				item.stuckAnchor = nil
+				item.stuckSince = nil
+			else
+				if CheckStuck(item, position, now) then
+					item.stuckAnchor = position
+					item.stuckSince = now
+				end
+				SetMotion(item, if panicking then "Fleeing" else "Walking")
+				item.walkTarget = approachTarget
+				return {
+					position = position,
+					velocity = velocity,
+					target = approachTarget,
+					desiredSpeed = desiredMoveSpeed,
+					maxSpeed = desiredMoveSpeed,
+					priority = if panicking then 0.70 else 0.55,
+					elevation = position.Y - RootHeight,
+					moving = true,
+				}, panicking, false
+			end
+		end
+		local exitTarget = item.tunnelTarget
+		local exitRadius = Config.Npc.Street.TunnelExitArriveRadius or 2.6
+		local exitTimeout = Config.Npc.Street.TunnelDespawnTimeout or 18.0
+		if not exitTarget
+			or Flat(exitTarget - position).Magnitude <= exitRadius
+			or now - (item.tunnelPhaseStartedAt or now) >= exitTimeout
+		then
+			return nil, false, true
+		end
+		DriveTunnelCorridor(item, humanoid, exitTarget, desiredMoveSpeed, speed, panicking, now)
+		return nil, false, false
+	end
 
 	if not Scene.IsInStreetWalkZones(position) then
 		ClearPoi(item, now, false)
@@ -385,7 +603,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		SetMotion(item, if escaping then "Fleeing" else "Walking")
 		Recover(item, root, humanoid, now)
 		PlayLocomotion(item, speed, escaping, now)
-		return nil, false
+		return nil, false, false
 	end
 
 	local arriveRadius = if item.poiId then PoiArriveRadius else WaypointRadius
@@ -433,7 +651,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 				priority = if fleeing then 0.85 else 0.70,
 				elevation = position.Y - RootHeight,
 				moving = true,
-			}, true
+			}, true, false
 		end
 		humanoid.WalkSpeed = desiredMoveSpeed
 		if speed > Config.Npc.Movement.WalkExitSpeed then
@@ -442,7 +660,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			StopTrack(item.walkTrack)
 			StopTrack(item.runTrack)
 		end
-		return nil, false
+		return nil, false, false
 	end
 
 	if now >= item.nextWalk or arrived then
@@ -468,9 +686,10 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 				priority = 0.25,
 				elevation = position.Y - RootHeight,
 				moving = false,
-			}, false
+			}, false, false
 		end
 
+		local completedStop = item.motionState == "LookAround" or arrived or (target ~= nil and item.nextWalk > 0)
 		if item.motionState == "LookAround" then
 			ClearPoi(item, now, true)
 			SetMotion(item, "Idle")
@@ -480,12 +699,10 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 
 		local nearNeighbor = NearestWalkerDist(item, position, items)
 		local canPauseHere = item.motionState ~= "LookAround"
+			and completedStop
 			and nearNeighbor > (Config.Npc.Rvo.Radius or 1.8) * 2.2
 			and random:NextNumber() < Config.Npc.Movement.LookAroundChance
 			and now > 0
-		if canPauseHere and not items then
-			-- 兼容单白膜历史状态机测试行为
-		end
 		if canPauseHere then
 			humanoid:MoveTo(position)
 			item.nextWalk = now + random:NextNumber(Config.Npc.Movement.LookAroundDurationMin, Config.Npc.Movement.LookAroundDurationMax)
@@ -500,7 +717,29 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 				priority = 0.25,
 				elevation = position.Y - RootHeight,
 				moving = false,
-			}, false
+			}, false, false
+		end
+
+		if completedStop and item.strollStopsRemaining ~= nil then
+			item.strollStopsRemaining = math.max(0, item.strollStopsRemaining - 1)
+		end
+		if (item.strollStopsRemaining or 1) <= 0 and Scene.HasStreetTunnels() then
+			local exitSide: Scene.TunnelSide = if item.exitTunnel then item.exitTunnel else Scene.NearestTunnelSide(position)
+			BeginExiting(item, position, exitSide, now)
+			local exitGoal = item.tunnelApproachTarget
+			if exitGoal then
+				SetMotion(item, "Walking")
+				return {
+					position = position,
+					velocity = velocity,
+					target = exitGoal,
+					desiredSpeed = desiredMoveSpeed,
+					maxSpeed = desiredMoveSpeed,
+					priority = 0.55,
+					elevation = position.Y - RootHeight,
+					moving = true,
+				}, false, false
+			end
 		end
 
 		local destination: Vector3? = nil
@@ -543,7 +782,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			item.stuckAnchor = position
 			item.stuckSince = now
 			local travelDist = Flat(destination - position).Magnitude
-			local travelBudget = travelDist / math.max(Config.Npc.Movement.StrollSpeed, 1) + 4.0
+			local travelBudget = travelDist / math.max(GetStrollSpeed(item), 1) + 4.0
 			item.nextWalk = now + if items then math.clamp(travelBudget, 4.0, 32.0) else random:NextNumber(2, 4)
 			if not items then
 				MoveTo(item, humanoid, destination)
@@ -564,11 +803,11 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			priority = 0.25,
 			elevation = position.Y - RootHeight,
 			moving = false,
-		}, false
+		}, false, false
 	end
 
 	if item.walkTarget then
-		local strollSpeed = ApplyFreezeSpeed(item, Config.Npc.Movement.StrollSpeed, now)
+		local strollSpeed = ApplyFreezeSpeed(item, GetStrollSpeed(item), now)
 		return {
 			position = position,
 			velocity = velocity,
@@ -578,14 +817,14 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			priority = 0.50,
 			elevation = position.Y - RootHeight,
 			moving = true,
-		}, false
+		}, false, false
 	end
 
-	humanoid.WalkSpeed = ApplyFreezeSpeed(item, Config.Npc.Movement.StrollSpeed, now)
+	humanoid.WalkSpeed = ApplyFreezeSpeed(item, GetStrollSpeed(item), now)
 	local walking = if item.motionState == "Walking" then speed > Config.Npc.Movement.WalkExitSpeed else speed > Config.Npc.Movement.WalkEnterSpeed
 	SetMotion(item, if walking then "Walking" else "Idle")
 	if walking then PlayLocomotion(item, speed, false, now) end
-	return nil, false
+	return nil, false, false
 end
 
 function NPC.Update(item: Types.Item, now: number): ()
@@ -606,7 +845,7 @@ function NPC.Update(item: Types.Item, now: number): ()
 			PlayLocomotion(item, speed, true, now)
 		end
 	else
-		humanoid.WalkSpeed = ApplyFreezeSpeed(item, Config.Npc.Movement.StrollSpeed, now)
+		humanoid.WalkSpeed = ApplyFreezeSpeed(item, GetStrollSpeed(item), now)
 	end
 end
 
@@ -615,21 +854,24 @@ function NPC.StepCrowd(
 	obstacles: { StreetCrowd.DynamicObstacle },
 	now: number,
 	dt: number
-): ()
+): { string }
+	local despawnedIds: { string } = {}
 	if not crowd then
 		for _, item in items do
 			if item.kind == "Body" then
 				NPC.Update(item, now)
 			end
 		end
-		return
+		return despawnedIds
 	end
 	local goals: { [string]: StreetCrowd.AgentGoal } = {}
 	local escapingById: { [string]: boolean } = {}
 	for id, item in items do
 		if item.kind == "Body" then
-			local goal, escaping = PlanAgent(item, items, now)
-			if goal then
+			local goal, escaping, shouldDespawn = PlanAgent(item, items, now)
+			if shouldDespawn then
+				table.insert(despawnedIds, id)
+			elseif goal then
 				goals[id] = goal
 				escapingById[id] = escaping
 			end
@@ -694,6 +936,7 @@ function NPC.StepCrowd(
 			end
 		end
 	end
+	return despawnedIds
 end
 
 -- 在短硬直内给权威装配施加衰减的水平速度，碰撞和实际位移由物理解算。

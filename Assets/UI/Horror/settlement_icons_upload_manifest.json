@@ -1,0 +1,80 @@
+{
+  "icon_settlement_win_skull": {
+    "sha256": "ff5cec0ffa24830ee4d8104af7759026f3eca6f6ee18e565d0980fdbb0b5206c",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/1adcb619-49cf-4158-abe7-d64dc7b89354",
+    "decalAssetId": "99030123716525",
+    "imageAssetId": "74497663048178",
+    "result": {
+      "path": "operations/1adcb619-49cf-4158-abe7-d64dc7b89354",
+      "operationId": "1adcb619-49cf-4158-abe7-d64dc7b89354",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/0ac6a84b-e0a1-4e56-8e4e-a2d40d0e57a2"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/99030123716525",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-15T03:17:21.356Z",
+        "assetId": "99030123716525",
+        "displayName": "SettlementWinSkull",
+        "description": "Victory demon skull icon with broken horn and steam",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_settlement_fail_skull": {
+    "sha256": "132bbd9c00812a419b30a904a1bacdf7be851460304ddcca0a57b6c7cd1bcf7f",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/62b729b5-c0cc-49a1-90f8-160d63493919",
+    "decalAssetId": "112387281971925",
+    "imageAssetId": "136989248123003",
+    "result": {
+      "path": "operations/62b729b5-c0cc-49a1-90f8-160d63493919",
+      "operationId": "62b729b5-c0cc-49a1-90f8-160d63493919",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/2182d635-2c80-4112-b51b-dd8039cd65f3"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/112387281971925",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-15T03:17:33.273Z",
+        "assetId": "112387281971925",
+        "displayName": "SettlementFailSkull",
+        "description": "Defeat demon skull icon with smug raised eyebrow",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

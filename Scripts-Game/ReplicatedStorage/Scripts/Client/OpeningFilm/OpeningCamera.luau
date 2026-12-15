@@ -21,21 +21,21 @@ local function film(camera: Camera, cast: any, fx: any, t: number, ending: numbe
 	local pos, target, fov = V(44, 5, 9), eye, 54
 	local focus: Vector3? = nil
 	if i == 1 then
-		pos = V(40.0 + u * 1.4, 4.5 + u, 9.25)
-		target = V(52, 5.5, 11.24):Lerp(eye, u)
-		fov = 60 - 12 * u
+		pos = V(39.0 + u * 2.2, 6.9 + u * 0.9, 10.2 + u * 0.5)
+		target = V(54.0, 6.7, 11.24):Lerp(eye, u)
+		fov = 58 - 10 * u
 	elseif i == 2 then
-		pos = V(53.8 - u * 1.4, 4.1, 3.2 - u * 0.6)
+		pos = V(53.4 - u * 1.4, 4.3, 1.8 - u * 0.6)
 		target = V(44.6, 3.6 + u * 1.2, 11.24)
-		fov = 61
+		fov = 66
 	elseif i == 3 then
 		pos = chest + V(5.2 - u * 0.5, 1.5, 3.6)
 		target = chest:Lerp(chest + V(0.8, 2.2, 1.4), 0.52)
 		fov = 48
 	elseif i == 4 then
-		pos = V(49.5, 11.2 + u * 3.6, 7.2)
-		target = V(44.2, 2.6, 11.24)
-		fov = 70
+		pos = V(50.2, 12.6 + u * 3.6, 7.6)
+		target = V(44.4, 1.8, 11.24)
+		fov = 74
 	elseif i == 5 then
 		pos = V(50.5 + math.sin(u * 1.2) * 8, 9.8, 11.24 - math.cos(u * 1.2) * 8)
 		target = V(50.5, 6.2 + u * 1.8, 11.24)
@@ -83,9 +83,9 @@ local function film(camera: Camera, cast: any, fx: any, t: number, ending: numbe
 		target = chest + V(0, 0.34, 0)
 		fov = 39
 	elseif i == 16 then
-		pos = V(40.2 + u * 2, 5.25 + u * 1.6, 9)
-		target = chest:Lerp(eye, u)
-		fov = 58
+		pos = V(38.6 + u * 2.2, 6.7 + u * 1.1, 10.0)
+		target = V(44.6, 5.2, 11.24):Lerp(eye, u)
+		fov = 60
 	else
 		pos = V(41.5 + u * 5.5, 7.85 + u * 0.8, 11.24)
 		target = eye

@@ -1,0 +1,47 @@
+{
+  "placeId": 91202462830255,
+  "creator": {
+    "groupId": "33977495"
+  },
+  "manifest": "C:\\Users\\herong\\Desktop\\work\\DemonShop\\Assets\\Sounds\\Finale\\staged.json",
+  "checkedAt": "2026-12-15T02:30:45.293571+00:00",
+  "sounds": {
+    "FinaleAir": {
+      "assetId": "116894108374578",
+      "sha256": "f609459ae4944bdc372adc94ec1d8e7c668a6f88b0c9aa89a6c27ad79e2a75eb",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "FinaleFoley": {
+      "assetId": "71001512532308",
+      "sha256": "5b1d92cf50eaf4e63dabc1f6c485019eb949266892db6457975fe273d94979be",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "FinaleResolve": {
+      "assetId": "75345148464492",
+      "sha256": "eb48a38a48b1fc2d9f853c078ac10446d0586b56648031b69fc6cd2d21b24420",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "FinaleScore": {
+      "assetId": "111174708078047",
+      "sha256": "ae7f0a1cc6880e467e600c92e148c3fd8dd23a3120c996bd0d3bb0d3e8ee2244",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "FinaleVictoryLoop": {
+      "assetId": "121656510618024",
+      "sha256": "5cb8ed5ba1593db1dc081fe53b897b9d36aabb70c04d5b05fe7bd4926dee7c0a",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "FinaleVoice": {
+      "assetId": "90922366244601",
+      "sha256": "9827c2e3a6e864d4cd9a1f590659c10b12f820812247c9befa17eac60a24c9f5",
+      "status": "approved",
+      "moderationState": "Approved",
+      "checkedAt": "2026-12-15T08:54:16.081576+00:00"
+    }
+  }
+}

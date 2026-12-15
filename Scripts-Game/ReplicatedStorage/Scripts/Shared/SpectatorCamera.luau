@@ -497,6 +497,7 @@ function SpectatorCamera.CreateController(options: Options): Controller
 			return
 		end
 		local wasActive = isSpectating or deathHoldState ~= nil or transitionConn ~= nil or currentTarget ~= nil
+		local hadCameraControl = isSpectating or (deathHoldState ~= nil and deathHoldState.ownsCamera) or transitionConn ~= nil
 		CancelDeathHold()
 		StopTransition()
 		deferredTargetId = nil
@@ -512,7 +513,7 @@ function SpectatorCamera.CreateController(options: Options): Controller
 			else
 				ApplyCameraSubject(localTarget)
 			end
-		elseif wasActive and CanControlCamera() then
+		elseif wasActive and (CanControlCamera() or hadCameraControl) then
 			local camera = Workspace.CurrentCamera
 			if camera ~= nil and camera.CameraType == Enum.CameraType.Scriptable then
 				camera.CameraType = Enum.CameraType.Custom

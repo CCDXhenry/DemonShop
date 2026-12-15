@@ -1205,6 +1205,7 @@ Sound.Play = function(name, pos, mult, looped)
     table.insert(Sound.calls, { name = name, pos = pos, mult = mult, looped = looped })
 end
 local TranslationTool = { Translate = function(_, s) return s end }
+local TextFitting = { FitTextLabel = function(label) return label.TextSize end }
 local ProcessingText = {
     new = function()
         return { Bind = function() end, Clear = function() end, Destroy = function() end }
@@ -1336,3 +1337,7 @@ print('PASS: BulletPassive SSOT checks')
 
 
 check_bullet_passive_ssot()
+
+(OUT / "SettlementRules.luau").write_text((shared / "SettlementRules.luau").read_text(encoding="utf-8"), encoding="utf-8")
+(OUT / "test_settlement_rules.luau").write_bytes((ROOT / "Tools/Gameplay/test_settlement_rules.luau").read_bytes())
+subprocess.run(["lune", "run", str(OUT / "test_settlement_rules.luau")], cwd=ROOT, check=True)

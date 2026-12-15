@@ -1,0 +1,19 @@
+{
+  "kind": "roblox_audio_manifest",
+  "creator": {
+    "groupId": "33977495"
+  },
+  "sounds": {
+    "FastChuteDoorOpen": {
+      "name": "FastChuteDoorOpen",
+      "assetId": "110927468476073",
+      "rbxassetid": "rbxassetid://110927468476073",
+      "file": "FastChuteDoorOpen.wav",
+      "fileSize": 141164,
+      "sha256": "dcf64ef6c96e4b4fe073fdb798ab41d09f69e67726799f851c2c280989ed6a2c",
+      "uploadedAt": "2026-12-15T07:10:56.598649+00:00",
+      "history": []
+    }
+  },
+  "updatedAt": "2026-12-15T07:10:56.598773+00:00"
+}

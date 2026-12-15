@@ -10,5 +10,12 @@
   "icon_event_monster_b": "rbxassetid://110243012577481",
   "icon_event_mutating_corpse": "rbxassetid://95303758206925",
   "icon_event_monster_egg": "rbxassetid://100224465851967",
-  "icon_event_monster_c": "rbxassetid://80333521810363"
+  "icon_event_monster_c": "rbxassetid://80333521810363",
+  "icon_dawn_sunrise": "rbxassetid://110617602527739",
+  "icon_diamond_filled": "rbxassetid://80525792931371",
+  "icon_diamond_active": "rbxassetid://91788390936292",
+  "icon_diamond_empty": "rbxassetid://127952685784861",
+  "icon_settlement_win_skull": "rbxassetid://74497663048178",
+  "icon_settlement_fail_skull": "rbxassetid://136989248123003",
+  "icon_respawn_cartoon_skull": "rbxassetid://90721211337320"
 }

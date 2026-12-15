@@ -795,4 +795,163 @@ do
 	assert(HorrorRules.BuildStairBridgeWaypoints("BasementSafe", "BasementSafe", underTarget, bridge, allowedIndoor) == nil, "Same layer must return nil")
 end
 
+-- 17. 生存 7 天黎明横幅：菱形状态、RichText 金色数字、动画时序、7 天达成态、共存与团灭清理
+do
+	local roblox = require("@lune/roblox")
+	local Instance, Color3, UDim2 = roblox.Instance, roblox.Color3, roblox.UDim2
+	local HudMod = require("./HorrorHudView")
+
+	local gui = Instance.new("ScreenGui")
+	local center = Instance.new("Frame")
+	center.Name = "CenterFrame"
+	center.Parent = gui
+
+	local alertBanner = Instance.new("ImageLabel")
+	alertBanner.Name = "HorrorAlertBanner"
+	alertBanner.Visible = false
+	alertBanner.Parent = center
+	local alertText = Instance.new("TextLabel")
+	alertText.Name = "AlertText"
+	alertText.Parent = alertBanner
+
+	local dawnBanner = Instance.new("Frame")
+	dawnBanner.Name = "SurvivalDawnBanner"
+	dawnBanner.Visible = false
+	dawnBanner:SetAttribute("FilledIcon", "filled://icon")
+	dawnBanner:SetAttribute("ActiveIcon", "active://icon")
+	dawnBanner:SetAttribute("EmptyIcon", "empty://icon")
+	dawnBanner.Parent = center
+
+	local backdrop = Instance.new("Frame")
+	backdrop.Name = "BackdropFrame"
+	backdrop.BackgroundTransparency = 0.22
+	backdrop.Parent = dawnBanner
+
+	local sunrise = Instance.new("ImageLabel")
+	sunrise.Name = "SunriseIcon"
+	sunrise.Parent = dawnBanner
+
+	local goalText = Instance.new("TextLabel")
+	goalText.Name = "GoalText"
+	goalText.TextSize = 26
+	goalText.Parent = dawnBanner
+	local goalStroke = Instance.new("UIStroke")
+	goalStroke.Parent = goalText
+
+	local dayText = Instance.new("TextLabel")
+	dayText.Name = "DayMainText"
+	dayText.TextSize = 56
+	dayText.Parent = dawnBanner
+	local dayStroke = Instance.new("UIStroke")
+	dayStroke.Parent = dayText
+
+	local diamondsRow = Instance.new("Frame")
+	diamondsRow.Name = "DiamondsRow"
+	diamondsRow.Parent = dawnBanner
+	local diamonds = {}
+	local scales = {}
+	for i = 1, 7 do
+		local d = Instance.new("ImageLabel")
+		d.Name = "Diamond" .. tostring(i)
+		d.Parent = diamondsRow
+		local sc = Instance.new("UIScale")
+		sc.Name = "PulseScale"
+		sc.Scale = 1
+		sc.Parent = d
+		diamonds[i] = d
+		scales[i] = sc
+	end
+
+	local hud = HudMod.View.new(gui)
+
+	-- 第 1 天：第 1 颗高亮，其余 6 颗空心
+	hud:ShowDawnSurvivalBanner(1, false, 4, "DayStartCue")
+	assert(dawnBanner.Visible == true, "Dawn banner must show on Day 1")
+	assert(diamonds[1].Image == "active://icon" and diamonds[2].Image == "empty://icon" and diamonds[7].Image == "empty://icon", "Day 1 diamond states mismatch")
+	assert(string.find(dayText.Text, '<font color="#FFD84D" size="', 1, true) ~= nil and string.find(dayText.Text, ">1</font>", 1, true) ~= nil, "Day 1 main text must highlight 1 in gold")
+
+	-- 第 3 天 + 动画时序：前 2 颗实心，第 3 颗发光，后 4 颗空心；与 HorrorAlertBanner 共存
+	hud:ShowAlert("HorrorFogWarn", Color3.fromRGB(255, 195, 85), 3.0)
+	hud:ShowDawnSurvivalBanner(3, false, 4, "DayStartCue")
+	assert(alertBanner.Visible == true and dawnBanner.Visible == true, "SurvivalDawnBanner must coexist with HorrorAlertBanner")
+	assert(diamonds[1].Image == "filled://icon" and diamonds[2].Image == "filled://icon", "Day 3 first 2 diamonds must be filled")
+	assert(diamonds[3].Image == "active://icon", "Day 3 diamond 3 must be active")
+	assert(diamonds[4].Image == "empty://icon" and diamonds[7].Image == "empty://icon", "Day 3 last 4 diamonds must be empty")
+	assert(string.find(dayText.Text, ">3</font>", 1, true) ~= nil, "Day 3 main text must highlight 3 in gold")
+	assert(dayText.TextTransparency == 1 and backdrop.BackgroundTransparency == 1, "At t=0 banner must start transparent before fade-in")
+
+	-- 0.2s 淡入中
+	hud:Update(0.2, 100, 3, "Day", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil)
+	assert(dayText.TextTransparency > 0 and dayText.TextTransparency < 1, "At 0.2s banner must be mid fade-in")
+
+	-- 0.65s 当前菱形脉冲放大
+	hud:Update(0.45, 101, 3, "Day", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil)
+	assert(dayText.TextTransparency < 0.01 and scales[3].Scale > 1.12, "At 0.65s banner must be opaque and diamond 3 pulsing")
+
+	-- 1.5s 保持 1.12 高亮
+	hud:Update(0.85, 102, 3, "Day", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil)
+	assert(math.abs(scales[3].Scale - 1.12) < 1e-4, "At 1.5s diamond 3 must hold 1.12 highlight")
+
+	-- 3.8s 淡出中
+	hud:Update(2.3, 104, 3, "Day", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil)
+	assert(dawnBanner.Visible == true and dayText.TextTransparency > 0.1 and dayText.TextTransparency < 1, "At 3.8s banner must be fading out")
+
+	-- 4.1s 自动隐藏
+	hud:Update(0.3, 105, 3, "Day", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil)
+	assert(dawnBanner.Visible == false, "After 4.0s banner must hide automatically")
+
+	-- 第 7 天：前 6 颗实心，第 7 颗发光
+	hud:ShowDawnSurvivalBanner(7, false, 4)
+	assert(diamonds[6].Image == "filled://icon" and diamonds[7].Image == "active://icon", "Day 7 must fill 1..6 and activate 7")
+
+	-- 第 7 晚后迎来黎明：6 秒达成态，不含 8/7，波纹点亮后全部填满
+	hud:ShowDawnSurvivalBanner(7, true, 6)
+	assert(string.find(dayText.Text, "8/7", 1, true) == nil, "Completion banner must not show 8/7")
+	assert(string.find(dayText.Text, "7 DAYS SURVIVED", 1, true) ~= nil, "Completion banner must show goal complete text")
+	for i = 1, 7 do
+		assert(diamonds[i].Image == "filled://icon", "Completion banner starts with all 7 diamonds filled")
+	end
+	hud:Update(0.5, 106, 8, "Day", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil)
+	assert(diamonds[1].Image == "active://icon" and scales[1].Scale > 1.0, "At 0.5s completion wave must pulse diamond 1")
+	hud:Update(1.0, 107, 8, "Day", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil)
+	for i = 1, 7 do
+		assert(diamonds[i].Image == "filled://icon" and math.abs(scales[i].Scale - 1) < 1e-4, "After wave all 7 diamonds settle filled")
+	end
+	hud:Update(4.0, 111, 8, "Day", 120, {}, { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }, false, nil)
+	assert(dawnBanner.Visible == true, "Completion banner must still be visible at 5.5s")
+
+	-- 团灭重置立即隐藏
+	hud:ClearTransientAlerts()
+	assert(dawnBanner.Visible == false, "ClearTransientAlerts must hide dawn banner immediately")
+end
+
+-- 11. 第 7 天祭坛寻魂概率模型
+do
+	local cfg: HorrorRules.SoulSearchConfig = {
+		BaseChance = 0.05,
+		StepChance = 0.02,
+		MaxChance = 1.0,
+	}
+	assert(not HorrorRules.IsSoulSearchActive(1), "Day 1 must not activate soul search")
+	assert(not HorrorRules.IsSoulSearchActive(6), "Day 6 must not activate soul search")
+	assert(HorrorRules.IsSoulSearchActive(7), "Day 7 must activate soul search")
+	assert(HorrorRules.IsSoulSearchActive(8), "Day 8 must activate soul search")
+
+	assert(math.abs(HorrorRules.ComputeSoulSearchChance(0, 0.05, 0.02, 1.0) - 0.05) < 1e-6, "0 misses chance must be 0.05")
+	assert(math.abs(HorrorRules.ComputeSoulSearchChance(1, 0.05, 0.02, 1.0) - 0.07) < 1e-6, "1 miss chance must be 0.07")
+	assert(math.abs(HorrorRules.ComputeSoulSearchChance(100, 0.05, 0.02, 1.0) - 1.0) < 1e-6, "Chance must clamp at MaxChance 1.0")
+
+	local f6, m6, c6 = HorrorRules.RollSoulSearch(6, 0, 0.0, cfg)
+	assert(not f6 and m6 == 0 and c6 == 0, "Day 6 roll must not trigger or increment missCount")
+
+	local f7Miss, m7After1, c7First = HorrorRules.RollSoulSearch(7, 0, 0.05, cfg)
+	assert(not f7Miss and m7After1 == 1 and math.abs(c7First - 0.05) < 1e-6, "Roll >= 0.05 must miss and increment missCount to 1")
+
+	local f7Hit, m7AfterHit, c7Second = HorrorRules.RollSoulSearch(7, m7After1, 0.06, cfg)
+	assert(f7Hit and m7AfterHit == 1 and math.abs(c7Second - 0.07) < 1e-6, "Roll < 0.07 after 1 miss must hit")
+
+	local f7Guarantee, _, c7Cap = HorrorRules.RollSoulSearch(7, 48, 0.999, cfg)
+	assert(f7Guarantee and math.abs(c7Cap - 1.0) < 1e-6, "At 100% cap any roll < 1.0 must succeed")
+end
+
 print("PASS: Horror rules unit suite")

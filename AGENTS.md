@@ -9,10 +9,11 @@
 - UI 设计、模板、文本拟合与适配：`.agents/skills/roblox-ui-system/SKILL.md`。
 - 明确要求优质模型、UI、VFX：`.agents/skills/quality-instance-workflow/SKILL.md`。
 - 音频：`.agents/skills/roblox-audio-workflow/SKILL.md`。
+- 角色配音、剧情台词和情绪化语音默认使用公共库 `audio-voxcpm2-voice`（[voxcpm2-voice](.agents/skills/voxcpm2-voice/SKILL.md)）。龙头沿用[恶魔 A 版声线与复现参数](.agents/skills/roblox-audio-workflow/references/demon-voice.md)。已选定台词复用正式 WAV，部署遵循项目音频工作流。
 - 本地化：`.agents/skills/roblox-localization-workflow/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit/Skills/roblox-localization-workflow`）。
 - 录屏：`.agents/skills/roblox-obs-capture/SKILL.md`。优先 Studio MCP 录像，不可用或失败再用 OBS。普通 MCP 截图不因此改走 OBS。
 - 分析报告速览与核对：全局 Skill `review-report-digest`（`~/.agents/skills/review-report-digest/SKILL.md`）。手动总结并实证核对 `每日代码分析报告/` 与 `每周架构分析报告/`，支持本地 `.cache/` 忽略/暂缓记忆。
-- 公共资产库：`.agents/skills/rdk-reuse/SKILL.md` / `.agents/skills/rdk-capture/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit`）。新建通用模块（UI 动效、物理、网络、角色、VFX、音频、交互等）前，先读取 `../Roblox-Development-Kit/CATALOG.json`；命中时使用 `rdk-reuse` 评估并适配接入。
+- 默认公共资产和技能库为 `../Roblox-Development-Kit`。通用技能在公共库维护，项目仅保留目录联接和业务差异。`.agents/skills/rdk-reuse/SKILL.md` / `.agents/skills/rdk-capture/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit`）。新建通用模块（UI 动效、物理、网络、角色、VFX、音频、交互等）前，先读取 `../Roblox-Development-Kit/CATALOG.json`；命中时使用 `rdk-reuse` 评估并适配接入。
 
 脚本只编辑本地文件（写前先确认目标为大厅 `Scripts/` 或游戏 `Scripts-Game/`，单次只改一处），经现有 Script Sync 同步，不通过 MCP 覆写源码，不引入 Rojo。持久实例只在 Edit 模式修改。未明确要求不启动 Play。
 除注释（`--`）与日志（`print`/`warn`/`error`）外代码中严禁出现中文，面向玩家文案统一进 `GameTexts`；`GameConfig/` 目录仅限 `*Data.luau` 与 `init.luau`，且每个配置字段必须附带详尽中文注释。
