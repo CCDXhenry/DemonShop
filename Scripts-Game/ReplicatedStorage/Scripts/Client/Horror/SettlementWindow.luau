@@ -51,8 +51,14 @@ export type SettlementWindow = WindowBase & {
 	producedValue: TextLabel,
 	teammatesCard: Frame,
 	teammatesTitleLabel: TextLabel,
-	teammatesRow: Frame,
+	teammatesRow: GuiObject,
 	teammateCardTemplate: Frame,
+	diamondBar: Frame?,
+	diamondIcon: ImageLabel?,
+	diamondRewardLabel: TextLabel?,
+	diamondRetryButton: ImageButton?,
+	diamondRetryLabel: TextLabel?,
+	diamondSyncStartedAt: number?,
 	buttonsRow: Frame,
 	lobbyButton: ImageButton,
 	lobbyLabel: TextLabel,
@@ -410,6 +416,55 @@ local function ApplySnapshot(self: SettlementWindow, snap: HorrorTypes.Settlemen
 	SetFittedText(self.teammatesTitleLabel, GameTexts.Settlement.SettlementTeammatesTitle)
 	SetFittedText(self.lobbyLabel, GameTexts.Settlement.SettlementReturnLobby)
 
+	if self.diamondBar and self.diamondRewardLabel then
+		local syncState = snap.rewardSyncState or "Syncing"
+		if syncState == "Confirmed" and snap.diamondReward ~= nil then
+			self.diamondSyncStartedAt = nil
+			if self.diamondIcon then
+				self.diamondIcon.Visible = true
+			end
+			if self.diamondRetryButton then
+				self.diamondRetryButton.Visible = false
+			end
+			self.diamondRewardLabel.TextColor3 = Color3.fromRGB(165, 244, 255)
+			SetFittedText(self.diamondRewardLabel, GameTexts.Settlement.SettlementDiamondEarned, { tostring(snap.diamondReward) })
+		elseif syncState == "Failed" then
+			self.diamondSyncStartedAt = nil
+			if self.diamondIcon then
+				self.diamondIcon.Visible = false
+			end
+			if self.diamondRetryButton then
+				self.diamondRetryButton.Visible = snap.settlementRoundKey ~= nil
+				SetButtonEnabled(self.diamondRetryButton, true)
+			end
+			if self.diamondRetryLabel then
+				SetFittedText(self.diamondRetryLabel, GameTexts.Settlement.SettlementDiamondRetry)
+			end
+			self.diamondRewardLabel.TextColor3 = Color3.fromRGB(255, 198, 92)
+			SetFittedText(self.diamondRewardLabel, GameTexts.Settlement.SettlementDiamondSyncFailed)
+		else
+			if self.diamondSyncStartedAt == nil then
+				self.diamondSyncStartedAt = os.clock()
+			end
+			if self.diamondIcon then
+				self.diamondIcon.Visible = true
+			end
+			local timedOut = (os.clock() - (self.diamondSyncStartedAt :: number)) >= Config.DiamondTuning.SettlementSyncTimeoutSeconds
+			if self.diamondRetryButton then
+				self.diamondRetryButton.Visible = timedOut and snap.settlementRoundKey ~= nil
+				SetButtonEnabled(self.diamondRetryButton, true)
+			end
+			if self.diamondRetryLabel then
+				SetFittedText(self.diamondRetryLabel, GameTexts.Settlement.SettlementDiamondRetry)
+			end
+			self.diamondRewardLabel.TextColor3 = Color3.fromRGB(215, 232, 255)
+			SetFittedText(
+				self.diamondRewardLabel,
+				if timedOut then GameTexts.Settlement.SettlementDiamondSyncFailed else GameTexts.Settlement.SettlementDiamondSyncing
+			)
+		end
+	end
+
 	local agreedSet: { [number]: boolean } = {}
 	for _, uid in snap.agreedUserIds do
 		agreedSet[uid] = true
@@ -419,7 +474,7 @@ local function ApplySnapshot(self: SettlementWindow, snap: HorrorTypes.Settlemen
 	local teammateIds = SettlementRules.GetTeammatesForViewer(snap.memberUserIds, localUserId)
 	local showTeammates = #teammateIds > 0
 	self.teammatesCard.Visible = showTeammates
-	self.panelFrame.Size = if showTeammates then UDim2.fromOffset(840, 756) else UDim2.fromOffset(840, 456)
+	self.panelFrame.Size = if showTeammates then UDim2.fromOffset(840, 836) else UDim2.fromOffset(840, 536)
 	local barOffsetY = if showTeammates then -76 else -70
 	self.buttonsRow.Position = UDim2.new(0.5, 0, 1, barOffsetY)
 	self.resettingBar.Position = UDim2.new(0.5, 0, 1, barOffsetY)
@@ -480,8 +535,26 @@ function SettlementWindow.new(frame: Frame, windowId: string, uiActions: UIActio
 	self.producedValue = producedCol:WaitForChild("ValueText") :: TextLabel
 	self.teammatesCard = teammatesCard
 	self.teammatesTitleLabel = teammatesHeader:WaitForChild("TeammatesTitleText") :: TextLabel
-	self.teammatesRow = teammatesCard:WaitForChild("TeammatesRow") :: Frame
+	self.teammatesRow = teammatesCard:WaitForChild("TeammatesRow") :: GuiObject
 	self.teammateCardTemplate = teammatesCard:WaitForChild("TeammateCardTemplate") :: Frame
+	local diamondBarNode = panel:FindFirstChild("DiamondRewardBar")
+	self.diamondBar = if diamondBarNode and diamondBarNode:IsA("Frame") then diamondBarNode else nil
+	if self.diamondBar then
+		local dIcon = self.diamondBar:FindFirstChild("DiamondIcon", true)
+		local dText = self.diamondBar:FindFirstChild("DiamondRewardText", true)
+		local rBtn = self.diamondBar:FindFirstChild("RetryButton", true)
+		local rText = if rBtn then rBtn:FindFirstChild("ButtonLabel", true) else nil
+		self.diamondIcon = if dIcon and dIcon:IsA("ImageLabel") then dIcon else nil
+		self.diamondRewardLabel = if dText and dText:IsA("TextLabel") then dText else nil
+		self.diamondRetryButton = if rBtn and rBtn:IsA("ImageButton") then rBtn else nil
+		self.diamondRetryLabel = if rText and rText:IsA("TextLabel") then rText else nil
+	else
+		self.diamondIcon = nil
+		self.diamondRewardLabel = nil
+		self.diamondRetryButton = nil
+		self.diamondRetryLabel = nil
+	end
+	self.diamondSyncStartedAt = nil
 	self.buttonsRow = buttonsRow
 	self.lobbyButton = lobbyBtn
 	self.lobbyLabel = lobbyVis:WaitForChild("ButtonLabel") :: TextLabel
@@ -555,6 +628,27 @@ function SettlementWindow.OnInit(self: SettlementWindow): ()
 		})
 	end))
 
+	if self.diamondRetryButton then
+		self.scope:Connect(self.diamondRetryButton.Activated:Connect(function(): ()
+			if self.destroyed then
+				return
+			end
+			local snap = self.snapshot
+			if not snap or not snap.settlementRoundKey then
+				return
+			end
+			if snap.rewardSyncState == "Confirmed" then
+				return
+			end
+			self.diamondSyncStartedAt = os.clock()
+			SetButtonEnabled(self.diamondRetryButton :: ImageButton, false)
+			if self.diamondRewardLabel then
+				SetFittedText(self.diamondRewardLabel, GameTexts.Settlement.SettlementDiamondSyncing)
+			end
+			NetMsg.FireRequestRetrySettlementReward(snap.settlementRoundKey)
+		end))
+	end
+
 	self.scope:Connect(RunService.Heartbeat:Connect(function(): ()
 		if self.destroyed then
 			return
@@ -579,6 +673,15 @@ function SettlementWindow.OnInit(self: SettlementWindow): ()
 		local snap = self.snapshot
 		if not snap then
 			return
+		end
+		if
+			(snap.rewardSyncState == nil or snap.rewardSyncState == "Syncing")
+			and self.diamondSyncStartedAt ~= nil
+			and self.diamondRetryButton
+			and not self.diamondRetryButton.Visible
+			and (nowClock - self.diamondSyncStartedAt) >= Config.DiamondTuning.SettlementSyncTimeoutSeconds
+		then
+			ApplySnapshot(self, snap)
 		end
 		if snap.stage == "Resetting" then
 			if self.resetStartedAt and nowClock - self.resetStartedAt >= Config.Horror.Settlement.ResetTimeoutSeconds then

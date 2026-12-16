@@ -1,5 +1,6 @@
 -- 特殊恐怖事件服务端总控：装配昼夜时钟、浓雾追猎、墙壁法阵、尸体变异/怪物蛋、共用怪物框架与调试入口
 --!strict
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
@@ -9,6 +10,8 @@ local Lifecycle = require(Shared.LifecycleTool)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
+local NetMsg = require(Shared.NetMsg)
+local ProfileRules = require(Shared.PlayerProfileRules)
 local SettlementRules = require(Shared.SettlementRules)
 local CollisionGroups = require(script.Parent.Parent.CollisionGroups)
 local ServerChat = require(script.Parent.Parent.ServerGameManager.ServerPlayerChatCommandManager)
@@ -41,6 +44,16 @@ export type Host = {
 	resetSessionCoins: () -> (),
 }
 
+type PlayerDiamondState = {
+	roundKey: string,
+	amount: number,
+	consumeFirst: boolean,
+	syncState: HorrorTypes.DiamondRewardSyncState,
+	survivedNights: number,
+	isNormal: boolean,
+	grantedInMemory: boolean,
+}
+
 export type Manager = typeof(setmetatable({} :: {
 	host: Host,
 	scope: Lifecycle.Lifecycle,
@@ -59,6 +72,8 @@ export type Manager = typeof(setmetatable({} :: {
 	settlement: SettlementRules.SettlementState?,
 	settlementRoundSeq: number,
 	settlementResetInFlight: boolean,
+	currentRoundKey: string,
+	playerDiamondStates: { [number]: PlayerDiamondState },
 	soulSearchMissCount: number,
 	destroyed: boolean,
 }, HorrorManager))
@@ -103,7 +118,11 @@ local function StopActiveThreats(self: Manager): ()
 	self.wasActiveCrisis = false
 end
 
-local function BuildSettlementSnapshot(state: SettlementRules.SettlementState, now: number): HorrorTypes.SettlementSnapshot
+local function BuildSettlementSnapshot(
+	state: SettlementRules.SettlementState,
+	now: number,
+	rewardState: PlayerDiamondState?
+): HorrorTypes.SettlementSnapshot
 	return {
 		roundId = state.roundId,
 		outcome = state.outcome,
@@ -115,7 +134,21 @@ local function BuildSettlementSnapshot(state: SettlementRules.SettlementState, n
 		agreedUserIds = SettlementRules.GetAgreedUserIds(state),
 		countdownEndsAt = state.countdownEndsAt,
 		serverNow = now,
+		settlementRoundKey = if rewardState then rewardState.roundKey else nil,
+		diamondReward = if rewardState and rewardState.syncState == "Confirmed" then rewardState.amount else nil,
+		rewardSyncState = if rewardState then rewardState.syncState else nil,
 	}
+end
+
+local function SendSettlementStateToPlayer(self: Manager, player: Player, now: number): ()
+	local state = self.settlement
+	if not state or not player.Parent then
+		return
+	end
+	HorrorNet.FireNotify(player, {
+		kind = "SettlementState",
+		settlement = BuildSettlementSnapshot(state, now, self.playerDiamondStates[player.UserId]),
+	})
 end
 
 local function BroadcastSettlementState(self: Manager, now: number): ()
@@ -123,10 +156,75 @@ local function BroadcastSettlementState(self: Manager, now: number): ()
 	if not state then
 		return
 	end
-	HorrorNet.Broadcast({
-		kind = "SettlementState",
-		settlement = BuildSettlementSnapshot(state, now),
-	})
+	for _, player in Players:GetPlayers() do
+		SendSettlementStateToPlayer(self, player, now)
+	end
+end
+
+local function PersistPlayerSettlementDiamonds(self: Manager, player: Player, entry: PlayerDiamondState): ()
+	if not player.Parent or self.destroyed then
+		return
+	end
+	if not entry.grantedInMemory then
+		local applied, amount, consumeFirst = ServerGameInfo.GrantSettlementDiamonds(
+			player,
+			entry.roundKey,
+			entry.survivedNights,
+			entry.isNormal
+		)
+		if applied then
+			entry.amount = amount
+			entry.consumeFirst = consumeFirst
+			entry.grantedInMemory = true
+		elseif ServerGameInfo.IsActive(player) then
+			-- roundId 已记录时视为已入账（防重），继续尝试存盘确认
+			entry.grantedInMemory = true
+		end
+	end
+	local savedOk = false
+	if ServerGameInfo.IsActive(player) then
+		savedOk = ServerGameInfo.Save(player)
+	end
+	if self.destroyed or not player.Parent then
+		return
+	end
+	if self.currentRoundKey ~= entry.roundKey then
+		return
+	end
+	if savedOk then
+		entry.syncState = "Confirmed"
+	else
+		entry.syncState = "Failed"
+		if entry.amount > 0 or entry.consumeFirst then
+			ServerGameInfo.QueuePendingSettlementDiamonds(player, entry.roundKey, entry.amount, entry.consumeFirst)
+		end
+	end
+	SendSettlementStateToPlayer(self, player, workspace:GetServerTimeNow())
+end
+
+local function SettleEarlyLeaveForPlayer(self: Manager, player: Player): ()
+	if self.settlement ~= nil then
+		return
+	end
+	local uid = player.UserId
+	if self.playerDiamondStates[uid] ~= nil then
+		return
+	end
+	if not ServerGameInfo.IsActive(player) then
+		return
+	end
+	local survivedNights = SettlementRules.ComputeSurvivedDays(self.clock.dayIndex)
+	local roundKey = self.currentRoundKey
+	local applied, amount, consumeFirst = ServerGameInfo.GrantSettlementDiamonds(player, roundKey, survivedNights, false)
+	self.playerDiamondStates[uid] = {
+		roundKey = roundKey,
+		amount = amount,
+		consumeFirst = consumeFirst,
+		syncState = if applied then "Confirmed" else "Failed",
+		survivedNights = survivedNights,
+		isNormal = false,
+		grantedInMemory = applied,
+	}
 end
 
 local function BeginSettlementReset(self: Manager, now: number): ()
@@ -160,7 +258,7 @@ local function BeginSettlementReset(self: Manager, now: number): ()
 				self.settlementResetInFlight = false
 				HorrorNet.Broadcast({
 					kind = "SettlementResetFailed",
-					settlement = BuildSettlementSnapshot(self.settlement, workspace:GetServerTimeNow()),
+					settlement = BuildSettlementSnapshot(self.settlement, workspace:GetServerTimeNow(), nil),
 				})
 			else
 				self.settlementResetInFlight = false
@@ -195,6 +293,27 @@ local function TriggerSettlement(self: Manager, outcome: SettlementRules.Settlem
 	end
 
 	self.settlementRoundSeq += 1
+	local roundKey = self.currentRoundKey
+	local pendingPersists: { { player: Player, entry: PlayerDiamondState } } = {}
+	for _, uid in memberUserIds do
+		local player = Players:GetPlayerByUserId(uid)
+		if player and not self.playerDiamondStates[uid] then
+			local dData = ServerGameInfo.GetDiamondData(player)
+			local firstClaimed = if dData then dData.firstSettlementClaimed == true else false
+			local previewAmount, consumeFirst = ProfileRules.ComputeSettlementDiamondReward(survivedDays, true, firstClaimed)
+			local entry: PlayerDiamondState = {
+				roundKey = roundKey,
+				amount = previewAmount,
+				consumeFirst = consumeFirst,
+				syncState = "Syncing",
+				survivedNights = survivedDays,
+				isNormal = true,
+				grantedInMemory = false,
+			}
+			self.playerDiamondStates[uid] = entry
+			table.insert(pendingPersists, { player = player, entry = entry })
+		end
+	end
 	self.settlement = SettlementRules.CreateState(
 		self.settlementRoundSeq,
 		outcome,
@@ -205,6 +324,11 @@ local function TriggerSettlement(self: Manager, outcome: SettlementRules.Settlem
 	)
 	self.settlementResetInFlight = false
 	BroadcastSettlementState(self, now)
+	for _, item in pendingPersists do
+		self.scope:Spawn(function(): ()
+			PersistPlayerSettlementDiamonds(self, item.player, item.entry)
+		end)
+	end
 	return true
 end
 
@@ -229,6 +353,8 @@ function HorrorManager.new(host: Host): Manager
 		settlement = nil,
 		settlementRoundSeq = 0,
 		settlementResetInFlight = false,
+		currentRoundKey = HttpService:GenerateGUID(false),
+		playerDiamondStates = {},
 		soulSearchMissCount = 0,
 		destroyed = false,
 	}, HorrorManager)
@@ -309,6 +435,8 @@ function HorrorManager.new(host: Host): Manager
 		onExecuteRoundReset = function(): ()
 			StopActiveThreats(self)
 			self.soulSearchMissCount = 0
+			self.currentRoundKey = HttpService:GenerateGUID(false)
+			table.clear(self.playerDiamondStates)
 			host.resetSession()
 			host.resetSessionCoins()
 		end,
@@ -480,6 +608,21 @@ function HorrorManager.new(host: Host): Manager
 		scope:Connect(reqConn)
 	end
 
+	scope:Connect(NetMsg.ConnectRequestRetrySettlementReward(function(player: Player, roundId: string): ()
+		if self.destroyed or not self.settlement or roundId ~= self.currentRoundKey then
+			return
+		end
+		local entry = self.playerDiamondStates[player.UserId]
+		if not entry or entry.roundKey ~= roundId or entry.syncState == "Confirmed" then
+			return
+		end
+		entry.syncState = "Syncing"
+		SendSettlementStateToPlayer(self, player, workspace:GetServerTimeNow())
+		self.scope:Spawn(function(): ()
+			PersistPlayerSettlementDiamonds(self, player, entry)
+		end)
+	end))
+
 	ServerChat.SetHorrorDebugHandler(function(player: Player, unfilteredText: string): ()
 		HorrorDebugService.ParseChatAndExecute(self.debugHost, player, unfilteredText)
 	end)
@@ -511,7 +654,7 @@ function HorrorManager.BuildSnapshotFor(self: Manager, player: Player): HorrorTy
 		soloNoWipe = self.clock.soloNoWipe,
 		canUseDebug = canDebug,
 		debugPlayers = if canDebug then BuildDebugPlayers(self) else nil,
-		settlement = if self.settlement then BuildSettlementSnapshot(self.settlement, now) else nil,
+		settlement = if self.settlement then BuildSettlementSnapshot(self.settlement, now, self.playerDiamondStates[player.UserId]) else nil,
 	}
 end
 
@@ -556,7 +699,17 @@ function HorrorManager.HandleSettlementVote(self: Manager, player: Player, agree
 	end
 end
 
+function HorrorManager.PrepareReturnToLobby(self: Manager, player: Player): ()
+	if self.settlement == nil then
+		SettleEarlyLeaveForPlayer(self, player)
+	end
+end
+
 function HorrorManager.OnPlayerReturningToLobby(self: Manager, player: Player): ()
+	if self.settlement == nil then
+		SettleEarlyLeaveForPlayer(self, player)
+		return
+	end
 	if self.settlement then
 		local res = SettlementRules.RemoveMember(self.settlement, player.UserId)
 		HorrorNet.FireNotify(player, { kind = "SettlementResetReady" })
@@ -580,6 +733,9 @@ function HorrorManager.AddPlayer(self: Manager, player: Player): ()
 end
 
 function HorrorManager.RemovePlayer(self: Manager, player: Player): ()
+	if self.settlement == nil then
+		SettleEarlyLeaveForPlayer(self, player)
+	end
 	self.hitboxDebugPlayers[player] = nil
 	self.ritual:ExitPainterLocked(player, "PlayerRemoving")
 	self.fog:RemovePlayer(player)

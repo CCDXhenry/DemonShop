@@ -245,4 +245,81 @@ function Net.ConnectNotifyPermanentDataUpdated(
 	return NotifyPermanentDataUpdated.OnClientEvent:Connect(callback)
 end
 
+-- 钻石货币与局外永久升级网络事件（两侧 RemoteEvents 共享包同步）
+local RequestPurchasePermanentUpgrade = folder:WaitForChild("RequestPurchasePermanentUpgrade") :: RemoteEvent
+function Net.FireRequestPurchasePermanentUpgrade(upgradeKey: string, expectedLevel: number, requestId: string): ()
+	RequestPurchasePermanentUpgrade:FireServer({
+		upgradeKey = upgradeKey,
+		expectedLevel = expectedLevel,
+		requestId = requestId,
+	})
+end
+function Net.ConnectRequestPurchasePermanentUpgrade(
+	callback: (Player, Config.PermanentUpgradeKey, number, string) -> ()
+): RBXScriptConnection
+	return RequestPurchasePermanentUpgrade.OnServerEvent:Connect(function(player: Player, payload: unknown): ()
+		if type(payload) ~= "table" then
+			return
+		end
+		local data = payload :: { [string]: unknown }
+		local upgradeKey = data.upgradeKey
+		local expectedLevel = data.expectedLevel
+		local requestId = data.requestId
+		if type(upgradeKey) ~= "string" or not Config.PermanentUpgrades[upgradeKey :: Config.PermanentUpgradeKey] then
+			return
+		end
+		if type(expectedLevel) ~= "number" or expectedLevel ~= expectedLevel or expectedLevel < 0 or expectedLevel % 1 ~= 0 or expectedLevel > 20 then
+			return
+		end
+		if type(requestId) ~= "string" or #requestId == 0 or #requestId > 64 then
+			return
+		end
+		callback(player, upgradeKey :: Config.PermanentUpgradeKey, expectedLevel, requestId)
+	end)
+end
+
+local NotifyDiamondDataUpdated = folder:WaitForChild("NotifyDiamondDataUpdated") :: RemoteEvent
+function Net.FireNotifyDiamondDataUpdated(
+	player: Player,
+	diamondData: Config.DiamondSaveData,
+	resultPayload: Config.DiamondUpgradeResult?
+): ()
+	NotifyDiamondDataUpdated:FireClient(player, diamondData, resultPayload)
+end
+function Net.ConnectNotifyDiamondDataUpdated(
+	callback: (Config.DiamondSaveData, Config.DiamondUpgradeResult?) -> ()
+): RBXScriptConnection
+	return NotifyDiamondDataUpdated.OnClientEvent:Connect(callback)
+end
+
+local RequestRetrySettlementReward = folder:WaitForChild("RequestRetrySettlementReward") :: RemoteEvent
+function Net.FireRequestRetrySettlementReward(roundId: string): ()
+	RequestRetrySettlementReward:FireServer({ roundId = roundId })
+end
+function Net.ConnectRequestRetrySettlementReward(callback: (Player, string) -> ()): RBXScriptConnection
+	return RequestRetrySettlementReward.OnServerEvent:Connect(function(player: Player, payload: unknown): ()
+		if type(payload) ~= "table" then
+			return
+		end
+		local roundId = (payload :: { [string]: unknown }).roundId
+		if type(roundId) ~= "string" or #roundId == 0 or #roundId > 64 then
+			return
+		end
+		callback(player, roundId)
+	end)
+end
+
+local RequestDebugAddDiamonds = folder:WaitForChild("RequestDebugAddDiamonds") :: RemoteEvent
+function Net.FireRequestDebugAddDiamonds(amount: number): ()
+	RequestDebugAddDiamonds:FireServer(amount)
+end
+function Net.ConnectRequestDebugAddDiamonds(callback: (Player, number) -> ()): RBXScriptConnection
+	return RequestDebugAddDiamonds.OnServerEvent:Connect(function(player: Player, amount: unknown): ()
+		if type(amount) ~= "number" or amount ~= amount or amount < 1 or amount > 100000 or amount % 1 ~= 0 then
+			return
+		end
+		callback(player, amount)
+	end)
+end
+
 return Net

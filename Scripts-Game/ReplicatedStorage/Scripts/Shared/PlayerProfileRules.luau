@@ -209,4 +209,240 @@ function Rules.RecordProcessedReceipt(perm: Config.PermanentSaveData, receiptId:
 	return true
 end
 
+local function PushBoundedUniqueId(list: { string }, id: string, limit: number): ()
+	if not table.find(list, id) then
+		table.insert(list, id)
+	end
+	while #list > limit do
+		table.remove(list, 1)
+	end
+end
+
+function Rules.GetPermanentUpgradeLevel(data: Config.DiamondSaveData?, key: Config.PermanentUpgradeKey): number
+	if not data or not data.upgrades then
+		return 0
+	end
+	local raw = ((data.upgrades :: unknown) :: { [string]: unknown })[key :: string]
+	if type(raw) ~= "number" or raw ~= raw or raw < 0 or raw % 1 ~= 0 then
+		return 0
+	end
+	local cfg = Config.PermanentUpgrades[key]
+	local maxLevel = if cfg then cfg.maxLevel else 5
+	return math.clamp(raw, 0, maxLevel)
+end
+
+function Rules.GetPermanentUpgradeEffect(key: Config.PermanentUpgradeKey, level: number): number
+	local cfg = Config.PermanentUpgrades[key]
+	if not cfg or level <= 0 then
+		return 0
+	end
+	local clamped = math.clamp(math.floor(level), 0, cfg.maxLevel)
+	if clamped <= 0 then
+		return 0
+	end
+	local tier = cfg.tiers[clamped]
+	return if tier then tier.effectValue else 0
+end
+
+function Rules.GetPermanentUpgradeNextCost(key: Config.PermanentUpgradeKey, currentLevel: number): number?
+	local cfg = Config.PermanentUpgrades[key]
+	if not cfg then
+		return nil
+	end
+	local nextLevel = math.floor(currentLevel) + 1
+	if nextLevel < 1 or nextLevel > cfg.maxLevel then
+		return nil
+	end
+	local tier = cfg.tiers[nextLevel]
+	return if tier then tier.costDiamonds else nil
+end
+
+function Rules.HasAffordableUpgrade(data: Config.DiamondSaveData?): boolean
+	if not data then
+		return false
+	end
+	for _, key in Config.PermanentUpgradeOrder do
+		local lv = Rules.GetPermanentUpgradeLevel(data, key)
+		local cost = Rules.GetPermanentUpgradeNextCost(key, lv)
+		if cost ~= nil and data.diamonds >= cost then
+			return true
+		end
+	end
+	return false
+end
+
+function Rules.HasAnyPermanentUpgrade(data: Config.DiamondSaveData?): boolean
+	if not data then
+		return false
+	end
+	for _, key in Config.PermanentUpgradeOrder do
+		if Rules.GetPermanentUpgradeLevel(data, key) > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+function Rules.ComputeSettlementDiamondReward(
+	survivedNights: number,
+	isNormalSettlement: boolean,
+	firstSettlementClaimed: boolean
+): (number, boolean)
+	local clampedNights = math.clamp(math.floor(survivedNights), 0, Config.DiamondTuning.MaxSettlementNights)
+	local tier = Config.SettlementDiamondRewards[clampedNights]
+	if not tier then
+		return 0, false
+	end
+	local eligibleForFirstFloor = (isNormalSettlement or clampedNights >= 1) and not firstSettlementClaimed
+	if eligibleForFirstFloor then
+		return math.max(tier.normalDiamonds, tier.firstSettlementFloor), true
+	end
+	return tier.normalDiamonds, false
+end
+
+function Rules.ApplySettlementDiamondReward(
+	data: Config.DiamondSaveData,
+	roundId: string,
+	amount: number,
+	consumeFirstClaim: boolean
+): boolean
+	if roundId == "" or #roundId > 64 then
+		return false
+	end
+	if amount < 0 or amount ~= amount or amount % 1 ~= 0 then
+		return false
+	end
+	if table.find(data.settledRoundIds, roundId) ~= nil then
+		return false
+	end
+	data.diamonds = math.min(Config.DiamondTuning.MaxDiamonds, data.diamonds + amount)
+	if consumeFirstClaim then
+		data.firstSettlementClaimed = true
+	end
+	PushBoundedUniqueId(data.settledRoundIds, roundId, Config.DiamondTuning.MaxSettledRoundIds)
+	return true
+end
+
+function Rules.QueuePendingDiamondReward(
+	data: Config.DiamondSaveData,
+	roundId: string,
+	amount: number,
+	consumeFirstClaim: boolean
+): boolean
+	if roundId == "" or #roundId > 64 or amount < 0 or amount ~= amount or amount % 1 ~= 0 then
+		return false
+	end
+	if table.find(data.settledRoundIds, roundId) ~= nil then
+		return false
+	end
+	local queue = data.pendingRewards
+	if not queue then
+		queue = {}
+		data.pendingRewards = queue
+	end
+	for _, entry in queue :: { Config.PendingDiamondReward } do
+		if entry.roundId == roundId then
+			return false
+		end
+	end
+	table.insert(queue :: { Config.PendingDiamondReward }, {
+		roundId = roundId,
+		amount = amount,
+		consumeFirstClaim = consumeFirstClaim == true,
+	})
+	while #(queue :: { Config.PendingDiamondReward }) > Config.DiamondTuning.MaxPendingRewards do
+		table.remove(queue :: { Config.PendingDiamondReward }, 1)
+	end
+	return true
+end
+
+function Rules.FlushPendingDiamondRewards(data: Config.DiamondSaveData): number
+	local queue = data.pendingRewards
+	if not queue or #queue == 0 then
+		return 0
+	end
+	local grantedTotal = 0
+	for _, entry in queue do
+		local amount = entry.amount
+		local consume = entry.consumeFirstClaim
+		if consume and data.firstSettlementClaimed then
+			-- 若在此期间首次结算资格已先被其它路径消耗，仍按待补发记录本身金额核销，不再重复触发首次标记
+			consume = false
+		end
+		if Rules.ApplySettlementDiamondReward(data, entry.roundId, amount, consume) then
+			grantedTotal += amount
+		end
+	end
+	table.clear(queue)
+	return grantedTotal
+end
+
+function Rules.CanPurchasePermanentUpgrade(
+	data: Config.DiamondSaveData,
+	key: Config.PermanentUpgradeKey,
+	expectedLevel: number
+): (boolean, string?, number?)
+	local cfg = Config.PermanentUpgrades[key]
+	if not cfg then
+		return false, "InvalidKey", nil
+	end
+	local currentLevel = Rules.GetPermanentUpgradeLevel(data, key)
+	if expectedLevel ~= currentLevel then
+		return false, "LevelMismatch", nil
+	end
+	if currentLevel >= cfg.maxLevel then
+		return false, "MaxLevel", nil
+	end
+	local cost = Rules.GetPermanentUpgradeNextCost(key, currentLevel)
+	if cost == nil then
+		return false, "MaxLevel", nil
+	end
+	if data.diamonds < cost then
+		return false, "InsufficientDiamonds", cost - data.diamonds
+	end
+	return true, nil, 0
+end
+
+function Rules.ApplyPermanentUpgradePurchase(
+	data: Config.DiamondSaveData,
+	key: Config.PermanentUpgradeKey,
+	expectedLevel: number,
+	requestId: string
+): (boolean, string?, number?)
+	if requestId == "" or #requestId > 64 then
+		return false, "InvalidRequest", nil
+	end
+	if table.find(data.processedUpgradeRequestIds, requestId) ~= nil then
+		return true, "DuplicateRequest", 0
+	end
+	local canBuy, errCode, shortage = Rules.CanPurchasePermanentUpgrade(data, key, expectedLevel)
+	if not canBuy then
+		return false, errCode, shortage
+	end
+	local currentLevel = Rules.GetPermanentUpgradeLevel(data, key)
+	local cost = Rules.GetPermanentUpgradeNextCost(key, currentLevel) :: number
+	data.diamonds -= cost
+	local upgrades = (data.upgrades :: unknown) :: { [string]: number }
+	upgrades[key] = currentLevel + 1
+	PushBoundedUniqueId(data.processedUpgradeRequestIds, requestId, Config.DiamondTuning.MaxProcessedUpgradeRequestIds)
+	return true, nil, 0
+end
+
+function Rules.ComputeWallRitualSpeedMultiplier(hasMasterBrush: boolean, brushSpeedLevel: number): number
+	local masterBonus = if hasMasterBrush then (Config.PermanentTuning.MasterBrushRitualSpeedScale - 1) else 0
+	local upgradeBonus = Rules.GetPermanentUpgradeEffect(Config.PermanentUpgradeKey.BrushSpeed, brushSpeedLevel)
+	return 1.0 + masterBonus + upgradeBonus
+end
+
+function Rules.ApplyBonusAttackDamage(baseDamage: number, bonusDamageLevel: number): number
+	if baseDamage <= 0 or bonusDamageLevel <= 0 then
+		return baseDamage
+	end
+	local bonusRatio = Rules.GetPermanentUpgradeEffect(Config.PermanentUpgradeKey.BonusDamage, bonusDamageLevel)
+	if bonusRatio <= 0 then
+		return baseDamage
+	end
+	return math.round(baseDamage * (1 + bonusRatio))
+end
+
 return Rules

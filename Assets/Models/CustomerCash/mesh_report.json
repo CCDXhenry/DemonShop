@@ -1,0 +1,20 @@
+{
+  "fbx": "CustomerCash.fbx",
+  "triangles": 532,
+  "vertices": 544,
+  "blenderSize": [
+    1.2781,
+    0.756,
+    0.38
+  ],
+  "blenderMin": [
+    -0.6403,
+    -0.378,
+    -0.19
+  ],
+  "blenderMax": [
+    0.6378,
+    0.378,
+    0.19
+  ]
+}

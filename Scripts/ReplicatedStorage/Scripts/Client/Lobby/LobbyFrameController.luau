@@ -1,7 +1,8 @@
--- 大厅 HUD 控制器：挂载 LobbyFrame 模板并同步金币显示、入队等待状态条、离开队伍及错误提示
+-- 大厅 HUD 控制器：挂载 LobbyFrame 模板并同步钻石余额、永久升级入口、入队等待状态条、离开队伍及错误提示
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
@@ -10,11 +11,13 @@ local Config = require(Shared.GameConfig)
 local GameTexts = require(Shared.GameTexts)
 local NetMsg = require(Shared.NetMsg)
 local LifecycleTool = require(Shared.LifecycleTool)
+local ProfileRules = require(Shared.PlayerProfileRules)
 
 local Client = script.Parent.Parent
 local ClientGameInfo = require(Client.ClientGameInfo)
 local ClientMsg = require(Client.ClientMsg)
 local UIManager = require(Client.UIManager)
+local TextFitting = require(Client.UIManager.TextFitting)
 
 local attr = Config.LobbyTeamAreaAttribute
 
@@ -32,9 +35,17 @@ export type Controller = typeof(setmetatable({} :: {
 	leaveTeamButton: ImageButton?,
 	noticeBanner: Frame?,
 	noticeBannerText: TextLabel?,
-	coinsLabel: TextLabel?,
-	coinsShadow: TextLabel?,
+	diamondsLabel: TextLabel?,
+	diamondsShadow: TextLabel?,
+	upgradeButton: ImageButton?,
+	upgradeButtonText: TextLabel?,
+	upgradeRedDot: GuiObject?,
 	shopButton: ImageButton?,
+	quickDebugFrame: Frame?,
+	quickPanel: Frame?,
+	quickToggleButton: TextButton?,
+	addDiamonds10Button: TextButton?,
+	addDiamonds100Button: TextButton?,
 	noticeToken: number,
 }, Controller))
 
@@ -76,29 +87,44 @@ function Controller.new(): Controller
 		leaveTeamButton = nil,
 		noticeBanner = nil,
 		noticeBannerText = nil,
-		coinsLabel = nil,
-		coinsShadow = nil,
+		diamondsLabel = nil,
+		diamondsShadow = nil,
+		upgradeButton = nil,
+		upgradeButtonText = nil,
+		upgradeRedDot = nil,
 		shopButton = nil,
+		quickDebugFrame = nil,
+		quickPanel = nil,
+		quickToggleButton = nil,
+		addDiamonds10Button = nil,
+		addDiamonds100Button = nil,
 		noticeToken = 0,
 	}, Controller)
 end
 
-function Controller.RefreshCoins(self: Controller): ()
+function Controller.RefreshDiamonds(self: Controller): ()
 	local localPlayer = Players.LocalPlayer
-	local attrCoins = if localPlayer then localPlayer:GetAttribute("Coins") else nil
-	local coins: number
-	if type(attrCoins) == "number" then
-		coins = attrCoins
+	local attrDiamonds = if localPlayer then localPlayer:GetAttribute("Diamonds") else nil
+	local diamondData = ClientGameInfo.GetDiamondData()
+	local diamonds: number
+	if type(attrDiamonds) == "number" then
+		diamonds = attrDiamonds
 	else
-		local info = ClientGameInfo.GetLocalPlayerInfo()
-		coins = if info then info.coins else 0
+		diamonds = diamondData.diamonds
 	end
-	local formatted = NumberExtension.FormatBigNumberAA(coins)
-	if self.coinsLabel then
-		self.coinsLabel.Text = formatted
+	local formatted = NumberExtension.FormatBigNumberAA(diamonds)
+	if self.diamondsLabel then
+		self.diamondsLabel.Text = formatted
+		TextFitting.FitTextLabel(self.diamondsLabel)
 	end
-	if self.coinsShadow then
-		self.coinsShadow.Text = formatted
+	if self.diamondsShadow then
+		self.diamondsShadow.Text = formatted
+		if self.diamondsLabel then
+			self.diamondsShadow.TextSize = self.diamondsLabel.TextSize
+		end
+	end
+	if self.upgradeRedDot then
+		self.upgradeRedDot.Visible = ProfileRules.HasAffordableUpgrade(diamondData)
 	end
 end
 
@@ -221,11 +247,36 @@ function Controller.Init(self: Controller, gui: ScreenGui): ()
 
 	local overlay = gui:FindFirstChild("OverlayCanvas")
 	local coinsFrame = if overlay then overlay:FindFirstChild("CoinsFrame") else nil
-	if coinsFrame then
-		local coinsText = coinsFrame:FindFirstChild("CoinsText")
-		local shadowText = coinsFrame:FindFirstChild("ShadowText")
-		self.coinsLabel = if coinsText and coinsText:IsA("TextLabel") then coinsText else nil
-		self.coinsShadow = if shadowText and shadowText:IsA("TextLabel") then shadowText else nil
+	if coinsFrame and coinsFrame:IsA("GuiObject") then
+		coinsFrame.Visible = false
+	end
+
+	local diamondsFrame = lobbyFrame:FindFirstChild("DiamondsFrame")
+	if diamondsFrame then
+		local dText = diamondsFrame:FindFirstChild("DiamondsText")
+		local sText = diamondsFrame:FindFirstChild("ShadowText")
+		self.diamondsLabel = if dText and dText:IsA("TextLabel") then dText else nil
+		self.diamondsShadow = if sText and sText:IsA("TextLabel") then sText else nil
+	end
+
+	local upgradeBtn = lobbyFrame:FindFirstChild("PermanentUpgradeButton")
+	self.upgradeButton = if upgradeBtn and upgradeBtn:IsA("ImageButton") then upgradeBtn else nil
+	if self.upgradeButton then
+		local btnLabel = self.upgradeButton:FindFirstChild("ButtonText", true)
+		self.upgradeButtonText = if btnLabel and btnLabel:IsA("TextLabel") then btnLabel else nil
+		if self.upgradeButtonText then
+			TranslationTool.CustomAutoLocalizeTextLabel(
+				self.upgradeButtonText,
+				GameTexts.DiamondUpgrade.LobbyPermanentUpgradeBtn.source,
+				GameTexts.DiamondUpgrade.LobbyPermanentUpgradeBtn.key
+			)
+			TextFitting.FitTextLabel(self.upgradeButtonText)
+		end
+		local dot = self.upgradeButton:FindFirstChild("RedDot", true)
+		self.upgradeRedDot = if dot and dot:IsA("GuiObject") then dot else nil
+		scope:Connect(self.upgradeButton.Activated:Connect(function(): ()
+			UIManager.SwitchWindowShowing(Config.WindowId.PermanentUpgrade)
+		end))
 	end
 
 	local shopBtn = lobbyFrame:FindFirstChild("PermanentShopButton")
@@ -234,6 +285,45 @@ function Controller.Init(self: Controller, gui: ScreenGui): ()
 		scope:Connect(self.shopButton.Activated:Connect(function(): ()
 			UIManager.SwitchWindowShowing(Config.WindowId.PermanentShop)
 		end))
+	end
+
+	local quickDebug = lobbyFrame:FindFirstChild("LobbyQuickDebugFrame")
+	self.quickDebugFrame = if quickDebug and quickDebug:IsA("Frame") then quickDebug else nil
+	if self.quickDebugFrame then
+		local isProduction = not RunService:IsStudio() and Config.GameId > 0 and game.GameId == Config.GameId
+		if isProduction then
+			self.quickDebugFrame.Visible = false
+		else
+			self.quickDebugFrame.Visible = true
+			local quickPanel = self.quickDebugFrame:FindFirstChild("QuickPanel")
+			self.quickPanel = if quickPanel and quickPanel:IsA("Frame") then quickPanel else nil
+			if self.quickPanel then
+				self.quickPanel.Visible = false
+			end
+			local toggleBtn = self.quickDebugFrame:FindFirstChild("ToggleButton")
+			self.quickToggleButton = if toggleBtn and toggleBtn:IsA("TextButton") then toggleBtn else nil
+			if self.quickToggleButton then
+				scope:Connect(self.quickToggleButton.Activated:Connect(function(): ()
+					if self.quickPanel then
+						self.quickPanel.Visible = not self.quickPanel.Visible
+					end
+				end))
+			end
+			local btn10 = self.quickDebugFrame:FindFirstChild("AddDiamonds10Button", true)
+			self.addDiamonds10Button = if btn10 and btn10:IsA("TextButton") then btn10 else nil
+			if self.addDiamonds10Button then
+				scope:Connect(self.addDiamonds10Button.Activated:Connect(function(): ()
+					NetMsg.FireRequestDebugAddDiamonds(10)
+				end))
+			end
+			local btn100 = self.quickDebugFrame:FindFirstChild("AddDiamonds100Button", true)
+			self.addDiamonds100Button = if btn100 and btn100:IsA("TextButton") then btn100 else nil
+			if self.addDiamonds100Button then
+				scope:Connect(self.addDiamonds100Button.Activated:Connect(function(): ()
+					NetMsg.FireRequestDebugAddDiamonds(100)
+				end))
+			end
+		end
 	end
 
 	scope:Connect(NetMsg.ConnectNotifyPermanentDataUpdated(function(_, noticeTextId: string?, noticeArgs: { string }?): ()
@@ -265,15 +355,18 @@ function Controller.Init(self: Controller, gui: ScreenGui): ()
 	end))
 
 	scope:Connect(ClientMsg.ConnectLocalPlayerInfoInit(function(): ()
-		self:RefreshCoins()
+		self:RefreshDiamonds()
+	end))
+	scope:Connect(ClientMsg.ConnectLocalDiamondDataChanged(function(): ()
+		self:RefreshDiamonds()
 	end))
 	local localPlayer = Players.LocalPlayer
 	if localPlayer then
-		scope:Connect(localPlayer:GetAttributeChangedSignal("Coins"):Connect(function(): ()
-			self:RefreshCoins()
+		scope:Connect(localPlayer:GetAttributeChangedSignal("Diamonds"):Connect(function(): ()
+			self:RefreshDiamonds()
 		end))
 	end
-	self:RefreshCoins()
+	self:RefreshDiamonds()
 end
 
 function Controller.Destroy(self: Controller): ()
@@ -293,9 +386,17 @@ function Controller.Destroy(self: Controller): ()
 	self.leaveTeamButton = nil
 	self.noticeBanner = nil
 	self.noticeBannerText = nil
-	self.coinsLabel = nil
-	self.coinsShadow = nil
+	self.diamondsLabel = nil
+	self.diamondsShadow = nil
+	self.upgradeButton = nil
+	self.upgradeButtonText = nil
+	self.upgradeRedDot = nil
 	self.shopButton = nil
+	self.quickDebugFrame = nil
+	self.quickPanel = nil
+	self.quickToggleButton = nil
+	self.addDiamonds10Button = nil
+	self.addDiamonds100Button = nil
 end
 
 return Controller

@@ -6,6 +6,7 @@ local ServerMsg = {}
 local bindableEventsFolder: Folder = serverStorage:FindFirstChild("BindableEvents") :: Folder
 local playerInfoInitEvent: BindableEvent = bindableEventsFolder:FindFirstChild("PlayerInfoInit") :: BindableEvent
 local playerPermanentDataChangedEvent: BindableEvent = (bindableEventsFolder:FindFirstChild("PlayerPermanentDataChanged") or Instance.new("BindableEvent")) :: BindableEvent
+local playerDiamondDataChangedEvent: BindableEvent = (bindableEventsFolder:FindFirstChild("PlayerDiamondDataChanged") or Instance.new("BindableEvent")) :: BindableEvent
 
 --玩家信息初始化
 function ServerMsg.FirePlayerInfoInit(player: Player): ()
@@ -23,6 +24,15 @@ end
 
 function ServerMsg.ConnectPlayerPermanentDataChanged(callback: (player: Player, changedItemId: number?) -> ()): RBXScriptConnection
 	return playerPermanentDataChangedEvent.Event:Connect(callback)
+end
+
+-- 玩家钻石货币或永久升级等级变更事件
+function ServerMsg.FirePlayerDiamondDataChanged(player: Player): ()
+	playerDiamondDataChangedEvent:Fire(player)
+end
+
+function ServerMsg.ConnectPlayerDiamondDataChanged(callback: (player: Player) -> ()): RBXScriptConnection
+	return playerDiamondDataChangedEvent.Event:Connect(callback)
 end
 
 return ServerMsg

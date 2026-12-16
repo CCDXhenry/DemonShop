@@ -709,21 +709,19 @@ local function BuildSummary()
 end
 if chuteOnly then return BuildSummary() end
 
--- 4.3 BrutePost（NewShop_Noodles 店门侧方打手召唤底座）
+-- 4.3 BrutePost（仅保留贴地打手出生锚点，不再生成底座与图腾外观）
 local streetTopY = 20.345
-local brutePostModel, brutePostRoot = makeRootedModel(autoLine, "BrutePost", Vector3.new(-52.1, streetTopY, -41.0))
-makeBox(brutePostModel, "PostDeck", Vector3.new(-55.6, streetTopY, -42.1), Vector3.new(-48.6, streetTopY + 0.45, -39.9), COLORS.SlateDark, Enum.Material.Slate, true, 0)
-makeBox(brutePostModel, "PostTrimFront", Vector3.new(-55.6, streetTopY + 0.45, -42.15), Vector3.new(-48.6, streetTopY + 0.54, -41.98), COLORS.NeonPurple, Enum.Material.Neon, false, 0)
-for idx, bayX in { -54.0, -50.2 } do
-	makeCylinder(brutePostModel, "SummonRing_" .. tostring(idx), 2.3, 0.08, Vector3.new(bayX, streetTopY + 0.47, -41.0), COLORS.NeonRed, Enum.Material.Neon, false, 0)
-	makeCylinder(brutePostModel, "SummonMask_" .. tostring(idx), 1.85, 0.09, Vector3.new(bayX, streetTopY + 0.475, -41.0), COLORS.MetalDark, Enum.Material.Metal, false, 0)
-	makeBox(brutePostModel, "TotemPylon_" .. tostring(idx), Vector3.new(bayX - 0.32, streetTopY + 0.45, -40.35), Vector3.new(bayX + 0.32, streetTopY + 4.1, -39.85), COLORS.MetalDark, Enum.Material.Metal, true, 0)
-	makeBox(brutePostModel, "TotemCore_" .. tostring(idx), Vector3.new(bayX - 0.16, streetTopY + 1.0, -40.42), Vector3.new(bayX + 0.16, streetTopY + 3.6, -40.32), COLORS.NeonPurple, Enum.Material.Neon, false, 0)
-	makeAnchor(brutePostModel, "Brute" .. tostring(idx) .. "SpawnAnchor", "Brute" .. tostring(idx) .. "Spawn", Vector3.new(bayX, streetTopY + 0.55, -41.0), false)
+local oldBrutePost = autoLine:FindFirstChild("BrutePost")
+if oldBrutePost then
+	oldBrutePost:Destroy()
 end
-makePlaque(brutePostModel, "StationPlaque", Vector3.new(5.6, 0.95, 0.22), CFrame.new(-52.1, streetTopY + 4.45, -40.1), "BRUTE SUMMON POST", Enum.NormalId.Front, COLORS.NeonAmber)
-makeWorkLight(brutePostModel, Vector3.new(-52.1, streetTopY + 4.8, -42.5), Color3.fromRGB(255, 140, 120), 0.9, 14)
-weldAllToRoot(brutePostModel, brutePostRoot)
+local brutePostModel = Instance.new("Model")
+brutePostModel.Name = "BrutePost"
+brutePostModel.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+brutePostModel.Parent = autoLine
+for idx, bayX in { -54.0, -50.2 } do
+	makeAnchor(brutePostModel, "Brute" .. tostring(idx) .. "SpawnAnchor", "Brute" .. tostring(idx) .. "Spawn", Vector3.new(bayX, streetTopY + 0.1, -41.0), false)
+end
 
 -- 4.4 AutoRuneMachine (-19.0, 4.5, -27.0)，出料排队点设在中间过渡位置
 local runeModel, runeRoot = makeRootedModel(autoLine, "AutoRuneMachine", Vector3.new(-19.0, 4.5, -27.0))

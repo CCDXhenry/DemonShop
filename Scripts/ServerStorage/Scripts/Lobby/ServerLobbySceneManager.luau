@@ -1,5 +1,8 @@
 -- 大厅场景服务端独占总控：装配好友关系缓存、大厅玩家控制与 4 区组队匹配入场流程
 --!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local LobbyFolder = script.Parent
 local FriendManager = require(LobbyFolder.ServerPlayerFriendManager)
 local LobbyPlayerManager = require(LobbyFolder.ServerLobbyPlayerManager)
@@ -51,6 +54,20 @@ function Manager.OnPlayerJoinStart(_self: Manager, _player: Player): ()
 end
 
 function Manager.AddPlayer(self: Manager, player: Player): ()
+	local shouldAutoOpen = false
+	if not RunService:IsStudio() then
+		local ok, joinData = pcall(function(): any
+			return player:GetJoinData()
+		end)
+		if ok and type(joinData) == "table" then
+			local teleportData = (joinData :: { TeleportData: unknown }).TeleportData
+			if type(teleportData) == "table" then
+				local rawFlag = (teleportData :: { [string]: unknown })[Config.DiamondTuning.TeleportAutoOpenKey]
+				shouldAutoOpen = rawFlag == true
+			end
+		end
+	end
+	player:SetAttribute(Config.DiamondTuning.AutoOpenAttributeName, shouldAutoOpen)
 	self.friendManager:AddPlayer(player)
 	self.lobbyPlayerManager:AddPlayer(player)
 end

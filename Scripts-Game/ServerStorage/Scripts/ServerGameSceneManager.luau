@@ -101,6 +101,7 @@ function Manager.ReturnPlayerToLobby(self: Manager, player: Player): ()
 		return
 	end
 	self.scope:Spawn(function(): ()
+		self.processing:PrepareReturnToLobby(player)
 		self.host.SavePlayer(player)
 		if not player.Parent or self.host.IsClosing() then
 			return
@@ -115,6 +116,9 @@ function Manager.ReturnPlayerToLobby(self: Manager, player: Player): ()
 			return
 		end
 		local options = Instance.new("TeleportOptions")
+		options:SetTeleportData({
+			[Config.DiamondTuning.TeleportAutoOpenKey] = true,
+		})
 		local ok, err = pcall(function(): (boolean, any)
 			return TeleportTool.SafeTeleport(Config.LobbyPlaceId, { player }, options)
 		end)

@@ -6,6 +6,8 @@ local ProfileRules = require(script.Parent.Parent.Shared.PlayerProfileRules)
 local ClientMsg = require(script.Parent.ClientMsg)
 local profile: Config.ClientLocalPlayerInfo? = nil
 local permanentData: Config.PermanentSaveData = Config.CreateDefaultPermanentData()
+local diamondData: Config.DiamondSaveData = Config.CreateDefaultDiamondData()
+local lastUpgradeResult: Config.DiamondUpgradeResult? = nil
 local others: { [number]: Config.ClientOtherPlayerInfo } = {}
 local creatingTeamIndex: number? = nil
 local joinedTeamIndex: number? = nil
@@ -20,6 +22,8 @@ function Info.InitPlayerInfo(
 		owned[id] = true
 	end
 	permanentData = SaveRules.CopyPermanentData(value.permanentData)
+	diamondData = SaveRules.CopyDiamondData(value.diamondData)
+	lastUpgradeResult = nil
 	profile = {
 		coins = value.coins,
 		settingInfo = table.clone(value.settingInfo),
@@ -27,6 +31,7 @@ function Info.InitPlayerInfo(
 		ownedGamePassMap = owned,
 		playerConfigInfo = table.clone(config or {}),
 		permanentData = permanentData,
+		diamondData = diamondData,
 	}
 	table.clear(others)
 	local received: { [string]: Config.ClientOtherPlayerSyncInfo } = otherPlayers or {}
@@ -38,6 +43,7 @@ function Info.InitPlayerInfo(
 	end
 	ClientMsg.FireLocalPlayerInfoInit()
 	ClientMsg.FireLocalPermanentDataChanged()
+	ClientMsg.FireLocalDiamondDataChanged()
 end
 function Info.InitOtherPlayerInfo(id: number, value: Config.ClientOtherPlayerSyncInfo): ()
 	others[id] = table.clone(value)
@@ -77,6 +83,23 @@ end
 function Info.HasPermanentItem(itemId: number): boolean
 	return ProfileRules.HasPermanentItem(permanentData, itemId)
 end
+
+function Info.GetDiamondData(): Config.DiamondSaveData
+	return diamondData
+end
+
+function Info.GetLastUpgradeResult(): Config.DiamondUpgradeResult?
+	return lastUpgradeResult
+end
+
+function Info.UpdateDiamondData(nextData: Config.DiamondSaveData, resultPayload: Config.DiamondUpgradeResult?): ()
+	diamondData = SaveRules.CopyDiamondData(nextData)
+	lastUpgradeResult = resultPayload
+	if profile then
+		profile.diamondData = diamondData
+	end
+	ClientMsg.FireLocalDiamondDataChanged()
+end
 function Info.SetCreatingTeamIndex(teamAreaIndex: number?): ()
 	creatingTeamIndex = teamAreaIndex
 end
@@ -96,6 +119,8 @@ end
 function Info.Destroy(): ()
 	profile = nil
 	permanentData = Config.CreateDefaultPermanentData()
+	diamondData = Config.CreateDefaultDiamondData()
+	lastUpgradeResult = nil
 	creatingTeamIndex = nil
 	joinedTeamIndex = nil
 	table.clear(others)

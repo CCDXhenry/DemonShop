@@ -29,6 +29,14 @@ local function SyncPermanentAttributes(player: Player, perm: Config.PermanentSav
 	player:SetAttribute("Perm_BrushSkin", perm.loadoutSettings.equippedBrushSkin)
 end
 
+local function SyncDiamondAttributes(player: Player, diamondData: Config.DiamondSaveData): ()
+	player:SetAttribute("Diamonds", diamondData.diamonds)
+	player:SetAttribute("FirstSettlementClaimed", diamondData.firstSettlementClaimed == true)
+	player:SetAttribute("Upgrade_StartingCoins", ProfileRules.GetPermanentUpgradeLevel(diamondData, Config.PermanentUpgradeKey.StartingCoins))
+	player:SetAttribute("Upgrade_BrushSpeed", ProfileRules.GetPermanentUpgradeLevel(diamondData, Config.PermanentUpgradeKey.BrushSpeed))
+	player:SetAttribute("Upgrade_BonusDamage", ProfileRules.GetPermanentUpgradeLevel(diamondData, Config.PermanentUpgradeKey.BonusDamage))
+end
+
 local function Date(timestamp: number): Config.DateTimeTable
 	local date = os.date("!*t", timestamp)
 	return { Year = date.year, Month = date.month, Day = date.day, Hour = 0, Minute = 0, Second = 0, Millisecond = 0 }
@@ -70,6 +78,7 @@ function Info.SendPlayerInfo(player: Player): ()
 			settingInfo = table.clone(info.settingInfo),
 			ownedGamePassList = table.clone(info.ownedGamePassList),
 			permanentData = SaveRules.CopyPermanentData(info.permanentData),
+			diamondData = SaveRules.CopyDiamondData(info.diamondData),
 			manualTutorialCompleted = info.manualTutorialCompleted == true,
 		},
 		others,
@@ -120,6 +129,7 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 		settingInfo = table.clone(playerSaveInfo.settingInfo),
 		ownedGamePassList = table.clone(playerSaveInfo.ownedGamePassList),
 		permanentData = SaveRules.CopyPermanentData(playerSaveInfo.permanentData),
+		diamondData = SaveRules.CopyDiamondData(playerSaveInfo.diamondData),
 		manualTutorialCompleted = playerSaveInfo.manualTutorialCompleted == true,
 		playerInfoChanged = false,
 		timeOfThisLogin = os.time(),
@@ -134,6 +144,8 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 	session.revision = 1
 	local perm = info.permanentData or Config.CreateDefaultPermanentData()
 	info.permanentData = perm
+	local diamondData = info.diamondData or Config.CreateDefaultDiamondData()
+	info.diamondData = diamondData
 	for _, id in info.ownedGamePassList do
 		info.ownedGamePassMap[id] = true
 	end
@@ -143,6 +155,7 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 	if info.permanentData then
 		SyncPermanentAttributes(player, info.permanentData)
 	end
+	SyncDiamondAttributes(player, diamondData)
 	ServerMsg.FirePlayerInfoInit(player)
 	Info.SendPlayerInfo(player)
 	Net.FireNotifyPlayersOtherPlayerInfoInit(player.UserId, {})
@@ -159,6 +172,7 @@ function Info.CreatePlayerSaveInfoByPlayerInfo(info: Config.PlayerInfo): Config.
 		settingInfo = table.clone(info.settingInfo),
 		ownedGamePassList = table.clone(info.ownedGamePassList),
 		permanentData = SaveRules.CopyPermanentData(info.permanentData),
+		diamondData = SaveRules.CopyDiamondData(info.diamondData),
 		manualTutorialCompleted = info.manualTutorialCompleted == true,
 	}
 end
@@ -301,6 +315,129 @@ function Info.GrantPermanentItemSilent(player: Player, itemId: number, source: "
 	return true
 end
 
+local function EnsureDiamondData(info: PlayerInfo): Config.DiamondSaveData
+	local diamondData = info.diamondData
+	if not diamondData then
+		diamondData = Config.CreateDefaultDiamondData()
+		info.diamondData = diamondData
+	end
+	return diamondData :: Config.DiamondSaveData
+end
+
+local function NotifyDiamondChange(player: Player, diamondData: Config.DiamondSaveData, resultPayload: Config.DiamondUpgradeResult?): ()
+	SyncDiamondAttributes(player, diamondData)
+	Info.MarkPlayerInfoChanged(player)
+	Net.FireNotifyDiamondDataUpdated(player, SaveRules.CopyDiamondData(diamondData), resultPayload)
+	ServerMsg.FirePlayerDiamondDataChanged(player)
+end
+
+function Info.GetDiamondData(player: Player): Config.DiamondSaveData?
+	local info = records[player]
+	if not info then
+		return nil
+	end
+	return SaveRules.CopyDiamondData(info.diamondData)
+end
+
+function Info.FlushPendingDiamondRewards(player: Player): number
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return 0
+	end
+	local diamondData = EnsureDiamondData(info)
+	local granted = ProfileRules.FlushPendingDiamondRewards(diamondData)
+	if granted > 0 then
+		NotifyDiamondChange(player, diamondData, nil)
+	end
+	return granted
+end
+
+function Info.GrantSettlementDiamonds(
+	player: Player,
+	roundId: string,
+	survivedNights: number,
+	isNormalSettlement: boolean
+): (boolean, number, boolean)
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false, 0, false
+	end
+	local diamondData = EnsureDiamondData(info)
+	local amount, consumeFirst = ProfileRules.ComputeSettlementDiamondReward(
+		survivedNights,
+		isNormalSettlement,
+		diamondData.firstSettlementClaimed == true
+	)
+	local applied = ProfileRules.ApplySettlementDiamondReward(diamondData, roundId, amount, consumeFirst)
+	if not applied then
+		return false, 0, false
+	end
+	NotifyDiamondChange(player, diamondData, nil)
+	return true, amount, consumeFirst
+end
+
+function Info.QueuePendingSettlementDiamonds(
+	player: Player,
+	roundId: string,
+	amount: number,
+	consumeFirstClaim: boolean
+): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local diamondData = EnsureDiamondData(info)
+	if not ProfileRules.QueuePendingDiamondReward(diamondData, roundId, amount, consumeFirstClaim) then
+		return false
+	end
+	Info.MarkPlayerInfoChanged(player)
+	return true
+end
+
+function Info.PurchasePermanentUpgrade(
+	player: Player,
+	upgradeKey: Config.PermanentUpgradeKey,
+	expectedLevel: number,
+	requestId: string
+): (boolean, string?, number?)
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false, "InactiveSession", nil
+	end
+	local diamondData = EnsureDiamondData(info)
+	local ok, errCode, shortage = ProfileRules.ApplyPermanentUpgradePurchase(diamondData, upgradeKey, expectedLevel, requestId)
+	local resultPayload: Config.DiamondUpgradeResult = {
+		ok = ok,
+		requestId = requestId,
+		errorCode = errCode,
+		shortage = shortage,
+	}
+	if ok then
+		if errCode == "DuplicateRequest" then
+			Net.FireNotifyDiamondDataUpdated(player, SaveRules.CopyDiamondData(diamondData), resultPayload)
+		else
+			NotifyDiamondChange(player, diamondData, resultPayload)
+		end
+	else
+		Net.FireNotifyDiamondDataUpdated(player, SaveRules.CopyDiamondData(diamondData), resultPayload)
+	end
+	return ok, errCode, shortage
+end
+
+function Info.DebugAddDiamonds(player: Player, amount: number): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	if type(amount) ~= "number" or amount ~= amount or amount < 1 or amount % 1 ~= 0 then
+		return false
+	end
+	local diamondData = EnsureDiamondData(info)
+	diamondData.diamonds = math.min(Config.DiamondTuning.MaxDiamonds, diamondData.diamonds + amount)
+	NotifyDiamondChange(player, diamondData, nil)
+	return true
+end
+
 function Info.NotifyPermanentDataCommitted(
 	player: Player,
 	changedItemId: number?,
@@ -406,6 +543,129 @@ function Info.RecordProcessedReceipt(player: Player, receiptId: string): boolean
 		return false
 	end
 	Info.MarkPlayerInfoChanged(player)
+	return true
+end
+
+local function EnsureDiamondData(info: PlayerInfo): Config.DiamondSaveData
+	local diamondData = info.diamondData
+	if not diamondData then
+		diamondData = Config.CreateDefaultDiamondData()
+		info.diamondData = diamondData
+	end
+	return diamondData :: Config.DiamondSaveData
+end
+
+local function NotifyDiamondChange(player: Player, diamondData: Config.DiamondSaveData, resultPayload: Config.DiamondUpgradeResult?): ()
+	SyncDiamondAttributes(player, diamondData)
+	Info.MarkPlayerInfoChanged(player)
+	Net.FireNotifyDiamondDataUpdated(player, SaveRules.CopyDiamondData(diamondData), resultPayload)
+	ServerMsg.FirePlayerDiamondDataChanged(player)
+end
+
+function Info.GetDiamondData(player: Player): Config.DiamondSaveData?
+	local info = records[player]
+	if not info then
+		return nil
+	end
+	return SaveRules.CopyDiamondData(info.diamondData)
+end
+
+function Info.FlushPendingDiamondRewards(player: Player): number
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return 0
+	end
+	local diamondData = EnsureDiamondData(info)
+	local granted = ProfileRules.FlushPendingDiamondRewards(diamondData)
+	if granted > 0 then
+		NotifyDiamondChange(player, diamondData, nil)
+	end
+	return granted
+end
+
+function Info.GrantSettlementDiamonds(
+	player: Player,
+	roundId: string,
+	survivedNights: number,
+	isNormalSettlement: boolean
+): (boolean, number, boolean)
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false, 0, false
+	end
+	local diamondData = EnsureDiamondData(info)
+	local amount, consumeFirst = ProfileRules.ComputeSettlementDiamondReward(
+		survivedNights,
+		isNormalSettlement,
+		diamondData.firstSettlementClaimed == true
+	)
+	local applied = ProfileRules.ApplySettlementDiamondReward(diamondData, roundId, amount, consumeFirst)
+	if not applied then
+		return false, 0, false
+	end
+	NotifyDiamondChange(player, diamondData, nil)
+	return true, amount, consumeFirst
+end
+
+function Info.QueuePendingSettlementDiamonds(
+	player: Player,
+	roundId: string,
+	amount: number,
+	consumeFirstClaim: boolean
+): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local diamondData = EnsureDiamondData(info)
+	if not ProfileRules.QueuePendingDiamondReward(diamondData, roundId, amount, consumeFirstClaim) then
+		return false
+	end
+	Info.MarkPlayerInfoChanged(player)
+	return true
+end
+
+function Info.PurchasePermanentUpgrade(
+	player: Player,
+	upgradeKey: Config.PermanentUpgradeKey,
+	expectedLevel: number,
+	requestId: string
+): (boolean, string?, number?)
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false, "InactiveSession", nil
+	end
+	local diamondData = EnsureDiamondData(info)
+	local ok, errCode, shortage = ProfileRules.ApplyPermanentUpgradePurchase(diamondData, upgradeKey, expectedLevel, requestId)
+	local resultPayload: Config.DiamondUpgradeResult = {
+		ok = ok,
+		requestId = requestId,
+		errorCode = errCode,
+		shortage = shortage,
+	}
+	if ok then
+		if errCode == "DuplicateRequest" then
+			Net.FireNotifyDiamondDataUpdated(player, SaveRules.CopyDiamondData(diamondData), resultPayload)
+		else
+			NotifyDiamondChange(player, diamondData, resultPayload)
+		end
+	else
+		Net.FireNotifyDiamondDataUpdated(player, SaveRules.CopyDiamondData(diamondData), resultPayload)
+	end
+	return ok, errCode, shortage
+end
+
+function Info.DebugAddDiamonds(player: Player, amount: number): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	if type(amount) ~= "number" or amount ~= amount or amount < 1 or amount % 1 ~= 0 then
+		return false
+	end
+	local diamondData = EnsureDiamondData(info)
+	diamondData.diamonds = math.min(Config.DiamondTuning.MaxDiamonds, diamondData.diamonds + amount)
+	NotifyDiamondChange(player, diamondData, nil)
 	return true
 end
 function Info.Tick(player: Player, seconds: number): ()

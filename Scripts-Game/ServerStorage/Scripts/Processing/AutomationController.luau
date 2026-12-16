@@ -100,7 +100,6 @@ export type Context = {
 local FacilityId = GameData.FacilityId
 local FacilityModels: { [number]: Model? } = {
 	[FacilityId.FastChute] = Scene.FastChuteLanding,
-	[FacilityId.Brute1] = Scene.BrutePost,
 	[FacilityId.AutoRune] = Scene.AutoRuneMachine,
 	[FacilityId.AutoSmelter] = Scene.AutoSmelterMachine,
 	[FacilityId.AutoClerk] = Scene.AutoClerkStation,
@@ -788,7 +787,7 @@ function AutomationController.ApplyFacilityWorldState(ctx: Context, facilityId: 
 			end
 		end
 	end
-	local model = FacilityModels[if facilityId == FacilityId.Brute2 then FacilityId.Brute1 else facilityId]
+	local model = FacilityModels[facilityId]
 	if model then
 		local restoreDescendants = ctx.hiddenFacilities[model]
 		if restoreDescendants then

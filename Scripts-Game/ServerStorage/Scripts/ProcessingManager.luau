@@ -37,6 +37,7 @@ local RuneTotemConfig = require(Shared.RuneTotemConfig)
 local AutomationAgents = require(script.Parent.AutomationAgents)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BruteRules = require(Shared.BruteUpgradeRules)
+local ProfileRules = require(Shared.PlayerProfileRules)
 local PersonalMovement = require(script.Parent.PersonalMovement)
 local ModelTemplates = require(Shared.ModelTemplates)
 local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
@@ -76,6 +77,7 @@ type PlayerRecord = {
 	levels: PersonalRules.Levels,
 	movement: PersonalMovement.State,
 	starterCoinsGranted: boolean?,
+	upgradeStarterCoinsGranted: boolean?,
 	closing: boolean,
 }
 local PotionReserveName = "PotionReserve"
@@ -761,12 +763,15 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 	local seen: { [string]: boolean } = {}
 	local origin = root.Position
 	local maxRange = tier.range + Config.Combat.Melee.ServerRangeBuffer
+	local rawDamageLevel = player:GetAttribute("Upgrade_BonusDamage")
+	local bonusDamageLevel = if type(rawDamageLevel) == "number" then rawDamageLevel else 0
+	local meleeDamage = ProfileRules.ApplyBonusAttackDamage(tier.damage, bonusDamageLevel)
 	for index, id in targets do
 		if index > Config.Combat.Melee.MaxTargets then break end
 		if seen[id] then continue end
 		seen[id] = true
 		if string.sub(id, 1, 7) == "Horror:" then
-			if self.horror and self.horror:ApplyMeleeHit(player, id, tier.damage, maxRange, origin) then
+			if self.horror and self.horror:ApplyMeleeHit(player, id, meleeDamage, maxRange, origin) then
 				table.insert(acceptedTargets, id)
 			end
 			continue
@@ -782,7 +787,7 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 		if delta.Magnitude > maxRange then continue end
 		local flatDelta = Vector3.new(delta.X, 0, delta.Z)
 		local direction = if flatDelta.Magnitude > 0.001 then flatDelta.Unit else root.CFrame.LookVector
-		NPC.Hit(item, direction, tier.damage, nil, origin, self.items)
+		NPC.Hit(item, direction, meleeDamage, nil, origin, self.items)
 		Net.Broadcast({
 			kind = "Hit", actor = player.UserId, attackSequence = request.attackSequence,
 			id = id, version = item.version, hits = item.hits, hp = item.hp, maxHp = item.maxHp,
@@ -1450,16 +1455,28 @@ function Manager.OnCharacter(self: Manager, player: Player, character: Model): (
 end
 local function GrantStarterCoinsForPlayer(self: Manager, player: Player): ()
 	local record = self.players[player]
-	if not record or record.closing or record.starterCoinsGranted or not self.data.IsActive(player) then
+	if not record or record.closing or not self.data.IsActive(player) then
 		return
 	end
-	if player:GetAttribute("Perm_PERM01") ~= true then
-		return
-	end
-	local cfg = Config.PermanentItems[Config.PermanentItemId.StarterGearBox]
-	local bonus = if cfg and type(cfg.startBonusCoins) == "number" then cfg.startBonusCoins else 0
-	if bonus > 0 and self.data.CanAddCoins(player, bonus) and self.data.AddCoins(player, bonus) then
+	local bonus = 0
+	if not record.starterCoinsGranted and player:GetAttribute("Perm_PERM01") == true then
+		local cfg = Config.PermanentItems[Config.PermanentItemId.StarterGearBox]
+		local itemBonus = if cfg and type(cfg.startBonusCoins) == "number" then cfg.startBonusCoins else 0
+		if itemBonus > 0 then
+			bonus += itemBonus
+		end
 		record.starterCoinsGranted = true
+	end
+	if not record.upgradeStarterCoinsGranted then
+		local rawLevel = player:GetAttribute("Upgrade_StartingCoins")
+		local lv = if type(rawLevel) == "number" then rawLevel else 0
+		local upgBonus = ProfileRules.GetPermanentUpgradeEffect(Config.PermanentUpgradeKey.StartingCoins, lv)
+		if upgBonus > 0 then
+			bonus += math.round(upgBonus)
+		end
+		record.upgradeStarterCoinsGranted = true
+	end
+	if bonus > 0 and self.data.CanAddCoins(player, bonus) and self.data.AddCoins(player, bonus) then
 		self:Tell(player, "CoinsAwarded", { NumberExtension.FormatBigNumberAA(bonus) })
 	end
 end
@@ -1917,6 +1934,7 @@ function Manager.Init(self: Manager): ()
 			Info.ResetSessionCoins()
 			for activePlayer, rec in self.players do
 				rec.starterCoinsGranted = false
+				rec.upgradeStarterCoinsGranted = false
 				GrantStarterCoinsForPlayer(self, activePlayer)
 			end
 		end,
@@ -2011,6 +2029,12 @@ end
 
 function Manager.SetReturnToLobbyHandler(self: Manager, handler: (player: Player) -> ()): ()
 	self.returnToLobbyHandler = handler
+end
+
+function Manager.PrepareReturnToLobby(self: Manager, player: Player): ()
+	if self.horror then
+		self.horror:PrepareReturnToLobby(player)
+	end
 end
 
 function Manager.OnPlayerReturningToLobby(self: Manager, player: Player): ()

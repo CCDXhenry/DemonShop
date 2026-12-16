@@ -167,7 +167,6 @@ end
 do
 	local facilities = {
 		[F.FastChute] = Scene.AutomationLine.FastChuteLanding,
-		[F.Brute1] = Scene.BrutePost,
 		[F.AutoRune] = Scene.AutoRuneMachine,
 		[F.AutoSmelter] = Scene.AutoPotionRack,
 		[F.AutoClerk] = Scene.AutoClerkStation,

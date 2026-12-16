@@ -79,7 +79,7 @@ shared=ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Shared"
 server=ROOT/"Scripts-Game/ServerStorage/Scripts"
 (OUT/"FoundationDateBoundary.luau").write_text((ROOT/"Tools/Gameplay/FoundationDateBoundary.luau").read_text(encoding="utf-8"),encoding="utf-8")
 (OUT/"GameConfig").mkdir(parents=True,exist_ok=True)
-for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","PermanentItemData","BulletPassiveData"):
+for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","PermanentItemData","BulletPassiveData","PermanentUpgradeData","SettlementDiamondData"):
     (OUT/"GameConfig"/(data_name+".luau")).write_text((shared/"GameConfig"/(data_name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
 for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData","GunStrafeRules","BulletPassiveRules"):
     src_path=(shared/"GameConfig"/"init.luau") if name == "GameConfig" else (shared/(name+".luau"))
@@ -95,7 +95,8 @@ for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules"
         start=text.index('local replicatedStorage:')
         end=text.index('--游戏版本')
         text=text[:start]+"local D=require('./FoundationDateBoundary')\nlocal DateTimeExtension,DateTime=D.DateTimeExtension,D.DateTime\n"+text[end:]
-        text=text.replace("require(script.PermanentItemData)", "require('./GameConfig/PermanentItemData')")
+        for data_name in ("PermanentItemData","PermanentUpgradeData","SettlementDiamondData"):
+            text=text.replace(f"require(script.{data_name})", f"require('./GameConfig/{data_name}')")
         text="local Color3=require('@lune/roblox').Color3\nlocal Vector3=require('@lune/roblox').Vector3\nlocal game={GameId=0,PlaceId=0}\n"+text
     if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","GunStrafeRules"):
         text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame,Color3,Enum=roblox.Vector2,roblox.Vector3,roblox.CFrame,roblox.Color3,roblox.Enum\n"+text
@@ -1341,3 +1342,6 @@ check_bullet_passive_ssot()
 (OUT / "SettlementRules.luau").write_text((shared / "SettlementRules.luau").read_text(encoding="utf-8"), encoding="utf-8")
 (OUT / "test_settlement_rules.luau").write_bytes((ROOT / "Tools/Gameplay/test_settlement_rules.luau").read_bytes())
 subprocess.run(["lune", "run", str(OUT / "test_settlement_rules.luau")], cwd=ROOT, check=True)
+
+(OUT / "test_diamond_upgrades.luau").write_bytes((ROOT / "Tools/Gameplay/test_diamond_upgrades.luau").read_bytes())
+subprocess.run(["lune", "run", str(OUT / "test_diamond_upgrades.luau")], cwd=ROOT, check=True)

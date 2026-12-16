@@ -159,6 +159,131 @@ local function PermanentDataEqual(aRaw: Config.PermanentSaveData?, bRaw: Config.
 		and la.showVipCrownModel == lb.showVipCrownModel
 end
 
+local function PendingRewardsValid(value: unknown): boolean
+	if value == nil then
+		return true
+	end
+	if type(value) ~= "table" then
+		return false
+	end
+	local list = value :: { [unknown]: unknown }
+	local count = 0
+	for index, entry in list do
+		if not Integer(index) or (index :: number) < 1 or (index :: number) > #list or type(entry) ~= "table" then
+			return false
+		end
+		local rec = entry :: { [string]: unknown }
+		if
+			type(rec.roundId) ~= "string"
+			or #rec.roundId == 0
+			or #rec.roundId > 64
+			or not Integer(rec.amount)
+			or (rec.amount :: number) > Config.DiamondTuning.MaxDiamonds
+			or type(rec.consumeFirstClaim) ~= "boolean"
+		then
+			return false
+		end
+		count += 1
+	end
+	return count == #list and count <= Config.DiamondTuning.MaxPendingRewards
+end
+
+local function DiamondDataValid(value: unknown): boolean
+	if type(value) ~= "table" then
+		return false
+	end
+	local d = value :: { [string]: unknown }
+	if
+		not Integer(d.diamonds)
+		or (d.diamonds :: number) > Config.DiamondTuning.MaxDiamonds
+		or type(d.firstSettlementClaimed) ~= "boolean"
+		or not StringListValid(d.settledRoundIds, 64)
+		or not StringListValid(d.processedUpgradeRequestIds, 64)
+		or not PendingRewardsValid(d.pendingRewards)
+	then
+		return false
+	end
+	if #(d.settledRoundIds :: { string }) > Config.DiamondTuning.MaxSettledRoundIds then
+		return false
+	end
+	if #(d.processedUpgradeRequestIds :: { string }) > Config.DiamondTuning.MaxProcessedUpgradeRequestIds then
+		return false
+	end
+	if type(d.upgrades) ~= "table" then
+		return false
+	end
+	local upgrades = d.upgrades :: { [string]: unknown }
+	for _, key in Config.PermanentUpgradeOrder do
+		local cfg = Config.PermanentUpgrades[key]
+		local lv = upgrades[key :: string]
+		if not Integer(lv) or (lv :: number) > cfg.maxLevel then
+			return false
+		end
+	end
+	return true
+end
+
+function Rules.CopyDiamondData(data: Config.DiamondSaveData?): Config.DiamondSaveData
+	if not data then
+		return Config.CreateDefaultDiamondData()
+	end
+	local pendingCopy: { Config.PendingDiamondReward } = {}
+	if data.pendingRewards then
+		for _, rec in data.pendingRewards do
+			table.insert(pendingCopy, {
+				roundId = rec.roundId,
+				amount = rec.amount,
+				consumeFirstClaim = rec.consumeFirstClaim == true,
+			})
+		end
+	end
+	return {
+		diamonds = data.diamonds,
+		firstSettlementClaimed = data.firstSettlementClaimed == true,
+		upgrades = {
+			startingCoins = data.upgrades.startingCoins or 0,
+			brushSpeed = data.upgrades.brushSpeed or 0,
+			bonusDamage = data.upgrades.bonusDamage or 0,
+		},
+		settledRoundIds = table.clone(data.settledRoundIds),
+		processedUpgradeRequestIds = table.clone(data.processedUpgradeRequestIds),
+		pendingRewards = pendingCopy,
+	}
+end
+
+local function PendingRewardsEqual(aRaw: { Config.PendingDiamondReward }?, bRaw: { Config.PendingDiamondReward }?): boolean
+	local a: { Config.PendingDiamondReward } = aRaw or {}
+	local b: { Config.PendingDiamondReward } = bRaw or {}
+	if #a ~= #b then
+		return false
+	end
+	for i, ra in a do
+		local rb = b[i]
+		if not rb or ra.roundId ~= rb.roundId or ra.amount ~= rb.amount or (ra.consumeFirstClaim == true) ~= (rb.consumeFirstClaim == true) then
+			return false
+		end
+	end
+	return true
+end
+
+local function DiamondDataEqual(aRaw: Config.DiamondSaveData?, bRaw: Config.DiamondSaveData?): boolean
+	local a = aRaw or Config.CreateDefaultDiamondData()
+	local b = bRaw or Config.CreateDefaultDiamondData()
+	if
+		a.diamonds ~= b.diamonds
+		or (a.firstSettlementClaimed == true) ~= (b.firstSettlementClaimed == true)
+		or a.upgrades.startingCoins ~= b.upgrades.startingCoins
+		or a.upgrades.brushSpeed ~= b.upgrades.brushSpeed
+		or a.upgrades.bonusDamage ~= b.upgrades.bonusDamage
+		or not StringListEqual(a.settledRoundIds, b.settledRoundIds)
+		or not StringListEqual(a.processedUpgradeRequestIds, b.processedUpgradeRequestIds)
+		or not PendingRewardsEqual(a.pendingRewards, b.pendingRewards)
+	then
+		return false
+	end
+	return true
+end
+
 local function JsonSafe(value: unknown, depth: number): boolean
 	if depth > 12 then
 		return false
@@ -260,9 +385,12 @@ function Rules.Validate(value: unknown): (boolean, string?)
 	if count ~= #passes then
 		return false, "invalidPasses"
 	end
-	-- 允许升级前的老测试存档缺少 permanentData，由 Copy 自动补齐默认值
+	-- 允许升级前的老测试存档缺少 permanentData / diamondData，由 Copy 自动补齐默认值
 	if p.permanentData ~= nil and not PermanentDataValid(p.permanentData) then
 		return false, "invalidPermanentData"
+	end
+	if p.diamondData ~= nil and not DiamondDataValid(p.diamondData) then
+		return false, "invalidDiamondData"
 	end
 	if p.manualTutorialCompleted ~= nil and type(p.manualTutorialCompleted) ~= "boolean" then
 		return false, "invalidTutorial"
@@ -277,6 +405,7 @@ function Rules.Copy(profile: Profile): Profile
 	result.settingInfo = table.clone(profile.settingInfo)
 	result.ownedGamePassList = table.clone(profile.ownedGamePassList)
 	result.permanentData = Rules.CopyPermanentData(profile.permanentData)
+	result.diamondData = Rules.CopyDiamondData(profile.diamondData)
 	result.manualTutorialCompleted = profile.manualTutorialCompleted == true
 	return result
 end
@@ -302,6 +431,9 @@ function Rules.Equal(a: Profile, b: Profile): boolean
 		end
 	end
 	if (a.manualTutorialCompleted == true) ~= (b.manualTutorialCompleted == true) then
+		return false
+	end
+	if not DiamondDataEqual(a.diamondData, b.diamondData) then
 		return false
 	end
 	return PermanentDataEqual(a.permanentData, b.permanentData)

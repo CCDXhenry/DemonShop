@@ -335,6 +335,9 @@ function Manager.Init(self: Manager): ()
 	self.scope:Connect(Net.ConnectNotifyPermanentDataUpdated(function(permanentData): ()
 		Info.UpdatePermanentData(permanentData)
 	end))
+	self.scope:Connect(Net.ConnectNotifyDiamondDataUpdated(function(diamondData, resultPayload): ()
+		Info.UpdateDiamondData(diamondData, resultPayload)
+	end))
 	self.scope:Connect(Net.ConnectNotifyGiftPurchaseReady(function(productId: number): ()
 		local localPlayer = Players.LocalPlayer
 		if localPlayer and productId > 0 then

@@ -10,6 +10,7 @@ local localPlayerInfoInitEvent: BindableEvent = bindableEventsFolder:FindFirstCh
 local otherPlayerInfoInitEvent: BindableEvent = bindableEventsFolder:FindFirstChild("OtherPlayerInfoInit") :: BindableEvent
 local localPlayerAcquiredGamePassEvent: BindableEvent = bindableEventsFolder:FindFirstChild("LocalPlayerAcquiredGamePass") :: BindableEvent
 local localPermanentDataChangedEvent: BindableEvent = (bindableEventsFolder:FindFirstChild("LocalPermanentDataChanged") or Instance.new("BindableEvent")) :: BindableEvent
+local localDiamondDataChangedEvent: BindableEvent = (bindableEventsFolder:FindFirstChild("LocalDiamondDataChanged") or Instance.new("BindableEvent")) :: BindableEvent
 
 --关闭窗口事件
 function ClientMsg.FireCloseWindow(windowName: string): ()
@@ -63,6 +64,15 @@ end
 
 function ClientMsg.ConnectLocalPermanentDataChanged(callback: () -> ()): RBXScriptConnection
 	return localPermanentDataChangedEvent.Event:Connect(callback)
+end
+
+-- 钻石余额或局外永久升级等级变更事件
+function ClientMsg.FireLocalDiamondDataChanged(): ()
+	localDiamondDataChangedEvent:Fire()
+end
+
+function ClientMsg.ConnectLocalDiamondDataChanged(callback: () -> ()): RBXScriptConnection
+	return localDiamondDataChangedEvent.Event:Connect(callback)
 end
 
 return ClientMsg

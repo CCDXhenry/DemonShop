@@ -229,9 +229,8 @@ function B.BuildDistrict(ranges)
 	local brutePost = Instance.new('Model')
 	brutePost.Name = 'BrutePost'
 	brutePost.Parent = autoLine
-	makePart(brutePost, 'PostDeck', Vector3.new(-52.1, 20.57, -41.0), Vector3.new(7.0, 0.45, 2.2))
-	makePart(brutePost, 'Brute1SpawnAnchor', Vector3.new(-54.0, 20.895, -41.0), Vector3.new(0.1, 0.1, 0.1))
-	makePart(brutePost, 'Brute2SpawnAnchor', Vector3.new(-50.2, 20.895, -41.0), Vector3.new(0.1, 0.1, 0.1))
+	makePart(brutePost, 'Brute1SpawnAnchor', Vector3.new(-54.0, 20.445, -41.0), Vector3.new(0.1, 0.1, 0.1))
+	makePart(brutePost, 'Brute2SpawnAnchor', Vector3.new(-50.2, 20.445, -41.0), Vector3.new(0.1, 0.1, 0.1))
 
 	local cover = Instance.new('Model')
 	cover.Name = 'FastChuteCover'

@@ -412,6 +412,54 @@ local function IsPaintingFaceKey(key: string): boolean
 	return key == "Painting" or key == "PaintingPanic" or key == "PaintingNumb"
 end
 
+local function MixUint32(value: number): number
+	local x = bit32.band(math.floor(value), 0xFFFFFFFF)
+	x = bit32.bxor(x, bit32.rshift(x, 16))
+	x = bit32.band(x * 65521, 0xFFFFFFFF)
+	x = bit32.bxor(x, bit32.lrotate(x, 13))
+	x = bit32.band(x * 65497, 0xFFFFFFFF)
+	x = bit32.bxor(x, bit32.rshift(x, 15))
+	return x
+end
+
+local function HashString(text: string): number
+	local hash = 2166136261
+	for i = 1, #text do
+		hash = bit32.bxor(hash, string.byte(text, i))
+		hash = bit32.band(hash * 65521, 0xFFFFFFFF)
+		hash = bit32.bxor(hash, bit32.lrotate(hash, 7))
+	end
+	return MixUint32(hash)
+end
+
+local function ResolveStreetNormalFaceKey(itemId: string, now: number): string
+	local faceCfg = (GameConfig :: any).Npc.Face :: {
+		StreetNormalKeys: { string }?,
+		StreetSwitchInterval: number?,
+		StreetSwitchChance: number?,
+	}?
+	local keys = if faceCfg then faceCfg.StreetNormalKeys else nil
+	if not keys or #keys == 0 then
+		return "Normal"
+	end
+	local idHash = HashString(itemId)
+	local count = #keys
+	local baseIndex = (MixUint32(idHash) % count) + 1
+	local interval = if faceCfg and type(faceCfg.StreetSwitchInterval) == "number" then faceCfg.StreetSwitchInterval else 0
+	local chance = if faceCfg and type(faceCfg.StreetSwitchChance) == "number" then faceCfg.StreetSwitchChance else 0
+	if count <= 1 or interval <= 0 or chance <= 0 then
+		return keys[baseIndex]
+	end
+	local phaseOffset = ((MixUint32(bit32.bxor(idHash, 0x9E3779B9)) % 1000) / 1000) * interval
+	local sliceIndex = math.floor((now + phaseOffset) / interval)
+	local sliceSeed = MixUint32(bit32.bxor(idHash, bit32.band(sliceIndex * 65521, 0xFFFFFFFF)))
+	if (sliceSeed % 1000) / 1000 >= chance then
+		return keys[baseIndex]
+	end
+	local altOffset = 1 + (MixUint32(bit32.bxor(sliceSeed, 0x85EBCA6B)) % (count - 1))
+	return keys[((baseIndex - 1 + altOffset) % count) + 1]
+end
+
 local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: number?, now: number): string
 	if hitUntil ~= nil and now < hitUntil then
 		return "Hit"
@@ -437,7 +485,7 @@ local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: num
 	if source:GetAttribute("MotionState") == "Run" then
 		return "Panic"
 	end
-	return "Normal"
+	return ResolveStreetNormalFaceKey(item.id, now)
 end
 
 local function EnsureOverlayDecal(shell: BasePart, baseDecal: Decal): Decal

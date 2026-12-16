@@ -1,0 +1,69 @@
+{
+  "CustomerCash": {
+    "sha256": "94b5fb18d6c36325176e88af6db5402d053bbbd2df9f5f70119b9332acffffe4",
+    "groupId": "33977495",
+    "operation": "operations/0912b82c-6ba0-4ab4-8781-4a53f01a6c1b",
+    "result": {
+      "path": "operations/0912b82c-6ba0-4ab4-8781-4a53f01a6c1b",
+      "operationId": "0912b82c-6ba0-4ab4-8781-4a53f01a6c1b",
+      "done": true,
+      "response": {
+        "path": "assets/110604159130041",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-16T01:22:33.395Z",
+        "assetId": "110604159130041",
+        "displayName": "DemonShop_CustomerCash_v1",
+        "description": "Stylized 3-layer green cash bundle with gold waist band for customer payout VFX",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "110604159130041"
+  },
+  "CustomerCash_Albedo": {
+    "sha256": "a8d30d7d75f43510b93211ffccc8cf4c6f4bef53a3a402882a971b825901c6a4",
+    "groupId": "33977495",
+    "operation": "operations/39019398-9b1e-4d4d-adfd-b9aa8885bbe0",
+    "result": {
+      "path": "operations/39019398-9b1e-4d4d-adfd-b9aa8885bbe0",
+      "operationId": "39019398-9b1e-4d4d-adfd-b9aa8885bbe0",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/ef162d1d-8227-44fd-a6e4-a6d0b214bd55"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/122098712210229",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-16T01:22:37.949Z",
+        "assetId": "122098712210229",
+        "displayName": "DemonShop_CustomerCash_Albedo_v1",
+        "description": "Albedo UV atlas texture for stylized CustomerCash bundle",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "122098712210229"
+  }
+}

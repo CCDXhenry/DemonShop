@@ -3,9 +3,12 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local DataStoreService = game:GetService("DataStoreService")
+local ServerStorage = game:GetService("ServerStorage")
 local Shared = game:GetService("ReplicatedStorage").Scripts.Shared
 local Lifecycle = require(Shared.LifecycleTool)
 local Config = require(Shared.GameConfig)
+local Net = require(Shared.NetMsg)
+local GMConfig = require(ServerStorage.Core.Scripts.GMConfig)
 local Info = require(script.Parent.ServerGameInfo)
 local Store = require(script.Parent.ServerPlayerSaveStore)
 local Analytics = require(script.Parent.AnalyticsTool)
@@ -186,6 +189,12 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 		self.scene:AddPlayer(player)
 	end
 	player:SetAttribute("GameReady", true)
+	local flushedPending = Info.FlushPendingDiamondRewards(player)
+	if flushedPending > 0 then
+		self.scope:Spawn(function(): ()
+			self:SavePlayer(player)
+		end)
+	end
 	self.marketplace:CheckOwnedGamePasses(player)
 	self.scope:Spawn(function(): ()
 		self.marketplace:ClaimPendingGiftInbox(player)
@@ -304,6 +313,39 @@ function Manager.Init(self: Manager): ()
 	self.marketplace:Init()
 	self.chat:Init()
 	self.permanentLoadoutManager:Init()
+	self.scope:Connect(Net.ConnectRequestPurchasePermanentUpgrade(function(
+		player: Player,
+		upgradeKey: Config.PermanentUpgradeKey,
+		expectedLevel: number,
+		requestId: string
+	): ()
+		if self.closing or self.removing[player] then
+			return
+		end
+		local ok, errCode = Info.PurchasePermanentUpgrade(player, upgradeKey, expectedLevel, requestId)
+		if ok and errCode ~= "DuplicateRequest" then
+			self.scope:Spawn(function(): ()
+				self:SavePlayer(player)
+			end)
+		end
+	end))
+	self.scope:Connect(Net.ConnectRequestDebugAddDiamonds(function(player: Player, amount: number): ()
+		if self.closing or self.removing[player] then
+			return
+		end
+		local isProd = not RunService:IsStudio() and Config.GameId > 0 and game.GameId == Config.GameId
+		if isProd then
+			return
+		end
+		if not RunService:IsStudio() and not GMConfig.IsGMPlayer(player.UserId) then
+			return
+		end
+		if Info.DebugAddDiamonds(player, amount) then
+			self.scope:Spawn(function(): ()
+				self:SavePlayer(player)
+			end)
+		end
+	end))
 	if self.scene then
 		self.scene:Init()
 	end

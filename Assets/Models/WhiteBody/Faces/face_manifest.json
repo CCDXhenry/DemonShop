@@ -41,6 +41,55 @@
       "assetId": "rbxassetid://106926481235759",
       "file": "Assets/Models/WhiteBody/Faces/Face_PaintingNumb.png",
       "source": "vector_4x_supersampled"
+    },
+    "Face_Smug": {
+      "assetId": "rbxassetid://101514610537453",
+      "decalAssetId": "99493140043237",
+      "sha256": "c13996c1f7b9c7d51259e6b4578e71332839d2f09ecc8d5e2ca34271ee0307bf",
+      "file": "Assets/Models/WhiteBody/Faces/Face_Smug.png",
+      "source": "vector_4x_supersampled"
+    },
+    "Face_Sleepy": {
+      "decalAssetId": "130433010143475",
+      "sha256": "319c8d3dc88e5373dbcad088b7a46bff4d08159b0f8b83728b7da5d1dfaa3ad6",
+      "file": "Assets/Models/WhiteBody/Faces/Face_Sleepy.png",
+      "source": "vector_4x_supersampled",
+      "assetId": "rbxassetid://132341341395716"
+    },
+    "Face_Derpy": {
+      "decalAssetId": "91234925857273",
+      "sha256": "f34f80285702548453bc262f965430c136f3c7af9a64adb55e75d1b216c5c258",
+      "file": "Assets/Models/WhiteBody/Faces/Face_Derpy.png",
+      "source": "vector_4x_supersampled",
+      "assetId": "rbxassetid://134500248547921"
+    },
+    "Face_SideEye": {
+      "decalAssetId": "76385325854708",
+      "sha256": "0a77438899b9d5e1e49ff3c8b1111440cf636f409ac42cf7aaa8947abeb8250d",
+      "file": "Assets/Models/WhiteBody/Faces/Face_SideEye.png",
+      "source": "vector_4x_supersampled",
+      "assetId": "rbxassetid://102797684333749"
+    },
+    "Face_Whistle": {
+      "decalAssetId": "140008079898228",
+      "sha256": "1a69c3e6542ee87b25b2943dbf9fe3c7eec2ecc5519cccacefc02717970cfd88",
+      "file": "Assets/Models/WhiteBody/Faces/Face_Whistle.png",
+      "source": "vector_4x_supersampled",
+      "assetId": "rbxassetid://120952961856182"
+    },
+    "Face_Pout": {
+      "decalAssetId": "81002907178736",
+      "sha256": "2e1a161a1533e8ebcb86e9ebca4593364e409875d0f79c445fd99c0c7d18f0ec",
+      "file": "Assets/Models/WhiteBody/Faces/Face_Pout.png",
+      "source": "vector_4x_supersampled",
+      "assetId": "rbxassetid://88387712685815"
+    },
+    "Face_Happy": {
+      "decalAssetId": "98109975001721",
+      "sha256": "c8de443aa0f3bc6acf8c3a44ca3c321e5d78c50c6449514b07d3f1819bb3dc33",
+      "file": "Assets/Models/WhiteBody/Faces/Face_Happy.png",
+      "source": "vector_4x_supersampled",
+      "assetId": "rbxassetid://123454667477452"
     }
   }
 }

@@ -1,0 +1,58 @@
+return {
+	[1] = {
+		["id"] = 1,
+		["survivedNights"] = 0,
+		["isVictory"] = false,
+		["normalDiamonds"] = 0,
+		["firstSettlementFloor"] = 10,
+	},
+	[2] = {
+		["id"] = 2,
+		["survivedNights"] = 1,
+		["isVictory"] = false,
+		["normalDiamonds"] = 1,
+		["firstSettlementFloor"] = 10,
+	},
+	[3] = {
+		["id"] = 3,
+		["survivedNights"] = 2,
+		["isVictory"] = false,
+		["normalDiamonds"] = 3,
+		["firstSettlementFloor"] = 10,
+	},
+	[4] = {
+		["id"] = 4,
+		["survivedNights"] = 3,
+		["isVictory"] = false,
+		["normalDiamonds"] = 5,
+		["firstSettlementFloor"] = 10,
+	},
+	[5] = {
+		["id"] = 5,
+		["survivedNights"] = 4,
+		["isVictory"] = false,
+		["normalDiamonds"] = 8,
+		["firstSettlementFloor"] = 10,
+	},
+	[6] = {
+		["id"] = 6,
+		["survivedNights"] = 5,
+		["isVictory"] = false,
+		["normalDiamonds"] = 11,
+		["firstSettlementFloor"] = 10,
+	},
+	[7] = {
+		["id"] = 7,
+		["survivedNights"] = 6,
+		["isVictory"] = false,
+		["normalDiamonds"] = 14,
+		["firstSettlementFloor"] = 10,
+	},
+	[8] = {
+		["id"] = 8,
+		["survivedNights"] = 7,
+		["isVictory"] = true,
+		["normalDiamonds"] = 20,
+		["firstSettlementFloor"] = 10,
+	},
+}

@@ -125,7 +125,7 @@ local DEFAULT_CHUTE_TOP = Vector3.new(-58.8, 21.797, -37.25)
 local SHOP_FLOOR_Y = 21.397
 local SIDEWALK_Y = 20.345
 local STREET_DECK_Y = 20.08
-local POST_DECK_Y = 20.795
+local POST_DECK_Y = SIDEWALK_Y
 local CLERK_DECK_Y = 1.0
 local BASEMENT_FLOOR_Y = 0.0
 

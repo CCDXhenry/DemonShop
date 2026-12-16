@@ -20,7 +20,13 @@ end
 local function rig(animation)
 	local model=template:Clone()
 	for _,node in model:GetDescendants() do
-		if node:IsA("BasePart") then node.LocalTransparencyModifier=0 end
+		if node:IsA("BasePart") then
+			node.LocalTransparencyModifier=0
+			node.Position=node.CFrame.Position
+		elseif node:IsA("Decal") then
+			node.Texture=""
+			node.LocalTransparencyModifier=0
+		end
 		if node:IsA("Motor6D") then
 			node.Transform=R.CFrame.identity
 			if animation then
@@ -810,6 +816,127 @@ do
 	faceMgr:Destroy()
 	tableSrc:Destroy()
 	autoSrc:Destroy()
+end
+
+-- 游街多表情确定性分布、时间片偶发切换（无 FaceShell 微颤）与 Panic 优先覆盖回归
+do
+	local streetMgr = Manager.new(tableView, { Remove = function() end }, function() end)
+	local function ensureStreetFaceRig()
+		local m2 = rig(false)
+		local head = m2:FindFirstChild("Head")
+		local shell = m2:FindFirstChild("FaceShell")
+		if not shell then
+			shell = R.Instance.new("Part")
+			shell.Name = "FaceShell"
+			shell.Anchored = true
+			shell.LocalTransparencyModifier = 0
+			shell.CFrame = head.CFrame * R.CFrame.new(0, 0, -0.5)
+			shell.Parent = m2
+		end
+		head:SetAttribute("RestPose", head.CFrame)
+		shell:SetAttribute("RestPose", shell.CFrame)
+		local decal = shell:FindFirstChild("FaceDecal")
+		if not decal then
+			decal = R.Instance.new("Decal")
+			decal.Name = "FaceDecal"
+			decal.Texture = ""
+			decal.Transparency = 0
+			decal.ZIndex = 1
+			decal.Face = R.Enum.NormalId.Front
+			decal.Color3 = R.Color3.new(1, 1, 1)
+			decal.LocalTransparencyModifier = 0
+			decal.Parent = shell
+		end
+		return m2
+	end
+
+	local streetTextures = {
+		"rbxassetid://78350979935544",
+		"rbxassetid://101514610537453",
+		"rbxassetid://132341341395716",
+		"rbxassetid://134500248547921",
+		"rbxassetid://102797684333749",
+		"rbxassetid://120952961856182",
+		"rbxassetid://88387712685815",
+		"rbxassetid://123454667477452",
+	}
+	local validStreetTextures = {}
+	for _, uri in streetTextures do
+		validStreetTextures[uri] = true
+	end
+	local panicTex = "rbxassetid://139784704663645"
+	local interval = 8.0
+
+	-- 1. 多个不同 ID 在同一时间点应分布到多种不同游街表情
+	local seenTextures = {}
+	local distinctCount = 0
+	local firstIdTextures = {}
+	for pass = 1, 2 do
+		local stateMap = {}
+		local rigs = {}
+		for idx = 1, 24 do
+			local id = string.format("street-npc-%02d", idx)
+			local src = ensureStreetFaceRig()
+			src:SetAttribute("MotionState", "Walk")
+			table.insert(rigs, src)
+			stateMap[id] = { id = id, kind = "Body", location = "Street", stage = "Normal", version = 1, hits = 0, progress = 0, model = src }
+		end
+		local mgr = Manager.new(tableView, { Remove = function() end }, function() end)
+		mgr:UpdateState(stateMap)
+		mgr:Step(10.0, 1 / 60, false)
+		for idx = 1, 24 do
+			local id = string.format("street-npc-%02d", idx)
+			local tex = stateMap[id].model:FindFirstChild("FaceShell"):FindFirstChild("FaceDecal").Texture
+			check(validStreetTextures[tex] == true, "street normal face uses valid StreetNormalKeys texture")
+			if pass == 1 then
+				firstIdTextures[id] = tex
+				if not seenTextures[tex] then
+					seenTextures[tex] = true
+					distinctCount += 1
+				end
+			else
+				check(firstIdTextures[id] == tex, "same id at same timestamp resolves deterministically across clients")
+			end
+		end
+		mgr:Destroy()
+		for _, src in rigs do src:Destroy() end
+	end
+	check(distinctCount >= 4, "street crowd displays diverse expressions instead of single Normal face (got " .. distinctCount .. ")")
+
+	-- 2. 单个白膜跨越多个时间片会偶发切换表情，触发交叉淡入淡出但无 FaceShell 微颤，Run 状态仍优先 Panic
+	local wanderSrc = ensureStreetFaceRig()
+	wanderSrc:SetAttribute("MotionState", "Walk")
+	local wanderShell = wanderSrc:FindFirstChild("FaceShell")
+	local wanderRest = wanderShell.CFrame
+	local wanderItem = { id = "street-wander-face", kind = "Body", location = "Street", stage = "Normal", version = 1, hits = 0, progress = 0, model = wanderSrc }
+	streetMgr:UpdateState({ ["street-wander-face"] = wanderItem })
+	streetMgr:Step(0.0, 1 / 60, false)
+	local baseDecal = wanderShell:FindFirstChild("FaceDecal")
+	local initialTex = baseDecal.Texture
+	local switchedAt = nil
+	for stepIdx = 1, 24 do
+		local t = stepIdx * interval
+		streetMgr:Step(t, 1 / 60, false)
+		if baseDecal.Texture ~= initialTex then
+			switchedAt = t
+			break
+		end
+	end
+	check(switchedAt ~= nil, "wandering body occasionally switches expression over StreetSwitchInterval slices")
+	if switchedAt ~= nil then
+		streetMgr:Step(switchedAt + 0.1, 1 / 60, false)
+		local overlay = wanderShell:FindFirstChild("FaceDecalOverlay")
+		check(overlay ~= nil and overlay.Transparency > 0 and overlay.Transparency < 1, "street expression switch uses FaceDecalOverlay crossfade")
+		check((wanderShell.CFrame.Position - wanderRest.Position).Magnitude < 1e-4, "street expression switch does not trigger FaceShell tremor")
+	end
+
+	wanderSrc:SetAttribute("MotionState", "Run")
+	streetMgr:Step((switchedAt or 0) + 1.0, 1 / 60, false)
+	check(baseDecal.Texture == panicTex, "Run motion state immediately overrides street expression with Panic")
+
+	streetMgr:Unbind("street-wander-face")
+	streetMgr:Destroy()
+	wanderSrc:Destroy()
 end
 
 print("PASS",count,"presentation assertions; 50 rebinds, 0 remaining clones, tracks, hidden parts or connections")

@@ -1,4 +1,4 @@
--- 客户端客人模型、龙头演出隔离及提交晶石/抛出金币表现控制器
+-- 客户端客人模型、龙头演出隔离及提交晶石/抛出钞票表现控制器
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -43,7 +43,7 @@ type CrystalFlight = {
 	spawned: boolean,
 }
 
-type CoinFlight = {
+type CashFlight = {
 	model: Model,
 	core: BasePart,
 	trail: Trail?,
@@ -52,6 +52,8 @@ type CoinFlight = {
 	visualParts: { BasePart },
 	fromPos: Vector3,
 	scatterOffset: Vector3,
+	flutterDir: Vector3,
+	flutterPhase: number,
 	targetPlayer: Player?,
 	lastTargetPos: Vector3,
 	startAt: number,
@@ -74,7 +76,7 @@ export type View = typeof(setmetatable(
 		state: Types.CustomerState?,
 		activeModel: ActiveCustomerModel?,
 		crystalFlights: { CrystalFlight },
-		coinFlights: { CoinFlight },
+		cashFlights: { CashFlight },
 		destroyed: boolean,
 	},
 	CustomerView
@@ -322,13 +324,13 @@ local function CreateCrystalVisual(container: Folder): Model?
 	return model
 end
 
-local function CreateCoinVisual(container: Folder): (Model?, BasePart?, Trail?, ParticleEmitter?, PointLight?, { BasePart })
-	local template = ModelTemplates.FindEffect("CustomerCoin")
+local function CreateCashVisual(container: Folder): (Model?, BasePart?, Trail?, ParticleEmitter?, PointLight?, { BasePart })
+	local template = ModelTemplates.FindEffect("CustomerCash")
 	if not template then
 		return nil, nil, nil, nil, nil, {}
 	end
 	local clone = template:Clone()
-	local core = clone.PrimaryPart or clone:FindFirstChild("CoinCore")
+	local core = clone.PrimaryPart or clone:FindFirstChild("CashCore")
 	if not core or not core:IsA("BasePart") then
 		clone:Destroy()
 		return nil, nil, nil, nil, nil, {}
@@ -342,7 +344,9 @@ local function CreateCoinVisual(container: Folder): (Model?, BasePart?, Trail?, 
 			desc.CanQuery = false
 			desc.CastShadow = false
 			desc.Anchored = (desc == core)
-			table.insert(visualParts, desc)
+			if desc ~= core and desc.Transparency < 1 then
+				table.insert(visualParts, desc)
+			end
 		end
 	end
 	local trail = clone:FindFirstChildWhichIsA("Trail", true)
@@ -393,7 +397,7 @@ function CustomerView.new(district: Instance): View
 		state = nil :: Types.CustomerState?,
 		activeModel = nil :: ActiveCustomerModel?,
 		crystalFlights = {},
-		coinFlights = {},
+		cashFlights = {},
 		destroyed = false,
 	}, CustomerView)
 
@@ -478,13 +482,14 @@ function CustomerView.PlayTrade(self: View, trade: Types.CustomerTrade): ()
 		end
 	end
 
-	local coinCount = math.clamp(count + 2, Config.Customer.CoinVisualMin, Config.Customer.CoinVisualMax)
+	local cashCount = math.clamp(count + 2, Config.Customer.CoinVisualMin, Config.Customer.CoinVisualMax)
 	local origin = self:GetChestPosition()
-	for i = 1, coinCount do
-		local model, core, trail, emitter, light, visualParts = CreateCoinVisual(self.container)
+	for i = 1, cashCount do
+		local model, core, trail, emitter, light, visualParts = CreateCashVisual(self.container)
 		if model and core then
 			local targetPlayer = if #targets > 0 then targets[((i - 1) % #targets) + 1] else nil
-			table.insert(self.coinFlights, {
+			local flutterAngle = rng:NextNumber(0, math.pi * 2)
+			table.insert(self.cashFlights, {
 				model = model,
 				core = core,
 				trail = trail,
@@ -493,6 +498,8 @@ function CustomerView.PlayTrade(self: View, trade: Types.CustomerTrade): ()
 				visualParts = visualParts,
 				fromPos = origin,
 				scatterOffset = Vector3.new(rng:NextNumber(-2.4, 2.4), rng:NextNumber(1.2, 3.4), rng:NextNumber(-2.4, 2.4)),
+				flutterDir = Vector3.new(math.cos(flutterAngle), rng:NextNumber(-0.25, 0.25), math.sin(flutterAngle)).Unit,
+				flutterPhase = rng:NextNumber(0, math.pi * 2),
 				targetPlayer = targetPlayer,
 				lastTargetPos = ResolveTargetChestPosition(targetPlayer, trade.fromPosition + Vector3.new(0, 1.5, 0)),
 				startAt = now + Config.Customer.CoinTossDelaySeconds + (i - 1) * Config.Customer.CoinStaggerSeconds,
@@ -626,15 +633,15 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 		flight.model:PivotTo(CFrame.new(pos) * rot)
 	end
 
-	-- 3. 更新客人抛出金币飞向玩家演出
-	for i = #self.coinFlights, 1, -1 do
-		local flight = self.coinFlights[i]
+	-- 3. 更新客人抛出钞票飘逸飞向玩家演出
+	for i = #self.cashFlights, 1, -1 do
+		local flight = self.cashFlights[i]
 		if flight.burstAt then
 			if now - flight.burstAt >= 0.45 then
 				if flight.model.Parent then
 					flight.model:Destroy()
 				end
-				table.remove(self.coinFlights, i)
+				table.remove(self.cashFlights, i)
 			end
 			continue
 		end
@@ -664,7 +671,7 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 			end
 			if flight.emitter then
 				local rawCount = flight.emitter:GetAttribute("EmitCount")
-				flight.emitter:Emit(if typeof(rawCount) == "number" then rawCount else 12)
+				flight.emitter:Emit(if typeof(rawCount) == "number" then rawCount else 14)
 			end
 			flight.burstAt = now
 			continue
@@ -673,8 +680,15 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 		local p2 = targetPos
 		local p1 = p0:Lerp(p2, 0.42) + Vector3.new(0, 4.2, 0) + flight.scatterOffset
 		local inv = 1 - u
-		local pos = p0 * (inv * inv) + p1 * (2 * inv * u) + p2 * (u * u)
-		local spin = CFrame.Angles(u * 8, flight.spinPhase + u * 18, math.pi * 0.5)
+		local basePos = p0 * (inv * inv) + p1 * (2 * inv * u) + p2 * (u * u)
+		local flutterAmp = math.sin(u * math.pi) * 0.45
+		local flutterWave = math.sin(u * math.pi * 2.2 + flight.flutterPhase)
+		local pos = basePos + flight.flutterDir * (flutterAmp * flutterWave)
+		local spin = CFrame.Angles(
+			math.sin(u * math.pi * 2.5 + flight.flutterPhase) * 0.55 + u * 3.2,
+			flight.spinPhase + u * 6.5,
+			math.cos(u * math.pi * 2.0 + flight.flutterPhase) * 0.45
+		)
 		flight.model:PivotTo(CFrame.new(pos) * spin)
 	end
 end
@@ -697,12 +711,12 @@ function CustomerView.Destroy(self: View): ()
 		end
 	end
 	table.clear(self.crystalFlights)
-	for _, flight in self.coinFlights do
+	for _, flight in self.cashFlights do
 		if flight.model.Parent then
 			flight.model:Destroy()
 		end
 	end
-	table.clear(self.coinFlights)
+	table.clear(self.cashFlights)
 	if self.container.Parent then
 		self.container:Destroy()
 	end

@@ -61,6 +61,41 @@ export type PermanentSaveData = {
 	processedReceiptIds: { string }, -- 已处理过的 DeveloperProduct 订单 PurchaseId 幂等表
 }
 
+-- 局外永久升级项目英文键枚举（"startingCoins" | "brushSpeed" | "bonusDamage"）
+export type PermanentUpgradeKey = string
+
+-- 局外三项永久升级等级（0～5 非负整数）
+export type PermanentUpgradeLevels = {
+	startingCoins: number, -- 初始资金加成等级（0～5，每级 +10 DC）
+	brushSpeed: number, -- 笔刷速度加成等级（0～5，每级 +5% 法阵擦除速度）
+	bonusDamage: number, -- 额外攻击伤害加成等级（0～5，每级 +3% 直接攻击伤害）
+}
+
+-- 局内跨服写库失败时的待核对补发钻石记录
+export type PendingDiamondReward = {
+	roundId: string, -- 全局对局唯一标识，用于防重发幂等校验
+	amount: number, -- 待补发钻石数量（非负整数）
+	consumeFirstClaim: boolean, -- 补发落地时是否同时标记首次结算保底已领取
+}
+
+-- 钻石货币与局外成长账号级持久化数据（可兼容旧档缺省）
+export type DiamondSaveData = {
+	diamonds: number, -- 账号可用钻石余额（非负整数）
+	firstSettlementClaimed: boolean, -- 是否已消耗首次结算 10 钻保底资格
+	upgrades: PermanentUpgradeLevels, -- 三项局外永久升级等级
+	settledRoundIds: { string }, -- 最近已发奖的全局对局 ID 定长列表（幂等防重发）
+	processedUpgradeRequestIds: { string }, -- 最近已处理的永久升级请求 ID 定长列表（防连点/重放）
+	pendingRewards: { PendingDiamondReward }?, -- 局内转场前写库失败时保留的待补发队列，回大厅后自动核销
+}
+
+-- 永久升级单次请求回执负载
+export type DiamondUpgradeResult = {
+	ok: boolean, -- 本次请求是否成功或命中同一请求幂等成功
+	requestId: string?, -- 客户端生成的一次性请求标识，用于对应锁定态解锁
+	errorCode: string?, -- 失败错误码（"InvalidKey" | "LevelMismatch" | "MaxLevel" | "InsufficientDiamonds" | "Busy"）
+	shortage: number?, -- 余额不足时还差的钻石枚数
+}
+
 --玩家设置信息
 export type SettingInfo = {
 	--背景音乐音量
@@ -94,6 +129,8 @@ export type PlayerSaveInfo = {
 	ownedGamePassList: { number },
 	--场外永久型道具存档数据（可兼容旧档缺省）
 	permanentData: PermanentSaveData?,
+	--钻石货币与局外永久升级存档数据（可兼容旧档缺省，缺省补零）
+	diamondData: DiamondSaveData?,
 	--新手引导是否已完成（白膜手动全流程，可兼容旧档缺省，缺省视为 false）
 	manualTutorialCompleted: boolean?,
 }
@@ -144,6 +181,22 @@ function GameConfig.CreateDefaultPermanentData(): PermanentSaveData
 	}
 end
 
+-- 默认钻石货币与局外永久升级存档构造（旧档缺省时自动补零）
+function GameConfig.CreateDefaultDiamondData(): DiamondSaveData
+	return {
+		diamonds = 0, -- 新玩家或旧档补全初始钻石余额为 0
+		firstSettlementClaimed = false, -- 尚未领取首次结算 10 钻保底奖励
+		upgrades = {
+			startingCoins = 0, -- 初始资金升级初始 0 级
+			brushSpeed = 0, -- 笔刷速度升级初始 0 级
+			bonusDamage = 0, -- 额外攻击伤害升级初始 0 级
+		},
+		settledRoundIds = {}, -- 初始无已结算发奖对局记录
+		processedUpgradeRequestIds = {}, -- 初始无已处理升级请求号
+		pendingRewards = {}, -- 初始无待补发钻石记录
+	}
+end
+
 --默认玩家存档
 function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo -- now 可传 Unix 时间戳（秒），省略时取服务器当前时间
 	local timestamp = math.floor(now or os.time())
@@ -163,6 +216,7 @@ function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo --
 		},
 		ownedGamePassList = {}, -- 已拥有的通行证 ID 列表，初始为空
 		permanentData = GameConfig.CreateDefaultPermanentData(), -- 场外永久型道具默认账号数据
+		diamondData = GameConfig.CreateDefaultDiamondData(), -- 钻石与局外永久升级默认账号数据
 		manualTutorialCompleted = false, -- 新玩家默认未完成白膜手动全流程新手引导
 	}
 end
@@ -176,6 +230,8 @@ export type ClientLocalPlayerSaveInfo = {
 	ownedGamePassList: { number },
 	--场外永久型道具存档数据
 	permanentData: PermanentSaveData?,
+	--钻石货币与局外永久升级存档数据
+	diamondData: DiamondSaveData?,
 	--新手引导是否已完成（白膜手动全流程）
 	manualTutorialCompleted: boolean?,
 }
@@ -371,7 +427,7 @@ GameConfig.Assets = {
 		WeaponSlash = "rbxassetid://91452841866894", -- 武器 Tool 未挂 SlashSound 时的回退挥击音效
 	},
 	Icons = {
-		Potion = "rbxassetid://82740491616950", -- 工具栏晶石槽图标（原药水槽位）
+		Potion = "rbxassetid://78647754520033", -- 工具栏晶石槽图标（原药水槽位，双层青蓝灵魂球与上升灵火）
 	},
 }
 
@@ -555,12 +611,22 @@ GameConfig.Npc = {
 		TremorSeconds = 0.24, -- 白膜绘画表情切换时 FaceShell 自身微颤时长，秒
 		TremorOffset = 0.022, -- 白膜绘画表情切换时 FaceShell 局部偏移幅值，studs
 		TremorRoll = 0.08, -- 白膜绘画表情切换时 FaceShell 局部滚转幅值，弧度
+		StreetSwitchInterval = 8.0, -- 游街正常状态下检查偶发切换表情的时间片间隔，秒（≤0 表示不切换）
+		StreetSwitchChance = 0.45, -- 每次到达游街时间片时触发切换为其他表情的概率，0～1
+		StreetNormalKeys = { "Normal", "Smug", "Sleepy", "Derpy", "SideEye", "Whistle", "Pout", "Happy" }, -- 游街正常状态可用的表情键列表（对应 Textures 中的键）
 		PaintingThresholds = { -- 绘画进度对应的表情阶段阈值（0~1，按序递增）
 			Panic = 1 / 3, -- ≥ 33.3% 切换为惊恐慌张
 			Numb = 2 / 3, -- ≥ 66.7% 切换为彻底生无可恋
 		},
 		Textures = { -- 街道白膜各表现状态使用的面部纹理资产 URI
-			Normal = "rbxassetid://78350979935544", -- 正常闲逛或待机时的面部纹理
+			Normal = "rbxassetid://78350979935544", -- 正常闲逛或待机时的面部纹理（基准开心大笑）
+			Smug = "rbxassetid://101514610537453", -- 游街正常状态：得意坏笑面部纹理
+			Sleepy = "rbxassetid://132341341395716", -- 游街正常状态：犯困半睁眼面部纹理
+			Derpy = "rbxassetid://134500248547921", -- 游街正常状态：呆萌斗鸡眼面部纹理
+			SideEye = "rbxassetid://102797684333749", -- 游街正常状态：斜眼怀疑面部纹理
+			Whistle = "rbxassetid://120952961856182", -- 游街正常状态：吹口哨面部纹理
+			Pout = "rbxassetid://88387712685815", -- 游街正常状态：委屈撇嘴面部纹理
+			Happy = "rbxassetid://123454667477452", -- 游街正常状态：元气眯眼笑面部纹理
 			Panic = "rbxassetid://139784704663645", -- 惊慌或逃跑时的面部纹理
 			Hit = "rbxassetid://109580485818132", -- 受击时的面部纹理
 			Stunned = "rbxassetid://77684885960227", -- 昏倒时的面部纹理
@@ -1244,6 +1310,7 @@ end
 GameConfig.WindowId = {
 	CreateTeam = "CreateTeam", -- 大厅建队参数配置弹窗标识
 	PermanentShop = "PermanentShop", -- 跨场景永久道具商城与装备库弹窗标识
+	PermanentUpgrade = "PermanentUpgrade", -- 大厅钻石永久升级弹窗标识
 	Settlement = "Settlement", -- 局内胜利与失败团队结算弹窗标识
 }
 
@@ -1549,6 +1616,165 @@ GameConfig.Customer = {
 	CoinVisualMax = 8, -- 单次交易最多抛出的金币视觉数量，枚
 	PayoutDelaySeconds = 1.05, -- 服务端从交易发起到金币抵达玩家并入账的延迟时长，秒
 	LeaveDelaySeconds = 1.05, -- 客人等待接收晶石并抛出金币后再转身离场的停留时长，秒
+}
+
+-- ============================================================================
+-- 14. Diamonds & PermanentUpgrades（钻石货币、结算按夜奖励与局外永久升级配置）
+-- ============================================================================
+-- 局外永久升级单级配表条目类型
+export type PermanentUpgradeTierConfig = {
+	id: number, -- 配表正整数主键
+	upgradeKey: PermanentUpgradeKey, -- 升级项内部英文标识
+	sortOrder: number, -- 商店卡片排序序号，升序
+	level: number, -- 当前对应等级（1～5）
+	costDiamonds: number, -- 升至本级需消耗的钻石数量，钻
+	effectValue: number, -- 本级生效累计总加成（FlatCoins 为 DC，Percent 为小数倍率）
+	valueMode: string, -- 数值模式（"FlatCoins" | "Percent"）
+	accentColor: Color3, -- 卡片主题强调色
+}
+
+-- 局外永久升级按项目聚合定义类型
+export type PermanentUpgradeConfig = {
+	key: PermanentUpgradeKey, -- 升级项内部英文标识
+	sortOrder: number, -- 卡片从左到右排列序号
+	valueMode: string, -- 数值模式（"FlatCoins" | "Percent"）
+	accentColor: Color3, -- 卡片主题强调色
+	maxLevel: number, -- 最大可升级等级（由配表动态推导，当前为 5）
+	tiers: { [number]: PermanentUpgradeTierConfig }, -- 等级 1..maxLevel 到单级配置的映射
+}
+
+-- 结算按夜数发放钻石单档配表条目类型
+export type SettlementDiamondTierConfig = {
+	id: number, -- 配表正整数主键
+	survivedNights: number, -- 完整度过的夜数（0～7）
+	isVictory: boolean, -- 是否对应通关档位
+	normalDiamonds: number, -- 常规结算奖励钻石，钻
+	firstSettlementFloor: number, -- 首次结算保底钻石下限，钻
+}
+
+-- 升级项目合法键名常量表
+GameConfig.PermanentUpgradeKey = table.freeze({
+	StartingCoins = "startingCoins", -- 初始资金（每局开局与重开额外发放 DC）
+	BrushSpeed = "brushSpeed", -- 笔刷速度（加快墙壁召唤法阵擦除速度）
+	BonusDamage = "bonusDamage", -- 额外攻击伤害（放大玩家自身近战与枪械直接伤害）
+})
+
+local rawUpgradeRows = require(script.PermanentUpgradeData) :: { { [string]: unknown } }
+local upgradeGroups: { [string]: PermanentUpgradeConfig } = {}
+local upgradeOrderTmp: { PermanentUpgradeConfig } = {}
+
+for index, row in rawUpgradeRows do
+	local id = row.id
+	assert(typeof(id) == "number" and id >= 1 and id % 1 == 0, "PermanentUpgradeData[" .. tostring(index) .. "].id must be positive int")
+	local key = row.upgradeKey
+	assert(
+		key == "startingCoins" or key == "brushSpeed" or key == "bonusDamage",
+		"PermanentUpgradeData[" .. tostring(index) .. "].upgradeKey invalid"
+	)
+	local typedKey = key :: PermanentUpgradeKey
+	local level = row.level
+	assert(typeof(level) == "number" and level >= 1 and level % 1 == 0, "PermanentUpgradeData[" .. tostring(index) .. "].level invalid")
+	local costDiamonds = row.costDiamonds
+	assert(typeof(costDiamonds) == "number" and costDiamonds >= 0 and costDiamonds % 1 == 0, "PermanentUpgradeData.costDiamonds invalid")
+	local effectValue = row.effectValue
+	assert(typeof(effectValue) == "number" and effectValue >= 0, "PermanentUpgradeData.effectValue invalid")
+	local sortOrder = if typeof(row.sortOrder) == "number" then row.sortOrder else 1
+	local valueMode = if typeof(row.valueMode) == "string" then row.valueMode else "FlatCoins"
+	local accentColor = ParsePermanentHexColor(row.accentColorHex)
+
+	local tier: PermanentUpgradeTierConfig = table.freeze({
+		id = id,
+		upgradeKey = typedKey,
+		sortOrder = sortOrder,
+		level = level,
+		costDiamonds = costDiamonds,
+		effectValue = effectValue,
+		valueMode = valueMode,
+		accentColor = accentColor,
+	}) :: PermanentUpgradeTierConfig
+
+	local group: PermanentUpgradeConfig? = upgradeGroups[typedKey]
+	if not group then
+		local newGroup: PermanentUpgradeConfig = {
+			key = typedKey,
+			sortOrder = sortOrder,
+			valueMode = valueMode,
+			accentColor = accentColor,
+			maxLevel = 0,
+			tiers = {} :: { [number]: PermanentUpgradeTierConfig },
+		}
+		group = newGroup
+		upgradeGroups[typedKey] = newGroup
+		table.insert(upgradeOrderTmp, newGroup)
+	end
+	local targetGroup = group :: PermanentUpgradeConfig
+	assert(targetGroup.tiers[level] == nil, "Duplicate upgrade level for " .. typedKey .. " lv=" .. tostring(level))
+	targetGroup.tiers[level] = tier
+	if level > targetGroup.maxLevel then
+		targetGroup.maxLevel = level
+	end
+end
+
+table.sort(upgradeOrderTmp, function(a: PermanentUpgradeConfig, b: PermanentUpgradeConfig): boolean
+	if a.sortOrder ~= b.sortOrder then
+		return a.sortOrder < b.sortOrder
+	end
+	return a.key < b.key
+end)
+
+local permanentUpgradeOrderList: { PermanentUpgradeKey } = {}
+for _, group in upgradeOrderTmp do
+	table.freeze(group.tiers)
+	table.freeze(group)
+	table.insert(permanentUpgradeOrderList, group.key)
+end
+
+-- 局外永久升级卡片显示顺序（源自 PermanentUpgradeData 配表）
+GameConfig.PermanentUpgradeOrder = table.freeze(permanentUpgradeOrderList) :: { PermanentUpgradeKey }
+
+-- 局外永久升级配置主表（按 upgradeKey 索引，源自 PermanentUpgradeData 配表）
+GameConfig.PermanentUpgrades = table.freeze(upgradeGroups) :: { [string]: PermanentUpgradeConfig }
+
+local rawSettlementDiamondRows = require(script.SettlementDiamondData) :: { { [string]: unknown } }
+local settlementDiamondMap: { [number]: SettlementDiamondTierConfig } = {}
+local maxSettlementNights = 0
+
+for index, row in rawSettlementDiamondRows do
+	local id = row.id
+	assert(typeof(id) == "number" and id >= 1 and id % 1 == 0, "SettlementDiamondData[" .. tostring(index) .. "].id must be positive int")
+	local nights = row.survivedNights
+	assert(typeof(nights) == "number" and nights >= 0 and nights % 1 == 0, "SettlementDiamondData.survivedNights invalid")
+	local isVictory = row.isVictory == true
+	local normalDiamonds = row.normalDiamonds
+	assert(typeof(normalDiamonds) == "number" and normalDiamonds >= 0 and normalDiamonds % 1 == 0, "SettlementDiamondData.normalDiamonds invalid")
+	local firstFloor = row.firstSettlementFloor
+	assert(typeof(firstFloor) == "number" and firstFloor >= 0 and firstFloor % 1 == 0, "SettlementDiamondData.firstSettlementFloor invalid")
+	assert(settlementDiamondMap[nights] == nil, "Duplicate survivedNights in SettlementDiamondData: " .. tostring(nights))
+	settlementDiamondMap[nights] = table.freeze({
+		id = id,
+		survivedNights = nights,
+		isVictory = isVictory,
+		normalDiamonds = normalDiamonds,
+		firstSettlementFloor = firstFloor,
+	})
+	if nights > maxSettlementNights then
+		maxSettlementNights = nights
+	end
+end
+
+-- 结算按完整夜数发放钻石档位表（索引为 0..MaxSettlementNights，源自 SettlementDiamondData 配表）
+GameConfig.SettlementDiamondRewards = table.freeze(settlementDiamondMap) :: { [number]: SettlementDiamondTierConfig }
+
+-- 钻石货币与局外升级工程防重/同步阈值配置
+GameConfig.DiamondTuning = {
+	MaxDiamonds = 1000000000, -- 账号钻石余额安全上限，防止异常溢出
+	MaxSettledRoundIds = 32, -- 账号存档保留的最近已结算对局 ID 上限（定长滚动队列）
+	MaxProcessedUpgradeRequestIds = 32, -- 账号存档保留的最近已处理购买请求 ID 上限（防连点与重试重复扣款）
+	MaxPendingRewards = 16, -- 跨服写库失败时允许暂存的待补发奖励记录上限
+	MaxSettlementNights = maxSettlementNights, -- 配表支持的最大完整夜数查表上限（默认 7 夜）
+	SettlementSyncTimeoutSeconds = 8.0, -- 局内结算等待钻石存档确认的超时时间，秒（超时允许手动重试）
+	AutoOpenAttributeName = "LobbyAutoOpenPermanentUpgrade", -- 服务端通过 TeleportData 解析后同步给大厅客户端的自动弹窗属性名
+	TeleportAutoOpenKey = "openPermanentUpgradeIfEligible", -- 游戏服返回大厅时写入 TeleportData 的自动弹窗请求键名
 }
 
 return GameConfig

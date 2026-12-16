@@ -18,6 +18,7 @@ local MonsterBRitualPose = require(script.Parent.MonsterBRitualPose)
 local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
+local ProfileRules = require(Shared.PlayerProfileRules)
 local WallRitualPatternData = require(Shared.WallRitualPatternData)
 local WallRitualSigilData = require(Shared.WallRitualSigilData)
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
@@ -239,6 +240,15 @@ end
 
 local function HasLocalMasterBrush(): boolean
 	return Players.LocalPlayer ~= nil and HasMasterBrushByUser(Players.LocalPlayer.UserId)
+end
+
+local function GetLocalBrushSpeedLevel(): number
+	local lp = Players.LocalPlayer
+	if not lp then
+		return 0
+	end
+	local raw = lp:GetAttribute("Upgrade_BrushSpeed")
+	return if type(raw) == "number" then raw else 0
 end
 
 local function ResolveBrushTemplateByUser(uid: number?): string
@@ -2753,8 +2763,8 @@ function WallRitualClient.Update(self: View, dt: number): ()
 				return false
 			end
 			local prevDrawPt = self.drawPointer or screenPt
-			local masterSpeedScale = if HasLocalMasterBrush() then Config.PermanentTuning.MasterBrushRitualSpeedScale else 1
-			local speedScale = math.max(0.05, Config.Horror.WallRitual.EraseSpeedScale) * masterSpeedScale
+			local brushSpeedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(HasLocalMasterBrush(), GetLocalBrushSpeedLevel())
+			local speedScale = math.max(0.05, Config.Horror.WallRitual.EraseSpeedScale) * brushSpeedMult
 			local nextDrawPt = PaintBrushContact.StepPointer(prevDrawPt, screenPt, dt * speedScale, viewport, hasLitAt)
 			self.drawPointer = nextDrawPt
 			activeScreenPt = nextDrawPt
@@ -2808,7 +2818,9 @@ function WallRitualClient.Update(self: View, dt: number): ()
 
 		if now - self.lastEraseSentAt >= Config.Horror.WallRitual.EraseBatchInterval and #self.pendingEraseDots > 0 then
 			self.lastEraseSentAt = now
-			local maxBatch = if HasLocalMasterBrush() then Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket else 24
+			local brushSpeedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(HasLocalMasterBrush(), GetLocalBrushSpeedLevel())
+			local baseBatch = if HasLocalMasterBrush() then Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket else 24
+			local maxBatch = math.clamp(math.max(baseBatch, math.ceil(24 * brushSpeedMult)), 24, 48)
 			local count = math.min(#self.pendingEraseDots, maxBatch)
 			local batch: { HorrorTypes.WallRitualEraseDot } = table.move(self.pendingEraseDots, 1, count, 1, {})
 			self.pendingEraseDots = table.move(self.pendingEraseDots, count + 1, #self.pendingEraseDots, 1, {})

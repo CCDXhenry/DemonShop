@@ -1,11 +1,13 @@
 -- 大厅场景客户端独占总控：注册建队弹窗、初始化组队区指示与 LobbyFrame 并订阅组队通知事件
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Net = require(Shared.NetMsg)
 local Config = require(Shared.GameConfig)
 local GameTexts = require(Shared.GameTexts)
 local Lifecycle = require(Shared.LifecycleTool)
+local ProfileRules = require(Shared.PlayerProfileRules)
 local ClientRoot = script.Parent.Parent
 local Info = require(ClientRoot.ClientGameInfo)
 local UIManager = require(ClientRoot.UIManager)
@@ -14,6 +16,7 @@ local ClientLobbyTeamAreaManager = require(LobbyFolder.ClientLobbyTeamAreaManage
 local ClientLobbyDisplayStandController = require(LobbyFolder.ClientLobbyDisplayStandController)
 local CreateTeamWindow = require(LobbyFolder.CreateTeamWindow)
 local LobbyFrameController = require(LobbyFolder.LobbyFrameController)
+local PermanentUpgradeWindow = require(LobbyFolder.PermanentUpgradeWindow)
 local PermanentShopWindow = require(ClientRoot.UIManager.PermanentShopWindow)
 
 local Manager = {}
@@ -55,6 +58,15 @@ local function RegisterLobbyWindows(): ()
 		openAnimation = "Scale",
 		newWindow = function(frame: Frame, windowId: string, uiActions, launchParams: any)
 			return PermanentShopWindow.new(frame, windowId, uiActions, launchParams)
+		end,
+	})
+	UIManager.RegisterWindow(Config.WindowId.PermanentUpgrade, {
+		frameName = "PermanentUpgradeWindow",
+		isModal = true,
+		modalContentRegions = { "PanelFrame" },
+		openAnimation = "Scale",
+		newWindow = function(frame: Frame, windowId: string, uiActions)
+			return PermanentUpgradeWindow.new(frame, windowId, uiActions)
 		end,
 	})
 end
@@ -125,6 +137,28 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 			self.lobbyFrame:ShowNotice(GameTexts.Lobby.LobbyNotFriend)
 		end
 	end))
+
+	local localPlayer = Players.LocalPlayer
+	if localPlayer then
+		local function TryAutoOpenPermanentUpgrade(): ()
+			if localPlayer:GetAttribute(Config.DiamondTuning.AutoOpenAttributeName) ~= true then
+				return
+			end
+			local diamondData = Info.GetDiamondData()
+			local eligible = ProfileRules.HasAffordableUpgrade(diamondData)
+				or (diamondData.diamonds > 0 and not ProfileRules.HasAnyPermanentUpgrade(diamondData))
+			if eligible then
+				localPlayer:SetAttribute(Config.DiamondTuning.AutoOpenAttributeName, false)
+				task.defer(function(): ()
+					if not UIManager.IsWindowShowing(Config.WindowId.PermanentUpgrade) then
+						UIManager.OpenWindow(Config.WindowId.PermanentUpgrade)
+					end
+				end)
+			end
+		end
+		TryAutoOpenPermanentUpgrade()
+		self.scope:Connect(localPlayer:GetAttributeChangedSignal(Config.DiamondTuning.AutoOpenAttributeName):Connect(TryAutoOpenPermanentUpgrade))
+	end
 end
 
 function Manager.Destroy(self: Manager): ()

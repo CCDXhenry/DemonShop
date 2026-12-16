@@ -4,6 +4,7 @@
 export type PhaseKind = "Day" | "Night" | "DawnBlocked" | "WipeResetting" | "Settling"
 export type SettlementOutcome = "Victory" | "Defeat"
 export type SettlementStage = "Waiting" | "Resetting"
+export type DiamondRewardSyncState = "Syncing" | "Confirmed" | "Failed"
 
 export type SettlementSnapshot = {
 	roundId: number,
@@ -16,6 +17,9 @@ export type SettlementSnapshot = {
 	agreedUserIds: { number },
 	countdownEndsAt: number?,
 	serverNow: number,
+	settlementRoundKey: string?,
+	diamondReward: number?,
+	rewardSyncState: DiamondRewardSyncState?,
 }
 export type ZoneKind = "BasementSafe" | "Stair" | "FirstFloorDoor" | "FirstFloor"
 export type DangerStage = "Safe" | "Warn" | "Approach" | "Chase"

@@ -10,7 +10,17 @@ local Types = require(Shared.GameTypes)
 local Net = require(Shared.ProcessingNet)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BulletPassiveRules = require(Shared.BulletPassiveRules)
+local ProfileRules = require(Shared.PlayerProfileRules)
 local NPC = require(script.Parent.NPC)
+
+local function ScalePlayerDirectDamage(actorPlayer: Player?, baseDamage: number): number
+	if not actorPlayer then
+		return baseDamage
+	end
+	local rawLv = actorPlayer:GetAttribute("Upgrade_BonusDamage")
+	local lv = if type(rawLv) == "number" then rawLv else 0
+	return ProfileRules.ApplyBonusAttackDamage(baseDamage, lv)
+end
 
 local ServerGunCombat = {}
 ServerGunCombat.__index = ServerGunCombat
@@ -450,7 +460,7 @@ local function ApplyHitPassives(
 				targetId = primaryTargetId,
 				actorPlayer = actorPlayer,
 				actorUserId = actorUserId,
-				damagePerTick = dmgPerTick,
+				damagePerTick = ScalePlayerDirectDamage(actorPlayer, dmgPerTick),
 				tickInterval = tickInterval,
 				nextTickAt = now + tickInterval,
 				expiresAt = now + burnDuration,
@@ -536,7 +546,10 @@ local function ApplyHitPassives(
 				break
 			end
 			visited[bestId] = true
-			local jumpDamage = math.max(1, math.round(baseChainDamage * math.max(minRatio, 1 - (jumpIndex - 1) * decayPerJump)))
+			local jumpDamage = ScalePlayerDirectDamage(
+				actorPlayer,
+				math.max(1, math.round(baseChainDamage * math.max(minRatio, 1 - (jumpIndex - 1) * decayPerJump)))
+			)
 			if bestItem then
 				ApplyHitToItem(self, actorPlayer, actorUserId, bestItem, bestPos - curPos, false, jumpDamage, curPos, now, false)
 				anyItemChanged = true
@@ -634,7 +647,7 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		pending.consumed = true
 	end
 
-	local damage = BulletPassiveRules.GetBulletHitDamage(tier, pending.scatterIndex, pierceHitIndex)
+	local damage = ScalePlayerDirectDamage(player, BulletPassiveRules.GetBulletHitDamage(tier, pending.scatterIndex, pierceHitIndex))
 	local hitPos = validRequestHit or targetPos
 	if item then
 		local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage) <= 0
@@ -669,15 +682,16 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 				end
 			end
 		end
+		local explosionDamage = ScalePlayerDirectDamage(player, tier.damage)
 		for _, aoeItem in aoeTargets do
 			local aoePos = TargetPosition(aoeItem) or explosionCenter
-			ApplyHitToItem(self, player, player.UserId, aoeItem, aoePos - explosionCenter, true, tier.damage, explosionCenter, now, false)
+			ApplyHitToItem(self, player, player.UserId, aoeItem, aoePos - explosionCenter, true, explosionDamage, explosionCenter, now, false)
 		end
 		if self.host.getHorrorTargetsInRadius and self.host.damageHorrorTarget then
 			local horrorAoe = self.host.getHorrorTargetsInRadius(explosionCenter, tier.explosionRadius, Config.Combat.Gun.HitboxHeight)
 			for _, hCandidate in horrorAoe do
 				if hCandidate.id ~= targetId and HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), hCandidate.position, self.host.runtime) then
-					self.host.damageHorrorTarget(player, hCandidate.id, tier.damage, hCandidate.position, pending.weaponLevel)
+					self.host.damageHorrorTarget(player, hCandidate.id, explosionDamage, hCandidate.position, pending.weaponLevel)
 				end
 			end
 		end
