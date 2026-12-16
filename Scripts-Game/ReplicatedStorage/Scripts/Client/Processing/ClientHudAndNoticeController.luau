@@ -592,10 +592,11 @@ function ClientHudAndNoticeController.RefreshCombatAndActionHud(state: HudState,
 	local weaponTool = PersonalRules.FindWeapon(character)
 	local weaponLevel = if weaponTool then PersonalRules.WeaponLevel(weaponTool.Name) else nil
 	local weaponEquipped = weaponTool ~= nil
+	local equippedTool = if character then character:FindFirstChildOfClass("Tool") else nil
 	local isMelee = weaponLevel ~= nil and PersonalRules.IsMeleeWeapon(weaponLevel)
 	local carryingBody = #carried > 0
 	local canAttack = alive and weaponEquipped and not callbacks.shoulderOccupied()
-	local canThrow = alive and carryingBody and not weaponEquipped
+	local canThrow = alive and carryingBody and equippedTool == nil
 	local windowOpen = UIManager.HasShowingWindow()
 	local focused = if state.attackTarget then state.items[state.attackTarget] else nil
 	local head = focused and state.bodies:GetVisualPart(focused.id, "Head")
@@ -641,8 +642,7 @@ function ClientHudAndNoticeController.RefreshProximityHints(
 		return
 	end
 	local held = frame.held
-	local carried = frame.carried
-	local carryingBody = #carried > 0
+	local holdingOther = held ~= nil and held.kind ~= "Body"
 	-- 最近目标仅用于 HUD 原因提示；实际请求由对应原生提示绑定目标。
 	local best = Config.Player.Interaction.Range
 	for name, position in positions do
@@ -655,11 +655,11 @@ function ClientHudAndNoticeController.RefreshProximityHints(
 			state.target = name
 		end
 	end
-	if not held or carryingBody then
+	if not holdingOther then
 		for _, item in state.items do
 			local model = item.model
 			local rootPart = model and model.PrimaryPart
-			if rootPart and not item.holder and WorldInteractionRules.IsPickupLocation(item) and (item.kind == "Body" or not carryingBody) then
+			if rootPart and not item.holder and WorldInteractionRules.IsPickupLocation(item) then
 				local distance = (hrp.Position - rootPart.Position).Magnitude
 				if distance < best then
 					best = distance

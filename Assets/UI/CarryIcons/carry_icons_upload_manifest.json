@@ -1,0 +1,158 @@
+{
+  "icon_carry_t1_frame": {
+    "sha256": "f8800041e315816acfa4aed61abf56f7bcc8472febd0674aa205300aeb3f6c28",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/66456dcb-bd42-4b86-9a47-ff5b1d276380",
+    "decalAssetId": "98647052752642",
+    "imageAssetId": "130502777759310",
+    "result": {
+      "path": "operations/66456dcb-bd42-4b86-9a47-ff5b1d276380",
+      "operationId": "66456dcb-bd42-4b86-9a47-ff5b1d276380",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/93764181-ef40-48e3-8e64-f316b2bc2492"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/98647052752642",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-16T06:31:35.356Z",
+        "assetId": "98647052752642",
+        "displayName": "DemonShop_CarryIcon_T1_Frame_v1",
+        "description": "Shop icon for Lv.2 Carry Frame (CarryRig_T1)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_carry_t2_basket": {
+    "sha256": "615291f374c8831754cf87fd2b9f2577d897a194d4aa508186df24f902cb0aeb",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/d33fe89a-b2b3-4ee5-bdf5-8390dccbab0e",
+    "decalAssetId": "104410351609913",
+    "imageAssetId": "78182374965638",
+    "result": {
+      "path": "operations/d33fe89a-b2b3-4ee5-bdf5-8390dccbab0e",
+      "operationId": "d33fe89a-b2b3-4ee5-bdf5-8390dccbab0e",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/f86dec14-c181-46db-9f2b-5419574d28c5"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/104410351609913",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-16T06:32:01.855Z",
+        "assetId": "104410351609913",
+        "displayName": "DemonShop_CarryIcon_T2_Basket_v1",
+        "description": "Shop icon for Lv.3 Wire Basket (CarryRig_T2)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_carry_t3_wagon": {
+    "sha256": "4176204852441e1b42dcb639d059635ce61173ff07bc581f64b71a0782e1caf2",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/3d349337-df53-449c-9262-b8e990902271",
+    "decalAssetId": "125401158465676",
+    "imageAssetId": "97316640221708",
+    "result": {
+      "path": "operations/3d349337-df53-449c-9262-b8e990902271",
+      "operationId": "3d349337-df53-449c-9262-b8e990902271",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/3003c67d-10f7-483d-beda-4d5bc18900bb"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/125401158465676",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-16T06:32:28.662Z",
+        "assetId": "125401158465676",
+        "displayName": "DemonShop_CarryIcon_T3_Wagon_v1",
+        "description": "Shop icon for Lv.4 Camping Wagon (CarryRig_T3)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_carry_t4_cart": {
+    "sha256": "687ae104512faf25753519cc3c0fbec2e3060aa13bc58529ae7b5bca7ead827b",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/4d3b797d-2b1d-4710-aa80-af1d7f30463a",
+    "decalAssetId": "114198389230275",
+    "imageAssetId": "125567727329894",
+    "result": {
+      "path": "operations/4d3b797d-2b1d-4710-aa80-af1d7f30463a",
+      "operationId": "4d3b797d-2b1d-4710-aa80-af1d7f30463a",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/81dbf19c-d142-4319-a555-d9dfe4e74372"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/114198389230275",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-16T06:32:54.835Z",
+        "assetId": "114198389230275",
+        "displayName": "DemonShop_CarryIcon_T4_Cart_v1",
+        "description": "Shop icon for Lv.5 Shopping Cart (CarryRig_T4)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

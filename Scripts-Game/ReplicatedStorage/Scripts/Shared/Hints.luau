@@ -80,7 +80,6 @@ function Hints.Action(target: string, snapshot: Types.Snapshot?, held: Types.Ite
 		end
 		return Describe("AltarNeedsRuneBody")
 	elseif target == "Shelf" then
-		if load.body then return Describe("HandsFullHint") end
 		return if snapshot and snapshot.shelf > 0 then Describe("CollectPotion") else Describe("NoPotion")
 	elseif target == "Sigil" then
 		if potions and (potions.equipped or potions.stored > 0) then return Describe("OfferPotion", { NumberExtension.FormatBigNumberAA(potions.reward or Config.Player.Economy.PotionReward) }) end
@@ -94,7 +93,6 @@ function Hints.Action(target: string, snapshot: Types.Snapshot?, held: Types.Ite
 		if load.other then return Describe("HandsFullHint") end
 		return if snapshot and (snapshot.autoPaintedQueue or 0) > 0 then Describe("TakeAutoRuneBody") else Describe("AutoOutputEmpty")
 	elseif target == "AutoShelf" then
-		if load.body then return Describe("HandsFullHint") end
 		return if snapshot and (snapshot.autoShelfCount or 0) > 0 then Describe("CollectAutoPotion") else Describe("NoAutoPotion")
 	end
 	return Describe("CarryBody")

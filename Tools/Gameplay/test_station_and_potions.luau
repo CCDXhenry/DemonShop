@@ -1362,4 +1362,88 @@ do
 	check(manager:CarryCount(player) == 3 and manager:AutoPaintedCount() == 0, 'AutoOutput takes all stock when it is below remaining capacity')
 end
 
+-- 9. 背负躯体时允许从手动/自动药水架领药水，且手上装备任何工具（含药水）时禁止投掷躯体，收起后恢复投掷
+do
+	B.ResetPlayers()
+	table.clear(B.broadcasts)
+	table.clear(B.notices)
+	local m3 = Manager.new({
+		IsActive = function() return true end,
+		CanAddCoins = function() return true end,
+		AddCoins = function() return true end,
+	})
+	local tp, tpChar, _, tpRoot, tpBp = B.CreatePlayer(504, Scene.Shelf.Position)
+	m3:AddPlayer(tp)
+	local body1 = {
+		id = 'carry-throw-body-1',
+		kind = 'Body',
+		stage = 'Unpainted',
+		location = 'Carried',
+		version = 1,
+		model = Instance.new('Model'),
+		holder = tp,
+		carryOrder = 1,
+		hits = Config.Npc.Street.StunHits,
+		covered = {},
+		strokes = {},
+		strokePoints = 0,
+		area = 0,
+		totalArea = 100,
+		progress = 0,
+		paintSeconds = 0,
+		streetSlot = false,
+		nextWalk = 0,
+	}
+	local rp1 = Instance.new('Part')
+	rp1.Name = 'HumanoidRootPart'
+	rp1.Parent = body1.model
+	local ut1 = Instance.new('Part')
+	ut1.Name = 'UpperTorso'
+	ut1.Parent = body1.model
+	body1.model.PrimaryPart = rp1
+	body1.model.Parent = m3.runtime
+	m3.items[body1.id] = body1
+
+	m3.shelfCounts[Config.Player.Economy.DefaultPotionQuality] = 2
+	m3:Changed()
+	movePlayer(tpRoot, Scene.Shelf.Position)
+	m3:OnRequest(tp, { action = 'Interact', target = 'Shelf', version = m3.stationVersions.Shelf })
+	local eqAfterShelf = m3:EquippedPotion(tp)
+	check(m3:ShelfCount() == 0 and m3:CarryCount(tp) == 1 and eqAfterShelf ~= nil and eqAfterShelf.stack == 2,
+		'player carrying a body can collect manual shelf potions and keeps carried body')
+
+	m3.autoShelfCount = 3
+	m3:Changed()
+	movePlayer(tpRoot, Scene.AutoShelfPickup.Position)
+	m3:OnRequest(tp, { action = 'Interact', target = 'AutoShelf', version = m3.stationVersions.AutoShelf })
+	local eqAfterAuto = m3:EquippedPotion(tp)
+	check(m3:AutoShelfCount() == 0 and m3:CarryCount(tp) == 1 and eqAfterAuto ~= nil and eqAfterAuto.stack == 5,
+		'player carrying a body can collect auto shelf potions and keeps carried body')
+
+	B.now += 1
+	m3:OnRequest(tp, {
+		action = 'Throw',
+		target = body1.id,
+		version = body1.version,
+		direction = Vector3.zAxis,
+	})
+	check(body1.location == 'Carried' and body1.holder == tp,
+		'ThrowBody is rejected while player has a potion Tool equipped in hand')
+
+	B.UnequipTools(tpChar:FindFirstChildOfClass('Humanoid'))
+	check(tpChar:FindFirstChildOfClass('Tool') == nil and m3:EquippedPotion(tp) == nil and eqAfterAuto.model.Parent == tpBp,
+		'unequipping tool holsters potion into Backpack')
+
+	B.now += 1
+	m3:OnRequest(tp, {
+		action = 'Throw',
+		target = body1.id,
+		version = body1.version,
+		direction = Vector3.zAxis,
+	})
+	check(body1.location == 'Thrown' and body1.holder == nil,
+		'ThrowBody succeeds once no tool is equipped in hand')
+	m3:Destroy()
+end
+
 print(string.format('PASS: %d station distance, toolbar potion isolation, respawn rescue and audio loop assertions', checks))

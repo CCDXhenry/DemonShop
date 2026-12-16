@@ -10,7 +10,7 @@ return {
 		["previewModel"] = "T0",
 	},
 	[2] = {
-		["icon"] = "rbxassetid://130237187526734",
+		["icon"] = "rbxassetid://130502777759310",
 		["capacity"] = 3,
 		["cost"] = 100,
 		["model"] = "CarryRig_T1",
@@ -20,7 +20,7 @@ return {
 		["previewModel"] = "",
 	},
 	[3] = {
-		["icon"] = "rbxassetid://114471731355685",
+		["icon"] = "rbxassetid://78182374965638",
 		["capacity"] = 8,
 		["cost"] = 450,
 		["model"] = "CarryRig_T2",
@@ -30,7 +30,7 @@ return {
 		["previewModel"] = "",
 	},
 	[4] = {
-		["icon"] = "rbxassetid://86335983969214",
+		["icon"] = "rbxassetid://97316640221708",
 		["capacity"] = 14,
 		["cost"] = 1800,
 		["model"] = "CarryRig_T3",
@@ -40,7 +40,7 @@ return {
 		["previewModel"] = "",
 	},
 	[5] = {
-		["icon"] = "rbxassetid://111922676687685",
+		["icon"] = "rbxassetid://125567727329894",
 		["capacity"] = 20,
 		["cost"] = 6000,
 		["model"] = "CarryRig_T4",

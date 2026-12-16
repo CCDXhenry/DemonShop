@@ -580,7 +580,9 @@ function Client.OnInput(self: Client, input: InputObject, processed: boolean): (
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		self:TakeTable()
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
-		if not PersonalRules.FindWeapon(player.Character) and self.throw and self.throw:OnMouseBegan(input) then
+		local character = player.Character
+		local hasEquippedTool = character ~= nil and character:FindFirstChildOfClass("Tool") ~= nil
+		if not hasEquippedTool and self.throw and self.throw:OnMouseBegan(input) then
 			return
 		end
 		self:SetAttackHeld(true)
@@ -698,7 +700,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 				local character = player.Character
 				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 				if not self.initialized or self.paintId ~= nil or not humanoid or humanoid.Health <= 0
-					or PersonalRules.FindWeapon(character)
+					or (character ~= nil and character:FindFirstChildOfClass("Tool") ~= nil)
 					or (self.horror and self.horror:IsActionBlocked())
 				then
 					return false

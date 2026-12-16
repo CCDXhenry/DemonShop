@@ -174,6 +174,7 @@ type FaceTransition = {
 	duration: number,
 	tremorStartedAt: number?,
 	tremorDuration: number,
+	tremorOffset: CFrame,
 }
 export type Manager = typeof(setmetatable({} :: {
 	views: {[string]: BodyView}, items: {[string]: Types.ItemView}, enabled: boolean, destroyed: boolean,
@@ -460,12 +461,25 @@ local function ResolveStreetNormalFaceKey(itemId: string, now: number): string
 	return keys[((baseIndex - 1 + altOffset) % count) + 1]
 end
 
-local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: number?, now: number): string
+local function ResolveTablePaintProgress(self: Manager, item: Types.ItemView): number
+	local ownProgress = math.clamp(item.progress or 0, 0, 1)
+	if item.location ~= "Table" or item.paintSlot == nil then
+		return ownProgress
+	end
+	for _, other in self.items do
+		if other.location == "Table" and other.paintSlot == nil then
+			return math.clamp(math.max(ownProgress, other.progress or 0), 0, 1)
+		end
+	end
+	return ownProgress
+end
+
+local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: number?, now: number, effectiveProgress: number?): string
 	if hitUntil ~= nil and now < hitUntil then
 		return "Hit"
 	end
 	if item.location == "Table" or item.location == "AutoRune" then
-		local progress = math.clamp(item.progress or 0, 0, 1)
+		local progress = math.clamp(if effectiveProgress ~= nil then effectiveProgress else (item.progress or 0), 0, 1)
 		local thresholds = (GameConfig :: any).Npc.Face.PaintingThresholds :: { Panic: number?, Numb: number? }?
 		local numbAt = if thresholds and type(thresholds.Numb) == "number" then thresholds.Numb else (2 / 3)
 		local panicAt = if thresholds and type(thresholds.Panic) == "number" then thresholds.Panic else (1 / 3)
@@ -539,7 +553,7 @@ local function ApplyFaceState(model: Model?, state: FaceTransition, now: number)
 	end
 end
 
-local function ComputeFaceShellTremor(state: FaceTransition, now: number): CFrame
+local function ComputeFaceShellTremor(itemId: string, state: FaceTransition, now: number): CFrame
 	local startedAt = state.tremorStartedAt
 	if not startedAt or state.tremorDuration <= 0 then
 		return CFrame.identity
@@ -550,14 +564,18 @@ local function ComputeFaceShellTremor(state: FaceTransition, now: number): CFram
 	end
 	local decay = 1 - elapsed / state.tremorDuration
 	local env = decay * decay
-	local phase = elapsed * 42 * math.pi * 2
+	local idHash = HashString(itemId)
+	local phaseOffset = ((idHash % 1000) / 1000) * math.pi * 2
+	local dirX = if bit32.band(idHash, 1) == 0 then 1 else -1
+	local dirRoll = if bit32.band(idHash, 2) == 0 then 1 else -1
+	local phase = elapsed * 42 * math.pi * 2 + phaseOffset
 	local amp = ((GameConfig :: any).Npc.Face.TremorOffset :: number?) or 0.022
 	local rollAmp = ((GameConfig :: any).Npc.Face.TremorRoll :: number?) or 0.08
 	return CFrame.new(
-		math.sin(phase) * amp * env,
+		math.sin(phase) * amp * env * dirX,
 		math.cos(phase * 1.31) * amp * 0.6 * env,
 		0
-	) * CFrame.Angles(0, 0, math.sin(phase * 0.93) * rollAmp * env)
+	) * CFrame.Angles(0, 0, math.sin(phase * 0.93) * rollAmp * env * dirRoll)
 end
 
 local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number): ()
@@ -565,7 +583,7 @@ local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number):
 	if not textures then return end
 	local source = item.model
 	if not source or not source:IsDescendantOf(workspace) then return end
-	local key = ResolveFaceKey(item, source, self.hitFaceUntil[item.id], now)
+	local key = ResolveFaceKey(item, source, self.hitFaceUntil[item.id], now, ResolveTablePaintProgress(self, item))
 	local texture = textures[key] or textures.Normal
 	if not texture then return end
 
@@ -579,6 +597,7 @@ local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number):
 			duration = 0,
 			tremorStartedAt = nil,
 			tremorDuration = 0,
+			tremorOffset = CFrame.identity,
 		}
 		self.faceTransitions[item.id] = state
 	elseif state.currentKey ~= key then
@@ -602,7 +621,8 @@ local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number):
 		ApplyFaceState(visual, state, now)
 	end
 
-	local tremorOffset = ComputeFaceShellTremor(state, now)
+	local tremorOffset = ComputeFaceShellTremor(item.id, state, now)
+	state.tremorOffset = tremorOffset
 	if visual and self.tableView.model == visual then
 		self.tableView:SetFaceShellOffset(tremorOffset)
 	elseif state.tremorStartedAt ~= nil then
@@ -3284,7 +3304,8 @@ function Manager.SyncPaintBatch(self: Manager, slotSpecs: { [number]: BodyPlacem
 				end
 			end
 		end
-		SyncFaceShell(model)
+		local faceState = self.faceTransitions[id]
+		SyncFaceShell(model, if faceState then faceState.tremorOffset else nil)
 	end
 end
 

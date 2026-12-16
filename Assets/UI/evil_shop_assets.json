@@ -38,5 +38,9 @@
   "btn_graypurple_2_310": "rbxassetid://133841780411276",
   "btn_graypurple_2_330": "rbxassetid://94280636791176",
   "btn_green_1_336": "rbxassetid://117159821476383",
-  "icon_potion": "rbxassetid://123588533133210"
+  "icon_potion": "rbxassetid://123588533133210",
+  "icon_carry_t1_frame": "rbxassetid://130502777759310",
+  "icon_carry_t2_basket": "rbxassetid://78182374965638",
+  "icon_carry_t3_wagon": "rbxassetid://97316640221708",
+  "icon_carry_t4_cart": "rbxassetid://125567727329894"
 }

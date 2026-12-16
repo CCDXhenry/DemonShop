@@ -70,7 +70,7 @@ function Rules.Resolve(target: string, snapshot: Types.Snapshot?, items: {[strin
 		if load.painted then action = "InsertRuneBody" end
 	elseif target == "Shelf" then
 		object = "PromptShelf"
-		if snapshot.shelf > 0 and not load.body then action = "CollectPotion" end
+		if snapshot.shelf > 0 then action = "CollectPotion" end
 	elseif target == "Sigil" then
 		object = "PromptSigil"
 		local customerReady = snapshot.customer == nil or snapshot.customer.phase == "Ready"
@@ -85,7 +85,7 @@ function Rules.Resolve(target: string, snapshot: Types.Snapshot?, items: {[strin
 		if not load.other and (snapshot.autoPaintedQueue or 0) > 0 then action = "TakeAutoRuneBody" end
 	elseif target == "AutoShelf" then
 		object = "PromptAutoShelf"
-		if not load.body and (snapshot.autoShelfCount or 0) > 0 then action = "CollectAutoPotion" end
+		if (snapshot.autoShelfCount or 0) > 0 then action = "CollectAutoPotion" end
 	else
 		local item = items[target]
 		local reachable = item and not item.holder and Rules.IsPickupLocation(item)
@@ -94,7 +94,7 @@ function Rules.Resolve(target: string, snapshot: Types.Snapshot?, items: {[strin
 				version = item.version
 				object = "PromptBody"
 				action = "PromptPickUp"
-			elseif item.kind ~= "Body" and not load.body and not load.other then
+			elseif item.kind ~= "Body" and not load.other then
 				version = item.version
 				object = "PromptPotion"
 				action = "PromptPickUp"

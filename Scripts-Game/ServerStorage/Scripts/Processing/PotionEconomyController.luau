@@ -453,10 +453,6 @@ function PotionEconomyController.ReleasePotions(ctx: Context, player: Player): (
 end
 
 function PotionEconomyController.Shelf(ctx: Context, player: Player): boolean
-	if #ctx.carried(player) > 0 then
-		ctx.tell(player, "HandsFull")
-		return false
-	end
 	if ctx.shelfCount() == 0 then
 		ctx.tell(player, "PotionsNotReady")
 		return false
@@ -504,10 +500,6 @@ function PotionEconomyController.Shelf(ctx: Context, player: Player): boolean
 end
 
 function PotionEconomyController.AutoShelf(ctx: Context, player: Player): boolean
-	if #ctx.carried(player) > 0 then
-		ctx.tell(player, "HandsFull")
-		return false
-	end
 	local autoShelfCount = ctx.getAutoShelfCount()
 	if autoShelfCount <= 0 then
 		ctx.tell(player, "NoAutoPotion")

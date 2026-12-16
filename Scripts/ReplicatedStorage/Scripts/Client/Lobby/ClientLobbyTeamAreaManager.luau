@@ -1,4 +1,4 @@
--- 大厅组队区客户端表现管理器：同步 DemonLoadingYard.TeamZones.TeamZone1~4 的 CapacityBoard 人数看板、头顶状态/仅好友 BillboardGui 及 VioletLight/QueueOutline 三色信号
+-- 大厅组队区客户端表现管理器：同步 CyberpunkBackground.TeamZones.TeamZone1~4 的 CapacityBoard 人数看板、头顶状态/仅好友 BillboardGui 及 VioletLight/QueueOutline 三色信号
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -124,15 +124,15 @@ function Manager.Init(self: Manager): ()
 	local scope = LifecycleTool.new()
 	self.scope = scope
 
-	local yard = workspace:WaitForChild("DemonLoadingYard", 10)
+	local yard = workspace:WaitForChild("CyberpunkBackground", 10)
 	if not yard or not yard:IsA("Folder") then
-		warn("[ClientLobbyTeamAreaManager] Workspace.DemonLoadingYard not found")
+		warn("[ClientLobbyTeamAreaManager] Workspace.CyberpunkBackground not found")
 		return
 	end
 
 	local folder = yard:WaitForChild("TeamZones", 10)
 	if not folder or not folder:IsA("Folder") then
-		warn("[ClientLobbyTeamAreaManager] Workspace.DemonLoadingYard.TeamZones not found")
+		warn("[ClientLobbyTeamAreaManager] Workspace.CyberpunkBackground.TeamZones not found")
 		return
 	end
 

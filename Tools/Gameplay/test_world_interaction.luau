@@ -34,7 +34,7 @@ snapshot.altarId='converting'
 Check(Action('Altar',painted)=='InsertRuneBody','altar still accepts another completed body')
 Check(Action('Shelf',nil)==nil,'empty shelf hidden')
 snapshot.shelf=1
-Check(Action('Shelf',nil)=='CollectPotion' and Action('Shelf',raw)==nil,'shelf hidden while carrying a body')
+Check(Action('Shelf',nil)=='CollectPotion' and Action('Shelf',raw)=='CollectPotion','shelf stays available while carrying a body')
 Check(Action('Sigil',nil,{stored=1,equipped=true})=='PromptOffer' and Action('Sigil',raw)==nil,'offer equipped potion')
 Check(Action('Sigil',nil,{stored=2,equipped=false})=='PromptOffer','offer unequipped backpack potions at sigil')
 Check(Action('raw',nil)=='PromptPickUp' and Action('raw',potion)==nil,'ground pickup requires free hands')
@@ -42,10 +42,10 @@ Check(Action('potion',nil)=='PromptPickUp' and Rules.Resolve('potion',snapshot,i
 local other={id='other',kind='Body',stage='Raw',location='Ground',version=2,hits=Config.Npc.Street.StunHits}
 items.other=other
 Check(Action('other',raw)=='PromptPickUp','pickup another body while carrying')
-Check(Action('potion',raw)==nil,'potion pickup blocked while carrying a body')
+Check(Action('potion',raw)=='PromptPickUp' and Action('potion',potion)==nil,'potion pickup allowed while carrying a body, blocked when holding another item')
 Check(Action('Pool',nil,nil,{painted,raw})=='StoreBody','pool matches a lower unfinished body')
 Check(Action('Altar',nil,nil,{raw,painted})=='InsertRuneBody','altar matches a lower rune body')
-Check(Action('Shelf',nil,nil,{raw})==nil,'shelf hidden while a body stack is carried')
+Check(Action('Shelf',nil,nil,{raw})=='CollectPotion','shelf stays available while a body stack is carried')
 Check(Action('Chute',raw)==nil,'chute prompt hidden until A00 unlocked')
 snapshot.unlockedFacilities={[1]=true}
 Check(Action('Chute',raw)=='DepositBodies' and Action('Chute',painted)==nil,'chute accepts unfinished bodies after A00 unlock')
@@ -68,7 +68,7 @@ snapshot.autoPaintedQueue=1
 Check(Action('AutoOutput',nil)=='TakeAutoRuneBody' and Action('AutoOutput',potion)==nil,'auto output pickup yields painted body')
 Check(Action('AutoShelf',nil)==nil,'empty auto shelf hidden')
 snapshot.autoShelfCount=2
-Check(Action('AutoShelf',nil)=='CollectAutoPotion' and Action('AutoShelf',raw)==nil,'auto shelf hidden while carrying body')
+Check(Action('AutoShelf',nil)=='CollectAutoPotion' and Action('AutoShelf',raw)=='CollectAutoPotion','auto shelf stays available while carrying body')
 items.other=nil
 raw.location='Street';raw.hits=Config.Npc.Street.StunHits-1
 Check(Action('raw',nil)==nil,'awake body has no prompt')

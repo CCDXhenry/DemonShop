@@ -1,4 +1,4 @@
--- 大厅组队区服务端总控：维护 Workspace.DemonLoadingYard.TeamZones.TeamZone1~4 状态机、仅好友与满员校验、倒计时及 ReserveServer 整队传送
+-- 大厅组队区服务端总控：维护 Workspace.CyberpunkBackground.TeamZones.TeamZone1~4 状态机、仅好友与满员校验、倒计时及 ReserveServer 整队传送
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -352,21 +352,21 @@ function Manager.Init(self: Manager): ()
 	local scope = LifecycleTool.new()
 	self.scope = scope
 
-	local yard = workspace:FindFirstChild("DemonLoadingYard")
+	local yard = workspace:FindFirstChild("CyberpunkBackground")
 	if not yard or not yard:IsA("Folder") then
-		warn("[ServerLobbyTeamAreaManager] Workspace.DemonLoadingYard folder not found")
+		warn("[ServerLobbyTeamAreaManager] Workspace.CyberpunkBackground folder not found")
 		return
 	end
 
 	local leavePart = yard:FindFirstChild("LeaveTeamPart")
 	self.leaveTeamPart = if leavePart and leavePart:IsA("BasePart") then leavePart else nil
 	if not self.leaveTeamPart then
-		warn("[ServerLobbyTeamAreaManager] Workspace.DemonLoadingYard.LeaveTeamPart not found; leave teleport skipped")
+		warn("[ServerLobbyTeamAreaManager] Workspace.CyberpunkBackground.LeaveTeamPart not found; leave teleport skipped")
 	end
 
 	local folder = yard:FindFirstChild("TeamZones")
 	if not folder or not folder:IsA("Folder") then
-		warn("[ServerLobbyTeamAreaManager] Workspace.DemonLoadingYard.TeamZones folder not found")
+		warn("[ServerLobbyTeamAreaManager] Workspace.CyberpunkBackground.TeamZones folder not found")
 		return
 	end
 

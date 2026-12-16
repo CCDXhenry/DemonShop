@@ -14,6 +14,7 @@ local UIManager = require(ClientRoot.UIManager)
 local LobbyFolder = script.Parent
 local ClientLobbyTeamAreaManager = require(LobbyFolder.ClientLobbyTeamAreaManager)
 local ClientLobbyDisplayStandController = require(LobbyFolder.ClientLobbyDisplayStandController)
+local ClientLobbyCyberpunkEffects = require(LobbyFolder.ClientLobbyCyberpunkEffects)
 local CreateTeamWindow = require(LobbyFolder.CreateTeamWindow)
 local LobbyFrameController = require(LobbyFolder.LobbyFrameController)
 local PermanentUpgradeWindow = require(LobbyFolder.PermanentUpgradeWindow)
@@ -27,6 +28,7 @@ export type Manager = typeof(setmetatable(
 		scope: Lifecycle.Lifecycle,
 		teamAreaManager: ClientLobbyTeamAreaManager.Manager?,
 		displayStandController: ClientLobbyDisplayStandController.Controller?,
+		cyberpunkEffects: ClientLobbyCyberpunkEffects.Controller?,
 		lobbyFrame: LobbyFrameController.Controller?,
 	},
 	Manager
@@ -37,6 +39,7 @@ function Manager.new(): Manager
 		scope = Lifecycle.new(),
 		teamAreaManager = nil,
 		displayStandController = nil,
+		cyberpunkEffects = nil,
 		lobbyFrame = nil,
 	}, Manager)
 end
@@ -88,6 +91,10 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 	local displayStands = ClientLobbyDisplayStandController.new()
 	self.displayStandController = displayStands
 	displayStands:Init()
+
+	local cyberpunkEffects = ClientLobbyCyberpunkEffects.new()
+	self.cyberpunkEffects = cyberpunkEffects
+	cyberpunkEffects:Init()
 
 	self.scope:Connect(Net.ConnectNotifyPlayerAllowTeamCreation(function(teamAreaIndex: number): ()
 		Info.SetCreatingTeamIndex(teamAreaIndex)
@@ -166,6 +173,10 @@ function Manager.Destroy(self: Manager): ()
 	if self.lobbyFrame then
 		self.lobbyFrame:Destroy()
 		self.lobbyFrame = nil
+	end
+	if self.cyberpunkEffects then
+		self.cyberpunkEffects:Destroy()
+		self.cyberpunkEffects = nil
 	end
 	if self.displayStandController then
 		self.displayStandController:Destroy()

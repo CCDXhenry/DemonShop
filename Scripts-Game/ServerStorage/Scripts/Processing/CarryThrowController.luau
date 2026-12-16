@@ -287,6 +287,15 @@ function CarryThrowController.CanReachItem(ctx: Context, player: Player, item: T
 	return distance <= range
 end
 
+local function HasHeldOther(ctx: Context, player: Player): boolean
+	for _, item in ctx.items do
+		if item.holder == player and item.kind ~= "Body" then
+			return true
+		end
+	end
+	return false
+end
+
 function CarryThrowController.PickUpItem(ctx: Context, player: Player, id: string, version: number?): boolean
 	local item = ctx.items[id]
 	if not item or item.version ~= version then
@@ -298,7 +307,7 @@ function CarryThrowController.PickUpItem(ctx: Context, player: Player, id: strin
 		ctx.tell(player, "ItemUnavailable")
 		return false
 	end
-	if (isBody and ctx.shoulderOccupied(player)) or (not isBody and (ctx.carryCount(player) > 0 or ctx.held(player))) then
+	if (isBody and ctx.shoulderOccupied(player)) or (not isBody and HasHeldOther(ctx, player)) then
 		ctx.tell(player, "HandsFull")
 		return false
 	end
@@ -679,7 +688,7 @@ function CarryThrowController.Throw(ctx: Context, player: Player, request: Types
 	end
 	local root = ctx.root(player)
 	local character = player.Character
-	if not root or not character or PersonalRules.FindWeapon(character) then
+	if not root or not character or character:FindFirstChildOfClass("Tool") ~= nil then
 		return
 	end
 	local stack = ctx.carried(player)
