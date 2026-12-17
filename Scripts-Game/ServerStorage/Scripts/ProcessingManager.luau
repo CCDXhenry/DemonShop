@@ -42,6 +42,7 @@ local PersonalMovement = require(script.Parent.PersonalMovement)
 local ModelTemplates = require(Shared.ModelTemplates)
 local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
 local ServerGunCombat = require(script.Parent.ServerGunCombat)
+local HorrorRules = require(Shared.HorrorRules)
 local HorrorManager = require(script.Parent.Horror.HorrorManager)
 local HorrorZoneService = require(script.Parent.Horror.HorrorZoneService)
 local StorageCageController = require(script.Parent.Processing.StorageCageController)
@@ -534,15 +535,6 @@ function Manager.Changed(self: Manager, altarOutput: Types.AltarOutput?): ()
 	self.replication:Broadcast(self:Snapshot(), altarOutput)
 	AutomationController.FlushAutoRuneVisuals(AutomationCtx(self))
 end
-local function IsTutorialCompletedForPlayer(_self: Manager, player: Player): boolean
-	return player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true
-end
-local function MarkTutorialCompleted(self: Manager, player: Player): ()
-	if not self.data.IsActive(player) or IsTutorialCompletedForPlayer(self, player) then
-		return
-	end
-	player:SetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR, true)
-end
 function Manager.Tell(_self: Manager, player: Player, textId: GameTexts.TextId, args: {string}?): ()
 	Net.FireNotify(player, { kind = "Message", textId = textId, textArgs = args })
 end
@@ -727,11 +719,7 @@ function Manager.BeginCustomerTrade(self: Manager, submitterUserId: number?, fro
 	return true
 end
 function Manager.Submit(self: Manager, player: Player): boolean
-	local ok = PotionEconomyController.Submit(EconomyCtx(self), player)
-	if ok then
-		MarkTutorialCompleted(self, player)
-	end
-	return ok
+	return PotionEconomyController.Submit(EconomyCtx(self), player)
 end
 local function EnsureGunCombat(self: Manager): ServerGunCombat.Controller
 	local existing = self.gunCombat
@@ -867,16 +855,6 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 			id = id, version = item.version, hits = item.hits, hp = item.hp, maxHp = item.maxHp,
 			started = now, direction = direction, position = position,
 		})
-		if #acceptedTargets == 0 then
-			if item.hits >= Config.Npc.Street.StunHits then
-				self:Tell(player, "StunnedCarry")
-			else
-				self:Tell(player, "HitCount", {
-					NumberExtension.FormatBigNumberAA(item.hits),
-					NumberExtension.FormatBigNumberAA(Config.Npc.Street.StunHits),
-				})
-			end
-		end
 		table.insert(acceptedTargets, id)
 	end
 	local hit = #acceptedTargets > 0
@@ -1143,13 +1121,34 @@ function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?)
 	if #self.chuteVisible == 0 and #self.chuteOverflowQualities > 0 then
 		self:ReplenishChuteVisible()
 	end
+	local paintSession = self.paint
+	local batchIds: { string }? = nil
+	if paintSession and paintSession.batch then
+		local ids: { string } = {}
+		for _, body in ipairs(paintSession.batch) do
+			table.insert(ids, body.id)
+		end
+		batchIds = ids
+	end
+	local activePaintIds = HorrorRules.CollectActivePaintBodyIds(
+		if paintSession then paintSession.id else nil,
+		batchIds
+	)
 	local candidates: { Types.Item } = {}
 	for _, item in self.items do
-		if item.kind ~= "Body" or item.mutatedOnce or item.stage == "Mutating" or item.model.Parent == nil then continue end
-		-- 提交时即进入 Altar，覆盖批次排队、飞行和落地献祭。
-		if item.location == "Altar" then continue end
+		if item.kind ~= "Body" or item.model.Parent == nil then continue end
 		local position = (MutationFlightPose(item, now) or ModelPivot(item.model)).Position
-		if HorrorZoneService.IsBasementLayer(HorrorZoneService.ClassifyPosition(position)) then
+		local inBasement = HorrorZoneService.IsBasementLayer(HorrorZoneService.ClassifyPosition(position))
+		-- 排除正在手动绘画中的主白膜与批量陪画白膜，以及献祭/已变异/非地下室白膜。
+		if HorrorRules.IsBodyEligibleForMutation({
+			id = item.id,
+			kind = item.kind,
+			location = item.location,
+			stage = item.stage,
+			mutatedOnce = item.mutatedOnce,
+			hasParent = true,
+			inBasementLayer = inBasement,
+		}, activePaintIds) then
 			table.insert(candidates, item)
 		end
 	end

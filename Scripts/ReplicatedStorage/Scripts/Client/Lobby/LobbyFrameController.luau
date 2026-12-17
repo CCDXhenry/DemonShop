@@ -40,7 +40,9 @@ export type Controller = typeof(setmetatable({} :: {
 	upgradeButton: ImageButton?,
 	upgradeButtonText: TextLabel?,
 	upgradeRedDot: GuiObject?,
+	upgradeButtonDefaultVisible: boolean,
 	shopButton: ImageButton?,
+	shopButtonDefaultVisible: boolean,
 	quickDebugFrame: Frame?,
 	quickPanel: Frame?,
 	quickToggleButton: TextButton?,
@@ -92,7 +94,9 @@ function Controller.new(): Controller
 		upgradeButton = nil,
 		upgradeButtonText = nil,
 		upgradeRedDot = nil,
+		upgradeButtonDefaultVisible = false,
 		shopButton = nil,
+		shopButtonDefaultVisible = false,
 		quickDebugFrame = nil,
 		quickPanel = nil,
 		quickToggleButton = nil,
@@ -163,6 +167,7 @@ local function RefreshTeamStatus(self: Controller, teamModel: Model): ()
 			GameTexts.Lobby.LobbyInTeamStatus.key,
 			{ tostring(countNum), tostring(limitNum) }
 		)
+		TextFitting.FitTextLabel(self.teamPlayerCountText)
 	end
 	if self.teamCountdownText then
 		TranslationTool.CustomAutoLocalizeTextLabel(
@@ -171,10 +176,20 @@ local function RefreshTeamStatus(self: Controller, teamModel: Model): ()
 			GameTexts.Lobby.LobbyStartCountdown.key,
 			{ tostring(countdownNum) }
 		)
+		TextFitting.FitTextLabel(self.teamCountdownText)
 	end
 end
 
-function Controller.SetJoinedTeam(self: Controller, teamAreaIndex: number?): ()
+local function SetLobbyEntryButtonsVisible(self: Controller, visible: boolean): ()
+	if self.upgradeButton then
+		self.upgradeButton.Visible = if visible then self.upgradeButtonDefaultVisible else false
+	end
+	if self.shopButton then
+		self.shopButton.Visible = if visible then self.shopButtonDefaultVisible else false
+	end
+end
+
+function Controller.SetJoinedTeam(self: Controller, teamAreaIndex: number?, isTeleporting: boolean?): ()
 	if self.teamAttrScope then
 		self.teamAttrScope:Destroy()
 		self.teamAttrScope = nil
@@ -184,15 +199,21 @@ function Controller.SetJoinedTeam(self: Controller, teamAreaIndex: number?): ()
 	end
 	if not teamAreaIndex then
 		self.teamStatusFrame.Visible = false
+		if isTeleporting ~= true then
+			SetLobbyEntryButtonsVisible(self, true)
+		end
 		return
 	end
-	local folder = workspace:FindFirstChild("TeamAreas")
-	local model = if folder then folder:FindFirstChild("TeamArea" .. tostring(teamAreaIndex)) else nil
+	local yard = workspace:FindFirstChild("CyberpunkBackground")
+	local folder = if yard then yard:FindFirstChild("TeamZones") else nil
+	local model = if folder then folder:FindFirstChild("TeamZone" .. tostring(teamAreaIndex)) else nil
 	if not model or not model:IsA("Model") then
 		self.teamStatusFrame.Visible = false
+		SetLobbyEntryButtonsVisible(self, true)
 		return
 	end
 
+	SetLobbyEntryButtonsVisible(self, false)
 	local attrScope = LifecycleTool.new()
 	self.teamAttrScope = attrScope
 	self.teamStatusFrame.Visible = true
@@ -262,6 +283,7 @@ function Controller.Init(self: Controller, gui: ScreenGui): ()
 	local upgradeBtn = lobbyFrame:FindFirstChild("PermanentUpgradeButton")
 	self.upgradeButton = if upgradeBtn and upgradeBtn:IsA("ImageButton") then upgradeBtn else nil
 	if self.upgradeButton then
+		self.upgradeButtonDefaultVisible = self.upgradeButton.Visible
 		local btnLabel = self.upgradeButton:FindFirstChild("ButtonText", true)
 		self.upgradeButtonText = if btnLabel and btnLabel:IsA("TextLabel") then btnLabel else nil
 		if self.upgradeButtonText then
@@ -282,6 +304,7 @@ function Controller.Init(self: Controller, gui: ScreenGui): ()
 	local shopBtn = lobbyFrame:FindFirstChild("PermanentShopButton")
 	self.shopButton = if shopBtn and shopBtn:IsA("ImageButton") then shopBtn else nil
 	if self.shopButton then
+		self.shopButtonDefaultVisible = self.shopButton.Visible
 		scope:Connect(self.shopButton.Activated:Connect(function(): ()
 			UIManager.SwitchWindowShowing(Config.WindowId.PermanentShop)
 		end))
@@ -391,7 +414,9 @@ function Controller.Destroy(self: Controller): ()
 	self.upgradeButton = nil
 	self.upgradeButtonText = nil
 	self.upgradeRedDot = nil
+	self.upgradeButtonDefaultVisible = false
 	self.shopButton = nil
+	self.shopButtonDefaultVisible = false
 	self.quickDebugFrame = nil
 	self.quickPanel = nil
 	self.quickToggleButton = nil

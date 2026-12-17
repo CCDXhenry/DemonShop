@@ -1291,4 +1291,47 @@ function HorrorRules.RollSoulSearch(
 	return false, misses + 1, chance
 end
 
+export type MutationCandidateInput = {
+	id: string,
+	kind: string,
+	location: string,
+	stage: string,
+	mutatedOnce: boolean?,
+	hasParent: boolean,
+	inBasementLayer: boolean,
+}
+
+-- 收集当前活跃手动绘画会话中的所有白膜 ID（主白膜与同批次陪画白膜），无活跃会话时返回 nil
+function HorrorRules.CollectActivePaintBodyIds(centerId: string?, batchIds: { string }?): { [string]: boolean }?
+	if centerId == nil then
+		return nil
+	end
+	local activeIds: { [string]: boolean } = {
+		[centerId] = true,
+	}
+	if batchIds then
+		for _, id in ipairs(batchIds) do
+			activeIds[id] = true
+		end
+	end
+	return activeIds
+end
+
+-- 判断白膜是否符合尸体变异候选条件：排除正在手动绘画中（主白膜与批量陪画）、已变异、变异中、献祭中与非地下室白膜
+function HorrorRules.IsBodyEligibleForMutation(
+	body: MutationCandidateInput,
+	activePaintIds: { [string]: boolean }?
+): boolean
+	if body.kind ~= "Body" or body.mutatedOnce == true or body.stage == "Mutating" or not body.hasParent then
+		return false
+	end
+	if body.location == "Altar" then
+		return false
+	end
+	if activePaintIds ~= nil and activePaintIds[body.id] == true then
+		return false
+	end
+	return body.inBasementLayer
+end
+
 return HorrorRules

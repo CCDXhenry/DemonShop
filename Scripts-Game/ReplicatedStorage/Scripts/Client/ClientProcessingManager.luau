@@ -678,15 +678,14 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		if self.customerView then
 			self.customerView:PlayTrade(notice.customerTrade)
 		end
+		if self.tutorial and notice.customerTrade.submitterUserId == player.UserId then
+			self.tutorial:OnAction("SubmitPotion")
+		end
 		return
 	end
 	ClientHudAndNoticeController.HandleNotice(AsHudState(self), HudCallbacks(self), positions, notice)
-	if self.tutorial then
-		if notice.kind == "FinishPaint" and notice.session == self.session then
-			self.tutorial:OnAction("FinishPaint")
-		elseif notice.kind == "Message" and notice.textId == "CoinsAwarded" then
-			self.tutorial:OnCoinsAwarded()
-		end
+	if self.tutorial and notice.kind == "FinishPaint" and notice.session == self.session then
+		self.tutorial:OnAction("FinishPaint")
 	end
 end
 function Client.RequestPaintEnd(self: Client): ()

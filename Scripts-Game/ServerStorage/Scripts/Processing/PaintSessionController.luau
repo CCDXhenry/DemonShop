@@ -369,7 +369,7 @@ function PaintSessionController.BeginPaint(
 		if RuneTotemConfig.IsRandomEnabled() then
 			local totem = RuneTotemConfig.PickRandom(random)
 			if not totem then
-				ctx.tell(player, "NoEnabledRuneTotem")
+				warn("No enabled rune totems configured for random selection.")
 				return false
 			end
 			item.totemId = totem.id
@@ -503,7 +503,11 @@ function PaintSessionController.Table(ctx: Context, player: Player): boolean
 		end
 	end
 	if not chosen and occupied then
-		ctx.tell(player, if assignedOnly then "NoEnabledRuneTotem" else "BringUnfinished")
+		if not assignedOnly then
+			ctx.tell(player, "BringUnfinished")
+		else
+			warn("No enabled rune totems configured.")
+		end
 		return false
 	end
 	local character = player.Character
@@ -511,7 +515,11 @@ function PaintSessionController.Table(ctx: Context, player: Player): boolean
 	if not hum or hum.Health <= 0 or not ctx.root(player) then return false end
 	local item = chosen or TakePoolBody(ctx, false, nil, assignedOnly)
 	if not item then
-		ctx.tell(player, if assignedOnly then "NoEnabledRuneTotem" else "BringStunned")
+		if not assignedOnly then
+			ctx.tell(player, "BringStunned")
+		else
+			warn("No enabled rune totems configured.")
+		end
 		return false
 	end
 	return ctx.beginPaint(player, item)
@@ -684,39 +692,14 @@ function PaintSessionController.HandleEndPaint(ctx: Context, player: Player, req
 	if session and not session.releaseAt and session.player == player and session.token == request.session and (request.sequence or 0) == (session.visualSequence or 0) then
 		local complete = session.finishing
 		ctx.endPaint(player, complete == true and request.continuePaint == true)
-		if complete then ctx.tell(player, "RuneComplete") end
 		ctx.changed()
 	end
 end
 
 function PaintSessionController.RemoveMutatingBodyFromPaint(ctx: Context, item: Types.Item): ()
-	local session = ctx.getPaint()
-	if ctx.getTableId() == item.id then ctx.setTableId(nil) end
-	if not session then return end
-	local batch = session.batch or {}
-	if session.id == item.id then
-		local replacement = batch[1]
-		if replacement then
-			local followers = table.clone(batch)
-			table.remove(followers, 1)
-			if ctx.beginPaint(session.player, replacement, nil, followers) then
-				return
-			end
-		end
-		ctx.endPaint(session.player, false)
-		return
+	if ctx.getTableId() == item.id then
+		ctx.setTableId(nil)
 	end
-	local index = table.find(batch, item)
-	if not index then return end
-	table.remove(batch, index)
-	for followerIndex = index, #batch do
-		local body = batch[followerIndex]
-		body.paintSlot = followerIndex + 1
-		body.paintArrival = nil
-		body.version += 1
-	end
-	local center = ctx.items[session.id]
-	if center then SyncBatchPose(session, center) end
 end
 
 return PaintSessionController

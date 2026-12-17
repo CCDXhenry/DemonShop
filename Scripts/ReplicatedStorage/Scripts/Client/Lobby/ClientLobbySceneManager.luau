@@ -13,12 +13,12 @@ local Info = require(ClientRoot.ClientGameInfo)
 local UIManager = require(ClientRoot.UIManager)
 local LobbyFolder = script.Parent
 local ClientLobbyTeamAreaManager = require(LobbyFolder.ClientLobbyTeamAreaManager)
-local ClientLobbyDisplayStandController = require(LobbyFolder.ClientLobbyDisplayStandController)
 local ClientLobbyUpgradeShopController = require(LobbyFolder.ClientLobbyUpgradeShopController)
 local ClientLobbyCyberpunkEffects = require(LobbyFolder.ClientLobbyCyberpunkEffects)
 local CreateTeamWindow = require(LobbyFolder.CreateTeamWindow)
 local LobbyFrameController = require(LobbyFolder.LobbyFrameController)
 local PermanentUpgradeWindow = require(LobbyFolder.PermanentUpgradeWindow)
+local PermanentDisplayStandController = require(ClientRoot.UIManager.PermanentDisplayStandController)
 local PermanentShopWindow = require(ClientRoot.UIManager.PermanentShopWindow)
 
 local Manager = {}
@@ -28,7 +28,7 @@ export type Manager = typeof(setmetatable(
 	{} :: {
 		scope: Lifecycle.Lifecycle,
 		teamAreaManager: ClientLobbyTeamAreaManager.Manager?,
-		displayStandController: ClientLobbyDisplayStandController.Controller?,
+		displayStandController: PermanentDisplayStandController.Controller?,
 		upgradeShopController: ClientLobbyUpgradeShopController.Controller?,
 		cyberpunkEffects: ClientLobbyCyberpunkEffects.Controller?,
 		lobbyFrame: LobbyFrameController.Controller?,
@@ -91,7 +91,7 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 	self.lobbyFrame = lobbyFrame
 	lobbyFrame:Init(gui)
 
-	local displayStands = ClientLobbyDisplayStandController.new()
+	local displayStands = PermanentDisplayStandController.new()
 	self.displayStandController = displayStands
 	displayStands:Init()
 
@@ -123,6 +123,8 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		Info.SetCreatingTeamIndex(nil)
 		Info.SetJoinedTeamIndex(teamAreaIndex)
 		UIManager.CloseWindow(Config.WindowId.CreateTeam)
+		UIManager.CloseWindow(Config.WindowId.PermanentUpgrade)
+		UIManager.CloseWindow(Config.WindowId.PermanentShop)
 		if self.teamAreaManager then
 			self.teamAreaManager:RefreshAll()
 		end
@@ -134,7 +136,7 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 	self.scope:Connect(Net.ConnectNotifyPlayerLeavedTeam(function(isTeleporting: boolean): ()
 		Info.SetJoinedTeamIndex(nil)
 		if self.lobbyFrame then
-			self.lobbyFrame:SetJoinedTeam(nil)
+			self.lobbyFrame:SetJoinedTeam(nil, isTeleporting)
 			if isTeleporting then
 				self.lobbyFrame:ShowNotice(GameTexts.Lobby.LobbyTeleporting, 5)
 			end

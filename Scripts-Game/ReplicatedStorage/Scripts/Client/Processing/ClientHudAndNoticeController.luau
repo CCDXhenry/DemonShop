@@ -485,8 +485,7 @@ function ClientHudAndNoticeController.HandleNotice(
 		Net.FireRequest({ action = "EndPaint", session = state.session, sequence = notice.sequence or state.visualUpload.acked })
 		state.synced = false
 		state.lastSync = 0
-		callbacks.notice(if notice.textId or notice.text then notice else { kind = "Message", textId = "PaintSyncFailed" })
-		state.messageEnds = os.clock() + 10
+		warn("VisualRejected:", notice.textId or "PaintSyncFailed", notice.text or "")
 	elseif notice.kind == "FinishPaint" and notice.session == state.session then
 		if state.paintId then
 			callbacks.triggerCompletionRitual(state.paintId, state.paintBatch, true, state.paintTotemId)

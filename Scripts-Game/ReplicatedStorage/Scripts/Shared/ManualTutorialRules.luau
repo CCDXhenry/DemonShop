@@ -53,6 +53,39 @@ function ManualTutorialRules.AdvanceStep(currentStep: StepId, action: ActionName
 	return currentStep
 end
 
+local function ResolveSupplyFallback(step: StepId, input: ResolveInput): Objective
+	if input.shelfCount > 0 then
+		return {
+			step = step,
+			textId = "TutorialStep5CollectPotion",
+			targetKind = "Shelf",
+		}
+	elseif input.altarBusy then
+		return {
+			step = step,
+			textId = "TutorialStep5WaitAltar",
+			targetKind = "Shelf",
+		}
+	elseif input.tableHasUnfinishedBody or input.carryingUnfinishedBody or input.poolCount > 0 then
+		return {
+			step = step,
+			textId = "TutorialStep3CarryToTable",
+			targetKind = "Table",
+		}
+	elseif input.hasStunnedBody then
+		return {
+			step = step,
+			textId = "TutorialStep3NeedBody",
+			targetKind = "NearestStunnedBody",
+		}
+	end
+	return {
+		step = step,
+		textId = "TutorialStep1Stun",
+		targetKind = "NearestStreetNpc",
+	}
+end
+
 function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput): Objective?
 	local Step = ManualTutorialRules.Step
 	if step <= Step.Completed or step > Step.SubmitPotion then
@@ -103,30 +136,7 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 			targetKind = "Table",
 		}
 	elseif step == Step.CollectPotion then
-		if input.shelfCount > 0 then
-			return {
-				step = step,
-				textId = "TutorialStep5CollectPotion",
-				targetKind = "Shelf",
-			}
-		elseif input.altarBusy then
-			return {
-				step = step,
-				textId = "TutorialStep5WaitAltar",
-				targetKind = "Shelf",
-			}
-		elseif input.tableHasUnfinishedBody or input.carryingUnfinishedBody then
-			return {
-				step = step,
-				textId = "TutorialStep3CarryToTable",
-				targetKind = "Table",
-			}
-		end
-		return {
-			step = step,
-			textId = "TutorialStep5CollectPotion",
-			targetKind = "Shelf",
-		}
+		return ResolveSupplyFallback(step, input)
 	else
 		-- Step.SubmitPotion
 		if input.playerPotionCount > 0 then
@@ -135,24 +145,8 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 				textId = "TutorialStep6SubmitPotion",
 				targetKind = "Sigil",
 			}
-		elseif input.shelfCount > 0 then
-			return {
-				step = step,
-				textId = "TutorialStep5CollectPotion",
-				targetKind = "Shelf",
-			}
-		elseif input.altarBusy then
-			return {
-				step = step,
-				textId = "TutorialStep5WaitAltar",
-				targetKind = "Shelf",
-			}
 		end
-		return {
-			step = step,
-			textId = "TutorialStep6SubmitPotion",
-			targetKind = "Sigil",
-		}
+		return ResolveSupplyFallback(step, input)
 	end
 end
 

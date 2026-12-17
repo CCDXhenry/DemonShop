@@ -393,7 +393,7 @@ end
 
 local function ApplyHitToItem(
 	self: Controller,
-	actorPlayer: Player?,
+	_actorPlayer: Player?,
 	actorUserId: number,
 	item: Types.Item,
 	direction: Vector3,
@@ -401,7 +401,7 @@ local function ApplyHitToItem(
 	damage: number,
 	attackerPos: Vector3,
 	now: number,
-	showToast: boolean
+	_showToast: boolean
 ): ()
 	local hitPos = TargetPosition(item) or attackerPos
 	local flatDirection = FlatDirection(direction)
@@ -419,16 +419,6 @@ local function ApplyHitToItem(
 		direction = flatDirection or FlatDirection(hitPos - attackerPos) or Vector3.zero,
 		position = hitPos,
 	})
-	if showToast and actorPlayer then
-		if item.hits >= Config.Npc.Street.StunHits then
-			self.host.tell(actorPlayer, "StunnedCarry", nil)
-		else
-			self.host.tell(actorPlayer, "HitCount", {
-				NumberExtension.FormatBigNumberAA(item.hits),
-				NumberExtension.FormatBigNumberAA(Config.Npc.Street.StunHits),
-			})
-		end
-	end
 end
 
 local function IsTargetAliveAfterHit(self: Controller, targetId: string, item: Types.Item?): boolean

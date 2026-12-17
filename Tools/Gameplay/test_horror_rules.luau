@@ -1039,4 +1039,92 @@ do
 	assert(f7Guarantee and math.abs(c7Cap - 1.0) < 1e-6, "At 100% cap any roll < 1.0 must succeed")
 end
 
+-- 12. 尸体变异候选名单过滤（排除活跃手动绘画会话主白膜与批量陪画白膜）
+do
+	assert(HorrorRules.CollectActivePaintBodyIds(nil, nil) == nil, "Nil centerId must yield nil activePaintIds")
+	local activeIds = HorrorRules.CollectActivePaintBodyIds("body_main", { "body_batch_1", "body_batch_2" })
+	assert(activeIds ~= nil and activeIds["body_main"] == true, "Active paint center body must be collected")
+	assert(activeIds ~= nil and activeIds["body_batch_1"] == true and activeIds["body_batch_2"] == true, "Active paint batch bodies must be collected")
+
+	assert(not HorrorRules.IsBodyEligibleForMutation({
+		id = "body_main",
+		kind = "Body",
+		location = "Table",
+		stage = "Painting",
+		mutatedOnce = false,
+		hasParent = true,
+		inBasementLayer = true,
+	}, activeIds), "Active manual painting center body must be excluded from mutation")
+
+	assert(not HorrorRules.IsBodyEligibleForMutation({
+		id = "body_batch_1",
+		kind = "Body",
+		location = "Table",
+		stage = "Painting",
+		mutatedOnce = false,
+		hasParent = true,
+		inBasementLayer = true,
+	}, activeIds), "Active manual painting batch body must be excluded from mutation")
+
+	assert(HorrorRules.IsBodyEligibleForMutation({
+		id = "body_main",
+		kind = "Body",
+		location = "Table",
+		stage = "Painting",
+		mutatedOnce = false,
+		hasParent = true,
+		inBasementLayer = true,
+	}, nil), "Idle unfinished body left on painting table with no active session must remain eligible")
+
+	assert(HorrorRules.IsBodyEligibleForMutation({
+		id = "body_auto_rune",
+		kind = "Body",
+		location = "AutoRune",
+		stage = "Painting",
+		mutatedOnce = false,
+		hasParent = true,
+		inBasementLayer = true,
+	}, activeIds), "Body on AutoRune must remain eligible even when manual painting is active")
+
+	assert(HorrorRules.IsBodyEligibleForMutation({
+		id = "body_pool",
+		kind = "Body",
+		location = "Pool",
+		stage = "Unpainted",
+		mutatedOnce = false,
+		hasParent = true,
+		inBasementLayer = true,
+	}, activeIds), "Normal pool body in basement must be eligible")
+
+	assert(not HorrorRules.IsBodyEligibleForMutation({
+		id = "body_altar",
+		kind = "Body",
+		location = "Altar",
+		stage = "Painted",
+		mutatedOnce = false,
+		hasParent = true,
+		inBasementLayer = true,
+	}, activeIds), "Body on Altar must be excluded")
+
+	assert(not HorrorRules.IsBodyEligibleForMutation({
+		id = "body_mutated",
+		kind = "Body",
+		location = "Pool",
+		stage = "Unpainted",
+		mutatedOnce = true,
+		hasParent = true,
+		inBasementLayer = true,
+	}, activeIds), "Already mutated body must be excluded")
+
+	assert(not HorrorRules.IsBodyEligibleForMutation({
+		id = "body_street",
+		kind = "Body",
+		location = "Street",
+		stage = "Stunned",
+		mutatedOnce = false,
+		hasParent = true,
+		inBasementLayer = false,
+	}, activeIds), "Body outside basement layer must be excluded")
+end
+
 print("PASS: Horror rules unit suite")

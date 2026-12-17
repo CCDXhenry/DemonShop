@@ -1,4 +1,4 @@
--- 大厅 3D 永久道具展台控制器：陈列预览模型、旋转悬浮动画、本地化 3D 信息卡与标牌直点/靠近按 E 购买（已购显示 OWNED）
+-- 3D 永久道具展台控制器：陈列预览模型、旋转悬浮动画、本地化 3D 信息卡与标牌直点/靠近按 E 购买（已购显示 OWNED）
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -142,7 +142,7 @@ local function TriggerStandPurchase(standView: StandView, cfg: Config.PermanentI
 	if cfg.productId > 0 and buyer then
 		NetMsg.FireRequestPrepareGiftPurchase(buyer.UserId, cfg.id)
 	else
-		warn("[ClientLobbyDisplayStandController] ProductId not configured for item", cfg.id)
+		warn("[PermanentDisplayStandController] ProductId not configured for item", cfg.id)
 	end
 end
 

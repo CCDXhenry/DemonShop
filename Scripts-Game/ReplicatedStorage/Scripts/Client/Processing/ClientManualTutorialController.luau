@@ -743,12 +743,6 @@ function ClientManualTutorialController.OnAction(self: Controller, action: Manua
 	end
 end
 
-function ClientManualTutorialController.OnCoinsAwarded(self: Controller): ()
-	if not self.destroyed and self.currentStep > ManualTutorialRules.Step.Completed then
-		self:Complete()
-	end
-end
-
 function ClientManualTutorialController.Step(self: Controller, dt: number, now: number, input: StepInput): ()
 	if self.destroyed then
 		return
@@ -771,8 +765,6 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 		self:OnAction("BeginPaint")
 	elseif self.currentStep == ManualTutorialRules.Step.CollectPotion and input.potions.stored > self.lastPotionCount then
 		self:OnAction("CollectPotion")
-	elseif self.currentStep == ManualTutorialRules.Step.SubmitPotion and self.lastPotionCount > 0 and input.potions.stored == 0 then
-		self:OnAction("SubmitPotion")
 	end
 	self.lastPotionCount = input.potions.stored
 

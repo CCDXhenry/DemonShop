@@ -1150,8 +1150,7 @@ function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks,
 	local curved = state.view.curved
 	if state.paintId and curved and curved.failed and not curved.textures[state.paintId] then
 		cb.requestPaintEnd()
-		cb.setText("NoticeText", { textId = "PaintSurfaceUnavailable" })
-		state.messageEnds = now + 5
+		warn("Paint surface unavailable; exiting paint view.")
 	end
 	if state.paintId then
 		local item = state.items[state.paintId]
@@ -1278,8 +1277,7 @@ function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks,
 			state.visualUpload:Update(dirty, now, serverNow, state.visualClosing or not state.drawing, state.presentation:CapturePose(), not state.finishPaint and ritualDone and state.view:IsReady(state.paintId))
 		end
 		if state.view.budgetReached then
-			cb.setText("NoticeText", { textId = "PaintSegmentLimit" })
-			state.messageEnds = now + 3
+			warn("Paint segment limit reached.")
 			state.view.budgetReached = false
 		end
 	end
