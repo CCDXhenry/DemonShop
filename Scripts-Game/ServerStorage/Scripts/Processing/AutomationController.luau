@@ -857,7 +857,7 @@ function AutomationController.EnsureAgents(ctx: Context): AutomationAgents.State
 		getAutoShelfCount = function(): number
 			return ctx.getAutoShelfCount()
 		end,
-		takeAutoShelf = function(): (number, number, { number })
+		takeAutoShelf = function(): (number, number, { number }, string)
 			local totalCount = 0
 			local baseValue = 0
 			local qualities: { number } = {}
@@ -883,11 +883,20 @@ function AutomationController.EnsureAgents(ctx: Context): AutomationAgents.State
 				end
 			end
 			if totalCount <= 0 then
-				return 0, 0, {}
+				return 0, 0, {}, ""
+			end
+			-- 背架先为每个实际有货的品质留位，再按轮次补齐，结算品质顺序保持原样。
+			local display: { string } = {}
+			for row = 1, 6 do
+				for _, quality in sortedQualities do
+					if #display < 6 and (ctx.autoShelfCounts[quality] or 0) >= row then
+						table.insert(display, tostring(quality))
+					end
+				end
 			end
 			table.clear(ctx.autoShelfCounts)
 			ctx.incrementAutoShelfTakeSerial()
-			return totalCount, baseValue, qualities
+			return totalCount, baseValue, qualities, table.concat(display, ",")
 		end,
 		payPotionSale = function(baseValue: number, warnIfBlocked: boolean): boolean
 			return ctx.payPotionSale(baseValue, warnIfBlocked)

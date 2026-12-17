@@ -10,6 +10,8 @@ local AutoRunePattern = require(Shared:WaitForChild("AutoRunePattern"))
 local Sound = require(Shared:WaitForChild("GameSoundTool"))
 local PaintView = require(script.Parent:WaitForChild("PaintView"))
 
+local AutoClerkView = require(script.Parent.AutoClerkView)
+
 local View = {}
 View.__index = View
 
@@ -41,6 +43,7 @@ type VisualRestore = { part: BasePart, color: Color3, material: Enum.Material, t
 export type View = typeof(setmetatable(
 	{} :: {
 		folder: Folder,
+		clerk: AutoClerkView.State,
 		paintView: PaintView.View,
 		autoLine: Instance?,
 		workBed: BasePart?,
@@ -288,6 +291,7 @@ function View.new(district: Instance, paintView: PaintView.View): View?
 
 	return setmetatable({
 		folder = folder,
+		clerk = AutoClerkView.new(folder),
 		paintView = paintView,
 		autoLine = autoLine,
 		workBed = workBed,
@@ -400,6 +404,8 @@ function View.OnSnapshot(
 	table.clear(self.lastAutoShelfCounts)
 	for key, stock in shelf do
 		self.lastAutoShelfCounts[key] = stock.count
+		local quality = tonumber(key)
+		if quality then AutoClerkView.Remember(self.clerk, quality, stock.pose) end
 	end
 	self.hasAutoShelfSnapshot = true
 	local nextFastChuteUnlocked = (snapshot.unlockedFacilities ~= nil and snapshot.unlockedFacilities[FacilityId.FastChute] == true)
@@ -565,6 +571,7 @@ local function StepFlights(self: View, now: number): ()
 end
 
 function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Types.ItemView }, now: number, serverNow: number): ()
+	AutoClerkView.Step(self.clerk, serverNow)
 	StepRipples(self, now)
 	StepRuneFlashes(self, now)
 	StepFlights(self, now)
@@ -687,6 +694,7 @@ function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Typ
 end
 
 function View.Destroy(self: View): ()
+	AutoClerkView.Destroy(self.clerk)
 	for id in self.runeFlashes do
 		self.paintView:ClearSacrifice(id)
 	end

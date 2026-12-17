@@ -12,7 +12,6 @@ local ModelTemplates = require(Shared.ModelTemplates)
 local Physics = require(Shared.PhysicsConfig)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BruteRules = require(Shared.BruteUpgradeRules)
-local VisualRules = require(Shared.VisualRules)
 local BulletPassiveRules = require(Shared.BulletPassiveRules)
 local MeleeHitbox = require(Shared.MeleeHitbox)
 local CarryLayoutRules = require(Shared.CarryLayoutRules)
@@ -31,7 +30,7 @@ export type Host = {
 	isUnlocked: (facilityId: number) -> boolean,
 	getBruteLevels: ((variant: number) -> { [string]: number }?)?,
 	getAutoShelfCount: () -> number,
-	takeAutoShelf: () -> (number, number, { number }),
+	takeAutoShelf: () -> (number, number, { number }, string),
 	payPotionSale: (baseValue: number, warnIfBlocked: boolean) -> boolean,
 	canPayPotionSale: (baseValue: number) -> boolean,
 	isCustomerReady: () -> boolean,
@@ -95,8 +94,7 @@ export type ClerkAgent = {
 	model: Model,
 	root: BasePart,
 	mover: KinematicMover.Mover,
-	tracks: Tracks,
-	motionState: string,
+	hoverHeight: number,
 	floorPos: Vector3,
 	facing: Vector3,
 	state: ClerkPhase,
@@ -105,7 +103,6 @@ export type ClerkAgent = {
 	carryingQualities: { number },
 	retryAt: number,
 	warnedLimit: boolean,
-	heldPotionModel: Model?,
 }
 
 export type State = {
@@ -305,7 +302,7 @@ local function LoadTrack(animator: Animator, animId: string, looped: boolean, pr
 	return nil
 end
 
-local function LoadAgentTracks(model: Model, isClerk: boolean?): Tracks
+local function LoadAgentTracks(model: Model): Tracks
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if not humanoid then
 		return {}
@@ -321,7 +318,7 @@ local function LoadAgentTracks(model: Model, isClerk: boolean?): Tracks
 		return {
 			idle = LoadTrack(actualAnimator, Config.Assets.Animations.R6.Idle, true, Enum.AnimationPriority.Idle),
 			walk = LoadTrack(actualAnimator, Config.Assets.Animations.R6.Walk, true, Enum.AnimationPriority.Movement),
-			carry = if not isClerk and Config.Assets.Animations.R6.BodyCarry ~= ""
+			carry = if Config.Assets.Animations.R6.BodyCarry ~= ""
 				then LoadTrack(actualAnimator, Config.Assets.Animations.R6.BodyCarry, true, Enum.AnimationPriority.Action4)
 				else nil,
 			slash = LoadTrack(actualAnimator, Config.Assets.Animations.R6.ToolSlash, false, Enum.AnimationPriority.Action2),
@@ -330,9 +327,7 @@ local function LoadAgentTracks(model: Model, isClerk: boolean?): Tracks
 	return {
 		idle = LoadTrack(actualAnimator, Config.Assets.Animations.R15.Idle, true, Enum.AnimationPriority.Idle),
 		walk = LoadTrack(actualAnimator, Config.Assets.Animations.R15.Walk, true, Enum.AnimationPriority.Movement),
-		carry = if isClerk
-			then LoadTrack(actualAnimator, Config.Assets.Animations.R15.ClerkCarry, true, Enum.AnimationPriority.Action)
-			else LoadTrack(actualAnimator, Config.Assets.Animations.R15.BodyCarry, true, Enum.AnimationPriority.Action4),
+		carry = LoadTrack(actualAnimator, Config.Assets.Animations.R15.BodyCarry, true, Enum.AnimationPriority.Action4),
 		slash = LoadTrack(actualAnimator, Config.Assets.Animations.R15.WeaponSlash, false, Enum.AnimationPriority.Action2),
 	}
 end
@@ -392,91 +387,6 @@ local function SetAgentMotion(tracks: Tracks, current: string, nextState: string
 		end
 	end
 	return nextState
-end
-
-
-local CLERK_POTION_OFFSET = CFrame.new(0, -0.05, -1.05)
-
-local function ClearClerkHeldPotion(agent: ClerkAgent): ()
-	if agent.heldPotionModel then
-		agent.heldPotionModel:Destroy()
-		agent.heldPotionModel = nil
-	end
-	if agent.mover then
-		agent.mover:RefreshGravity()
-	end
-end
-
-local function SetClerkPotionVisible(agent: ClerkAgent, visible: boolean, quality: number?): ()
-	if not visible then
-		ClearClerkHeldPotion(agent)
-		return
-	end
-	if agent.heldPotionModel and agent.heldPotionModel.Parent ~= nil then
-		VisualRules.ApplyPotionColor(agent.heldPotionModel, quality)
-		return
-	end
-	ClearClerkHeldPotion(agent)
-
-	local template = ModelTemplates.FindItem("Potion")
-	if not template then
-		return
-	end
-	local cloned = template:Clone()
-	VisualRules.ApplyPotionColor(cloned, quality)
-	local container = Instance.new("Model")
-	container.Name = "HeldPotion"
-	for _, desc in cloned:GetDescendants() do
-		if desc:IsA("LuaSourceContainer") or desc:IsA("TouchTransmitter") or desc:IsA("Sound") then
-			desc:Destroy()
-		end
-	end
-	for _, child in cloned:GetChildren() do
-		child.Parent = container
-	end
-	cloned:Destroy()
-
-	local handlePart = container:FindFirstChild("Handle")
-	local handle: BasePart? = if handlePart and handlePart:IsA("BasePart")
-		then handlePart
-		else container:FindFirstChildWhichIsA("BasePart", true)
-	if not handle then
-		container:Destroy()
-		return
-	end
-	container.PrimaryPart = handle
-
-	for _, desc in container:GetDescendants() do
-		if desc:IsA("BasePart") then
-			desc.Anchored = false
-			desc.CanCollide = false
-			desc.CanTouch = false
-			desc.CanQuery = false
-			desc.Massless = true
-			desc.CollisionGroup = "Default"
-		end
-	end
-
-	local supportInst = agent.model:FindFirstChild("UpperTorso")
-		or agent.model:FindFirstChild("Torso")
-		or agent.root
-	if not supportInst or not supportInst:IsA("BasePart") then
-		container:Destroy()
-		return
-	end
-	local support: BasePart = supportInst
-
-	container:PivotTo(support.CFrame * CLERK_POTION_OFFSET)
-	local weld = Instance.new("WeldConstraint")
-	weld.Name = "ClerkHeldPotionWeld"
-	weld.Part0 = support
-	weld.Part1 = handle
-	weld.Parent = handle
-	container.Parent = agent.model
-	agent.heldPotionModel = container
-	if agent.mover then
-		agent.mover:RefreshGravity()
-	end
 end
 
 
@@ -1104,7 +1014,7 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 	local initialPose = FacingFrame(RootPosFromFloor(floorPos), facing)
 	model.Parent = state.folder
 	local mover = KinematicMover.Attach(model, root, initialPose)
-	local tracks = LoadAgentTracks(model, false)
+	local tracks = LoadAgentTracks(model)
 	local levels = if state.host.getBruteLevels then state.host.getBruteLevels(variant) else nil
 	local weaponLevel = if levels and levels.weapon then levels.weapon else 1
 	local carryLevel = if levels and levels.carryTool then levels.carryTool else 1
@@ -1170,20 +1080,27 @@ local function SpawnClerk(state: State): ()
 		return
 	end
 	local model = cloned
+	-- 只复制定位与批次，避免客户端在服务器移动的关节上叠加数十 studs 的取货偏移。
+	for _, child in model:GetChildren() do
+		if child ~= model.PrimaryPart then
+			child:Destroy()
+		end
+	end
 	local root = PrepareClonedAgent(model, "AutoClerk", "Clerk")
 	local floorPos = ClerkSpawnFloor()
 	local facing = Vector3.zAxis
-	local initialPose = FacingFrame(RootPosFromFloor(floorPos), facing)
+	local height = model:GetAttribute("HoverHeight")
+	local hoverHeight = if typeof(height) == "number" then height else 1.2
+	local initialPose = FacingFrame(floorPos + Vector3.yAxis * hoverHeight, facing)
+	model:SetAttribute("ClerkPhase", "IdleAtStation")
 	model.Parent = state.folder
 	local mover = KinematicMover.Attach(model, root, initialPose)
-	local tracks = LoadAgentTracks(model, true)
 	local clerk: ClerkAgent = {
 		id = "AutoClerk",
 		model = model,
 		root = root,
 		mover = mover,
-		tracks = tracks,
-		motionState = "",
+		hoverHeight = hoverHeight,
 		floorPos = floorPos,
 		facing = facing,
 		state = "IdleAtStation",
@@ -1192,10 +1109,7 @@ local function SpawnClerk(state: State): ()
 		carryingQualities = {},
 		retryAt = 0,
 		warnedLimit = false,
-		heldPotionModel = nil,
 	}
-	SetClerkPotionVisible(clerk, false)
-	clerk.motionState = SetAgentMotion(tracks, clerk.motionState, "Idle")
 	state.clerk = clerk
 end
 
@@ -1839,15 +1753,15 @@ local function TrySubmitClerkPotions(host: Host, agent: ClerkAgent): (boolean, b
 	agent.carryingBaseValue = 0
 	agent.carryingQualities = {}
 	agent.warnedLimit = false
-	SetClerkPotionVisible(agent, false)
+	agent.model:SetAttribute("ClerkCargo", nil)
 	host.stationVersions.Sigil += 1
 	return true, true
 end
 
 local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: number, dt: number): boolean
 	local changed = false
+	local previous = agent.state
 	local speed = Config.Automation.Clerk.WalkSpeed
-	local wantMotion = "Idle"
 
 	if agent.state == "IdleAtStation" then
 		agent.facing = SmoothFacing(agent.facing, Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
@@ -1861,20 +1775,20 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 			local pickupPos = AutoShelfPickupFloor()
 			local dist = FlatDistance(agent.floorPos, pickupPos)
 			if dist > Config.Automation.Clerk.PickupRange then
-				wantMotion = "Walk"
 				local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, pickupPos, speed, dt)
 				agent.floorPos = nextPos
 				agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
 				dist = FlatDistance(agent.floorPos, pickupPos)
 			end
 			if dist <= Config.Automation.Clerk.PickupRange then
-				local count, baseValue, qualities = host.takeAutoShelf()
+				local count, baseValue, qualities, display = host.takeAutoShelf()
 				if count > 0 then
 					agent.carryingPotions = count
 					agent.carryingBaseValue = baseValue
 					agent.carryingQualities = qualities
 					agent.warnedLimit = false
-					SetClerkPotionVisible(agent, true, qualities[1])
+					-- 同一属性原子发布取货时间、全量计数和六位展示品质，重试期间保留。
+					agent.model:SetAttribute("ClerkCargo", string.format("%.3f:%d:%s", workspace:GetServerTimeNow(), count, display))
 					agent.facing = SmoothFacing(agent.facing, -Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
 					agent.state = "GoToSigil"
 					agent.retryAt = 0
@@ -1888,7 +1802,6 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 		local sigilPos = SigilFloor()
 		local dist = FlatDistance(agent.floorPos, sigilPos)
 		if dist > Config.Automation.Clerk.SubmitRange then
-			wantMotion = "Carry"
 			local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, sigilPos, speed, dt)
 			agent.floorPos = nextPos
 			agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
@@ -1911,25 +1824,24 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 		local homePos = ClerkSpawnFloor()
 		local dist = FlatDistance(agent.floorPos, homePos)
 		if dist > 0.1 then
-			wantMotion = "Walk"
 			local nextPos, nextFacing, reached = AdvanceTowards(host, state, agent.floorPos, agent.facing, homePos, speed, dt)
 			agent.floorPos = nextPos
 			agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
 			if reached then
 				agent.state = "IdleAtStation"
 				agent.facing = SmoothFacing(agent.facing, Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
-				wantMotion = "Idle"
 			end
 		else
 			agent.floorPos = homePos
 			agent.state = "IdleAtStation"
 			agent.facing = SmoothFacing(agent.facing, Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
-			wantMotion = "Idle"
 		end
 	end
 
-	agent.mover:SetTarget(FacingFrame(RootPosFromFloor(agent.floorPos), agent.facing))
-	agent.motionState = SetAgentMotion(agent.tracks, agent.motionState, wantMotion)
+	agent.mover:SetTarget(FacingFrame(agent.floorPos + Vector3.yAxis * agent.hoverHeight, agent.facing))
+	if agent.state ~= previous then
+		agent.model:SetAttribute("ClerkPhase", agent.state)
+	end
 	return changed
 end
 
@@ -2029,8 +1941,6 @@ function AutomationAgents.Destroy(state: State): ()
 	end
 	table.clear(state.brutes)
 	if state.clerk then
-		ClearClerkHeldPotion(state.clerk)
-		StopAndDestroyTracks(state.clerk.tracks)
 		state.clerk.mover:Destroy()
 		if state.clerk.model.Parent ~= nil then
 			state.clerk.model:Destroy()

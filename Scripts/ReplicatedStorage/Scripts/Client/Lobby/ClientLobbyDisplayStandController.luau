@@ -1,4 +1,4 @@
--- 大厅 3D 永久道具展台控制器：陈列预览模型、旋转悬浮动画、本地化 3D 信息卡与靠近按 E 直通购买（已购显示 OWNED）
+-- 大厅 3D 永久道具展台控制器：陈列预览模型、旋转悬浮动画、本地化 3D 信息卡与标牌直点/靠近按 E 购买（已购显示 OWNED）
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,10 +20,10 @@ Controller.__index = Controller
 
 local PROMPT_THROTTLE_SECONDS = 1.0
 
-local PRICE_GRADIENT_GOLD = ColorSequence.new(Color3.fromRGB(255, 226, 98), Color3.fromRGB(244, 174, 34))
-local PRICE_GRADIENT_OWNED = ColorSequence.new(Color3.fromRGB(92, 236, 146), Color3.fromRGB(46, 186, 102))
-local PILL_STROKE_GOLD = Color3.fromRGB(255, 240, 170)
-local PILL_STROKE_OWNED = Color3.fromRGB(178, 255, 206)
+local BUY_GRADIENT_AVAILABLE = ColorSequence.new(Color3.fromRGB(86, 224, 40), Color3.fromRGB(31, 150, 24))
+local BUY_GRADIENT_OWNED = ColorSequence.new(Color3.fromRGB(255, 226, 98), Color3.fromRGB(244, 174, 34))
+local BUY_STROKE_AVAILABLE = Color3.fromRGB(14, 40, 10)
+local BUY_STROKE_OWNED = Color3.fromRGB(122, 82, 14)
 
 type StandView = {
 	itemId: number,
@@ -36,9 +36,10 @@ type StandView = {
 	origPriceBadge: Frame?,
 	origPriceLabel: TextLabel?,
 	applyOrigStrike: (() -> ())?,
-	pricePill: Frame?,
-	pillGradient: UIGradient?,
-	pillStroke: UIStroke?,
+	buyButton: TextButton?,
+	buttonGradient: UIGradient?,
+	buttonStroke: UIStroke?,
+	robuxIcon: ImageLabel?,
 	priceLabel: TextLabel?,
 	prompt: ProximityPrompt?,
 	lastPromptAt: number,
@@ -127,6 +128,24 @@ local function FindPreviewTemplate(modelName: string): Model?
 	return nil
 end
 
+local function TriggerStandPurchase(standView: StandView, cfg: Config.PermanentItemConfig): ()
+	if ClientGameInfo.HasPermanentItem(standView.itemId) then
+		return
+	end
+	local now = os.clock()
+	if now - standView.lastPromptAt < PROMPT_THROTTLE_SECONDS then
+		return
+	end
+	standView.lastPromptAt = now
+
+	local buyer = Players.LocalPlayer
+	if cfg.productId > 0 and buyer then
+		NetMsg.FireRequestPrepareGiftPurchase(buyer.UserId, cfg.id)
+	else
+		warn("[ClientLobbyDisplayStandController] ProductId not configured for item", cfg.id)
+	end
+end
+
 local function RefreshStandStates(self: Controller): ()
 	for _, stand in self.stands do
 		local cfg = Config.PermanentItems[stand.itemId]
@@ -151,23 +170,30 @@ local function RefreshStandStates(self: Controller): ()
 			end
 		end
 
-		if stand.pillGradient then
-			stand.pillGradient.Color = if owned then PRICE_GRADIENT_OWNED else PRICE_GRADIENT_GOLD
+		if stand.buyButton then
+			stand.buyButton.Interactable = not owned
 		end
-		if stand.pillStroke then
-			stand.pillStroke.Color = if owned then PILL_STROKE_OWNED else PILL_STROKE_GOLD
+		if stand.buttonGradient then
+			stand.buttonGradient.Color = if owned then BUY_GRADIENT_OWNED else BUY_GRADIENT_AVAILABLE
+		end
+		if stand.buttonStroke then
+			stand.buttonStroke.Color = if owned then BUY_STROKE_OWNED else BUY_STROKE_AVAILABLE
 		end
 
 		if stand.priceLabel then
 			if owned then
+				if stand.robuxIcon then
+					stand.robuxIcon.Visible = false
+				end
+				stand.priceLabel.Size = UDim2.fromScale(0.92, 0.92)
 				TranslationTool.CustomAutoLocalizeTextLabel(stand.priceLabel, GameTexts.PermanentShop.PermShopOwnedTag.source)
 			else
-				TranslationTool.CustomAutoLocalizeTextLabel(
-					stand.priceLabel,
-					GameTexts.PermanentShop.PermShopPriceTag.source,
-					GameTexts.PermanentShop.PermShopPriceTag.key,
-					{ tostring(cfg.priceRobux) }
-				)
+				if stand.robuxIcon then
+					stand.robuxIcon.Visible = true
+				end
+				stand.priceLabel.Size = UDim2.fromScale(0.54, 0.96)
+				stand.priceLabel.AutoLocalize = false
+				stand.priceLabel.Text = tostring(cfg.priceRobux)
 			end
 		end
 
@@ -199,7 +225,7 @@ local function CreateStandBillboard(
 	anchor: BasePart,
 	cfg: Config.PermanentItemConfig,
 	scope: Lifecycle.Lifecycle
-): (BillboardGui, Frame?, TextLabel?, (() -> ())?, Frame?, UIGradient?, UIStroke?, TextLabel?)
+): (BillboardGui, Frame?, TextLabel?, (() -> ())?, TextButton?, UIGradient?, UIStroke?, ImageLabel?, TextLabel?)
 	local billboard = template:Clone()
 	billboard.Name = "StandInfo_" .. tostring(cfg.id)
 	billboard.Adornee = anchor
@@ -207,33 +233,69 @@ local function CreateStandBillboard(
 	billboard.Parent = playerGui
 	scope:Own(billboard)
 
-	local cardFrame = billboard:FindFirstChild("CardFrame")
-	if not cardFrame or not cardFrame:IsA("Frame") then
-		return billboard, nil, nil, nil, nil, nil, nil, nil
+	local rootContainer = billboard:FindFirstChild("RootContainer")
+	local container: Instance = if rootContainer then rootContainer else billboard
+
+	local cardFrame = container:FindFirstChild("CardFrame")
+	if cardFrame and cardFrame:IsA("Frame") then
+		local cardStroke = cardFrame:FindFirstChild("CardStroke")
+		if cardStroke and cardStroke:IsA("UIStroke") then
+			cardStroke.Color = cfg.accentColor
+		end
+
+		local titleLabel = cardFrame:FindFirstChild("TitleText")
+		if titleLabel and titleLabel:IsA("TextLabel") then
+			titleLabel.TextColor3 = cfg.accentColor
+			TranslationTool.CustomAutoLocalizeTextLabel(titleLabel, cfg.name_t)
+		end
+
+		local subtitleNode = cardFrame:FindFirstChild("SubtitleText")
+		if subtitleNode and subtitleNode:IsA("TextLabel") then
+			if cfg.standSubtitle_t ~= "" then
+				subtitleNode.Visible = true
+				local accentHex = Color3ToHex(cfg.accentColor)
+				local lastFormattedSubtitle = ""
+				local function FormatSubtitle(): ()
+					local current = subtitleNode.Text
+					if current == lastFormattedSubtitle then
+						return
+					end
+					local formatted = FormatBulletRichText(current, accentHex)
+					lastFormattedSubtitle = formatted
+					if current ~= formatted then
+						subtitleNode.Text = formatted
+					end
+				end
+				TranslationTool.CustomAutoLocalizeTextLabel(subtitleNode, cfg.standSubtitle_t)
+				FormatSubtitle()
+				scope:Connect(subtitleNode:GetPropertyChangedSignal("Text"):Connect(FormatSubtitle))
+			else
+				subtitleNode.Visible = false
+			end
+		end
 	end
 
-	local cardStroke = cardFrame:FindFirstChild("CardStroke")
-	if cardStroke and cardStroke:IsA("UIStroke") then
-		cardStroke.Color = cfg.accentColor
+	local pointerWrap = container:FindFirstChild("PointerWrap")
+	local pointerDiamond = if pointerWrap then pointerWrap:FindFirstChild("PointerDiamond") else nil
+	if pointerDiamond and pointerDiamond:IsA("Frame") then
+		pointerDiamond.BackgroundColor3 = cfg.accentColor
 	end
 
-	local headerRow = cardFrame:FindFirstChild("HeaderRow")
-	local titleLabel = if headerRow then headerRow:FindFirstChild("TitleText") else nil
-	if titleLabel and titleLabel:IsA("TextLabel") then
-		titleLabel.TextColor3 = cfg.accentColor
-		TranslationTool.CustomAutoLocalizeTextLabel(titleLabel, cfg.name_t)
-	end
-
-	local pricePillNode = if headerRow then headerRow:FindFirstChild("PricePill") else nil
-	local pricePill = if pricePillNode and pricePillNode:IsA("Frame") then pricePillNode else nil
-	local pillGradientNode = if pricePill then pricePill:FindFirstChild("PillGradient") else nil
-	local pillGradient = if pillGradientNode and pillGradientNode:IsA("UIGradient") then pillGradientNode else nil
-	local pillStrokeNode = if pricePill then pricePill:FindFirstChild("PillStroke") else nil
-	local pillStroke = if pillStrokeNode and pillStrokeNode:IsA("UIStroke") then pillStrokeNode else nil
-	local priceTextNode = if pricePill then pricePill:FindFirstChild("PriceText") else nil
+	local buyButtonNode = container:FindFirstChild("BuyButton")
+	local buyButton = if buyButtonNode and buyButtonNode:IsA("TextButton") then buyButtonNode else nil
+	local buttonGradientNode = if buyButton then buyButton:FindFirstChild("ButtonGradient") else nil
+	local buttonGradient = if buttonGradientNode and buttonGradientNode:IsA("UIGradient") then buttonGradientNode else nil
+	local buttonStrokeNode = if buyButton then buyButton:FindFirstChild("ButtonStroke") else nil
+	local buttonStroke = if buttonStrokeNode and buttonStrokeNode:IsA("UIStroke") then buttonStrokeNode else nil
+	local robuxIconNode = if buyButton then buyButton:FindFirstChild("RobuxIcon", true) else nil
+	local robuxIcon = if robuxIconNode and robuxIconNode:IsA("ImageLabel") then robuxIconNode else nil
+	local priceTextNode = if buyButton then buyButton:FindFirstChild("PriceText", true) else nil
 	local priceLabel = if priceTextNode and priceTextNode:IsA("TextLabel") then priceTextNode else nil
 
-	local origBadgeNode = if pricePill then pricePill:FindFirstChild("OrigPriceBadge") else nil
+	local origBadgeNode = if cardFrame then cardFrame:FindFirstChild("OrigPriceBadge") else nil
+	if not origBadgeNode and buyButton then
+		origBadgeNode = buyButton:FindFirstChild("OrigPriceBadge")
+	end
 	local origBadge = if origBadgeNode and origBadgeNode:IsA("Frame") then origBadgeNode else nil
 	local origTextNode = if origBadge then origBadge:FindFirstChild("OrigPriceText") else nil
 	local origLabel = if origTextNode and origTextNode:IsA("TextLabel") then origTextNode else nil
@@ -255,68 +317,7 @@ local function CreateStandBillboard(
 		scope:Connect(origLabel:GetPropertyChangedSignal("Text"):Connect(FormatOrig))
 	end
 
-	local subtitleNode = cardFrame:FindFirstChild("SubtitleText")
-	if subtitleNode and subtitleNode:IsA("TextLabel") then
-		if cfg.standSubtitle_t ~= "" then
-			subtitleNode.Visible = true
-			TranslationTool.CustomAutoLocalizeTextLabel(subtitleNode, cfg.standSubtitle_t)
-		else
-			subtitleNode.Visible = false
-		end
-	end
-
-	local bulletList = cardFrame:FindFirstChild("BulletList")
-	local bulletTemplate = if bulletList then bulletList:FindFirstChild("BulletRowTemplate") else nil
-	local bulletLayout = if bulletList then bulletList:FindFirstChildWhichIsA("UIListLayout") else nil
-	if bulletList and bulletTemplate and bulletTemplate:IsA("Frame") then
-		bulletTemplate.Visible = false
-		local bulletCount = #cfg.standBullets_t
-		local rowHeight = if bulletCount > 3 then math.max(0.14, (1 - (bulletCount - 1) * 0.05) / bulletCount) else 0.29
-		if bulletLayout and bulletCount > 3 then
-			bulletLayout.Padding = UDim.new(0.05, 0)
-		end
-		local accentHex = Color3ToHex(cfg.accentColor)
-		for index, bulletSource in cfg.standBullets_t do
-			local row = bulletTemplate:Clone()
-			row.Name = "BulletRow_" .. tostring(index)
-			row.LayoutOrder = index
-			row.Size = UDim2.fromScale(1, rowHeight)
-			row.Visible = true
-			row.Parent = bulletList
-
-			local dotWrap = row:FindFirstChild("DotWrap")
-			local dotDiamond = if dotWrap then dotWrap:FindFirstChild("DotDiamond") else nil
-			if dotDiamond and dotDiamond:IsA("Frame") then
-				dotDiamond.BackgroundColor3 = cfg.accentColor
-			else
-				local dotLabel = row:FindFirstChild("DotLabel")
-				if dotLabel and dotLabel:IsA("TextLabel") then
-					dotLabel.TextColor3 = cfg.accentColor
-				end
-			end
-
-			local bulletText = row:FindFirstChild("BulletText")
-			if bulletText and bulletText:IsA("TextLabel") then
-				local lastFormattedBullet = ""
-				local function FormatBullet(): ()
-					local current = bulletText.Text
-					if current == lastFormattedBullet then
-						return
-					end
-					local formatted = FormatBulletRichText(current, accentHex)
-					lastFormattedBullet = formatted
-					if current ~= formatted then
-						bulletText.Text = formatted
-					end
-				end
-				TranslationTool.CustomAutoLocalizeTextLabel(bulletText, bulletSource)
-				FormatBullet()
-				scope:Connect(bulletText:GetPropertyChangedSignal("Text"):Connect(FormatBullet))
-			end
-		end
-	end
-
-	return billboard, origBadge, origLabel, applyOrigStrike, pricePill, pillGradient, pillStroke, priceLabel
+	return billboard, origBadge, origLabel, applyOrigStrike, buyButton, buttonGradient, buttonStroke, robuxIcon, priceLabel
 end
 
 function Controller.new(): Controller
@@ -419,12 +420,13 @@ function Controller.Init(self: Controller): ()
 						local origBadge: Frame? = nil
 						local origLabel: TextLabel? = nil
 						local applyOrigStrike: (() -> ())? = nil
-						local pricePill: Frame? = nil
-						local pillGradient: UIGradient? = nil
-						local pillStroke: UIStroke? = nil
+						local buyButton: TextButton? = nil
+						local buttonGradient: UIGradient? = nil
+						local buttonStroke: UIStroke? = nil
+						local robuxIcon: ImageLabel? = nil
 						local priceLabel: TextLabel? = nil
 						if billboardTemplate and playerGui then
-							billboard, origBadge, origLabel, applyOrigStrike, pricePill, pillGradient, pillStroke, priceLabel =
+							billboard, origBadge, origLabel, applyOrigStrike, buyButton, buttonGradient, buttonStroke, robuxIcon, priceLabel =
 								CreateStandBillboard(billboardTemplate, playerGui, anchor, cfg, scope)
 						end
 
@@ -448,9 +450,10 @@ function Controller.Init(self: Controller): ()
 							origPriceBadge = origBadge,
 							origPriceLabel = origLabel,
 							applyOrigStrike = applyOrigStrike,
-							pricePill = pricePill,
-							pillGradient = pillGradient,
-							pillStroke = pillStroke,
+							buyButton = buyButton,
+							buttonGradient = buttonGradient,
+							buttonStroke = buttonStroke,
+							robuxIcon = robuxIcon,
 							priceLabel = priceLabel,
 							prompt = prompt,
 							lastPromptAt = 0,
@@ -458,23 +461,15 @@ function Controller.Init(self: Controller): ()
 						}
 						table.insert(self.stands, standView)
 
+						if buyButton then
+							scope:Connect(buyButton.Activated:Connect(function(): ()
+								TriggerStandPurchase(standView, cfg)
+							end))
+						end
+
 						if prompt then
 							scope:Connect(prompt.Triggered:Connect(function(): ()
-								if ClientGameInfo.HasPermanentItem(itemId) then
-									return
-								end
-								local now = os.clock()
-								if now - standView.lastPromptAt < PROMPT_THROTTLE_SECONDS then
-									return
-								end
-								standView.lastPromptAt = now
-
-								local buyer = Players.LocalPlayer
-								if cfg.productId > 0 and buyer then
-									NetMsg.FireRequestPrepareGiftPurchase(buyer.UserId, cfg.id)
-								else
-									warn("[ClientLobbyDisplayStandController] ProductId not configured for item", cfg.id)
-								end
+								TriggerStandPurchase(standView, cfg)
 							end))
 						end
 					end

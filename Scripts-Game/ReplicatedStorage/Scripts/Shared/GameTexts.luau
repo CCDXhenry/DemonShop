@@ -12,141 +12,141 @@ local GameTexts = {
 		FinaleExit = {source = "Exit", key = "Finale.Exit"},
 		FinaleHide = {source = "Hide", key = "Finale.Hide"},
 		FinalePreview = {source = "Preview Finale", key = "Finale.Preview"},
-		FinaleTitle = {source = "YOU ARE FREE!", key = "Finale.Title"},
+		FinaleTitle = {source = "You're free!", key = "Finale.Title"},
 		FinaleVoice = {source = "No! That's mine!", key = "Finale.Voice"},
 		OpeningSkip = {source = "SKIP", key = "Opening.Skip"},
-		OpeningTitle = {source = "FIND YOUR SOUL", key = "Opening.Title"},
-		OpeningVoice = {source = "Take your time working for me... until you find your soul.", key = "Opening.Voice"},
-		OpeningVoice1 = {source = "Take your time working for me...", key = "Opening.Voice1"},
-		OpeningVoice2 = {source = "until you find your soul.", key = "Opening.Voice2"},
+		OpeningTitle = {source = "Survive 7 Days and Find Your Souls", key = "Opening.Title"},
+		OpeningVoice = {source = "Take your time, all of you, and keep working for me. Survive seven days... until you find your souls.", key = "Opening.Voice"},
+		OpeningVoice1 = {source = "Take your time, all of you, and keep working for me.", key = "Opening.Voice1"},
+		OpeningVoice2 = {source = "Survive seven days... until you find your souls.", key = "Opening.Voice2"},
 	},
 	Preload = {
 		PreloadLoadingWorld = { source = "LOADING THE DISTRICT...", key = "Preload.LoadingWorld" },
 		PreloadSyncingProfile = { source = "SYNCING YOUR PROFILE...", key = "Preload.SyncingProfile" },
 		PreloadLoadingAssets = { source = "LOADING ESSENTIAL ASSETS...", key = "Preload.LoadingAssets" },
 		PreloadReady = { source = "ENTERING THE DISTRICT...", key = "Preload.Ready" },
-		PreloadTip01 = { source = "Stun a target before taking it to the rune table.", key = "Preload.Tip01" },
-		PreloadTip02 = { source = "Paint runes at the table, then use the altar to make potions.", key = "Preload.Tip02" },
-		PreloadTip03 = { source = "Bring finished potions to a summoning sigil to earn coins.", key = "Preload.Tip03" },
+		PreloadTip01 = { source = "Your souls are all hidden in the same ragdoll. Start by stunning a ragdoll on the street.", key = "Preload.Tip01" },
+		PreloadTip02 = { source = "Paint runes on a ragdoll at the Rune Table, then use the Soul Cauldron to turn it into a Soul Stone.", key = "Preload.Tip02" },
+		PreloadTip03 = { source = "Take the Soul Stones to the Summoning Circle and sell them to a customer.", key = "Preload.Tip03" },
 	},
 	Prompts = {
-		PromptPickUp = { source = "PICK UP", key = "" }, -- 用途：拾取地面物品或已击晕布娃娃的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		PromptPool = { source = "HOLDING POOL", key = "" }, -- 用途：存放池的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptTable = { source = "RUNE TABLE", key = "" }, -- 用途：画符工作台的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptAltar = { source = "CONVERSION ALTAR", key = "" }, -- 用途：转化祭坛的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptShelf = { source = "POTION SHELF", key = "" }, -- 用途：药水架的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptSigil = { source = "SUMMONING SIGIL", key = "" }, -- 用途：召唤法阵的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptBody = { source = "BODY", key = "" }, -- 用途：可搬运布娃娃的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptPotion = { source = "POTION", key = "" }, -- 用途：可拾取药水的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptOffer = { source = "OFFER POTION", key = "" }, -- 用途：向召唤法阵提交药水的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		PromptChute = { source = "FAST CHUTE", key = "" }, -- 用途：快速通道井口的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptChuteLanding = { source = "CHUTE LANDING", key = "" }, -- 用途：地下快速通道缓冲垫的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptAutoOutput = { source = "AUTO RUNE OUTPUT", key = "" }, -- 用途：中间装置的自动符文白膜取料提示对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		PromptAutoShelf = { source = "AUTO POTION RACK", key = "" }, -- 用途：自动药水暂存架的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
-		DepositBodies = { source = "DEPOSIT UNFINISHED BODIES", key = "" }, -- 用途：向快速通道井口整批倒入未画符白膜的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		TakeChuteBody = { source = "TAKE CHUTE BODY", key = "" }, -- 用途：从快速通道缓冲垫取走白膜的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		TakeAutoRuneBody = { source = "TAKE AUTO RUNE BODY", key = "" }, -- 用途：从自动符文台出料断点垫取走已画符白膜的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		CollectAutoPotion = { source = "COLLECT AUTO POTIONS", key = "" }, -- 用途：从自动药水架领走全部自动药水的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		PromptPickUp = { source = "Pick Up", key = "" }, -- 用途：拾取地面物品或已击晕布娃娃的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		PromptPool = { source = "Ragdoll Cage", key = "" }, -- 用途：存放池的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptTable = { source = "Rune Table", key = "" }, -- 用途：画符工作台的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptAltar = { source = "Soul Cauldron", key = "" }, -- 用途：转化祭坛的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptShelf = { source = "Soul Stone Rack", key = "" }, -- 用途：药水架的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptSigil = { source = "Summoning Circle", key = "" }, -- 用途：召唤法阵的交互对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptBody = { source = "Ragdoll", key = "" }, -- 用途：可搬运布娃娃的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptPotion = { source = "Soul Stone", key = "" }, -- 用途：可拾取药水的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptOffer = { source = "Sell", key = "" }, -- 用途：向召唤法阵提交药水的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		PromptChute = { source = "Express Chute", key = "" }, -- 用途：快速通道井口的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptChuteLanding = { source = "Chute Landing", key = "" }, -- 用途：地下快速通道缓冲垫的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptAutoOutput = { source = "Auto Rune Table Output", key = "" }, -- 用途：中间装置的自动符文白膜取料提示对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		PromptAutoShelf = { source = "Auto Soul Stone Rack", key = "" }, -- 用途：自动药水暂存架的对象名称；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ObjectText
+		DepositBodies = { source = "Drop In", key = "" }, -- 用途：向快速通道井口整批倒入未画符白膜的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		TakeChuteBody = { source = "Take", key = "" }, -- 用途：从快速通道缓冲垫取走白膜的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		TakeAutoRuneBody = { source = "Take", key = "" }, -- 用途：从自动符文台出料断点垫取走已画符白膜的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		CollectAutoPotion = { source = "Collect", key = "" }, -- 用途：从自动药水架领走全部自动药水的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
 	},
 	Guidance = {
-		TakePotion = { source = "TAKE THE POTION TO THE SUMMONING SIGIL  (+{1} COINS)", key = "Processing.TakePotion" }, -- 用途：携带药水时引导前往召唤法阵；{1} 为提交奖励金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		TakeRuneBody = { source = "TAKE THE RUNE BODY TO THE CONVERSION ALTAR", key = "" }, -- 用途：携带完成画符的布娃娃时引导前往祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		TakeBody = { source = "TAKE THE BODY DOWNSTAIRS TO THE RUNE TABLE OR HOLDING POOL", key = "" }, -- 用途：携带未完成布娃娃时引导前往楼下工作台或存放池；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		HolsterToThrow = { source = "HOLSTER YOUR WEAPON TO THROW", key = "" }, -- 用途：肩扛白膜且手持武器时提示先收回武器；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		ThrowAim = { source = "HOLD LEFT CLICK TO AIM AND THROW", key = "" }, -- 用途：肩扛白膜时提示按住左键瞄准后松手丢出；移动端使用同位置的丢置摇杆；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		ThrowDirect = { source = "LEFT CLICK TO THROW", key = "" }, -- 用途：关闭抛物线预览时肩扛白膜提示直接点击丢出；移动端点击丢置按钮；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		PotionReady = { source = "A POTION IS READY - COLLECT IT FROM THE SHELF", key = "" }, -- 用途：成品架有药水时引导领取；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		AltarWorking = { source = "THE ALTAR IS WORKING - CHECK THE COUNTDOWN", key = "" }, -- 用途：祭坛转化中引导查看倒计时；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		ReturnTable = { source = "RETURN TO THE RUNE TABLE TO CONTINUE OR COLLECT THE BODY", key = "" }, -- 用途：工作台有布娃娃时引导返回继续绘制或取走；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		FetchPool = { source = "THE RUNE TABLE CAN FETCH A BODY FROM THE SHARED POOL", key = "" }, -- 用途：共享池有库存时提示通过工作台取出布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		StunNpc = { source = "STUN A WHITE NPC", key = "" }, -- 引导玩家用当前武器击晕白色 NPC
-		TutorialStep1Stun = { source = "STUN A WHITE NPC ON THE STREET", key = "" }, -- 新手引导第1步：击晕街道白膜 NPC；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
-		TutorialStep2PickUp = { source = "PICK UP THE STUNNED WHITE BODY", key = "" }, -- 新手引导第2步：拾取已击晕白膜；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
-		TutorialStep3CarryToTable = { source = "BRING THE BODY TO THE RUNE TABLE TO PAINT", key = "" }, -- 新手引导第3步：携带白膜前往画符台开始画符；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
-		TutorialStep3NeedBody = { source = "PICK UP A BODY FOR THE RUNE TABLE", key = "" }, -- 新手引导第3步防卡死兜底：丢失白膜时重新拾取；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
-		TutorialStep4FinishPaint = { source = "COMPLETE THE RUNE PAINTING AT THE TABLE", key = "" }, -- 新手引导第4步：完成画符；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
-		TutorialStep5WaitAltar = { source = "WAIT FOR THE ALTAR TO BREW A POTION", key = "" }, -- 新手引导第5步：等待祭坛转化药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
-		TutorialStep5CollectPotion = { source = "COLLECT THE POTION FROM THE SHELF", key = "" }, -- 新手引导第5步：从药水架领取成品药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
-		TutorialStep6SubmitPotion = { source = "OFFER THE POTION AT THE SUMMONING SIGIL", key = "" }, -- 新手引导第6步：前往召唤法阵提交药水换金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
+		TakePotion = { source = "Sell Soul Stones at the Summoning Circle (+{1} coins)", key = "Processing.TakePotion" }, -- 用途：携带药水时引导前往召唤法阵；{1} 为提交奖励金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		TakeRuneBody = { source = "Put the runed ragdoll in the Soul Cauldron", key = "" }, -- 用途：携带完成画符的布娃娃时引导前往祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		TakeBody = { source = "Take the ragdoll to the Rune Table or Ragdoll Cage in the basement", key = "" }, -- 用途：携带未完成布娃娃时引导前往楼下工作台或存放池；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		HolsterToThrow = { source = "Put your weapon away before throwing", key = "" }, -- 用途：肩扛白膜且手持武器时提示先收回武器；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		ThrowAim = { source = "Hold the left mouse button to aim, then release to throw", key = "" }, -- 用途：肩扛白膜时提示按住左键瞄准后松手丢出；移动端使用同位置的丢置摇杆；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		ThrowDirect = { source = "Left-click to throw", key = "" }, -- 用途：关闭抛物线预览时肩扛白膜提示直接点击丢出；移动端点击丢置按钮；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		PotionReady = { source = "Soul Stones are ready! Collect them from the rack.", key = "" }, -- 用途：成品架有药水时引导领取；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		AltarWorking = { source = "A Soul Stone is forming in the cauldron. Watch the timer.", key = "" }, -- 用途：祭坛转化中引导查看倒计时；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		ReturnTable = { source = "Return to the Rune Table to finish painting or take the ragdoll", key = "" }, -- 用途：工作台有布娃娃时引导返回继续绘制或取走；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		FetchPool = { source = "You can take ragdolls from the cage directly at the Rune Table", key = "" }, -- 用途：共享池有库存时提示通过工作台取出布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		StunNpc = { source = "Stun a ragdoll", key = "" }, -- 引导玩家用当前武器击晕白色 NPC
+		TutorialStep1Stun = { source = "Stun a ragdoll on the street", key = "" }, -- 新手引导第1步：击晕街道白膜 NPC；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
+		TutorialStep2PickUp = { source = "Pick up the stunned ragdoll", key = "" }, -- 新手引导第2步：拾取已击晕白膜；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
+		TutorialStep3CarryToTable = { source = "Bring the ragdoll to the Rune Table in the basement", key = "" }, -- 新手引导第3步：携带白膜前往画符台开始画符；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
+		TutorialStep3NeedBody = { source = "Pick up a ragdoll and take it to the Rune Table", key = "" }, -- 新手引导第3步防卡死兜底：丢失白膜时重新拾取；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
+		TutorialStep4FinishPaint = { source = "Finish painting the runes on the ragdoll", key = "" }, -- 新手引导第4步：完成画符；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
+		TutorialStep5WaitAltar = { source = "Wait for a Soul Stone to form in the Soul Cauldron", key = "" }, -- 新手引导第5步：等待祭坛转化药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
+		TutorialStep5CollectPotion = { source = "Collect Soul Stones from the rack", key = "" }, -- 新手引导第5步：从药水架领取成品药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
+		TutorialStep6SubmitPotion = { source = "Sell Soul Stones at the Summoning Circle for coins", key = "" }, -- 新手引导第6步：前往召唤法阵提交药水换金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
 	},
 	Interactions = {
-		PoolUnfinishedOnly = { source = "POOL ACCEPTS UNFINISHED BODIES ONLY", key = "" }, -- 用途：解释存放池仅接收未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		StoreBody = { source = "STORE UNFINISHED BODY", key = "" }, -- 用途：提示将未完成布娃娃存入共享池；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		TakeSharedBody = { source = "TAKE FIRST SHARED BODY", key = "" }, -- 用途：提示取出共享池中的首个布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		PoolEmpty = { source = "POOL EMPTY - BRING A BODY", key = "" }, -- 用途：共享池为空时引导先带来布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		TableOtherPainter = { source = "TABLE IN USE - ANOTHER PLAYER IS PAINTING", key = "" }, -- 用途：其他玩家正在绘制时说明工作台被占用；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		TableOccupied = { source = "TABLE OCCUPIED - PUT DOWN YOUR ITEM FIRST", key = "" }, -- 用途：携物靠近已占用工作台时提示先放下物品；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		PlaceBody = { source = "PLACE BODY ON RUNE TABLE", key = "" }, -- 用途：提示将未完成布娃娃放到工作台；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		TableNeedsBody = { source = "TABLE NEEDS AN UNFINISHED BODY", key = "" }, -- 用途：说明工作台需要未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		CollectRuneBody = { source = "COLLECT COMPLETED RUNE BODY", key = "" }, -- 用途：提示从工作台领取完成画符的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		ContinuePainting = { source = "CONTINUE PAINTING THE BODY", key = "" }, -- 用途：提示继续绘制工作台上的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		FetchAndPaint = { source = "FETCH SHARED BODY AND PAINT", key = "" }, -- 用途：工作台空闲且池有库存时提示取出并绘制；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		TableEmpty = { source = "TABLE EMPTY - BRING A BODY", key = "" }, -- 用途：工作台及共享池均无布娃娃时引导带来布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		ShelfFull = { source = "POTION SHELF FULL - COLLECT A POTION", key = "" }, -- 用途：祭坛占用且药水架已满时引导领取药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		AltarBusy = { source = "ALTAR BUSY - WAIT FOR CONVERSION", key = "" }, -- 用途：祭坛转化中提示等待；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		InsertRuneBody = { source = "INSERT COMPLETED RUNE BODY", key = "" }, -- 用途：提示将完成画符的布娃娃投入祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		AltarNeedsRuneBody = { source = "ALTAR NEEDS A COMPLETED RUNE BODY", key = "" }, -- 用途：解释祭坛需要完成画符的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		HandsFullHint = { source = "HANDS FULL - PUT DOWN YOUR ITEM", key = "" }, -- 用途：携物靠近药水架时提示先腾出双手；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		CollectPotion = { source = "COLLECT READY POTION", key = "" }, -- 用途：提示从药水架领取成品药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
-		NoPotion = { source = "NO POTION READY - USE THE ALTAR FIRST", key = "" }, -- 用途：药水架为空时引导先使用祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		OfferPotion = { source = "OFFER POTION  (+{1} COINS)", key = "Processing.OfferPotion" }, -- 用途：提交药水的收益提示；{1} 为奖励金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		EquipPotion = { source = "EQUIP A POTION TO OFFER", key = "" }, -- 用途：提交药水前提示先装备药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		BringPotion = { source = "BRING A POTION TO OFFER", key = "" }, -- 用途：未携药水靠近召唤法阵时引导带来药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		CarryBody = { source = "SHOULDER CARRY BODY", key = "" }, -- 用途：靠近可搬运布娃娃时显示肩扛引导；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		ChuteLocked = { source = "UNLOCK FAST CHUTE FIRST", key = "" }, -- 用途：快速通道未解锁时的井口提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		ChuteUnfinishedOnly = { source = "FAST CHUTE ACCEPTS UNFINISHED BODIES ONLY", key = "" }, -- 用途：快速通道仅接收未画符白膜时的提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		ChuteNeedsBody = { source = "BRING AN UNFINISHED BODY TO THE FAST CHUTE", key = "" }, -- 用途：空手靠近快速通道井口时的引导；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		ChuteEmpty = { source = "CHUTE LANDING EMPTY", key = "" }, -- 用途：快速通道落料垫为空时的提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		AutoOutputEmpty = { source = "NO AUTO RUNE BODY READY", key = "" }, -- 用途：自动符文台出料断点垫为空时的提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		NoAutoPotion = { source = "NO AUTO POTION READY", key = "" }, -- 用途：自动药水架为空时的提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		PoolUnfinishedOnly = { source = "The cage only accepts ragdolls with unfinished or missing runes.", key = "" }, -- 用途：解释存放池仅接收未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		StoreBody = { source = "Store", key = "" }, -- 用途：提示将未完成布娃娃存入共享池；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		TakeSharedBody = { source = "Take", key = "WorldPrompt.TakeFromCage" }, -- 用途：提示取出共享池中的首个布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		PoolEmpty = { source = "The cage is empty. Bring a ragdoll first.", key = "" }, -- 用途：共享池为空时引导先带来布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		TableOtherPainter = { source = "A teammate is painting. Please wait.", key = "" }, -- 用途：其他玩家正在绘制时说明工作台被占用；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		TableOccupied = { source = "There's already a ragdoll on the Rune Table. Put down what you're carrying first.", key = "" }, -- 用途：携物靠近已占用工作台时提示先放下物品；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		PlaceBody = { source = "Place", key = "" }, -- 用途：提示将未完成布娃娃放到工作台；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		TableNeedsBody = { source = "Place a ragdoll that still needs runes.", key = "" }, -- 用途：说明工作台需要未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		CollectRuneBody = { source = "Take", key = "" }, -- 用途：提示从工作台领取完成画符的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		ContinuePainting = { source = "Resume Painting", key = "" }, -- 用途：提示继续绘制工作台上的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		FetchAndPaint = { source = "Start Painting", key = "" }, -- 用途：工作台空闲且池有库存时提示取出并绘制；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		TableEmpty = { source = "The Rune Table is empty. Bring a ragdoll first.", key = "" }, -- 用途：工作台及共享池均无布娃娃时引导带来布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		ShelfFull = { source = "The rack is full. Collect the Soul Stones first.", key = "" }, -- 用途：祭坛占用且药水架已满时引导领取药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		AltarBusy = { source = "A Soul Stone is forming in the cauldron. Please wait.", key = "" }, -- 用途：祭坛转化中提示等待；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		InsertRuneBody = { source = "Drop In", key = "" }, -- 用途：提示将完成画符的布娃娃投入祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		AltarNeedsRuneBody = { source = "Finish painting the runes before putting the ragdoll in the Soul Cauldron.", key = "" }, -- 用途：解释祭坛需要完成画符的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		HandsFullHint = { source = "Free up your hands first.", key = "" }, -- 用途：携物靠近药水架时提示先腾出双手；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		CollectPotion = { source = "Collect", key = "" }, -- 用途：提示从药水架领取成品药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
+		NoPotion = { source = "No Soul Stones yet. Make one in the Soul Cauldron first.", key = "" }, -- 用途：药水架为空时引导先使用祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		OfferPotion = { source = "Sell (+{1} coins)", key = "Processing.OfferPotion" }, -- 用途：提交药水的收益提示；{1} 为奖励金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		EquipPotion = { source = "Equip a Soul Stone to sell it.", key = "" }, -- 用途：提交药水前提示先装备药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		BringPotion = { source = "Come back with a Soul Stone.", key = "" }, -- 用途：未携药水靠近召唤法阵时引导带来药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		CarryBody = { source = "Pick Up", key = "WorldPrompt.CarryRagdoll" }, -- 用途：靠近可搬运布娃娃时显示肩扛引导；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		ChuteLocked = { source = "Unlock the Express Chute first.", key = "" }, -- 用途：快速通道未解锁时的井口提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		ChuteUnfinishedOnly = { source = "Only unmarked ragdolls can go down the Express Chute.", key = "" }, -- 用途：快速通道仅接收未画符白膜时的提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		ChuteNeedsBody = { source = "Bring an unmarked ragdoll to the Express Chute.", key = "" }, -- 用途：空手靠近快速通道井口时的引导；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		ChuteEmpty = { source = "No ragdolls at the Chute Landing.", key = "" }, -- 用途：快速通道落料垫为空时的提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		AutoOutputEmpty = { source = "No runed ragdolls ready yet.", key = "" }, -- 用途：自动符文台出料断点垫为空时的提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		NoAutoPotion = { source = "No Soul Stones on the auto rack yet.", key = "" }, -- 用途：自动药水架为空时的提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
 	},
 	Hud = {
 		Coins = { source = "{1}", key = "Processing.Coins" }, -- 金币胶囊只显示余额数字。
-		Stock = { source = "POOL {1}  |  POTIONS {2}", key = "Processing.Stock" }, -- 用途：状态栏显示共享库存；{1} 为池内数量，{2} 为药水数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.StockText
-		AltarCountdown = { source = "ALTAR {1}s  |  POTIONS {2}", key = "Processing.AltarCountdown" }, -- 用途：显示转化进度；{1} 为剩余秒数，{2} 为药水数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.StockText
-		AltarShelfFull = { source = "ALTAR READY - SHELF FULL", key = "" }, -- 用途：转化结束但药水架已满时显示阻塞状态；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.StockText
-		CarryingPotion = { source = "CARRYING POTION", key = "" }, -- 用途：状态栏显示正在携带药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
-		CarryingRuneBody = { source = "CARRYING RUNE BODY", key = "" }, -- 用途：状态栏显示正在携带完成画符的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
-		CarryingBody = { source = "CARRYING BODY", key = "" }, -- 用途：状态栏显示正在携带未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
-		CarryingBodies = { source = "CARRYING {1} / {2} BODIES", key = "Processing.CarryingBodies" }, -- 用途：显示携带总量和当前搬运上限；{1} 为具数，{2} 为上限；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
-		HandsEmpty = { source = "HANDS EMPTY", key = "" }, -- 用途：状态栏显示双手空闲；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
-		Painting = { source = "HOLD AND DRAG TO PAINT AND ROTATE", key = "" }, -- 用途：绘制模式下提示按住拖动旋转白膜并自动连续涂画；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		PaintingFlat = { source = "HOLD AND DRAG TO PAINT RUNES", key = "" }, -- 用途：非旋转绘制模式下提示按住拖动在躯体上绘制符文；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		PaintAssistFill = { source = "PAINT THE HIGHLIGHTED AREA", key = "" },
-		PaintAssistSweep = { source = "SWEEP THE HIGHLIGHT TO FINISH", key = "" },
-		PaintAssistConfirm = { source = "CONFIRMING STROKES", key = "" },
-		TakeTableBody = { source = "TAKE TABLE BODY", key = "" }, -- 用途：空手靠近已占用工作台时按 Q 取回台上的身体；没有对应屏幕按钮
+		Stock = { source = "Cage {1}  |  Soul Stones {2}", key = "Processing.Stock" }, -- 用途：状态栏显示共享库存；{1} 为池内数量，{2} 为药水数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.StockText
+		AltarCountdown = { source = "Cauldron {1}s  |  Soul Stones {2}", key = "Processing.AltarCountdown" }, -- 用途：显示转化进度；{1} 为剩余秒数，{2} 为药水数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.StockText
+		AltarShelfFull = { source = "The Soul Cauldron is ready. Make room on the Soul Stone Rack first.", key = "" }, -- 用途：转化结束但药水架已满时显示阻塞状态；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.StockText
+		CarryingPotion = { source = "Carrying Soul Stones", key = "" }, -- 用途：状态栏显示正在携带药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
+		CarryingRuneBody = { source = "Carrying a runed ragdoll", key = "" }, -- 用途：状态栏显示正在携带完成画符的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
+		CarryingBody = { source = "Carrying a ragdoll", key = "" }, -- 用途：状态栏显示正在携带未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
+		CarryingBodies = { source = "Carrying {1}/{2} ragdolls", key = "Processing.CarryingBodies" }, -- 用途：显示携带总量和当前搬运上限；{1} 为具数，{2} 为上限；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
+		HandsEmpty = { source = "Hands free", key = "" }, -- 用途：状态栏显示双手空闲；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.StatusFrame.CarryText
+		Painting = { source = "Hold and drag to rotate the ragdoll and paint runes", key = "" }, -- 用途：绘制模式下提示按住拖动旋转白膜并自动连续涂画；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		PaintingFlat = { source = "Hold and drag to paint runes on the ragdoll", key = "" }, -- 用途：非旋转绘制模式下提示按住拖动在躯体上绘制符文；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		PaintAssistFill = { source = "Paint over the glowing areas", key = "" },
+		PaintAssistSweep = { source = "Finish painting the remaining glowing areas", key = "" },
+		PaintAssistConfirm = { source = "Checking runes…", key = "" },
+		TakeTableBody = { source = "Take", key = "" }, -- 用途：空手靠近已占用工作台时按 Q 取回台上的身体；没有对应屏幕按钮
 		ToolbarPotion = { source = "{1} x{2}", key = "Processing.ToolbarPotion" }, -- 用途：底部工具栏显示药水名称与堆叠数；{1} 为晶石名称，{2} 为当前堆叠数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.BottomButtonsFrame.ToolButton.ToolNameText
 	},
 	Combat = {
-		TargetStunned = { source = "STUNNED", key = "" }, -- 用途：击晕状态文案；头顶标牌在击晕后直接隐藏，不再显示这段文字
+		TargetStunned = { source = "Stunned", key = "" }, -- 用途：击晕状态文案；头顶标牌在击晕后直接隐藏，不再显示这段文字
 		HitCount = { source = "HIT {1} / {2}", key = "Processing.HitCount" }, -- 用途：命中通知显示击打进度；{1} 为已命中次数，{2} 为击晕所需次数；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		StunnedCarry = { source = "STUNNED - CARRY THE BODY", key = "" }, -- 用途：击晕成功后通知玩家搬运布娃娃，同时兼容旧通知文本；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		StunnedCarry = { source = "Ragdoll stunned! Pick it up now.", key = "" }, -- 用途：击晕成功后通知玩家搬运布娃娃，同时兼容旧通知文本；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 	},
 	Notices = {
 		NoEnabledRuneTotem = { source = "No rune designs are enabled.", key = "" }, -- 用途：手动画符随机池为空且无法续画。
 		TableInUse = { source = "The table is in use.", key = "" }, -- 用途：操作失败通知：工作台正被使用；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		StoreUnfinished = { source = "Store unfinished bodies here.", key = "" }, -- 用途：存放失败通知：存放池仅接收未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		PoolFull = { source = "The holding pool is full.", key = "" }, -- 用途：存放失败通知及靠近满池的引导：共享池已满；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText、ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		PoolIsEmpty = { source = "The holding pool is empty.", key = "" }, -- 用途：取出失败通知：共享池为空；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		StoreUnfinished = { source = "Only ragdolls that still need runes can go here.", key = "" }, -- 用途：存放失败通知：存放池仅接收未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		PoolFull = { source = "The Ragdoll Cage is full.", key = "" }, -- 用途：存放失败通知及靠近满池的引导：共享池已满；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText、ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		PoolIsEmpty = { source = "The Ragdoll Cage is empty.", key = "" }, -- 用途：取出失败通知：共享池为空；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		TableIsOccupied = { source = "The table is occupied.", key = "" }, -- 用途：放置失败通知：工作台已被占用；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		BringUnfinished = { source = "Bring an unfinished body.", key = "" }, -- 用途：放置失败通知：需要未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		BringStunned = { source = "Bring a stunned body or fill the pool.", key = "" }, -- 用途：开始绘制失败通知：需要击晕的布娃娃或共享池库存；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		AltarOccupied = { source = "The altar is occupied.", key = "" }, -- 用途：转化失败通知：祭坛已被占用；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		AltarNeedsCompleted = { source = "The altar needs a completed rune body.", key = "" }, -- 用途：转化失败通知：需要完成画符的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		BringUnfinished = { source = "Bring a ragdoll that still needs runes.", key = "" }, -- 用途：放置失败通知：需要未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		BringStunned = { source = "Bring a stunned ragdoll or restock the Ragdoll Cage.", key = "" }, -- 用途：开始绘制失败通知：需要击晕的布娃娃或共享池库存；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		AltarOccupied = { source = "The Soul Cauldron is occupied.", key = "" }, -- 用途：转化失败通知：祭坛已被占用；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		AltarNeedsCompleted = { source = "Only fully runed ragdolls can go in the Soul Cauldron.", key = "" }, -- 用途：转化失败通知：需要完成画符的布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		HandsFull = { source = "Your hands are full.", key = "" }, -- 用途：拾取失败通知：双手已有携带物；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		PotionsNotReady = { source = "No potions are ready.", key = "" }, -- 用途：领取失败通知：没有成品药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		BringPotionSigil = { source = "Bring a potion to the summoning sigil.", key = "" }, -- 用途：提交失败通知：需要将药水带到召唤法阵；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		CustomerNotReady = { source = "Wait for the next customer to arrive.", key = "" }, -- 用途：提交失败通知：当前客人已离开或尚未就位，需等待下一位客人；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		PotionsNotReady = { source = "No Soul Stones are ready.", key = "" }, -- 用途：领取失败通知：没有成品药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		BringPotionSigil = { source = "Take the Soul Stones to the Summoning Circle.", key = "" }, -- 用途：提交失败通知：需要将药水带到召唤法阵；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		CustomerNotReady = { source = "Wait for the next customer", key = "" }, -- 用途：提交失败通知：当前客人已离开或尚未就位，需等待下一位客人；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		CoinLimit = { source = "Coin limit reached.", key = "" }, -- 用途：提交失败通知：金币已达到上限；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		RuneComplete = { source = "Rune complete. The body flies to the altar.", key = "" }, -- 用途：画符完成通知：白膜飞向祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		RuneComplete = { source = "Runes complete! The ragdoll is flying to the Soul Cauldron.", key = "" }, -- 用途：画符完成通知：白膜飞向祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		StationChanged = { source = "Station changed. Try interacting again.", key = "" }, -- 用途：交互失效通知：工位版本变化，需要重新操作；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		StationTooFar = { source = "Move closer to the station and try again.", key = "" }, -- 用途：超出工位交互距离时提醒玩家靠近重试；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		ItemChanged = { source = "Item changed or was taken. Choose it again.", key = "" }, -- 用途：物品交互失效通知：状态变化或已被取走；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		ItemUnavailable = { source = "This item is occupied or cannot be carried yet.", key = "" }, -- 用途：拾取失败通知：物品被占用或尚不可搬运；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintOutOfSequence = { source = "Paint batch out of sequence.", key = "" }, -- 用途：绘制上传失败通知：批次序号不连续；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintRateExceeded = { source = "Paint upload rate exceeded.", key = "" }, -- 用途：绘制上传失败通知：上传频率超过限制；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		InvalidPaintPart = { source = "Invalid paint body part.", key = "" }, -- 用途：绘制上传失败通知：身体部位不合法；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		InvalidPaintPart = { source = "Invalid paint ragdoll part.", key = "" }, -- 用途：绘制上传失败通知：身体部位不合法；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintVersionMismatch = { source = "Paint surface version mismatch.", key = "" }, -- 用途：绘制上传失败通知：绘制表面版本不一致；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintRejected = { source = "Paint upload rejected.", key = "" }, -- 用途：绘制上传失败通知：服务端拒绝该批笔迹；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		InvalidVisualSegment = { source = "Invalid visual segment.", key = "" }, -- 用途：笔迹同步失败通知：可视笔段数据不合法；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
@@ -158,7 +158,7 @@ local GameTexts = {
 		PaintSyncFailed = { source = "Paint sync failed. Please reconnect.", key = "" }, -- 用途：笔迹同步失败且无具体原因时提示重新连接；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintSurfaceUnavailable = { source = "PAINT SURFACE UNAVAILABLE. PLEASE TRY AGAIN.", key = "" }, -- 用途：进入绘制失败时提示绘制表面不可用；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintSegmentLimit = { source = "PAINT SEGMENT LIMIT REACHED", key = "" }, -- 用途：本地笔迹数量达到上限时提示停止追加；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		PaintFlipped = { source = "50% - FLIPPING BODY TO PAINT THE BACK", key = "" }, -- 用途：进度达到 50% 自动翻面白膜时的提示文案；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		PaintFlipped = { source = "50% complete — Flipping the ragdoll over", key = "" }, -- 用途：进度达到 50% 自动翻面白膜时的提示文案；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		UnknownNotice = { source = "Unable to complete this action. Please try again.", key = "" }, -- 用途：未知通知或未知文案 ID 的统一失败回退提示；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 	},
 	Automation = {
@@ -183,8 +183,8 @@ local GameTexts = {
 		ShopMoveCompare = { source = "{1} → {2}", key = "Processing.ShopMoveCompare" },
 		ShopMoveUnlimitedCompare = { source = "{1} → {2} (UNLIMITED SPRINT)", key = "Processing.ShopMoveUnlimitedCompare" },
 		ShopMoveUnlimitedValue = { source = "{1} (UNLIMITED SPRINT)", key = "Processing.ShopMoveUnlimitedValue" },
-		ShopRuneCompare = { source = "{1} → {2} BODIES", key = "Processing.ShopRuneCompare" },
-		ShopRuneValue = { source = "{1} BODIES", key = "Processing.ShopRuneValue" },
+		ShopRuneCompare = { source = "{1} → {2} ragdolls", key = "Processing.ShopRuneCompare" },
+		ShopRuneValue = { source = "{1} ragdolls", key = "Processing.ShopRuneValue" },
 		ShopSellCompare = { source = "+{1}% → +{2}%", key = "Processing.ShopSellCompare" },
 		ShopSellValue = { source = "+{1}%", key = "Processing.ShopSellValue" },
 		ShopCurrentWeapon = { source = "CURRENT: {1} / {2} DMG / {3}/s", key = "Processing.ShopCurrentWeapon" },
@@ -215,22 +215,22 @@ local GameTexts = {
 		HorrorNightLabel = { source = "NIGHT {1}  •  {2}", key = "Horror.NightLabel" },
 		HorrorDawnBlocked = { source = "NIGHT {1}  •  DAWN BLOCKED", key = "Horror.DawnBlocked" },
 		HorrorBlockedPrefix = { source = "BLOCKED: {1}", key = "Horror.BlockedPrefix" },
-		HorrorBlockWallRitual = { source = "WALL RITUAL", key = "Horror.BlockWallRitual" },
+		HorrorBlockWallRitual = { source = "WALL SIGIL", key = "Horror.BlockWallRitual" },
 		HorrorBlockMonsterB = { source = "RITUAL FIEND", key = "Horror.BlockMonsterB" },
-		HorrorBlockMutatingCorpse = { source = "MUTATING BODY", key = "Horror.BlockMutatingCorpse" },
+		HorrorBlockMutatingCorpse = { source = "Mutated Ragdoll", key = "Horror.BlockMutatingCorpse" },
 		HorrorBlockMonsterEgg = { source = "MONSTER EGG", key = "Horror.BlockMonsterEgg" },
 		HorrorBlockMonsterC = { source = "ABYSSAL HATCHLING", key = "Horror.BlockMonsterC" },
 		HorrorNightBegin = { source = "NIGHT FALLS — FOG COVERS THE FIRST FLOOR", key = "Horror.NightBegin" },
-		HorrorSurvivalDay = { source = "SURVIVE 7 DAYS    DAY {1}/7", key = "Horror.SurvivalDay" },
-		HorrorSurvivalComplete = { source = "7 DAYS SURVIVED!", key = "Horror.SurvivalComplete" },
-		HorrorSurvivalGoal = { source = "SURVIVE 7 DAYS", key = "Horror.SurvivalGoal" },
-		HorrorSurvivalDayMain = { source = "DAY {1} / 7", key = "Horror.SurvivalDayMain" },
-		HorrorSurvivalCompleteMain = { source = "GOAL COMPLETE! 7 DAYS SURVIVED", key = "Horror.SurvivalCompleteMain" },
+		HorrorSurvivalDay = { source = "Survive 7 Days • Day {1}/7", key = "Horror.SurvivalDay" },
+		HorrorSurvivalComplete = { source = "You survived 7 days!", key = "Horror.SurvivalComplete" },
+		HorrorSurvivalGoal = { source = "Survive 7 Days", key = "Horror.SurvivalGoal" },
+		HorrorSurvivalDayMain = { source = "Day {1}/7", key = "Horror.SurvivalDayMain" },
+		HorrorSurvivalCompleteMain = { source = "You survived 7 days!", key = "Horror.SurvivalCompleteMain" },
 		HorrorDawnArrive = { source = "DAWN BREAKS — THE FOG DISSIPATES", key = "Horror.DawnArrive" },
 		HorrorFogCleared = { source = "FOG MONSTER SLAIN — FIRST FLOOR CLEAR TONIGHT", key = "Horror.FogCleared" },
-		HorrorFogWarn = { source = "DANGER RISING — RETURN TO BASEMENT TO RESET", key = "Horror.FogWarn" },
+		HorrorFogWarn = { source = "Danger is closing in! Hide in the basement until the alert clears.", key = "Horror.FogWarn" },
 		HorrorFogApproach = { source = "SOMETHING IN THE FOG IS APPROACHING!", key = "Horror.FogApproach" },
-		HorrorFogChase = { source = "RUN THROUGH THE FIRST-FLOOR DOOR!", key = "Horror.FogChaseEnterDoor" },
+		HorrorFogChase = { source = "Hurry through the front door on the ground floor!", key = "Horror.FogChaseEnterDoor" },
 		HorrorFogDangerSafe = { source = "FOG DANGER  {1}%", key = "Horror.FogDangerSafe" },
 		HorrorFogDangerWarn = { source = "STALKER SENSING  {1}%", key = "Horror.FogDangerWarn" },
 		HorrorFogDangerApproach = { source = "STALKER CLOSING IN  {1}%", key = "Horror.FogDangerApproach" },
@@ -238,12 +238,12 @@ local GameTexts = {
 		HorrorFogDangerResetting = { source = "SAFE ZONE — RESETTING IN {1}s", key = "Horror.FogDangerResetting" },
 		HorrorFogSpotted = { source = "SPOTTED BY FOG STALKER!", key = "Horror.FogSpotted" },
 		HorrorMonsterAEnraged = { source = "FOG STALKER ENRAGED!", key = "Horror.MonsterAEnraged" },
-		HorrorWallPromptAction = { source = "ERASE RITUAL", key = "Horror.WallPromptAction" },
-		HorrorWallPromptObject = { source = "WALL SUMMONING RITUAL", key = "Horror.WallPromptObject" },
-		HorrorWallLockHint = { source = "DRAG TO ERASE THE GLOWING SIGIL — CLICK EXIT TO LEAVE", key = "Horror.WallLockHint" },
-		HorrorWallCleared = { source = "WALL RITUAL BANISHED!", key = "Horror.WallCleared" },
-		HorrorWallSummon = { source = "RITUAL COMPLETE — BASEMENT STALKER SUMMONED!", key = "Horror.WallSummon" },
-		HorrorEggMutating = { source = "A BODY IS MUTATING AND ESCAPING THE CAGE!", key = "Horror.EggMutating" },
+		HorrorWallPromptAction = { source = "Erase", key = "Horror.WallPromptAction" },
+		HorrorWallPromptObject = { source = "Wall Summoning Sigil", key = "Horror.WallPromptObject" },
+		HorrorWallLockHint = { source = "Hold and drag to erase the glowing sigil. Select Exit to leave.", key = "Horror.WallLockHint" },
+		HorrorWallCleared = { source = "WALL SIGIL BANISHED!", key = "Horror.WallCleared" },
+		HorrorWallSummon = { source = "SIGIL COMPLETE — BASEMENT STALKER SUMMONED!", key = "Horror.WallSummon" },
+		HorrorEggMutating = { source = "A ragdoll mutated and broke out of its cage!", key = "Horror.EggMutating" },
 		HorrorEggSpawned = { source = "MONSTER EGG SPAWNED — DESTROY IT BEFORE IT HATCHES!", key = "Horror.EggSpawned" },
 		HorrorEggDanger = { source = "EGG HATCHING SOON! ({1}s)", key = "Horror.EggDanger" },
 		HorrorEggBroken = { source = "MONSTER EGG DESTROYED!", key = "Horror.EggBroken" },
@@ -261,14 +261,14 @@ local GameTexts = {
 		HorrorMonsterB = { source = "RITUAL FIEND", key = "Horror.MonsterB" },
 		HorrorMonsterC = { source = "ABYSSAL HATCHLING", key = "Horror.MonsterC" },
 		HorrorMonsterEgg = { source = "MONSTER EGG", key = "Horror.MonsterEgg" },
-		HorrorHudWallRitual = { source = "BASEMENT RITUAL  {1}%", key = "Horror.HudWallRitual" },
+		HorrorHudWallRitual = { source = "BASEMENT SIGIL  {1}%", key = "Horror.HudWallRitual" },
 		HorrorHudMonsterB = { source = "RITUAL FIEND  {1}%", key = "Horror.HudMonsterB" },
-		HorrorHudMutating = { source = "BASEMENT: BODY MUTATING!", key = "Horror.HudMutating" },
+		HorrorHudMutating = { source = "A ragdoll is mutating in the basement!", key = "Horror.HudMutating" },
 		HorrorHudCocooning = { source = "BASEMENT: COCOONING  {1}%", key = "Horror.HudCocooning" },
 		HorrorHudMonsterEgg = { source = "MONSTER EGG  {1}s", key = "Horror.HudMonsterEgg" },
 		HorrorHudMonsterC = { source = "ABYSSAL HATCHLING  {1}%", key = "Horror.HudMonsterC" },
 		HorrorHudDawnBlockedWrap = { source = "DAWN BLOCKED • {1}", key = "Horror.HudDawnBlockedWrap" },
-		HorrorSoulSearchOpen = { source = "DAY 7 — OFFER BODIES AT THE ALTAR TO FIND THE SOUL!", key = "Horror.SoulSearchOpen" }, -- 用途：进入第 7 天时全员横幅提示，告知祭坛/自动炼化台转化白膜有几率找到灵魂获胜
+		HorrorSoulSearchOpen = { source = "Day 7 — Put ragdolls in the Soul Cauldron to find your souls!", key = "Horror.SoulSearchOpen" }, -- 用途：进入第 7 天时全员横幅提示，告知祭坛/自动炼化台转化白膜有几率找到灵魂获胜
 	},
 	Lobby = {
 		LobbyWaitingForPlayers = { source = "WAITING FOR PLAYERS", key = "" }, -- 用途：组队区空闲状态提示；UI：Workspace.TeamAreas.TeamArea*.RangePart.GuiAttachment.BillboardGui.TeamFrame.StateText
@@ -311,13 +311,13 @@ local GameTexts = {
 		PermItemDesc_PERM01 = { source = "Unlock Blood Moon Brush skin, start every match with +300 DC, and receive 2 Demon Revive Talismans (revive on spot with 5s invulnerability).", key = "" },
 		PermItemName_PERM02 = { source = "GOLDEN GREED POUCH", key = "" },
 		PermItemSlot_PERM02 = { source = "WAIST ACCESSORY (NO HANDS USED)", key = "" },
-		PermItemDesc_PERM02 = { source = "Permanent x2 independent coin multiplier on all potion sales (yours, teammates', or Auto Clerk).", key = "" },
+		PermItemDesc_PERM02 = { source = "Permanent x2 independent coin multiplier on all Soul Stone sales (yours, teammates', or Auto Clerk).", key = "" },
 		PermItemName_PERM03 = { source = "MASTER RUNE BRUSH", key = "" },
-		PermItemSlot_PERM03 = { source = "AUTO BRUSH (TABLE & NIGHT RITUAL)", key = "" },
-		PermItemDesc_PERM03 = { source = "+1 max bodies painted per batch (up to 6!) and +35% radius / +30% speed when erasing night rituals.", key = "" },
+		PermItemSlot_PERM03 = { source = "AUTO BRUSH (TABLE & NIGHT SIGIL)", key = "" },
+		PermItemDesc_PERM03 = { source = "+1 max ragdolls painted per batch (up to 6!) and +35% radius / +30% speed when erasing night sigils.", key = "" },
 		PermItemName_PERM04 = { source = "HYPER MAGNET BELT & TURBO BOOTS", key = "" },
 		PermItemSlot_PERM04 = { source = "WAIST + ANKLE ACCESSORY", key = "" },
-		PermItemDesc_PERM04 = { source = "Auto-magnetize stunned bodies within 16 studs, cut pool/chute deposit time in half, and gain unlimited sprint stamina from Lv.1.", key = "" },
+		PermItemDesc_PERM04 = { source = "Auto-magnetize stunned ragdolls within 16 studs, cut cage/chute deposit time in half, and gain unlimited sprint stamina from Lv.1.", key = "" },
 		PermItemName_PERM05 = { source = "DEMON NIGHT GOGGLES", key = "" },
 		PermItemSlot_PERM05 = { source = "HEAD ACCESSORY (AUTO DAY/NIGHT)", key = "" },
 		PermItemDesc_PERM05 = { source = "Increase first-floor fog visibility by +40% at night and highlight Fog Stalker in crimson outline.", key = "" },

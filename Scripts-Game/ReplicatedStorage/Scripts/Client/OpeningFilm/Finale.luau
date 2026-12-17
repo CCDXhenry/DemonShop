@@ -1,4 +1,4 @@
--- 重获自由：十八镜绝对时间轴，二十二秒后保持合影。
+-- 重获自由：十八镜绝对时间轴，三十秒后保持合影。
 --!strict
 local RS = game:GetService("ReplicatedStorage")
 local Run = game:GetService("RunService")
@@ -9,7 +9,7 @@ local V = Vector3.new
 local X, Y, Z = Vector3.xAxis, Vector3.yAxis, Vector3.zAxis
 local street = V(0, 20.1, -67)
 local altar = V(45, 0.1, 11.24)
-local cuts = { 0, 1.1, 2, 3.2, 4.5, 5.3, 6.5, 7.4, 8.5, 9.5, 10.5, 11.5, 13, 14.5, 15.5, 16.5, 17.5, 19.5 }
+local cuts = { 0, 1.6, 3.0, 4.6, 6.3, 7.7, 9.3, 10.7, 12.2, 13.7, 15.1, 16.6, 18.6, 20.6, 22.1, 23.6, 25.1, 27.4 }
 local function shot(t: number): number
 	for i = #cuts, 2, -1 do
 		if t >= cuts[i] then
@@ -76,37 +76,38 @@ local function setup(holder: Folder, cast: any, fx: any, clean: (() -> ()) -> ()
 		c:Disconnect()
 	end)
 	cast.sample = function(t: number)
-		clock = t
-		local doll = belt:Lerp(inlet + X * 3.4, ease(t, 0, 2))
-		cast.doll.root.CFrame = if t < 2
+		local lt = Actors.finaleLegacyTime(t)
+		clock = lt
+		local doll = belt:Lerp(inlet + X * 3.4, ease(lt, 0, 2))
+		cast.doll.root.CFrame = if lt < 2
 			then CFrame.new(doll) * CFrame.Angles(math.pi / 2, 0, -math.pi / 2)
 			else CFrame.new(0, -100, 0)
 		for i, a in cast.team do
 			local z = lane(i, n)
-			local q = t - (i - 1) * 0.067
+			local q = lt - (i - 1) * 0.067
 			local pos, dir = street + Z * z, X
 			local anim, at = "Still", 0
-			if t < 4.08 then
+			if lt < 4.08 then
 				pos = V(output.X + z, 0.1, output.Z + 7)
 				dir = -Z
 				anim = "Return" .. i
-				at = ease(t, 2, 3.25) * 1.47
-			elseif t < 10.1 then
+				at = ease(lt, 2, 3.25) * 1.47
+			elseif lt < 10.1 then
 				pos = altar + Z * z - X * (ease(q, 5.4, 6.05) - ease(q, 6.8, 7.9)) * 0.64
 				anim = "Resist" .. i
 				at = math.max(0, q - 4.45)
-			elseif t < 16.93 then
+			elseif lt < 16.93 then
 				anim = "Return" .. i
 				at = math.max(0, q - 10.8)
-				if n == 1 and t >= 15 then
-					at = 4.01 + ease(t, 15, 16.86) * 1.95
+				if n == 1 and lt >= 15 then
+					at = 4.01 + ease(lt, 15, 16.86) * 1.95
 				end
-			elseif t < 19.72 then
+			elseif lt < 19.72 then
 				pos += X * distance(q)
 				anim = "Run"
-				at = q * 0.91
+				at = t * 0.91
 			else
-				local jump = 1 - (1 - ease(t, 19.72, 20.35)) ^ 2
+				local jump = 1 - (1 - ease(lt, 19.72, 20.35)) ^ 2
 				pos = street + V(29 - (if i > 2 then 0.85 else 0), 240 + 2.55 * jump - (if i > 2 then 0.65 else 0), z)
 				anim = "Leap" .. i
 				at = 0.17 + 0.63 * jump
@@ -140,7 +141,8 @@ local function setup(holder: Folder, cast: any, fx: any, clean: (() -> ()) -> ()
 end
 local function film(camera: Camera, cast: any, fx: any, t: number, _ending: number, soul: Vector3)
 	local i = shot(t)
-	local u = ease(t, cuts[i], cuts[i + 1] or 22)
+	local u = ease(t, cuts[i], cuts[i + 1] or 30)
+	local lt = Actors.finaleLegacyTime(t)
 	local n = #cast.team
 	local depth = math.max(
 		10,
@@ -203,11 +205,11 @@ local function film(camera: Camera, cast: any, fx: any, t: number, _ending: numb
 		target = street + V(12, 6, 0)
 		fov = 60
 	elseif i == 17 then
-		pos = street + V(distance(t) - depth, 1.18 + u, 1.5 - u)
-		target = street + V(distance(t) + 1, 3.4, 0)
+		pos = street + V(distance(lt) - depth, 1.18 + u, 1.5 - u)
+		target = street + V(distance(lt) + 1, 3.4, 0)
 		fov = 63
 	else
-		local drift = math.max(0, t - 20.4)
+		local drift = math.max(0, lt - 20.4)
 		pos = street
 			+ V(
 				29 + depth + 4.4 - u + 0.28 * math.cos(drift * 0.52),
@@ -216,7 +218,7 @@ local function film(camera: Camera, cast: any, fx: any, t: number, _ending: numb
 			)
 		target = street + V(29, 246.1, 0)
 	end
-	local hit = 0.16 * math.exp(-math.abs(t - 5.7) * 6) + 0.34 * math.exp(-math.abs(t - 8.5) * 8)
+	local hit = 0.16 * math.exp(-math.abs(lt - 5.7) * 6) + 0.34 * math.exp(-math.abs(lt - 8.5) * 8)
 	pos += V(math.sin(t * 93), math.sin(t * 107), 0) * hit
 	camera.CFrame = CFrame.lookAt(pos, target)
 	camera.Focus = CFrame.new(target)
@@ -225,14 +227,15 @@ local function film(camera: Camera, cast: any, fx: any, t: number, _ending: numb
 	fx.dof.InFocusRadius = if i == 12 then 2 else 9
 end
 local function fade(frame: any, t: number)
+	local lt = Actors.finaleLegacyTime(t)
 	local function flash(a: number, b: number, c: number): number
-		return ease(t, a, b) * (1 - ease(t, b, c))
+		return ease(lt, a, b) * (1 - ease(lt, b, c))
 	end
-	frame.Fade.BackgroundColor3 = if t < 3
+	frame.Fade.BackgroundColor3 = if lt < 3
 		then Color3.new()
-		elseif t < 5 then Color3.fromRGB(149, 4, 16)
+		elseif lt < 5 then Color3.fromRGB(149, 4, 16)
 		else Color3.fromRGB(255, 249, 228)
-	frame.Fade.BackgroundTransparency = ease(t, 0, 0.33)
+	frame.Fade.BackgroundTransparency = ease(lt, 0, 0.33)
 		* (
 			1
 			- flash(3.73, 4.08, 4.46)

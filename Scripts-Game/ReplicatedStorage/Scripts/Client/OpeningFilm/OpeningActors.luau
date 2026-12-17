@@ -13,6 +13,112 @@ local function ease(t: number, a: number, b: number): number
 	local u = math.clamp((t - a) / (b - a), 0, 1)
 	return u * u * (3 - 2 * u)
 end
+local OLD_OPENING_CUTS = {
+	0,
+	2.1,
+	3.5,
+	4.22,
+	5.32,
+	7.02,
+	7.9,
+	8.55,
+	9.35,
+	11.5,
+	12.18,
+	12.86,
+	13.48,
+	14.5,
+	15.52,
+	16.57,
+	17.5,
+	30.29,
+}
+local NEW_OPENING_CUTS = {
+	0,
+	2.6,
+	4.6,
+	6.1,
+	7.8,
+	10.1,
+	11.6,
+	13.0,
+	14.5,
+	17.3,
+	18.6,
+	19.9,
+	21.2,
+	23.0,
+	25.0,
+	27.0,
+	29.0,
+	36.0,
+}
+local OLD_FINALE_CUTS = {
+	0,
+	1.1,
+	2,
+	3.2,
+	4.5,
+	5.3,
+	6.5,
+	7.4,
+	8.5,
+	9.5,
+	10.5,
+	11.5,
+	13,
+	14.5,
+	15.5,
+	16.5,
+	17.5,
+	19.5,
+	22,
+}
+local NEW_FINALE_CUTS = {
+	0,
+	1.6,
+	3.0,
+	4.6,
+	6.3,
+	7.7,
+	9.3,
+	10.7,
+	12.2,
+	13.7,
+	15.1,
+	16.6,
+	18.6,
+	20.6,
+	22.1,
+	23.6,
+	25.1,
+	27.4,
+	30.0,
+}
+local function remap(t: number, fromPoints: { number }, toPoints: { number }): number
+	local count = math.min(#fromPoints, #toPoints)
+	if count == 0 then
+		return t
+	end
+	if t <= fromPoints[1] then
+		return toPoints[1]
+	end
+	for i = 1, count - 1 do
+		local a, b = fromPoints[i], fromPoints[i + 1]
+		if t <= b then
+			local span = b - a
+			local u = if span > 0 then (t - a) / span else 0
+			return toPoints[i] + u * (toPoints[i + 1] - toPoints[i])
+		end
+	end
+	return toPoints[count] + (t - fromPoints[count])
+end
+local function openingLegacyTime(t: number): number
+	return remap(t, NEW_OPENING_CUTS, OLD_OPENING_CUTS)
+end
+local function finaleLegacyTime(t: number): number
+	return remap(t, NEW_FINALE_CUTS, OLD_FINALE_CUTS)
+end
 local Z_CENTER = 11.24
 local X_BASE = 44.8
 local LANE_SPACING = 4.0
@@ -342,9 +448,10 @@ local function new(parent: Folder, simulate: number, finale: boolean?): any
 		adjust:Disconnect()
 	end)
 	local function sample(t: number)
-		currentTime = t
+		local lt = openingLegacyTime(t)
+		currentTime = lt
 		for i, a in team do
-			local q = t - (i - 1) * 0.085
+			local q = lt - (i - 1) * 0.085
 			local wake = q - 14.5
 			local pos = teamPosition(i, #team)
 			if wake < 0 then
@@ -359,17 +466,17 @@ local function new(parent: Folder, simulate: number, finale: boolean?): any
 			end
 			groundClamp(a, 0.095)
 		end
-		local w = t - 8.5
+		local w = lt - 8.5
 		local pos = V(56, 0.1, 11.24)
-		if t < 11.5 then
+		if lt < 11.5 then
 			local dollLow = 1 - 0.52 * ease(w, 0.32, 1.06) - 0.48 * ease(w, 2.24, 2.95)
 			place(doll, pos, -X, 90 * (1 - ease(w, 0.32, 1.06)), 0, dollLow)
 			animate(doll, "Vessel", w)
 			groundClamp(doll, 0.095)
-		elseif t < 14.55 then
+		elseif lt < 14.55 then
 			local dir = -X
-			if t < 12.18 then
-				local s = math.clamp((t - 11.5) / 0.68, 0, 1)
+			if lt < 12.18 then
+				local s = math.clamp((lt - 11.5) / 0.68, 0, 1)
 				local p0 = V(56, 0.1, 11.24)
 				local p1 = V(51.5, 0.1, 2.2)
 				local p2 = V(40.5, 0.1, 3.6)
@@ -379,28 +486,28 @@ local function new(parent: Folder, simulate: number, finale: boolean?): any
 				if tangent.Magnitude > 0.001 then
 					dir = tangent.Unit
 				end
-			elseif t < 12.86 then
-				local u = (t - 12.18) * 8
+			elseif lt < 12.86 then
+				local u = (lt - 12.18) * 8
 				pos = V(-74, 13.7 + u * 0.5, -16 - u)
 				dir = -Vector3.zAxis
-			elseif t < 13.48 then
-				pos = V(-74, 20.2, -36 - (t - 12.86) * 17)
+			elseif lt < 13.48 then
+				pos = V(-74, 20.2, -36 - (lt - 12.86) * 17)
 				dir = -Vector3.zAxis
 			else
-				pos = V(-74 + (t - 13.48) * 12, 20.1, -67)
+				pos = V(-74 + (lt - 13.48) * 12, 20.1, -67)
 				dir = X
 			end
 			place(doll, pos, dir, 0, 0, 0)
-			animate(doll, "Run", w)
-			groundClamp(doll, if t < 12.18 then 0.095 else pos.Y)
+			animate(doll, "Run", t)
+			groundClamp(doll, if lt < 12.18 then 0.095 else pos.Y)
 		else
 			doll.root.CFrame = CFrame.new(-64, 23, -68)
 		end
-		if t < 12.9 or t > 14.55 then
+		if lt < 12.9 or lt > 14.55 then
 			return
 		end
 		for i, a in extras do
-			local dt = t - 13.48
+			local dt = lt - 13.48
 			local dir = if i % 2 == 0 then X else -X
 			local p = V(-66 + (i % 4) * 5, 20.1, -72 + math.floor(i / 4) * 4) + dir * (dt * 4)
 			if i == 1 then
@@ -413,4 +520,13 @@ local function new(parent: Folder, simulate: number, finale: boolean?): any
 	end
 	return { team = team, doll = doll, sample = sample, isReady = isReady }
 end
-return { new = new, ease = ease, animate = animate, prewarm = prewarm, teamPosition = teamPosition }
+return {
+	new = new,
+	ease = ease,
+	remap = remap,
+	openingLegacyTime = openingLegacyTime,
+	finaleLegacyTime = finaleLegacyTime,
+	animate = animate,
+	prewarm = prewarm,
+	teamPosition = teamPosition,
+}

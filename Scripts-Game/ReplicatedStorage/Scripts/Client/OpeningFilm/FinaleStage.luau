@@ -3,7 +3,8 @@
 local Lighting = game:GetService("Lighting")
 local Models = require(game.ReplicatedStorage.Scripts.Shared.ModelTemplates)
 local Effects = require(script.Parent.OpeningEffects)
-local ease = require(script.Parent.OpeningActors).ease
+local Actors = require(script.Parent.OpeningActors)
+local ease = Actors.ease
 local V = Vector3.new
 local X, Y, Z = Vector3.xAxis, Vector3.yAxis, Vector3.zAxis
 local C = CFrame.new
@@ -173,14 +174,15 @@ local function setup(
 		end
 	end)
 	fx.sample = function(t: number, _ending: number, enabled: boolean): Vector3
-		local dawn = ease(t, 14.5, 16.6)
+		local lt = Actors.finaleLegacyTime(t)
+		local dawn = ease(lt, 14.5, 16.6)
 		local hard = math.abs(t - last) > 0.3 or shot(t) ~= shot(last)
 		last = t
 		local force = if enabled then 1 else 0
-		local burst = math.exp(-math.abs(t - 8.55) * 6)
+		local burst = math.exp(-math.abs(lt - 8.55) * 6)
 		Lighting.ClockTime = if enabled then 3.5 + 5.9 * dawn else clock
 		Lighting.Brightness = if enabled
-			then 1.2 + 1.6 * dawn - 1.1 * ease(t, 3.18, 3.61) * (1 - ease(t, 4.12, 4.7))
+			then 1.2 + 1.6 * dawn - 1.1 * ease(lt, 3.18, 3.61) * (1 - ease(lt, 4.12, 4.7))
 			else bright
 		Lighting.Ambient = ambient:Lerp(Color3.fromRGB(165, 157, 147), dawn * force)
 		Lighting.OutdoorAmbient = outdoor:Lerp(Color3.fromRGB(179, 174, 158), dawn * force)
@@ -189,7 +191,7 @@ local function setup(
 		fx.bloom.Enabled = enabled
 		fx.dof.Enabled = enabled
 		fx.color.TintColor = Color3.fromRGB(213, 197, 239):Lerp(Color3.fromRGB(255, 242, 216), dawn)
-		fx.color.Brightness = -0.04 + 0.105 * dawn + 0.22 * burst + 0.14 * math.exp(-math.abs(t - 13.53) * 7)
+		fx.color.Brightness = -0.04 + 0.105 * dawn + 0.22 * burst + 0.14 * math.exp(-math.abs(lt - 13.53) * 7)
 		fx.color.Saturation = -0.14 + 0.33 * dawn
 		fx.bloom.Intensity = 0.28 + 0.25 * dawn + 0.6 * burst
 		fx.fill.Brightness = force * (0.72 + burst * 4)
@@ -197,19 +199,19 @@ local function setup(
 			sky.MoonAngularSize = moon * (1 - dawn * force)
 		end
 		for _, pair in lights do
-			local fade = ease(t, 14.5 + pair[3], 14.86 + pair[3])
+			local fade = ease(lt, 14.5 + pair[3], 14.86 + pair[3])
 			pair[1].Brightness = pair[2] * (1 - force * fade)
 		end
-		fx.mist.Enabled = enabled and t >= 3.5 and t < 8.8
-		storm.Enabled = enabled and t >= 10 and t < 14.5
-		if not enabled or t < 10 or t >= 17 then
+		fx.mist.Enabled = enabled and lt >= 3.5 and lt < 8.8
+		storm.Enabled = enabled and lt >= 10 and lt < 14.5
+		if not enabled or lt < 10 or lt >= 17 then
 			storm:Clear()
 		elseif storm.Enabled and hard then
 			storm:Emit(18)
 		end
-		local lift = ease(t, 4.45, 5.3) * (1 - ease(t, 5.3, 5.86))
-		local attack = ease(t, 5.28, 5.86) * (1 - ease(t, 8.44, 8.84))
-		local recoil = ease(t, 8.46, 8.83) * (1 - ease(t, 8.83, 10.14))
+		local lift = ease(lt, 4.45, 5.3) * (1 - ease(lt, 5.3, 5.86))
+		local attack = ease(lt, 5.28, 5.86) * (1 - ease(lt, 8.44, 8.84))
+		local recoil = ease(lt, 8.46, 8.83) * (1 - ease(lt, 8.83, 10.14))
 		local pivot = V(70, 10, 11.24)
 		local delta = C(pivot + V(-3 * attack + 1.7 * recoil, lift - attack + recoil, 0))
 			* R(0, 0, 0.12 * attack - 0.2 * lift - 0.32 * recoil)
@@ -217,40 +219,40 @@ local function setup(
 		head.CFrame = delta * h
 		neck.CFrame = CFrame.identity:Lerp(delta, 0.42) * k
 		local hinge = V(68, 7, 11.24)
-		local gape = ease(t, 4.83, 5.04) * (1 - ease(t, 5.04, 5.36))
-			+ 0.94 * ease(t, 5.42, 5.85) * (1 - ease(t, 6.35, 7))
+		local gape = ease(lt, 4.83, 5.04) * (1 - ease(lt, 5.04, 5.36))
+			+ 0.94 * ease(lt, 5.42, 5.85) * (1 - ease(lt, 6.35, 7))
 			+ 0.76 * recoil
 		jaw.CFrame = delta * C(hinge) * R(0, 0, 0.34 * gape) * C(-hinge) * j
 		fx.eye = delta * V(62.88, 8.65, 11.24)
-		rim.Position = if t < 4
+		rim.Position = if lt < 4
 			then output + V(0, 1, 4)
-			elseif t < 10.1 then fx.eye + V(-4, -1, 4)
+			elseif lt < 10.1 then fx.eye + V(-4, -1, 4)
 			else street + V(4, 6, 0)
 		light.Brightness = force
 			* (
-				if t < 4
-					then 1.5 * (1 - ease(t, 3.23, 3.56))
-					elseif t < 10.1 then 4.6 + burst * 5
-					elseif t < 16 then 1.3
+				if lt < 4
+					then 1.5 * (1 - ease(lt, 3.23, 3.56))
+					elseif lt < 10.1 then 4.6 + burst * 5
+					elseif lt < 16 then 1.3
 					else 0
 			)
 		for _, o in fx.eyes do
-			local power = force * ease(t, 4, 4.55) * (1 - ease(t, 8.52, 9.5))
+			local power = force * ease(lt, 4, 4.55) * (1 - ease(lt, 8.52, 9.5))
 			o.p.Position = delta * (o.original - X * 0.22)
 			o.p.Size = V(1.08, 0.91 - 0.55 * attack, 1.27)
 			o.p.Transparency = 1 - power
 			o.l.Brightness = power * (3 + math.sin(t * 22))
 		end
 		local main = street + V(5, 6, 0)
-		if t < 2 then
+		if lt < 2 then
 			main = cast.doll.root.Position + V(0.7, 0.53, 0)
-		elseif t < 4.08 then
-			main = output + V(0, 1.59, 3.9) * ease(t, 2, 3.4)
-		elseif t < 10.1 then
+		elseif lt < 4.08 then
+			main = output + V(0, 1.59, 3.9) * ease(lt, 2, 3.4)
+		elseif lt < 10.1 then
 			main = altar
 				+ V(
-					6 + 2 * ease(t, 6.45, 7.41) - 1.6 * ease(t, 7.5, 8.46),
-					4.1 + 1.7 * ease(t, 6.35, 6.66) + 0.21 * math.sin(t * 6),
+					6 + 2 * ease(lt, 6.45, 7.41) - 1.6 * ease(lt, 7.5, 8.46),
+					4.1 + 1.7 * ease(lt, 6.35, 6.66) + 0.21 * math.sin(t * 6),
 					0
 				)
 		end
@@ -258,7 +260,7 @@ local function setup(
 		for i, link in chains do
 			local demon = i <= 5
 			local owner = team[i - 5]
-			local active = enabled and t < 8.5 and (if demon then t > 6.44 else owner ~= nil and t > 7.36)
+			local active = enabled and lt < 8.5 and (if demon then lt > 6.44 else owner ~= nil and lt > 7.36)
 			local beam = link[3]
 			beam.Enabled = active
 			if active then
@@ -268,7 +270,7 @@ local function setup(
 					else owner.root.Position + Y * 0.63
 				local dest = main + V(0, math.sin(p), math.cos(p)) * (if demon then 0.5 else 0.14)
 				link[1].Position = from
-				link[2].Position = from:Lerp(dest, if demon then ease(t, 6.45, 7.01) else ease(t, 7.36, 7.87))
+				link[2].Position = from:Lerp(dest, if demon then ease(lt, 6.45, 7.01) else ease(lt, 7.36, 7.87))
 				link[1].Orientation = V(0, 0, math.deg(p))
 				link[2].Orientation = V(0, 0, math.deg(p) + 85)
 				beam.CurveSize0 = 1.5 * math.sin(p)
@@ -276,9 +278,9 @@ local function setup(
 				beam.Width0 = if demon then 0.17 + 0.05 * math.sin(35 * t + i) else 0.09
 			end
 		end
-		local portal = t >= 16.03 and t < 19.72
-		local poster = t >= 19.72
-		local gateOpen = ease(t, 16.03, 17.37)
+		local portal = lt >= 16.03 and lt < 19.72
+		local poster = lt >= 19.72
+		local gateOpen = ease(lt, 16.03, 17.37)
 		local ringPos = if poster
 			then street + V(24, 246, 0)
 			elseif portal then street + V(25, 6, 0)
@@ -289,12 +291,12 @@ local function setup(
 			if portal or poster then
 				alpha = if poster then (if i == 4 then 0 else 0.58) else gateOpen
 				size = if poster then 0.94 else 0.1 + 0.9 * gateOpen
-			elseif i < 4 and t >= 3.28 and t < 10.1 then
-				alpha = ease(t, 3.28, 3.84) * (1 - ease(t, 9.45, 10.1))
-				size = 0.3 + 0.68 * ease(t, 3.28, 4)
-				tint = red:Lerp(gold, ease(t, 8.5, 9.46))
-			elseif i == 3 and t >= 14.4 and t < 16.03 then
-				local wave = ease(t, 14.42, 16.03)
+			elseif i < 4 and lt >= 3.28 and lt < 10.1 then
+				alpha = ease(lt, 3.28, 3.84) * (1 - ease(lt, 9.45, 10.1))
+				size = 0.3 + 0.68 * ease(lt, 3.28, 4)
+				tint = red:Lerp(gold, ease(lt, 8.5, 9.46))
+			elseif i == 3 and lt >= 14.4 and lt < 16.03 then
+				local wave = ease(lt, 14.42, 16.03)
 				base = C(street + Y * 0.2) * R(math.pi / 2, 0, 0)
 				size = 0.05 + 3.4 * wave
 				alpha = 1 - wave
@@ -305,8 +307,8 @@ local function setup(
 			local a = i * 2.4
 			local radial = V(0.15 * math.sin(i), math.cos(a), math.sin(a))
 			p.Transparency = 1
-			if enabled and t >= 8.5 and t < 10.1 then
-				local u = ease(t, 8.5 + (i % 6) * 0.074, 10.1)
+			if enabled and lt >= 8.5 and lt < 10.1 then
+				local u = ease(lt, 8.5 + (i % 6) * 0.074, 10.1)
 				p.CFrame = C(main + radial * (0.61 + u * 11) - X * u * 5) * R(a + t * 6, a, t * 3)
 				p.Size = V(0.18, 0.79, 0.11)
 				p.Color = red:Lerp(gold, u)
@@ -326,18 +328,18 @@ local function setup(
 		end
 		for i, a in team do
 			local c = fx.cores[i]
-			local q = t - 0.065 * (i - 1)
-			local split = ease(t, 10.52, 11.46)
+			local q = lt - 0.065 * (i - 1)
+			local split = ease(lt, 10.52, 11.46)
 			local flight = ease(q, if #team == 1 then 10.52 else 11.4, 12.53)
 			local origin = main + Z * lane(i, #team) * 0.85 * split
 			local chest: Vector3 = a.root.Position + V(0.27, 0.56, 0)
 			local seal = seals[i][1]
-			local mark = ease(t, 7.26, 7.68) * (1 - ease(t, 9.25, 9.91))
+			local mark = ease(lt, 7.26, 7.68) * (1 - ease(lt, 9.25, 9.91))
 			if mark > 0 and enabled then
 				seal:PivotTo(C(chest + X * 0.47) * R(0, math.pi / 2, 0) * R(0, 0, -t * 1.7))
 				seals[i][3] = true
 				for _, rune in seals[i][2] do
-					rune.Color = red:Lerp(gold, ease(t, 8.58, 9.38))
+					rune.Color = red:Lerp(gold, ease(lt, 8.58, 9.38))
 					rune.Transparency = 1 - mark
 				end
 			elseif seals[i][3] then
@@ -355,11 +357,11 @@ local function setup(
 			local pos = origin:Lerp(hands, flight) + Y * math.sin(math.pi * flight) * 1.28
 			pos = pos:Lerp(chest, ease(q, 12.72, 13.5))
 			local size = if i == 1 then 1.26 - 0.46 * split else 0.8 * split
-			if t < 2 then
-				size *= 0.44 * ease(t, 0.22, 0.74) * (1 - ease(t, 1.32, 1.78))
+			if lt < 2 then
+				size *= 0.44 * ease(lt, 0.22, 0.74) * (1 - ease(lt, 1.32, 1.78))
 			else
-				size *= ease(t, 2, 2.36) * (1 - ease(q, 13.21, 13.74)) * (1 - 0.71 * ease(t, 8.15, 8.5) + 0.71 * ease(
-					t,
+				size *= ease(lt, 2, 2.36) * (1 - ease(q, 13.21, 13.74)) * (1 - 0.71 * ease(lt, 8.15, 8.5) + 0.71 * ease(
+					lt,
 					8.5,
 					8.63
 				) + burst * 1.55)
@@ -368,28 +370,28 @@ local function setup(
 				c.trail:Clear()
 				c.e:Clear()
 			end
-			if t >= 2 and t < 10 then
+			if lt >= 2 and lt < 10 then
 				size *= 0.72
 			end
-			Effects.draw(c, pos, size, t, i, enabled, t >= 10.52 and t < 13.44)
-			local bind = ease(t, 6.54, 7.12) * (1 - ease(t, 8.15, 8.49))
+			Effects.draw(c, pos, size, t, i, enabled, lt >= 10.52 and lt < 13.44)
+			local bind = ease(lt, 6.54, 7.12) * (1 - ease(lt, 8.15, 8.49))
 			local stretch =
 				V(1 + 0.72 * bind + 0.1 * math.sin(t * 10), 1 - 0.3 * bind, 1 + 0.45 * math.sin(split * math.pi))
 			c.halo.Size *= stretch
 			c.outer.Size *= stretch
 			c.halo.Transparency = 1 - (1 - c.halo.Transparency) * 0.63
 			c.outer.Transparency = 1 - (1 - c.outer.Transparency) * 0.5
-			c.thread.Enabled = enabled and i > 1 and t >= 10.52 and t < 11.41
+			c.thread.Enabled = enabled and i > 1 and lt >= 10.52 and lt < 11.41
 			c.other.WorldPosition = main
 			c.thread2.Enabled = false
-			if enabled and (t >= 16.98 and t < 19.72 or poster) then
+			if enabled and (lt >= 16.98 and lt < 19.72 or poster) then
 				c.p.Position = if poster then chest + V(-0.6, 1, 0) else chest - X
 				c.e.Enabled = true
 				c.e.Rate = if poster then 6 else 34
 			else
 				c.e.Rate = 24
 			end
-			if t >= 11.4 and ghostOwners[i] ~= a then
+			if lt >= 11.4 and ghostOwners[i] ~= a then
 				spirit(i, a)
 			end
 			if ghosts[i] then

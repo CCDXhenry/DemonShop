@@ -498,6 +498,10 @@ whiteTemplate.PrimaryPart = whiteHrp
 whiteTemplate.Parent = charactersFolder
 for _, bruteName in { 'HellBrute_1', 'HellBrute_2', 'AutoClerk' } do
 	local brute = whiteTemplate:Clone()
+	if bruteName == "AutoClerk" then
+		brute:FindFirstChildOfClass("Humanoid"):Destroy()
+		brute:SetAttribute("HoverHeight",1.2)
+	end
 	brute.Name = bruteName
 	brute.Parent = charactersFolder
 end

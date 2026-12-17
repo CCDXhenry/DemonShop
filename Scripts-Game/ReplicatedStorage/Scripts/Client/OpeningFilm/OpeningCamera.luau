@@ -1,8 +1,9 @@
 -- 十七镜实景分镜，使用世界锚点与演员相对坐标，允许逐镜回放。
 --!strict
 local V = Vector3.new
-local ease = require(script.Parent.OpeningActors).ease
-local cuts = { 0, 2.1, 3.5, 4.22, 5.32, 7.02, 7.9, 8.55, 9.35, 11.5, 12.18, 12.86, 13.48, 14.5, 15.52, 16.57, 17.5 }
+local Actors = require(script.Parent.OpeningActors)
+local ease = Actors.ease
+local cuts = { 0, 2.6, 4.6, 6.1, 7.8, 10.1, 11.6, 13.0, 14.5, 17.3, 18.6, 19.9, 21.2, 23.0, 25.0, 27.0, 29.0 }
 local function shot(t: number): number
 	for i = #cuts, 1, -1 do
 		if t >= cuts[i] then
@@ -14,6 +15,7 @@ end
 local function film(camera: Camera, cast: any, fx: any, t: number, ending: number, soul: Vector3)
 	local i = shot(t)
 	local u = ease(t, cuts[i], cuts[i + 1] or ending)
+	local lt = Actors.openingLegacyTime(t)
 	local hero = cast.team[1]
 	local chest: Vector3 = hero.torso.Position
 	local doll: Vector3 = cast.doll.torso.Position
@@ -57,7 +59,7 @@ local function film(camera: Camera, cast: any, fx: any, t: number, ending: numbe
 		pos = V(60.5, 3.3, 16.2 - u * 0.6)
 		target = doll:Lerp(chest, 0.28)
 		fov = 53
-		focus = doll:Lerp(chest, ease(t, 9.94, 10.56))
+		focus = doll:Lerp(chest, ease(lt, 9.94, 10.56))
 	elseif i == 10 then
 		pos = doll + V(-3.8, -0.7, 5.2)
 		target = doll
@@ -91,9 +93,9 @@ local function film(camera: Camera, cast: any, fx: any, t: number, ending: numbe
 		target = eye
 		fov = 55 - 26 * u
 	end
-	local shake = 0.18 * math.exp(-math.abs(t - 4.82) * 15)
-		+ 0.26 * math.exp(-math.abs(t - 8.06) * 13)
-		+ 0.08 * math.exp(-math.abs(t - 17.68) * 8)
+	local shake = 0.18 * math.exp(-math.abs(lt - 4.82) * 15)
+		+ 0.26 * math.exp(-math.abs(lt - 8.06) * 13)
+		+ 0.08 * math.exp(-math.abs(lt - 17.68) * 8)
 	pos += V(math.sin(t * 97), math.cos(t * 79), 0) * shake
 	camera.CFrame = CFrame.lookAt(pos, target)
 	camera.Focus = CFrame.new(target)

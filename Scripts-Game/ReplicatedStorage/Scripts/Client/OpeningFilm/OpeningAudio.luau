@@ -2,55 +2,54 @@
 --!strict
 local RS = game:GetService("ReplicatedStorage")
 local SS = game:GetService("SoundService")
--- A 版 WAV 实际时长（秒），预加载尚未完成时字幕和切镜仍按原时间轴推进。
-local VOICE_START = 17.5
-local FIRST_DURATION = 3.23254
-local SECOND_START = VOICE_START + FIRST_DURATION + 0.5
-local SECOND_DURATION = 2.44710
-local OPENING_ENDING = SECOND_START + SECOND_DURATION + 0.35
-local FINALE_START = 4.83
+-- 剪辑后的开场单条配音（Seven_Days_Abyss 裁剪校准版）实际时长与双段字幕时间轴。
+local VOICE_START = 23.20
+local VOICE_DURATION = 12.44000
+local SECOND_SUBTITLE_START = VOICE_START + 6.010
+local OPENING_ENDING = VOICE_START + VOICE_DURATION + 0.36
+local FINALE_START = 6.75
 local FINALE_DURATION = 1.64569
+local FINALE_ENDING = 28.25
 local cues: { { any } } = {
 	{ 0, "OpeningDarkDrone", "Music" },
-	{ 1, "OpeningDemonEyes" },
-	{ 2.3, "OpeningSoulExtract" },
-	{ 3.4, "OpeningSoulTheme", "Music" },
-	{ 4.12, "OpeningSoulThreadBreak" },
-	{ 4.8, "BodyDrop" },
-	{ 5.54, "OpeningSoulMerge" },
-	{ 7.1, "OpeningSoulDive" },
-	{ 8.05, "OpeningSoulImpact" },
-	{ 8.52, "OpeningDollAwaken" },
-	{ 8.5, "ChaseHeartbeat", nil, 1.95 },
-	{ 10.68, "OpeningDemonEyes" },
-	{ 11.26, "OpeningEscapePulse", "Music" },
-	{ 11.5, "OpeningDollEscape" },
-	{ 14.54, "ChaseHeartbeat", nil, 1.65 },
-	{ 15.76, "OpeningSoulFade" },
-	{ 17.27, "OpeningDemonEyes" },
-	{ VOICE_START, "OpeningVoice1", "Voice", FIRST_DURATION },
-	{ SECOND_START, "OpeningVoice2", "Voice", SECOND_DURATION },
+	{ 1.24, "OpeningDemonEyes" },
+	{ 2.89, "OpeningSoulExtract" },
+	{ 4.46, "OpeningSoulTheme", "Music" },
+	{ 5.89, "OpeningSoulThreadBreak" },
+	{ 7.00, "BodyDrop" },
+	{ 8.10, "OpeningSoulMerge" },
+	{ 10.24, "OpeningSoulDive" },
+	{ 11.92, "OpeningSoulImpact" },
+	{ 12.94, "OpeningDollAwaken" },
+	{ 12.89, "ChaseHeartbeat", nil, 1.95 },
+	{ 16.23, "OpeningDemonEyes" },
+	{ 16.99, "OpeningEscapePulse", "Music" },
+	{ 17.30, "OpeningDollEscape" },
+	{ 23.08, "ChaseHeartbeat", nil, 1.65 },
+	{ 25.46, "OpeningSoulFade" },
+	{ 28.51, "OpeningDemonEyes" },
+	{ VOICE_START, "OpeningVoice1", "Voice", VOICE_DURATION },
 	{ -1, "OpeningTitleReveal", "Music" },
 }
 local finaleCues: { { any } } = {
-	{ 0, "FinaleScore", "Music", 22 },
-	{ 0, "FinaleAir", nil, 22 },
-	{ 0, "FinaleFoley", nil, 22 },
-	{ 22, "FinaleVictoryLoop", "Music" },
-	{ 0, "AltarLoop", nil, 1.96 },
-	{ 2, "OpeningSoulMerge" },
-	{ 4.35, "OpeningDemonEyes", nil, 1.2 },
+	{ 0, "FinaleScore", "Music", 30 },
+	{ 0, "FinaleAir", nil, 30 },
+	{ 0, "FinaleFoley", nil, 30 },
+	{ 30, "FinaleVictoryLoop", "Music" },
+	{ 0, "AltarLoop", nil, 2.94 },
+	{ 3.00, "OpeningSoulMerge" },
+	{ 6.10, "OpeningDemonEyes", nil, 1.2 },
 	{ FINALE_START, "FinaleVoice", "Voice", FINALE_DURATION },
-	{ 6.5, "RitualCollapse", nil, 1.65 },
-	{ 8.5, "OpeningSoulImpact" },
-	{ 10.5, "OpeningSoulThreadBreak" },
-	{ 13.1, "ChaseHeartbeat", nil, 1.58 },
-	{ 14.66, "DayAmbience", nil, 4.83 },
-	{ 17.43, "OpeningDollEscape", nil, 2.02 },
-	{ 20.32, "RitualComplete" },
+	{ 9.30, "RitualCollapse", nil, 1.65 },
+	{ 12.20, "OpeningSoulImpact" },
+	{ 15.10, "OpeningSoulThreadBreak" },
+	{ 18.73, "ChaseHeartbeat", nil, 1.58 },
+	{ 20.84, "DayAmbience", nil, 6.50 },
+	{ 24.99, "OpeningDollEscape", nil, 2.35 },
+	{ 28.25, "RitualComplete" },
 }
 local function new(folder: Folder, finale: boolean?)
-	local ending = if finale then 20.32 else OPENING_ENDING
+	local ending = if finale then FINALE_ENDING else OPENING_ENDING
 	local bank: { any } = {}
 	local groups = SS:FindFirstChild("SoundGroups")
 	local music = groups and groups:FindFirstChild("BGM") :: SoundGroup?
@@ -104,7 +103,7 @@ local function new(folder: Folder, finale: boolean?)
 					pos %= s.TimeLength
 				end
 				s.Volume = if item.kind == "Music"
-					then (if t > 4.65 and t < 6.7 then 0.16 else 0.48)
+					then (if t > 6.50 and t < 8.65 then 0.16 else 0.48)
 					elseif s.Name == "FinaleAir" then 0.11
 					elseif s.Name == "FinaleFoley" then 0.52
 					else 0.31
@@ -129,9 +128,9 @@ local function new(folder: Folder, finale: boolean?)
 		local voicePart = 0
 		if finale then
 			voicePart = if t >= FINALE_START and t < FINALE_START + FINALE_DURATION then 1 else 0
-		elseif t >= VOICE_START and t < VOICE_START + FIRST_DURATION then
+		elseif t >= VOICE_START and t < SECOND_SUBTITLE_START then
 			voicePart = 1
-		elseif t >= SECOND_START and t < SECOND_START + SECOND_DURATION then
+		elseif t >= SECOND_SUBTITLE_START and t < VOICE_START + VOICE_DURATION then
 			voicePart = 2
 		end
 		return ending, voicePart

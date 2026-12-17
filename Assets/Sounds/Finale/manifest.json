@@ -6,23 +6,43 @@
   "sounds": {
     "FinaleAir": {
       "name": "FinaleAir",
-      "assetId": "116894108374578",
-      "rbxassetid": "rbxassetid://116894108374578",
+      "assetId": "139919762663596",
+      "rbxassetid": "rbxassetid://139919762663596",
       "file": "FinaleAir.wav",
-      "fileSize": 1940444,
-      "sha256": "f609459ae4944bdc372adc94ec1d8e7c668a6f88b0c9aa89a6c27ad79e2a75eb",
-      "uploadedAt": "2026-12-15T02:24:21.811601+00:00",
-      "history": []
+      "fileSize": 2646044,
+      "sha256": "4b3be10377edbd0f41f32698bde0b58a98df63aea017e181b5d5881d6bfeaad4",
+      "uploadedAt": "2026-12-17T02:28:03.544135+00:00",
+      "history": [
+        {
+          "name": "FinaleAir",
+          "assetId": "116894108374578",
+          "rbxassetid": "rbxassetid://116894108374578",
+          "file": "FinaleAir.wav",
+          "fileSize": 1940444,
+          "sha256": "f609459ae4944bdc372adc94ec1d8e7c668a6f88b0c9aa89a6c27ad79e2a75eb",
+          "uploadedAt": "2026-12-15T02:24:21.811601+00:00"
+        }
+      ]
     },
     "FinaleFoley": {
       "name": "FinaleFoley",
-      "assetId": "71001512532308",
-      "rbxassetid": "rbxassetid://71001512532308",
+      "assetId": "140146470668794",
+      "rbxassetid": "rbxassetid://140146470668794",
       "file": "FinaleFoley.wav",
-      "fileSize": 1940444,
-      "sha256": "5b1d92cf50eaf4e63dabc1f6c485019eb949266892db6457975fe273d94979be",
-      "uploadedAt": "2026-12-15T02:24:24.685677+00:00",
-      "history": []
+      "fileSize": 2646044,
+      "sha256": "2aaf0cb26eb9042a02f6b7f9ac903040d8b9e602ff8e400bbc213c8b4f4ab66b",
+      "uploadedAt": "2026-12-17T02:27:59.663614+00:00",
+      "history": [
+        {
+          "name": "FinaleFoley",
+          "assetId": "71001512532308",
+          "rbxassetid": "rbxassetid://71001512532308",
+          "file": "FinaleFoley.wav",
+          "fileSize": 1940444,
+          "sha256": "5b1d92cf50eaf4e63dabc1f6c485019eb949266892db6457975fe273d94979be",
+          "uploadedAt": "2026-12-15T02:24:24.685677+00:00"
+        }
+      ]
     },
     "FinaleResolve": {
       "name": "FinaleResolve",
@@ -36,13 +56,23 @@
     },
     "FinaleScore": {
       "name": "FinaleScore",
-      "assetId": "111174708078047",
-      "rbxassetid": "rbxassetid://111174708078047",
+      "assetId": "79387561799413",
+      "rbxassetid": "rbxassetid://79387561799413",
       "file": "FinaleScore.wav",
-      "fileSize": 1940444,
-      "sha256": "ae7f0a1cc6880e467e600c92e148c3fd8dd23a3120c996bd0d3bb0d3e8ee2244",
-      "uploadedAt": "2026-12-15T02:24:30.970644+00:00",
-      "history": []
+      "fileSize": 2646044,
+      "sha256": "fa3ef9601ecc89a1ed4351755b720c2d92824cda326edc16ef2c48f05ac7fc77",
+      "uploadedAt": "2026-12-17T02:27:55.669591+00:00",
+      "history": [
+        {
+          "name": "FinaleScore",
+          "assetId": "111174708078047",
+          "rbxassetid": "rbxassetid://111174708078047",
+          "file": "FinaleScore.wav",
+          "fileSize": 1940444,
+          "sha256": "ae7f0a1cc6880e467e600c92e148c3fd8dd23a3120c996bd0d3bb0d3e8ee2244",
+          "uploadedAt": "2026-12-15T02:24:30.970644+00:00"
+        }
+      ]
     },
     "FinaleVictoryLoop": {
       "name": "FinaleVictoryLoop",
@@ -65,5 +95,5 @@
       "history": []
     }
   },
-  "updatedAt": "2026-12-15T08:51:49.543801+00:00"
+  "updatedAt": "2026-12-17T02:28:03.544259+00:00"
 }

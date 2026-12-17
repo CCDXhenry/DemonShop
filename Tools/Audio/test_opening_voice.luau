@@ -34,7 +34,7 @@ local rs = {
 						Name = name,
 						Volume = 0.9,
 						IsPlaying = false,
-						TimeLength = 4,
+						TimeLength = 20,
 						TimePosition = 0,
 						Play = function(self)
 							self.IsPlaying = true
@@ -67,25 +67,24 @@ local function check(obj, t, part, name, speed, mute)
 	end
 	return ending
 end
-check(o, 17.49, 0)
-check(o, 17.5, 1, "OpeningVoice1")
-check(o, 18, 1, nil, 0)
-check(o, 18, 1, "OpeningVoice1")
+check(o, 23.19, 0)
+check(o, 23.20, 1, "OpeningVoice1")
+check(o, 23.7, 1, nil, 0)
+check(o, 23.7, 1, "OpeningVoice1")
 assert(clones.OpeningVoice1.TimePosition == 0.5)
-check(o, 20.74, 0)
-check(o, 21.22, 0)
-check(o, 21.24, 2, "OpeningVoice2")
-check(o, 22, 2, nil, 1, true)
-check(o, 22, 2, "OpeningVoice2", 2)
-assert(clones.OpeningVoice2.PlaybackSpeed == 2)
-assert(math.abs(check(o, 23.68, 0) - 24.02964) < 1e-6)
+check(o, 29.20, 1, "OpeningVoice1")
+check(o, 29.22, 2, "OpeningVoice1")
+check(o, 30.7, 2, nil, 1, true)
+check(o, 30.7, 2, "OpeningVoice1", 2)
+assert(clones.OpeningVoice1.PlaybackSpeed == 2)
+assert(math.abs(check(o, 35.65, 0) - 36.00) < 1e-6)
 clones.OpeningVoice1.TimeLength = 0
-check(o, 18, 1)
+check(o, 23.7, 1)
 clones = {}
 local f = audio.new(folder, true)
-check(f, 4.82, 0)
-check(f, 4.83, 1, "FinaleVoice")
-check(f, 6.47, 1, "FinaleVoice")
-assert(check(f, 6.48, 0) == 20.32)
-check(f, 17.51, 0)
+check(f, 6.74, 0)
+check(f, 6.75, 1, "FinaleVoice")
+check(f, 8.39, 1, "FinaleVoice")
+assert(check(f, 8.40, 0) == 28.25)
+check(f, 24.99, 0)
 print("PASS audio cues and subtitles")

@@ -118,18 +118,24 @@ check(
 local clerk = characters:FindFirstChild("AutoClerk")
 check(clerk ~= nil and clerk:IsA("Model"), "AutoClerk template exists under Characters in GameModels.rbxm")
 check(clerk:FindFirstChild("HumanoidRootPart") ~= nil, "AutoClerk has HumanoidRootPart")
-check(clerk:FindFirstChildOfClass("Humanoid") ~= nil, "AutoClerk has Humanoid")
+check(clerk:FindFirstChildOfClass("Humanoid") == nil, "A05 is a mechanical rig")
 check(clerk:GetAttribute("Paintable") == nil and clerk:GetAttribute("SurfaceVersion") == nil, "AutoClerk is not a paintable white body")
-for _, partName in { "ClerkVisor", "ClerkBadge" } do
-	local part = clerk:FindFirstChild(partName)
+for _, partName in { "Head_glass", "Hull_white", "Rack_frame" } do
+	local part = clerk:FindFirstChild(partName,true)
 	check(part ~= nil and part:IsA("BasePart"), "AutoClerk has baked part: " .. partName)
 end
 for _, legacyName in { "Bottle", "Neck", "HeldPotionCore", "HeldPotionStopper" } do
 	check(clerk:FindFirstChild(legacyName, true) == nil, "AutoClerk removes legacy potion placeholder: " .. legacyName)
 end
+for i = 1, 6 do
+	check(clerk:FindFirstChild("Slot"..i,true):IsA("Attachment"),"A05 slot "..i)
+end
+for _, side in {"L","R"} do
+	check(clerk:FindFirstChild("Wrist"..side.."Joint",true):GetAttribute("Reach") ~= nil,"A05 calibrated wrist "..side)
+end
 local mountedVfx = models.Effects and models.Effects:FindFirstChild("MountedVfx")
 check(mountedVfx ~= nil and mountedVfx:FindFirstChild("AutoClerk_HeldPotionLight") == nil, "MountedVfx removes unused AutoClerk_HeldPotionLight")
-check(clerk.ClerkVisor.Transparency == 0, "AutoClerk shows the visor")
+check(clerk.Head.Head_glass.Transparency == 0, "AutoClerk shows the visor")
 
 local builder = fs.readFile("Tools/Gameplay/build-automation-assets.luau")
 check(string.find(builder, 'workspace:WaitForChild("NeonContractDistrict")', 1, true) ~= nil, "build-automation-assets targets static Workspace.NeonContractDistrict")

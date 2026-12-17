@@ -1,0 +1,32 @@
+{
+  "A05": {
+    "sha256": "3175c59863b024dbf023e34212e65906b79289d2bf515c9bb4f09af3614a8e6f",
+    "groupId": "33977495",
+    "operation": "operations/607bfd96-9c24-4537-8b10-8d5805b54cbd",
+    "result": {
+      "path": "operations/607bfd96-9c24-4537-8b10-8d5805b54cbd",
+      "operationId": "607bfd96-9c24-4537-8b10-8d5805b54cbd",
+      "done": true,
+      "response": {
+        "path": "assets/96458098998489",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-17T02:26:52.900Z",
+        "assetId": "96458098998489",
+        "displayName": "DemonShop_A05_Courier",
+        "description": "Articulated twin arm hovering industrial courier",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "96458098998489"
+  }
+}

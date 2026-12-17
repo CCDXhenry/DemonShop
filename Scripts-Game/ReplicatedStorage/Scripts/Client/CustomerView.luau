@@ -16,6 +16,10 @@ local rng = Random.new()
 type DragonPartEntry = {
 	part: BasePart,
 	baseLocal: number,
+	baseCanCollide: boolean,
+	baseCanTouch: boolean,
+	baseCanQuery: boolean,
+	baseCastShadow: boolean,
 }
 
 type DragonToggleEntry = {
@@ -146,6 +150,10 @@ local function CollectDragonEntries(district: Instance): ({ DragonPartEntry }, {
 			table.insert(parts, {
 				part = desc,
 				baseLocal = desc.LocalTransparencyModifier,
+				baseCanCollide = desc.CanCollide,
+				baseCanTouch = desc.CanTouch,
+				baseCanQuery = desc.CanQuery,
+				baseCastShadow = desc.CastShadow,
 			})
 		else
 			local enabled = GetToggleEnabled(desc)
@@ -424,6 +432,10 @@ function CustomerView.SetDragonVisible(self: View, visible: boolean): ()
 	for _, entry in self.dragonParts do
 		if entry.part.Parent then
 			entry.part.LocalTransparencyModifier = if visible then entry.baseLocal else 1
+			entry.part.CanCollide = if visible then entry.baseCanCollide else false
+			entry.part.CanTouch = if visible then entry.baseCanTouch else false
+			entry.part.CanQuery = if visible then entry.baseCanQuery else false
+			entry.part.CastShadow = if visible then entry.baseCastShadow else false
 		end
 	end
 	for _, entry in self.dragonToggles do

@@ -85,7 +85,7 @@ function Guard.Begin(p: Player)
 			hide(v)
 		end
 	end
-	task.delay(55, release)
+	task.delay(65, release)
 	table.insert(cons, p.CharacterRemoving:Connect(release))
 	table.insert(cons, p.CharacterAdded:Connect(bind))
 	if p.Character then

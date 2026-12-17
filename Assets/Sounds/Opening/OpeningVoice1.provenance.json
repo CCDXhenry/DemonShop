@@ -1,13 +1,10 @@
 {
-  "model": "openbmb/VoxCPM2",
-  "source": "https://huggingface.co/openbmb/VoxCPM2",
-  "license": "Apache-2.0",
-  "voxcpmVersion": "2.0.3",
-  "variant": "A",
-  "reference": "original generated voice, take0",
+  "model": "external_provided",
+  "source": "Seven_Days_Abyss.wav",
+  "license": "project-provided",
   "target": "ReplicatedStorage.Sounds.Opening.OpeningVoice1",
-  "take": "0",
-  "seconds": 3.2325396825396826,
-  "sha256": "bfc4693876c95b8ec9efaf3c5e690b57048eecded6415a0fddde44c207c34ec7",
+  "seconds": 12.44,
+  "secondSubtitleOffset": 6.01,
+  "sha256": "6b5e847d2a33460dc433c3d94dcad36ba8feefd6f16653a825d4714913949274",
   "qa": true
 }

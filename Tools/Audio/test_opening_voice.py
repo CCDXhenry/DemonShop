@@ -16,8 +16,7 @@ class OpeningVoiceTest(unittest.TestCase):
 
     def test_voice_assets(self):
         for group, name, duration in [
-            ("Opening", "OpeningVoice1", 3.23254),
-            ("Opening", "OpeningVoice2", 2.44710),
+            ("Opening", "OpeningVoice1", 12.44000),
             ("Finale", "FinaleVoice", 1.64569),
         ]:
             with self.subTest(name=name):

@@ -954,6 +954,12 @@ pm_prefix = (
     "local ServerMsg={ConnectPlayerPermanentDataChanged=function() return {Disconnect=function() end} end}\n"
     "local Random={new=function() return B.Random end}\n"
 )
+customer_src = (server / "Processing/CustomerController.luau").read_text(encoding="utf-8")
+(OUT / "CustomerController.luau").write_text(
+    "local Config=require('./GameConfig')\n"
+    "local Random={new=function() return {NextInteger=function(_,a,b) return b end, NextNumber=function(_,a,b) return (a+b)/2 end} end}\n"
+    + customer_src[customer_src.index("local CustomerController = {}"):], encoding="utf-8")
+pm_prefix += "local ProfileRules=require('./PlayerProfileRules')\nlocal CustomerController=require('./CustomerController')\n"
 (OUT / "StationProcessingManager.luau").write_text(pm_prefix + pm_body, encoding="utf-8")
 
 sound_src = (shared / "GameSoundTool.luau").read_text(encoding="utf-8")
@@ -1068,6 +1074,7 @@ subprocess.run(["lune", "run", str(OUT / "test_m4_automation.luau")], cwd=ROOT, 
 # World prompts use production rules/controller with only native service boundaries mocked.
 subprocess.run(["python",str(ROOT/"Tools/Gameplay/test_world_interaction.py")],cwd=ROOT,check=True)
 subprocess.run([sys.executable,str(ROOT/"Tools/Gameplay/test_white_presentation.py")],cwd=ROOT,check=True)
+subprocess.run(["lune", "run", str(ROOT / "Tools/Gameplay/test_a05_view.luau")], cwd=ROOT, check=True)
 subprocess.run(["lune", "run", str(ROOT / "Tools/Gameplay/test_m2_assets.luau")], cwd=ROOT, check=True)
 
 # Exercise FixedCamera, PaintCamera, and Scene.CameraPose.

@@ -4,7 +4,7 @@
     "groupId": "33977495"
   },
   "manifest": "C:\\Users\\herong\\Desktop\\work\\DemonShop\\Assets\\Sounds\\Opening\\candidate.json",
-  "checkedAt": "2026-12-14T08:10:32.220519+00:00",
+  "checkedAt": "2026-12-17T02:10:06.863994+00:00",
   "sounds": {
     "OpeningDarkDrone": {
       "assetId": "115820036364260",
@@ -85,11 +85,11 @@
       "moderationState": "Approved"
     },
     "OpeningVoice1": {
-      "assetId": "82787699231196",
-      "sha256": "bfc4693876c95b8ec9efaf3c5e690b57048eecded6415a0fddde44c207c34ec7",
+      "assetId": "115767776422696",
+      "sha256": "6b5e847d2a33460dc433c3d94dcad36ba8feefd6f16653a825d4714913949274",
       "status": "approved",
       "moderationState": "Approved",
-      "checkedAt": "2026-12-15T08:54:16.081576+00:00"
+      "checkedAt": "2026-12-17T02:10:06.863994+00:00"
     },
     "OpeningVoice2": {
       "assetId": "94775642412764",

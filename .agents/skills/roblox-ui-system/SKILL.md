@@ -40,7 +40,8 @@ description: 通用 Roblox UI 与 GUI 系统开发规范与架构指南。涵盖
 7. **3D Billboard 客户端私有隔离与零帧轮询**：
    - 玩家专属的 3D 浮动标牌（自身标记、血条、专属交互浮标、准星）必须在客户端从模板克隆至 `LocalPlayer.PlayerGui`，设置 `Adornee`，**严禁挂在 Workspace 物理部件下网络广播**；
    - 结构统一为根 Frame 贴底锚定（`AnchorPoint = Vector2.new(0.5, 1)`, `Position = UDim2.new(0.5, 0, 1, 0)`），设置 `AlwaysOnTop = true`, `LightInfluence = 0`；
-   - 依赖引擎原生 `ScaledSize` 驱动，**严禁在 `RenderStepped` 中手动轮询距离修改 Thickness**。
+   - 依赖引擎原生 `ScaledSize` 驱动，**严禁在 `RenderStepped` 中手动轮询距离修改 Thickness**；
+   - 可点击交互标牌必设 `Active = true`，近景交互标牌优先 `Scale + Offset` 混合缩放，**严禁在 `TextScaled = true` 后设置 `TextWrapped = false`**（会被引擎静默重置为 8px）；按钮清晰度、PNG 图标替换与 Edit 必查清单详见 [3D 空间 UI 规范](references/4-billboard-and-surface-gui.md)。
 8. **声明式 Attribute 契约驱动 (Declarative Attribute Contracts)**：
    - 所有屏幕 UI（含移动端触控操作按钮）的固定几何均直接维护在模板 Position/Size 中，不增加区域绑定、原生跳跃键依附或最小物理尺寸补偿 Attributes（已废除 `JumpAnchor`、`JumpGapDirection`、`JumpRelativeSize`、`MinimumTouchSize`）；状态、颜色与动画参数仍由模板 Attributes 声明，运行时代码读取。
 

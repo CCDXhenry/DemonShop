@@ -16,6 +16,8 @@ local Fit = require(script.Parent.UIManager.TextFitting)
 local OpeningNet = require(RS.Scripts.Shared.OpeningNet)
 local ease = Actors.ease
 local studio = Run:IsStudio()
+local FINALE_HOLD_TIME = 30
+local FINALE_DURATION = 32
 
 type PlayOptions = {
 	count: number?,
@@ -502,7 +504,7 @@ local function start(gui: ScreenGui): () -> ()
 				else nil
 			local lastSoul: Vector3? = nil
 			local function getDuration(): number
-				return if isFinale then 24 else Audio.openingEnding + 3.15
+				return if isFinale then FINALE_DURATION else Audio.openingEnding + 3.15
 			end
 			local function applyCameraFlag()
 				if flags.Camera then
@@ -726,10 +728,11 @@ local function start(gui: ScreenGui): () -> ()
 				if flags.Actors then
 					cast.sample(t)
 				end
-				local soul = fx.sample(t, 22.5, flags.FX)
+				local endingHint = if isFinale then FINALE_HOLD_TIME else Audio.openingEnding
+				local soul = fx.sample(t, endingHint, flags.FX)
 				if flags.Camera and stop == close then
 					camera.CameraType = Enum.CameraType.Scriptable
-					Camera.film(camera, cast, fx, t, 22.5, soul)
+					Camera.film(camera, cast, fx, t, endingHint, soul)
 				end
 				lastSoul = soul
 			end
@@ -739,7 +742,7 @@ local function start(gui: ScreenGui): () -> ()
 					return
 				end
 				victorySettlementOpen = true
-				t = math.max(t, 22)
+				t = math.max(t, FINALE_HOLD_TIME)
 				CAS:UnbindAction("OpeningSkip")
 				frame.Top.Visible = false
 				frame.Bottom.Visible = false
@@ -799,7 +802,7 @@ local function start(gui: ScreenGui): () -> ()
 							return
 						end
 						skipAt = nil
-						t = 22
+						t = FINALE_HOLD_TIME
 						enterVictorySettlementHold(true)
 					else
 						sound.sample(t, 0, flags)
@@ -832,12 +835,12 @@ local function start(gui: ScreenGui): () -> ()
 				frame.Top.Visible = flags.Bars and not victorySettlementOpen
 				frame.Bottom.Visible = flags.Bars and not victorySettlementOpen
 				t += dt * speed
-				if isFinale and t >= 22 and not loop then
+				if isFinale and t >= FINALE_HOLD_TIME and not loop then
 					frame.Top.Visible = false
 					frame.Bottom.Visible = false
 				end
 				local ending, voicePart = sound.sample(t, speed, flags)
-				if loop and t >= (Camera.cuts[loop + 1] or (if isFinale then 22 else ending)) then
+				if loop and t >= (Camera.cuts[loop + 1] or (if isFinale then FINALE_HOLD_TIME else ending)) then
 					t = Camera.cuts[loop]
 				end
 				local titleT = t - ending
@@ -891,7 +894,7 @@ local function start(gui: ScreenGui): () -> ()
 				local alpha = ease(titleT, 0.87, 1.49) * (1 - ease(titleT, 2.65, 3.18))
 				if isFinale then
 					alpha = ease(titleT, 0, 0.24)
-					local hold = t >= 22
+					local hold = t >= FINALE_HOLD_TIME
 					if victoryMode and hold then
 						enterVictorySettlementHold(false)
 						return
@@ -1022,7 +1025,7 @@ local function start(gui: ScreenGui): () -> ()
 					autoStarted = false,
 					waitingForLoading = isLoadingScreenVisible(),
 					t = 0,
-					duration = if activeFinale then 24 else Audio.openingEnding + 3.15,
+					duration = if activeFinale then FINALE_DURATION else Audio.openingEnding + 3.15,
 					shot = 1,
 					shotCount = if activeFinale then #Finale.cuts else #OpeningCamera.cuts,
 					cuts = if activeFinale then Finale.cuts else OpeningCamera.cuts,

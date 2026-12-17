@@ -218,14 +218,15 @@ local function new(parent: Folder, cast: any, camera: Camera, clean: (() -> ()) 
 	impactRing.Size = V(0.08, 0.5, 0.5)
 	impactRing.Parent = parent
 	local cores = souls(parent, cast, key)
-	local function sample(t: number, ending: number, enabled: boolean): Vector3
-		local final = ease(t, 17.24, ending)
+	local function sample(t: number, _ending: number, enabled: boolean): Vector3
+		local lt = Actors.openingLegacyTime(t)
+		local final = ease(lt, 17.24, 30.29)
 		local power = (
-			ease(t, 0.7, 1.67) * (1 - ease(t, 6, 8))
-			+ 0.78 * ease(t, 10.57, 10.9) * (1 - ease(t, 11, 11.65))
-			+ ease(t, 17.17, 17.85)
+			ease(lt, 0.7, 1.67) * (1 - ease(lt, 6, 8))
+			+ 0.78 * ease(lt, 10.57, 10.9) * (1 - ease(lt, 11, 11.65))
+			+ ease(lt, 17.17, 17.85)
 		) * (if enabled then 1 else 0)
-		local hit = math.exp(-math.abs(t - 8.08) * 10)
+		local hit = math.exp(-math.abs(lt - 8.08) * 10)
 		color.Enabled = enabled
 		bloom.Enabled = enabled
 		dof.Enabled = enabled
@@ -235,7 +236,7 @@ local function new(parent: Folder, cast: any, camera: Camera, clean: (() -> ()) 
 		color.TintColor = Color3.fromRGB(255, 220 - power * 49, 226 - power * 55)
 		bloom.Intensity = 0.23 + hit * 0.55 + 0.15 * power
 		fill.Brightness = if enabled then 0.48 + hit * 0.5 else 0
-		mist.Enabled = enabled and (t < 11.6 or t >= 17.1)
+		mist.Enabled = enabled and (lt < 11.6 or lt >= 17.1)
 		for _, eye in eyes do
 			local p = eye.p
 			local pulse = 1 + 0.1 * math.sin(13 * t) + 0.06 * math.sin(23 * t)
@@ -247,10 +248,10 @@ local function new(parent: Folder, cast: any, camera: Camera, clean: (() -> ()) 
 			eye.l.Brightness = power * (1.1 + final) * pulse
 		end
 		local target: Vector3 = cast.doll.torso.Position
-		local dive = math.clamp((t - 7.02) / 1.1, 0, 1) ^ 2
+		local dive = math.clamp((lt - 7.02) / 1.1, 0, 1) ^ 2
 		local main = focus:Lerp(target, dive) + V(1.6, 1.1, 0) * math.sin(dive * math.pi)
-		if enabled and t >= 7.98 and t <= 8.58 then
-			local ringU = ease(t, 7.98, 8.58)
+		if enabled and lt >= 7.98 and lt <= 8.58 then
+			local ringU = ease(lt, 7.98, 8.58)
 			local dia = 0.6 + 6.4 * ringU
 			impactRing.CFrame = CFrame.new(target) * CFrame.Angles(0, 0, math.rad(90))
 			impactRing.Size = V(0.08, dia, dia)
@@ -261,18 +262,18 @@ local function new(parent: Folder, cast: any, camera: Camera, clean: (() -> ()) 
 		for i, a in cast.team do
 			local c = cores[i]
 			local chest: Vector3 = a.torso.Position
-			local q = t - (i - 1) * 0.085
+			local q = lt - (i - 1) * 0.085
 			local rise = ease(q, 2.42, 4.46)
-			local merge = ease(t, 4.41, 6.59)
+			local merge = ease(lt, 4.41, 6.59)
 			local phase = i * math.pi * 2 / #cast.team + merge * 4
 			local soulTop = Actors.teamPosition(i, #cast.team) + V(0, 6.7, 0)
 			local start = chest:Lerp(soulTop, rise)
 			local orbit = V(math.sin(phase) * 2, 0.35, math.cos(phase) * 2) * math.sin(merge * math.pi)
 			local p: Vector3 = start:Lerp(main, merge) + orbit
 			local scale = ease(q, 2, 3.6)
-				* (1 - ease(t, 8.03, 8.38))
-				* (if i == 1 then 0.83 + merge * 0.46 else 0.74 * (1 - ease(t, 6.3, 6.65)))
-			draw(c, p, scale, t, i, enabled, q > 2.4 and t < 8.18)
+				* (1 - ease(lt, 8.03, 8.38))
+				* (if i == 1 then 0.83 + merge * 0.46 else 0.74 * (1 - ease(lt, 6.3, 6.65)))
+			draw(c, p, scale, t, i, enabled, q > 2.4 and lt < 8.18)
 			local threadOn = enabled and q > 2.4 and q < 4.13
 			c.thread.Enabled = threadOn
 			c.thread2.Enabled = threadOn

@@ -136,13 +136,23 @@
     },
     "OpeningVoice1": {
       "name": "OpeningVoice1",
-      "assetId": "82787699231196",
-      "rbxassetid": "rbxassetid://82787699231196",
+      "assetId": "115767776422696",
+      "rbxassetid": "rbxassetid://115767776422696",
       "file": "OpeningVoice1.wav",
-      "fileSize": 285154,
-      "sha256": "bfc4693876c95b8ec9efaf3c5e690b57048eecded6415a0fddde44c207c34ec7",
-      "uploadedAt": "2026-12-15T08:51:43.991768+00:00",
-      "history": []
+      "fileSize": 1097252,
+      "sha256": "6b5e847d2a33460dc433c3d94dcad36ba8feefd6f16653a825d4714913949274",
+      "uploadedAt": "2026-12-17T02:01:10.007419+00:00",
+      "history": [
+        {
+          "name": "OpeningVoice1",
+          "assetId": "82787699231196",
+          "rbxassetid": "rbxassetid://82787699231196",
+          "file": "OpeningVoice1.wav",
+          "fileSize": 285154,
+          "sha256": "bfc4693876c95b8ec9efaf3c5e690b57048eecded6415a0fddde44c207c34ec7",
+          "uploadedAt": "2026-12-15T08:51:43.991768+00:00"
+        }
+      ]
     },
     "OpeningVoice2": {
       "name": "OpeningVoice2",
@@ -155,5 +165,5 @@
       "history": []
     }
   },
-  "updatedAt": "2026-12-15T08:51:49.543801+00:00"
+  "updatedAt": "2026-12-17T02:01:10.007796+00:00"
 }

@@ -230,7 +230,7 @@ assert(whiteBody and whiteBody:GetAttribute("SurfaceVersion")==2,
  "Import Assets/Models/GameModels.rbxm containing Models.Characters.WhiteR15-People before building")
 for _, bruteName in {"HellBrute_1", "HellBrute_2", "AutoClerk"} do
  local brute = characters:FindFirstChild(bruteName)
- assert(brute and brute:IsA("Model") and brute:FindFirstChild("HumanoidRootPart") and brute:FindFirstChildOfClass("Humanoid"),
+ assert(brute and brute:IsA("Model") and brute:FindFirstChild("HumanoidRootPart") and (if bruteName == "AutoClerk" then brute:FindFirstChild("HullJoint",true) else brute:FindFirstChildOfClass("Humanoid")),
   "Import Assets/Models/GameModels.rbxm containing Models.Characters." .. bruteName .. " before building")
 end
 -- 曲面 UV、面积与可绘制区域由离线数据提供，不再生成六平面遮罩。

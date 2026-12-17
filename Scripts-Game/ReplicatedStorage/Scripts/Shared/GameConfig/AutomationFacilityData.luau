@@ -18,7 +18,7 @@ return {
 		["order"] = 2,
 	},
 	[3] = {
-		["desc_t"] = "ADDS A SECOND BRUTE TO DOUBLE SUPPLY",
+		["desc_t"] = "Adds a second Brute to double ragdoll supply",
 		["padName"] = "A02_Brute2",
 		["cost"] = 500,
 		["id"] = 3,
@@ -27,7 +27,7 @@ return {
 		["order"] = 3,
 	},
 	[4] = {
-		["desc_t"] = "AUTO-PULLS BODIES AND ENGRAVES RUNES",
+		["desc_t"] = "Auto-pulls ragdolls and paints runes",
 		["padName"] = "A03_AutoRune",
 		["cost"] = 400,
 		["id"] = 4,
@@ -36,7 +36,7 @@ return {
 		["order"] = 4,
 	},
 	[5] = {
-		["desc_t"] = "AUTO-SMELTS RUNE BODIES INTO POTIONS",
+		["desc_t"] = "Auto-turns runed ragdolls into Soul Stones",
 		["padName"] = "A04_AutoSmelter",
 		["cost"] = 900,
 		["id"] = 5,
@@ -45,7 +45,7 @@ return {
 		["order"] = 5,
 	},
 	[6] = {
-		["desc_t"] = "AUTO-DELIVERS POTIONS FOR COINS",
+		["desc_t"] = "Auto-sells Soul Stones for coins",
 		["padName"] = "A05_AutoClerk",
 		["cost"] = 1800,
 		["id"] = 6,

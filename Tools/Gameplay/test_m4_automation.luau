@@ -534,6 +534,43 @@ do
 	check(clerkRef.Parent == nil, 'scope:Destroy() destroys owned AI models cleanly')
 end
 
+-- A05 混合批次与延迟提交
+do
+	B.now = 450
+	local manager, coinsEarned = makeTestManager()
+	local pActive1, _, _, root = B.CreatePlayer(207, Scene.UnlockPads[F.AutoClerk].TriggerZone.Position)
+	pActive1:SetAttribute('Coins', 25000)
+	manager:AddPlayer(pActive1)
+	unlockClerkLine(manager, pActive1, root)
+	local clerk = manager.agents.clerk
+	manager.shelfCounts[1] = 5
+	-- 交付被拒绝时保持整个批次，恢复后只结算一次。
+	local host = manager.agents.host
+	local original = host.beginCustomerTrade
+	local attempts = 0
+	host.beginCustomerTrade = function()
+		attempts += 1
+		return false
+	end
+	manager.customer.phase = "Ready"
+	local before = coinsEarned[pActive1] or 0
+	manager.autoShelfCounts[1] = 7
+	manager.autoShelfCounts[2] = 2
+	manager.autoShelfCounts[3] = 1
+	stepSeconds(manager, 17)
+	local token = clerk.model:GetAttribute("ClerkCargo")
+	check(attempts >= 2 and clerk.carryingPotions == 10, "A05 retries the original ten-item batch")
+	check(token and token:match(":10:1,2,3,1,2,1$"), "six display slots preserve minority qualities")
+	check(manager:AutoShelfCount() == 0 and (coinsEarned[pActive1] or 0) == before, "no payment during retries")
+	host.beginCustomerTrade = original
+	stepSeconds(manager, 16)
+	local expected = 7 * GameData.GetPotionSellPrice(1) + 2 * GameData.GetPotionSellPrice(2) + GameData.GetPotionSellPrice(3)
+	check(coinsEarned[pActive1] == before + expected, "one payment for all ten mixed items")
+	check(not clerk.model:GetAttribute("ClerkCargo") and clerk.carryingPotions == 0, "cargo clears after acceptance")
+	check(manager:ShelfCount() == 5 and manager:PoolCount() == 0, "retry does not consume manual inventory")
+	manager.scope:Destroy()
+end
+
 -- 6. A05 自动售货员自动全额结算、活跃玩家过滤 & 严格双线隔离（全链路联动）
 do
 	B.now = 500
@@ -551,12 +588,10 @@ do
 	manager.players[pActive2].levels.sellBonus = 5
 	manager:AddPlayer(pLeft)
 
-	B.ModelsFolder.Characters.AutoClerk:FindFirstChildOfClass('Humanoid').RigType = R.Enum.HumanoidRigType.R15
 	unlockClerkLine(manager, pActive1, rootA1)
 	local clerk = manager.agents.clerk
 	check(clerk ~= nil and (clerk.floorPos - Scene.ClerkSpawn.Position).Magnitude < 1.0, 'AutoClerk spawns at ClerkSpawnAnchor')
-	check(clerk.tracks.carry ~= nil and clerk.tracks.carry.id == Config.Assets.Animations.R15.ClerkCarry and clerk.tracks.carry.Priority == R.Enum.AnimationPriority.Action,
-		'AutoClerk keeps dedicated ClerkCarryAnimation at Action priority')
+	check(not clerk.model:FindFirstChildOfClass("Humanoid") and math.abs(clerk.hoverHeight-1.2)<.001, "A05 uses hover rig")
 	for _, desc in clerk.model:GetDescendants() do
 		if desc:IsA('BasePart') then
 			check(desc.CanCollide == false and desc.CanTouch == false and desc.CanQuery == false, 'AutoClerk parts disable collision/query: ' .. desc.Name)
@@ -566,7 +601,7 @@ do
 	-- 手动线放 2 具存放池白膜 + 5 瓶手动药水架库存，自动药水架为空 -> AutoClerk 绝不触碰手动线
 	makeManualBody(manager, 'Unpainted', 'Pool')
 	table.insert(manager.pool, 'manual-p1')
-	manager.poolOverflowCount = 1
+	table.insert(manager.poolOverflowQualities, GameData.DefaultWhiteBodyId)
 	manager.shelfCounts[GameData.DefaultWhiteBodyId] = 5
 
 	stepSeconds(manager, 10.0, 0.1)
@@ -575,7 +610,7 @@ do
 	check((coinsEarned[pActive1] or 0) == 0 and (coinsEarned[pActive2] or 0) == 0, 'no coins awarded from manual shelf')
 
 	-- 往自动药水架放入 4 瓶自动药水 -> AutoClerk 前往取走全部 4 瓶并在 Sigil 结算给全服活跃玩家，随后返回待命
-	manager.autoShelfCount = 4
+	manager.autoShelfCounts[GameData.DefaultWhiteBodyId] = 4
 	local autoShelfVerBefore = manager.stationVersions.AutoShelf
 	table.clear(B.notices)
 
@@ -588,13 +623,9 @@ do
 		manager:Update()
 		if manager:AutoShelfCount() == 0 and next(manager:Snapshot().autoShelfItems or {}) == nil and clerk.state == 'GoToSigil' then
 			sawZeroRack = true
-			local held = clerk.heldPotionModel
-			if held and held.Parent == clerk.model and held.Name == 'HeldPotion' then
-				local handle = held:FindFirstChild('Handle')
-				local weld = if handle then handle:FindFirstChild('ClerkHeldPotionWeld') else nil
-				if handle and weld and weld:IsA('WeldConstraint') and weld.Part0 == clerk.model:FindFirstChild('UpperTorso') and weld.Part1 == handle then
-					sawHeldPotion = true
-				end
+			local cargo = clerk.model:GetAttribute("ClerkCargo")
+			if cargo and cargo:match(":4:1,1,1,1$") and not clerk.model:FindFirstChild("HeldPotion") then
+				sawHeldPotion = true
 			end
 		end
 		if sawZeroRack and clerk.state == 'IdleAtStation' and (clerk.floorPos - Scene.ClerkSpawn.Position).Magnitude < 1.0 then
@@ -604,8 +635,8 @@ do
 	end
 
 	check(sawZeroRack, 'AutoClerk clears the auto shelf count and presentation at AutoShelfPickupAnchor')
-	check(sawHeldPotion, 'AutoClerk clones Models.Items.Potion as HeldPotion welded to UpperTorso while carrying')
-	check(clerk.heldPotionModel == nil and clerk.model:FindFirstChild('HeldPotion') == nil, 'AutoClerk destroys HeldPotion after delivery')
+	check(sawHeldPotion, 'A05 replicates the four item cargo without server props')
+	check(clerk.model:GetAttribute('ClerkCargo') == nil and clerk.model:FindFirstChild('HeldPotion') == nil, 'AutoClerk clears cargo after delivery')
 	check(manager.stationVersions.AutoShelf > autoShelfVerBefore, 'AutoClerk pickup increments AutoShelf station version and broadcasts Changed')
 	check(sawReturnedIdle, 'AutoClerk returns to ClerkSpawnAnchor IdleAtStation after delivery')
 	local rewardPrice = GameData.GetPotionSellPrice()
