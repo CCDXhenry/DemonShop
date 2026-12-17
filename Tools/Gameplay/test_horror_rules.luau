@@ -330,6 +330,91 @@ do
 
 	assert(HorrorRules.FormatClockTime(5.75) == "05:45")
 	assert(HorrorRules.FormatClockTime(23.9999) == "00:00", "Rounding near midnight must wrap cleanly")
+
+	-- 分段匀速 420s/180s (06:00 -> 22:45 -> 05:45) 与步长/制式/Uniform 模式校验
+	local segCfg: HorrorRules.ClockCycleConfig = {
+		InitialPhase = "Day",
+		DayStartClock = 6.0,
+		DayEndClock = 22.75,
+		NightEndClock = 5.75,
+		DisplayClockMode = "Segmented",
+		DisplayClockStepMinutes = 5,
+		DisplayClockUse12Hour = false,
+	}
+	assert(HorrorRules.FormatWorldClockTime("Day", 420, 420, 180, segCfg) == "06:00", "Segmented Day start must be 06:00")
+	assert(HorrorRules.FormatWorldClockTime("Day", 210, 420, 180, segCfg) == "14:20", "Segmented Day mid (14:22.5 -> 14:20 at 5m step)")
+	assert(HorrorRules.FormatWorldClockTime("Day", 0, 420, 180, segCfg) == "22:45", "Segmented Day end must be 22:45")
+	assert(HorrorRules.FormatWorldClockTime("Night", 180, 420, 180, segCfg) == "22:45", "Segmented Night start must be 22:45")
+	assert(HorrorRules.FormatWorldClockTime("Night", 90, 420, 180, segCfg) == "02:15", "Segmented Night mid (02:15)")
+	assert(HorrorRules.FormatWorldClockTime("Night", 0, 420, 180, segCfg) == "05:45", "Segmented Night end must be 05:45")
+
+	-- 全局匀速 Uniform 模式
+	local uniCfg: HorrorRules.ClockCycleConfig = {
+		InitialPhase = "Day",
+		DayStartClock = 6.0,
+		DayEndClock = 22.75,
+		NightEndClock = 5.75,
+		DisplayClockMode = "Uniform",
+		DisplayClockStepMinutes = 1,
+		DisplayClockUse12Hour = false,
+	}
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Day", 420, 420, 180, uniCfg) - 6.0) < 1e-6, "Uniform Day start must be 06:00")
+	-- 总跨度 23.75h * (420/600) = 16.625h -> 6.0 + 16.625 = 22.625 (22:37.5 -> 22:37)
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Day", 0, 420, 180, uniCfg) - 22.625) < 1e-6, "Uniform Day end must follow global rate")
+	assert(HorrorRules.FormatWorldClockTime("Day", 0, 420, 180, uniCfg) == "22:37", "Uniform Day end formatted at 1m step")
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Night", 180, 420, 180, uniCfg) - 22.625) < 1e-6, "Uniform Night start must match Day end")
+	assert(math.abs(HorrorRules.ComputeWorldClockTime("Night", 0, 420, 180, uniCfg) - 5.75) < 1e-6, "Uniform Night end must be 05:45")
+	assert(HorrorRules.FormatWorldClockTime("Night", 0, 420, 180, uniCfg) == "05:45", "Uniform Night end formatted")
+
+	-- 步长向下取整（1 / 5 / 15）与浮点临界值校验
+	assert(HorrorRules.FormatClockTime(6.0, 1, false) == "06:00")
+	assert(HorrorRules.FormatClockTime(22.75, 1, false) == "22:45")
+	assert(HorrorRules.FormatClockTime(22.75, 5, false) == "22:45")
+	assert(HorrorRules.FormatClockTime(22.75, 15, false) == "22:45")
+	assert(HorrorRules.FormatClockTime(5.75, 15, false) == "05:45")
+	assert(HorrorRules.FormatClockTime(6 + 14.99 / 60, 15, false) == "06:00", "14.99m must floor to 06:00 at 15m step")
+	assert(HorrorRules.FormatClockTime(6 + 15.0 / 60 - 1e-9, 15, false) == "06:15", "Floating micro-epsilon near 06:15 must snap cleanly")
+	assert(HorrorRules.FormatClockTime(6 + 4.9 / 60, 5, false) == "06:00", "4.9m must floor to 06:00 at 5m step")
+
+	-- 12 小时制校验
+	assert(HorrorRules.FormatClockTime(0.0, 5, true) == "12:00 AM")
+	assert(HorrorRules.FormatClockTime(6.0, 5, true) == "6:00 AM")
+	assert(HorrorRules.FormatClockTime(12.0, 5, true) == "12:00 PM")
+	assert(HorrorRules.FormatClockTime(22.75, 5, true) == "10:45 PM")
+
+	-- HorrorHudView 胶囊时间显示校验（读取 GameConfig.Horror.Cycle）
+	local roblox = require("@lune/roblox")
+	local Instance = roblox.Instance
+	local HudMod = require("./HorrorHudView")
+	local gui = Instance.new("ScreenGui")
+	local center = Instance.new("Frame")
+	center.Name = "CenterFrame"
+	center.Parent = gui
+	local topFrame = Instance.new("ImageLabel")
+	topFrame.Name = "DayNightTopFrame"
+	topFrame.Parent = center
+	local dayPhaseText = Instance.new("TextLabel")
+	dayPhaseText.Name = "DayPhaseText"
+	dayPhaseText.Parent = topFrame
+
+	local hud = HudMod.View.new(gui)
+	local lastTextId: string? = nil
+	local lastArgs: { string }? = nil
+	hud.texts.Bind = function(_, _, desc: { textId: string, args: { string }? })
+		lastTextId = desc.textId
+		lastArgs = desc.args
+	end
+	local safeFog = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }
+	hud:Update(0.016, 100, 1, "Day", 520, {}, safeFog, false, nil)
+	assert(lastTextId == "HorrorDayLabel" and lastArgs and lastArgs[1] == "1/7" and lastArgs[2] == "06:00", "HUD Day start must show 06:00")
+	hud:Update(0.016, 520, 1, "Day", 520, {}, safeFog, false, nil)
+	assert(lastTextId == "HorrorDayLabel" and lastArgs and lastArgs[1] == "1/7" and lastArgs[2] == "22:45", "HUD Day end must show 22:45")
+	hud:Update(0.016, 100, 1, "Night", 280, {}, safeFog, true, nil)
+	assert(lastTextId == "HorrorNightLabel" and lastArgs and lastArgs[1] == "1/7" and lastArgs[2] == "22:45", "HUD Night start must show 22:45")
+	hud:Update(0.016, 280, 1, "Night", 280, {}, safeFog, true, nil)
+	assert(lastTextId == "HorrorNightLabel" and lastArgs and lastArgs[1] == "1/7" and lastArgs[2] == "05:45", "HUD Night end must show 05:45")
+	hud:Update(0.016, 285, 1, "DawnBlocked", 280, { "WallRitual" }, safeFog, true, nil)
+	assert(lastTextId == "HorrorDawnBlocked" and lastArgs and lastArgs[1] == "1/7", "HUD DawnBlocked must preserve blocked text")
 end
 
 -- 8. 视觉锥探测、浓雾加速倍率与危险比例

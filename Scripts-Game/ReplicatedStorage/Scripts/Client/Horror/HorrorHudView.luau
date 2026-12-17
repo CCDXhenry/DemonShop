@@ -280,13 +280,6 @@ local function UpdateBasementEventCard(
 	return nextY + 54
 end
 
-local function FormatTime(seconds: number): string
-	local s = math.max(0, math.ceil(seconds))
-	local m = math.floor(s / 60)
-	local rem = s % 60
-	return string.format("%02d:%02d", m, rem)
-end
-
 local function FindDescendantOfType(root: Instance?, name: string, className: string): Instance?
 	if not root then
 		return nil
@@ -801,10 +794,13 @@ function HorrorHudView.Update(
 	local remaining = math.max(0, phaseEndsAt - now)
 
 	if self.dayPhaseText then
+		local cycle = Config.Horror.Cycle
 		if phase == "Day" then
-			self.texts:Bind(self.dayPhaseText, { textId = "HorrorDayLabel", args = { HorrorRules.SurvivalProgress(dayIndex), FormatTime(remaining) } })
+			local clockText = HorrorRules.FormatWorldClockTime(phase, remaining, cycle.DayDuration, cycle.NightDuration, cycle)
+			self.texts:Bind(self.dayPhaseText, { textId = "HorrorDayLabel", args = { HorrorRules.SurvivalProgress(dayIndex), clockText } })
 		elseif phase == "Night" then
-			self.texts:Bind(self.dayPhaseText, { textId = "HorrorNightLabel", args = { HorrorRules.SurvivalProgress(dayIndex), FormatTime(remaining) } })
+			local clockText = HorrorRules.FormatWorldClockTime(phase, remaining, cycle.DayDuration, cycle.NightDuration, cycle)
+			self.texts:Bind(self.dayPhaseText, { textId = "HorrorNightLabel", args = { HorrorRules.SurvivalProgress(dayIndex), clockText } })
 		elseif phase == "DawnBlocked" then
 			self.texts:Bind(self.dayPhaseText, { textId = "HorrorDawnBlocked", args = { HorrorRules.SurvivalProgress(dayIndex) } })
 		elseif phase == "WipeResetting" then

@@ -811,14 +811,22 @@ GameConfig.Automation = {
 -- ============================================================================
 -- 9. Horror（昼夜循环、夜间互斥事件、三类怪物与复活团灭）
 -- ============================================================================
+-- 策划便捷时刻换算：将「时, 分」转为 0~24 小时小数（例如 ClockHM(22, 45) = 22.75）
+local function ClockHM(hour: number, minute: number): number
+	return (hour + minute / 60) % 24
+end
+
 GameConfig.Horror = {
 	Cycle = {
 		InitialPhase = "Day", -- 新开局及团灭重开后的初始阶段（"Day" | "Night"）
-		DayDuration = 420, -- 白天持续时长，秒
-		NightDuration = 180, -- 黑夜基础持续时长，秒
-		DayStartClock = 6.0, -- 白天起始世界时刻（06:00）
-		DayEndClock = 22.75, -- 白天结束 / 入夜起始世界时刻（18:00）
-		NightEndClock = 5.75, -- 黑夜终点及黎明阻塞冻结时刻（05:45）
+		DayDuration = 420, -- 白天现实持续时长，秒（默认 7 分钟 = 420 秒）
+		NightDuration = 180, -- 黑夜现实基础持续时长，秒（默认 3 分钟 = 180 秒）
+		DayStartClock = ClockHM(6, 0), -- 白天起始世界时刻（06:00），支持 ClockHM(时, 分) 公式写法
+		DayEndClock = ClockHM(22, 45), -- 白天结束 / 入夜起始世界时刻（22:45），支持 ClockHM(时, 分) 公式写法
+		NightEndClock = ClockHM(5, 45), -- 黑夜终点及黎明阻塞冻结时刻（05:45），支持 ClockHM(时, 分) 公式写法
+		DisplayClockMode = "Segmented" :: "Segmented" | "Uniform", -- 模拟时钟流速映射模式："Segmented" 为白天/黑夜各自匀速（精准对齐起止点）；"Uniform" 为全天按总时长全局匀速
+		DisplayClockStepMinutes = 5, -- HUD 模拟时钟跳字步长，分钟（正整数，按步长向下取整对齐格点；如 1=每分钟跳，5=每5分钟跳，15=每15分钟跳）
+		DisplayClockUse12Hour = false, -- HUD 模拟时钟是否使用 12 小时制（false 为 24 小时制如 22:45；true 为 12 小时制如 10:45 PM）
 		ClockSmoothSeconds = 1.0, -- 小幅跨度（如黎明阻塞解除后）世界时钟平滑过渡时长，秒
 		LightingTransitionSeconds = 4.0, -- 昼夜天空与光照过渡时长，秒
 	},
@@ -938,10 +946,10 @@ GameConfig.Horror = {
 		MaxCrisesPerNight = 2, -- 单个黑夜最多触发互斥危机的次数上限
 		StepInterval = 0.25, -- 夜间总控调度器推进步长，秒
 		CheckInterval = 5.0, -- 夜间空闲时调度轮询间隔，秒
-		InitialNightDelay = 12.0, -- 入夜后首次调度前的缓冲等待时长，秒
-		CooldownAfterCrisis = 18.0, -- 上一危机彻底结束后，下次调度前的冷却时长，秒
+		InitialNightDelay = 60.0, -- 入夜后首次调度前的缓冲等待时长，秒
+		CooldownAfterCrisis = 25.0, -- 上一危机彻底结束后，下次调度前的冷却时长，秒
 		MinRemainingSecondsToTrigger = 15.0, -- 黑夜剩余时间低于该值时不再开启新任务，秒
-		TriggerChancePerCheck = 0.65, -- 满足冷却与条件后每次轮询的触发概率，0～1
+		TriggerChancePerCheck = 0.35, -- 满足冷却与条件后每次轮询的触发概率，0～1
 		WallRitualWeight = 50, -- 互斥抽取中墙壁召唤法阵的权重
 		CorpseEggWeight = 50, -- 互斥抽取中尸体变异/怪物蛋的权重
 	},

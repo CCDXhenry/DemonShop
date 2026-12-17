@@ -3,6 +3,7 @@
 export type TextId = "FinaleReplay" | "FinaleExit" | "FinaleHide" | "FinalePreview" | "FinaleTitle" | "FinaleVoice" | "OpeningTitle" | "OpeningVoice" | "OpeningVoice1" | "OpeningVoice2" | "OpeningSkip" | "PreloadLoadingWorld" | "PreloadSyncingProfile" | "PreloadLoadingAssets" | "PreloadReady" | "PreloadTip01" | "PreloadTip02" | "PreloadTip03" | "ShopTitle" | "ShopAbilities" | "ShopTools" | "ShopMove" | "ShopRunes" | "ShopSales" | "ShopSprint" | "ShopStamina" | "ShopAutoShoot" | "ShopEquipped" | "ShopMax" | "ShopPrice" | "ShopMoveCompare" | "ShopMoveUnlimitedCompare" | "ShopMoveUnlimitedValue" | "ShopRuneCompare" | "ShopRuneValue" | "ShopSellCompare" | "ShopSellValue" | "ShopCurrentWeapon" | "ShopNextWeapon" | "ShopCurrentCarry" | "ShopNextCarry" | "ShopWeaponMelee" | "ShopWeaponPistol" | "ShopWeaponShotgun" | "ShopWeaponRifle" | "ShopWeaponMachineGun" | "ShopWeaponGrenadeLauncher" | "ShopWeaponGatling" | "BruteShopTitle" | "BruteShopTab1" | "BruteShopTab2" | "BruteShopLocked" | "BruteShopUnlockFirst" | "ToolbarPotion" | "PromptPickUp" | "PromptPool" | "PromptTable" | "PromptAltar" | "PromptShelf" | "PromptSigil" | "PromptBody" | "PromptPotion" | "PromptOffer" | "PromptChute" | "PromptChuteLanding" | "PromptAutoOutput" | "PromptAutoShelf" | "DepositBodies" | "TakeChuteBody" | "TakeAutoRuneBody" | "CollectAutoPotion" | "TakePotion" | "TakeRuneBody" | "TakeBody" | "PotionReady" | "AltarWorking" | "ReturnTable" | "FetchPool" | "StunNpc" | "PoolUnfinishedOnly" | "StoreBody" | "TakeSharedBody" | "PoolEmpty" | "TableOtherPainter" | "TableOccupied" | "PlaceBody" | "TableNeedsBody" | "CollectRuneBody" | "ContinuePainting" | "FetchAndPaint" | "TableEmpty" | "ShelfFull" | "AltarBusy" | "InsertRuneBody" | "AltarNeedsRuneBody" | "HandsFullHint" | "CollectPotion" | "NoPotion" | "OfferPotion" | "EquipPotion" | "BringPotion" | "CarryBody" | "ChuteLocked" | "ChuteUnfinishedOnly" | "ChuteNeedsBody" | "ChuteEmpty" | "AutoOutputEmpty" | "NoAutoPotion" | "TableInUse" | "NoEnabledRuneTotem" | "StoreUnfinished" | "PoolFull" | "PoolIsEmpty" | "TableIsOccupied" | "BringUnfinished" | "BringStunned" | "AltarOccupied" | "AltarNeedsCompleted" | "HandsFull" | "PotionsNotReady" | "BringPotionSigil" | "CustomerNotReady" | "CoinLimit" | "RuneComplete" | "StationChanged" | "StationTooFar" | "ItemChanged" | "ItemUnavailable" | "PaintOutOfSequence" | "PaintRateExceeded" | "InvalidPaintPart" | "PaintVersionMismatch" | "PaintRejected" | "InvalidVisualSegment" | "DuplicateVisualSegment" | "SegmentOriginChanged" | "PaintBudgetReached" | "Coins" | "Stock" | "AltarCountdown" | "AltarShelfFull" | "CarryingPotion" | "CarryingRuneBody" | "CarryingBody" | "CarryingBodies" | "HandsEmpty" | "Painting" | "PaintingFlat" | "PaintAssistFill" | "PaintAssistSweep" | "PaintAssistConfirm" | "PaintFlipped" | "TakeTableBody" | "ThrowAim" | "ThrowDirect" | "HolsterToThrow" | "TargetStunned" | "HitCount" | "StunnedCarry" | "CoinsAwarded" | "FacilityUnlocked" | "PaintSyncFailed" | "PaintSurfaceUnavailable" | "PaintSegmentLimit" | "UnknownNotice" | "PadPrereqNone" | "PadPrereqUnlocked" | "PadPrereqRequires" | "PadPrice" | "HorrorDayLabel" | "HorrorNightLabel" | "HorrorDawnBlocked" | "HorrorBlockedPrefix" | "HorrorBlockWallRitual" | "HorrorBlockMonsterB" | "HorrorBlockMutatingCorpse" | "HorrorBlockMonsterEgg" | "HorrorBlockMonsterC" | "HorrorNightBegin" | "HorrorSurvivalDay" | "HorrorSurvivalComplete" | "HorrorSurvivalGoal" | "HorrorSurvivalDayMain" | "HorrorSurvivalCompleteMain" | "HorrorDawnArrive" | "HorrorFogCleared" | "HorrorFogWarn" | "HorrorFogApproach" | "HorrorFogChase" | "HorrorFogDangerSafe" | "HorrorFogDangerWarn" | "HorrorFogDangerApproach" | "HorrorFogDangerChase" | "HorrorFogDangerResetting" | "HorrorFogSpotted" | "HorrorMonsterAEnraged" | "HorrorWallPromptAction" | "HorrorWallPromptObject" | "HorrorWallLockHint" | "HorrorWallCleared" | "HorrorWallSummon" | "HorrorEggMutating" | "HorrorEggSpawned" | "HorrorEggDanger" | "HorrorEggBroken" | "HorrorEggHatched" | "HorrorRespawnTitle" | "HorrorRespawnCountdown" | "HorrorWipeBanner" | "HorrorWipeResetting" | "HorrorSpectatingPlayer" | "HorrorSpectateNoTarget" | "HorrorSpectateRespawnShort" | "HorrorSpectatePrev" | "HorrorSpectateNext" | "HorrorMonsterA" | "HorrorMonsterB" | "HorrorMonsterC" | "HorrorMonsterEgg" | "HorrorHudWallRitual" | "HorrorHudMonsterB" | "HorrorHudMutating" | "HorrorHudCocooning" | "HorrorHudMonsterEgg" | "HorrorHudMonsterC" | "HorrorHudDawnBlockedWrap" | "HorrorSoulSearchOpen" | "LobbyWaitingForPlayers" | "LobbyCreatingTeam" | "LobbyStartCountdown" | "LobbyFriendsOnlyTag" | "LobbyTeamFull" | "LobbyNotFriend" | "LobbyInTeamStatus" | "LobbyTeleporting" | "GameWaitingForTeam" | "GameReturningToLobby" | "PermShopPriceTag" | "PermShopOrigPriceTag" | "PermShopBuyAction" | "PermShopStandBuyAction" | "PermShopGiftAction" | "PermShopGiftModeOn" | "PermShopGiftModeOff" | "PermShopOwnedTag" | "PermShopNotOwnedTag" | "PermShopCrossMatchTag" | "PermShopTalismanStock" | "PermShopGiftTargetEmpty" | "PermShopVisibleState" | "PermShopHiddenState" | "PermShopShowAction" | "PermShopHideAction" | "PermShopLockedState" | "PermShopEquippedState" | "PermShopEquipAction" | "PermShopNoOtherPlayers" | "PermShopGiftNoticeReceived" | "PermShopGiftNoticeSent" | "PermShopGiftUnavailable" | "PermItemName_PERM01" | "PermItemSlot_PERM01" | "PermItemDesc_PERM01" | "PermItemName_PERM02" | "PermItemSlot_PERM02" | "PermItemDesc_PERM02" | "PermItemName_PERM03" | "PermItemSlot_PERM03" | "PermItemDesc_PERM03" | "PermItemName_PERM04" | "PermItemSlot_PERM04" | "PermItemDesc_PERM04" | "PermItemName_PERM05" | "PermItemSlot_PERM05" | "PermItemDesc_PERM05" | "PermBrushName_Default" | "PermBrushName_BloodMoon" | "PermBrushName_MasterAbyss" | "TutorialStep1Stun" | "TutorialStep2PickUp" | "TutorialStep3CarryToTable" | "TutorialStep3NeedBody" | "TutorialStep4FinishPaint" | "TutorialStep5WaitAltar" | "TutorialStep5CollectPotion" | "TutorialStep6SubmitPotion" | "SettlementVictoryTitle" | "SettlementDefeatTitle" | "SettlementDaysLabel" | "SettlementDaysValue" | "SettlementTimeLabel" | "SettlementProducedLabel" | "SettlementProducedValue" | "SettlementTeammatesTitle" | "SettlementAddFriend" | "SettlementAlreadyFriend" | "SettlementRequestSent" | "SettlementReturnLobby" | "SettlementRematch" | "SettlementRematchSolo" | "SettlementCancelVote" | "SettlementVoteCount" | "SettlementVoteCountTimer" | "SettlementResetting" | "SettlementResetFailed" | "SettlementDiamondEarned" | "SettlementDiamondSyncing" | "SettlementDiamondSyncFailed" | "SettlementDiamondRetry" | "LobbyPermanentUpgradeBtn" | "PermUpgradeTitle" | "PermUpgradeFooterHint" | "PermUpgradeName_startingCoins" | "PermUpgradeName_brushSpeed" | "PermUpgradeName_bonusDamage" | "PermUpgradeMaxed" | "PermUpgradeEffectCoinsCompare" | "PermUpgradeEffectCoinsMax" | "PermUpgradeEffectPercentCompare" | "PermUpgradeEffectPercentMax" | "PermUpgradeNeedMore" | "PermUpgradeSuccess" | "PermUpgradeSyncing" | "PermUpgradeErrorGeneric" | "PermUpgradePendingClaimed" | "PermUpgradeBillboardSubtitle" | "PermUpgradePromptAction" | "PersonalShopBillboardTitle" | "PersonalShopBillboardSubtitle" | "ShopBillboardUpgradeAvailable" | "BruteShopBillboardSubtitle"
 export type Description = { textId: TextId, args: {string}?, argTextIds: {[number]: TextId}?, argSources: {[number]: string}? }
 export type Entry = { source: string, key: string }
+export type NoticeTone = "Default" | "Blocked" | "Success"
 
 -- 常规 UI 模板位于 ReplicatedStorage.UI；进场加载模板位于 ReplicatedFirst.PreloadSystem。
 -- WorldInteractionPrompt 为 ProximityPrompt 模板，运行时克隆到工位锚点或物品模型，使用 Roblox 原生提示界面。
@@ -49,7 +50,7 @@ local GameTexts = {
 		CollectAutoPotion = { source = "Collect", key = "" }, -- 用途：从自动药水架领走全部自动药水的动作；UI：ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
 	},
 	Guidance = {
-		TakePotion = { source = "Sell Soul Stones at the Summoning Circle (+{1} coins)", key = "Processing.TakePotion" }, -- 用途：携带药水时引导前往召唤法阵；{1} 为提交奖励金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		TakePotion = { source = "Sell Soul Stones at the Summoning Circle (+{1} Cash)", key = "Processing.TakePotion" }, -- 用途：携带药水时引导前往召唤法阵；{1} 为提交奖励金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
 		TakeRuneBody = { source = "Put the runed ragdoll in the Soul Cauldron", key = "" }, -- 用途：携带完成画符的布娃娃时引导前往祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
 		TakeBody = { source = "Take the ragdoll to the Rune Table or Ragdoll Cage in the basement", key = "" }, -- 用途：携带未完成布娃娃时引导前往楼下工作台或存放池；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
 		HolsterToThrow = { source = "Put your weapon away before throwing", key = "" }, -- 用途：肩扛白膜且手持武器时提示先收回武器；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
@@ -67,7 +68,7 @@ local GameTexts = {
 		TutorialStep4FinishPaint = { source = "Finish painting the runes on the ragdoll", key = "" }, -- 新手引导第4步：完成画符；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
 		TutorialStep5WaitAltar = { source = "Wait for a Soul Stone to form in the Soul Cauldron", key = "" }, -- 新手引导第5步：等待祭坛转化药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
 		TutorialStep5CollectPotion = { source = "Collect Soul Stones from the rack", key = "" }, -- 新手引导第5步：从药水架领取成品药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
-		TutorialStep6SubmitPotion = { source = "Sell Soul Stones at the Summoning Circle for coins", key = "" }, -- 新手引导第6步：前往召唤法阵提交药水换金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
+		TutorialStep6SubmitPotion = { source = "Sell Soul Stones at the Summoning Circle for Cash", key = "" }, -- 新手引导第6步：前往召唤法阵提交药水换金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.TutorialGuideText
 	},
 	Interactions = {
 		PoolUnfinishedOnly = { source = "The cage only accepts ragdolls with unfinished or missing runes.", key = "" }, -- 用途：解释存放池仅接收未完成布娃娃；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
@@ -89,7 +90,7 @@ local GameTexts = {
 		HandsFullHint = { source = "Free up your hands first.", key = "" }, -- 用途：携物靠近药水架时提示先腾出双手；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
 		CollectPotion = { source = "Collect", key = "" }, -- 用途：提示从药水架领取成品药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText、ReplicatedStorage.UI.WorldInteractionPrompt.ActionText
 		NoPotion = { source = "No Soul Stones yet. Make one in the Soul Cauldron first.", key = "" }, -- 用途：药水架为空时引导先使用祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
-		OfferPotion = { source = "Sell (+{1} coins)", key = "Processing.OfferPotion" }, -- 用途：提交药水的收益提示；{1} 为奖励金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
+		OfferPotion = { source = "Sell (+{1} Cash)", key = "Processing.OfferPotion" }, -- 用途：提交药水的收益提示；{1} 为奖励金币；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
 		EquipPotion = { source = "Equip a Soul Stone to sell it.", key = "" }, -- 用途：提交药水前提示先装备药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
 		BringPotion = { source = "Come back with a Soul Stone.", key = "" }, -- 用途：未携药水靠近召唤法阵时引导带来药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
 		CarryBody = { source = "Pick Up", key = "WorldPrompt.CarryRagdoll" }, -- 用途：靠近可搬运布娃娃时显示肩扛引导；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.HintText
@@ -138,7 +139,7 @@ local GameTexts = {
 		PotionsNotReady = { source = "No Soul Stones are ready.", key = "" }, -- 用途：领取失败通知：没有成品药水；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		BringPotionSigil = { source = "Take the Soul Stones to the Summoning Circle.", key = "" }, -- 用途：提交失败通知：需要将药水带到召唤法阵；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		CustomerNotReady = { source = "Wait for the next customer", key = "" }, -- 用途：提交失败通知：当前客人已离开或尚未就位，需等待下一位客人；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		CoinLimit = { source = "Coin limit reached.", key = "" }, -- 用途：提交失败通知：金币已达到上限；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		CoinLimit = { source = "Cash limit reached.", key = "" }, -- 用途：提交失败通知：金币已达到上限；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		RuneComplete = { source = "Runes complete! The ragdoll is flying to the Soul Cauldron.", key = "" }, -- 用途：画符完成通知：白膜飞向祭坛；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		StationChanged = { source = "Station changed. Try interacting again.", key = "" }, -- 用途：交互失效通知：工位版本变化，需要重新操作；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		StationTooFar = { source = "Move closer to the station and try again.", key = "" }, -- 用途：超出工位交互距离时提醒玩家靠近重试；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
@@ -153,7 +154,7 @@ local GameTexts = {
 		DuplicateVisualSegment = { source = "Duplicate visual segment in batch.", key = "" }, -- 用途：笔迹同步失败通知：批次包含重复笔段；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		SegmentOriginChanged = { source = "Segment origin changed.", key = "" }, -- 用途：笔迹同步失败通知：笔段起点发生变化；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintBudgetReached = { source = "Paint segment budget reached.", key = "" }, -- 用途：绘制上传失败通知：服务端笔段预算耗尽；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
-		CoinsAwarded = { source = "+{1} COINS", key = "Processing.CoinsAwarded" }, -- 用途：提交药水成功后显示所得金币；{1} 为奖励数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
+		CoinsAwarded = { source = "+{1} CASH", key = "Processing.CoinsAwarded" }, -- 用途：提交药水成功后显示所得金币；{1} 为奖励数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		FacilityUnlocked = { source = "{1} UNLOCKED {2}", key = "Processing.FacilityUnlocked" }, -- 用途：全房广播玩家解锁自动化设施横幅；{1} 为玩家名，{2} 为设施名；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintSyncFailed = { source = "Paint sync failed. Please reconnect.", key = "" }, -- 用途：笔迹同步失败且无具体原因时提示重新连接；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
 		PaintSurfaceUnavailable = { source = "PAINT SURFACE UNAVAILABLE. PLEASE TRY AGAIN.", key = "" }, -- 用途：进入绘制失败时提示绘制表面不可用；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.NoticeText
@@ -165,7 +166,7 @@ local GameTexts = {
 		PadPrereqNone = { source = "PRE-REQ: NONE", key = "" }, -- 用途：无前置条件解锁底盘的前置状态标签；UI：Workspace.NeonContractDistrict.AutomationLine.UnlockPads.<Pad>.GuiAnchor.PadGui.CardFrame.PrereqText
 		PadPrereqUnlocked = { source = "PRE-REQ: UNLOCKED", key = "" }, -- 用途：前置设施已解锁时显示的前置状态标签；UI：Workspace.NeonContractDistrict.AutomationLine.UnlockPads.<Pad>.GuiAnchor.PadGui.CardFrame.PrereqText
 		PadPrereqRequires = { source = "REQUIRES: {1}", key = "Processing.PadPrereqRequires" }, -- 用途：前置未解锁时提示需先解锁的目标设施；{1} 为前置设施名称；UI：Workspace.NeonContractDistrict.AutomationLine.UnlockPads.<Pad>.GuiAnchor.PadGui.CardFrame.PrereqText
-		PadPrice = { source = "{1} COINS", key = "Processing.PadPrice" }, -- 用途：解锁底盘价格胶囊文本；{1} 为格式化金币数值；UI：Workspace.NeonContractDistrict.AutomationLine.UnlockPads.<Pad>.GuiAnchor.PadGui.CardFrame.PriceFrame.PriceText
+		PadPrice = { source = "{1} CASH", key = "Processing.PadPrice" }, -- 用途：解锁底盘价格胶囊文本；{1} 为格式化金币数值；UI：Workspace.NeonContractDistrict.AutomationLine.UnlockPads.<Pad>.GuiAnchor.PadGui.CardFrame.PriceFrame.PriceText
 	},
 	PersonalShop = {
 		ShopTitle = { source = "SHOP", key = "" },
@@ -308,10 +309,10 @@ local GameTexts = {
 		PermShopGiftUnavailable = { source = "Product ID not configured yet.", key = "" },
 		PermItemName_PERM01 = { source = "STARTER GEAR BOX", key = "" },
 		PermItemSlot_PERM01 = { source = "BUNDLE: WALLET + BRUSH + 2 TALISMANS", key = "" },
-		PermItemDesc_PERM01 = { source = "Unlock Blood Moon Brush skin, start every match with +300 DC, and receive 2 Demon Revive Talismans (revive on spot with 5s invulnerability).", key = "" },
+		PermItemDesc_PERM01 = { source = "Unlock Blood Moon Brush skin, start every match with +300 Cash, and receive 2 Demon Revive Talismans (revive on spot with 5s invulnerability).", key = "" },
 		PermItemName_PERM02 = { source = "GOLDEN GREED POUCH", key = "" },
 		PermItemSlot_PERM02 = { source = "WAIST ACCESSORY (NO HANDS USED)", key = "" },
-		PermItemDesc_PERM02 = { source = "Permanent x2 independent coin multiplier on all Soul Stone sales (yours, teammates', or Auto Clerk).", key = "" },
+		PermItemDesc_PERM02 = { source = "Permanent x2 independent Cash multiplier on all Soul Stone sales (yours, teammates', or Auto Clerk).", key = "" },
 		PermItemName_PERM03 = { source = "MASTER RUNE BRUSH", key = "" },
 		PermItemSlot_PERM03 = { source = "AUTO BRUSH (TABLE & NIGHT SIGIL)", key = "" },
 		PermItemDesc_PERM03 = { source = "+1 max ragdolls painted per batch (up to 6!) and +35% radius / +30% speed when erasing night sigils.", key = "" },
@@ -354,12 +355,12 @@ local GameTexts = {
 		LobbyPermanentUpgradeBtn = { source = "UPGRADES", key = "DiamondUpgrade.LobbyBtn" }, -- 用途：大厅 HUD 永久升级入口按钮文案
 		PermUpgradeTitle = { source = "PERMANENT UPGRADES", key = "DiamondUpgrade.Title" }, -- 用途：大厅永久升级弹窗主标题
 		PermUpgradeFooterHint = { source = "Permanent upgrades take effect from your next match.", key = "DiamondUpgrade.FooterHint" }, -- 用途：永久升级弹窗底部生效说明
-		PermUpgradeName_startingCoins = { source = "STARTING FUNDS", key = "DiamondUpgrade.NameStartingCoins" }, -- 用途：升级卡片-初始资金名称
+		PermUpgradeName_startingCoins = { source = "STARTING CASH", key = "DiamondUpgrade.NameStartingCoins" }, -- 用途：升级卡片-初始资金名称
 		PermUpgradeName_brushSpeed = { source = "BRUSH SPEED", key = "DiamondUpgrade.NameBrushSpeed" }, -- 用途：升级卡片-笔刷速度名称
 		PermUpgradeName_bonusDamage = { source = "BONUS DAMAGE", key = "DiamondUpgrade.NameBonusDamage" }, -- 用途：升级卡片-额外攻击伤害名称
 		PermUpgradeMaxed = { source = "MAXED", key = "DiamondUpgrade.Maxed" }, -- 用途：永久升级满级按钮金色状态文案
-		PermUpgradeEffectCoinsCompare = { source = "+{1} DC -> +{2} DC", key = "DiamondUpgrade.EffectCoinsCompare" }, -- 用途：初始资金当前到下级效果对比；{1} 当前 DC，{2} 下级 DC
-		PermUpgradeEffectCoinsMax = { source = "+{1} DC", key = "DiamondUpgrade.EffectCoinsMax" }, -- 用途：初始资金满级效果展示；{1} 满级 DC
+		PermUpgradeEffectCoinsCompare = { source = "+{1} Cash -> +{2} Cash", key = "DiamondUpgrade.EffectCoinsCompare" }, -- 用途：初始资金当前到下级效果对比；{1} 当前 DC，{2} 下级 DC
+		PermUpgradeEffectCoinsMax = { source = "+{1} Cash", key = "DiamondUpgrade.EffectCoinsMax" }, -- 用途：初始资金满级效果展示；{1} 满级 DC
 		PermUpgradeEffectPercentCompare = { source = "+{1}% -> +{2}%", key = "DiamondUpgrade.EffectPercentCompare" }, -- 用途：百分比属性当前到下级效果对比；{1} 当前百分比，{2} 下级百分比
 		PermUpgradeEffectPercentMax = { source = "+{1}%", key = "DiamondUpgrade.EffectPercentMax" }, -- 用途：百分比属性满级效果展示；{1} 满级百分比
 		PermUpgradeNeedMore = { source = "Need {1} more Diamonds", key = "DiamondUpgrade.NeedMore" }, -- 用途：钻石不足点击提示；{1} 为所差钻石数
@@ -376,14 +377,64 @@ local GameTexts = {
 local entryById: {[TextId]: Entry} = {}
 local orderedIds: {TextId} = {}
 local legacy: {[string]: TextId} = {}
+local noticeTones: {[TextId]: NoticeTone} = {
+	CoinsAwarded = "Success",
+	FacilityUnlocked = "Success",
+	RuneComplete = "Success",
+	HandsFull = "Blocked",
+	PoolFull = "Blocked",
+	PoolIsEmpty = "Blocked",
+	StoreUnfinished = "Blocked",
+	TableInUse = "Blocked",
+	TableIsOccupied = "Blocked",
+	BringUnfinished = "Blocked",
+	BringStunned = "Blocked",
+	NoEnabledRuneTotem = "Blocked",
+	AltarOccupied = "Blocked",
+	AltarNeedsCompleted = "Blocked",
+	PotionsNotReady = "Blocked",
+	BringPotionSigil = "Blocked",
+	CustomerNotReady = "Blocked",
+	CoinLimit = "Blocked",
+	StationChanged = "Blocked",
+	StationTooFar = "Blocked",
+	ItemChanged = "Blocked",
+	ItemUnavailable = "Blocked",
+	ChuteLocked = "Blocked",
+	ChuteUnfinishedOnly = "Blocked",
+	ChuteNeedsBody = "Blocked",
+	ChuteEmpty = "Blocked",
+	AutoOutputEmpty = "Blocked",
+	NoAutoPotion = "Blocked",
+	BruteShopUnlockFirst = "Blocked",
+	PaintOutOfSequence = "Blocked",
+	PaintRateExceeded = "Blocked",
+	InvalidPaintPart = "Blocked",
+	PaintVersionMismatch = "Blocked",
+	PaintRejected = "Blocked",
+	InvalidVisualSegment = "Blocked",
+	DuplicateVisualSegment = "Blocked",
+	SegmentOriginChanged = "Blocked",
+	PaintBudgetReached = "Blocked",
+	PaintSyncFailed = "Blocked",
+	PaintSurfaceUnavailable = "Blocked",
+	PaintSegmentLimit = "Blocked",
+	UnknownNotice = "Blocked",
+}
 function GameTexts.GetEntry(textId: TextId): Entry?
 	return entryById[textId]
+end
+function GameTexts.GetNoticeTone(textId: TextId?): NoticeTone
+	if not textId then
+		return "Default"
+	end
+	return noticeTones[textId] or "Default"
 end
 
 function GameTexts.ResolveLegacy(text: string): Description?
 	local textId: TextId? = legacy[text]
 	if textId then return { textId = textId } end
-	local coins = string.match(text, "^%+(%d+) COINS$")
+	local coins = string.match(text, "^%+(%d+) COINS$") or string.match(text, "^%+(%d+) CASH$")
 	if coins then return {textId = "CoinsAwarded", args = {coins}} end
 	local hits, total = string.match(text, "^HIT (%d+)/(%d+)$")
 	if hits and total then return {textId = "HitCount", args = {hits, total}} end

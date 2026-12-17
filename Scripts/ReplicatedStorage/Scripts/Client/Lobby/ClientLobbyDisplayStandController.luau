@@ -220,13 +220,24 @@ local function RefreshStandStates(self: Controller): ()
 end
 
 local function CreateStandBillboard(
-	template: BillboardGui,
+	mountedBillboard: BillboardGui?,
+	fallbackTemplate: BillboardGui?,
 	playerGui: PlayerGui,
 	anchor: BasePart,
 	cfg: Config.PermanentItemConfig,
 	scope: Lifecycle.Lifecycle
-): (BillboardGui, Frame?, TextLabel?, (() -> ())?, TextButton?, UIGradient?, UIStroke?, ImageLabel?, TextLabel?)
-	local billboard = template:Clone()
+): (BillboardGui?, Frame?, TextLabel?, (() -> ())?, TextButton?, UIGradient?, UIStroke?, ImageLabel?, TextLabel?)
+	local useSceneMounted = mountedBillboard ~= nil
+	local billboard: BillboardGui
+	if mountedBillboard then
+		-- 优先接管场景已挂载标牌，保留 Edit 调整的几何与视觉样式，仅移入 PlayerGui 实现可点击与客户端隔离
+		billboard = mountedBillboard
+	elseif fallbackTemplate then
+		billboard = fallbackTemplate:Clone()
+	else
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil
+	end
+
 	billboard.Name = "StandInfo_" .. tostring(cfg.id)
 	billboard.Adornee = anchor
 	billboard.Enabled = true
@@ -238,14 +249,18 @@ local function CreateStandBillboard(
 
 	local cardFrame = container:FindFirstChild("CardFrame")
 	if cardFrame and cardFrame:IsA("Frame") then
-		local cardStroke = cardFrame:FindFirstChild("CardStroke")
-		if cardStroke and cardStroke:IsA("UIStroke") then
-			cardStroke.Color = cfg.accentColor
+		if not useSceneMounted then
+			local cardStroke = cardFrame:FindFirstChild("CardStroke")
+			if cardStroke and cardStroke:IsA("UIStroke") then
+				cardStroke.Color = cfg.accentColor
+			end
 		end
 
 		local titleLabel = cardFrame:FindFirstChild("TitleText")
 		if titleLabel and titleLabel:IsA("TextLabel") then
-			titleLabel.TextColor3 = cfg.accentColor
+			if not useSceneMounted then
+				titleLabel.TextColor3 = cfg.accentColor
+			end
 			TranslationTool.CustomAutoLocalizeTextLabel(titleLabel, cfg.name_t)
 		end
 
@@ -277,7 +292,7 @@ local function CreateStandBillboard(
 
 	local pointerWrap = container:FindFirstChild("PointerWrap")
 	local pointerDiamond = if pointerWrap then pointerWrap:FindFirstChild("PointerDiamond") else nil
-	if pointerDiamond and pointerDiamond:IsA("Frame") then
+	if not useSceneMounted and pointerDiamond and pointerDiamond:IsA("Frame") then
 		pointerDiamond.BackgroundColor3 = cfg.accentColor
 	end
 
@@ -338,9 +353,9 @@ function Controller.Init(self: Controller): ()
 
 	local localPlayer = Players.LocalPlayer
 	local playerGui = if localPlayer then localPlayer:WaitForChild("PlayerGui") :: PlayerGui else nil
-	local uiFolder = ReplicatedStorage:WaitForChild("UI")
-	local billboardTemplateNode = uiFolder:WaitForChild("LobbyDisplayStandBillboard")
-	local billboardTemplate = if billboardTemplateNode:IsA("BillboardGui") then billboardTemplateNode else nil
+	local uiFolder = ReplicatedStorage:FindFirstChild("UI")
+	local billboardTemplateNode = if uiFolder then uiFolder:FindFirstChild("LobbyDisplayStandBillboard") else nil
+	local billboardTemplate = if billboardTemplateNode and billboardTemplateNode:IsA("BillboardGui") then billboardTemplateNode else nil
 
 	local folder = workspace:FindFirstChild("PermanentDisplayStands")
 	if folder then
@@ -425,9 +440,11 @@ function Controller.Init(self: Controller): ()
 						local buttonStroke: UIStroke? = nil
 						local robuxIcon: ImageLabel? = nil
 						local priceLabel: TextLabel? = nil
-						if billboardTemplate and playerGui then
+						local mountedNode = anchor:FindFirstChild("StandBillboardGui") or child:FindFirstChild("StandBillboardGui")
+						local mountedBillboard = if mountedNode and mountedNode:IsA("BillboardGui") then mountedNode else nil
+						if (mountedBillboard or billboardTemplate) and playerGui then
 							billboard, origBadge, origLabel, applyOrigStrike, buyButton, buttonGradient, buttonStroke, robuxIcon, priceLabel =
-								CreateStandBillboard(billboardTemplate, playerGui, anchor, cfg, scope)
+								CreateStandBillboard(mountedBillboard, billboardTemplate, playerGui, anchor, cfg, scope)
 						end
 
 						local promptAnchor = child:FindFirstChild("PromptAnchor")

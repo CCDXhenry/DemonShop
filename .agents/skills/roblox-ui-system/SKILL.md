@@ -39,9 +39,9 @@ description: 通用 Roblox UI 与 GUI 系统开发规范与架构指南。涵盖
    - 文本描边厚度推荐 `Thickness = 0.05`（字号 5%）；容器边框推荐 `0.012 ~ 0.025`（短边 1.2%～2.5%，**严禁误填整数像素**）；杜绝距离拉远或分辨率变化时粗描边吞噬字形。
 7. **3D Billboard 客户端私有隔离与零帧轮询**：
    - 玩家专属的 3D 浮动标牌（自身标记、血条、专属交互浮标、准星）必须在客户端从模板克隆至 `LocalPlayer.PlayerGui`，设置 `Adornee`，**严禁挂在 Workspace 物理部件下网络广播**；
-   - 结构统一为根 Frame 贴底锚定（`AnchorPoint = Vector2.new(0.5, 1)`, `Position = UDim2.new(0.5, 0, 1, 0)`），设置 `AlwaysOnTop = true`, `LightInfluence = 0`；
-   - 依赖引擎原生 `ScaledSize` 驱动，**严禁在 `RenderStepped` 中手动轮询距离修改 Thickness**；
-   - 可点击交互标牌必设 `Active = true`，近景交互标牌优先 `Scale + Offset` 混合缩放，**严禁在 `TextScaled = true` 后设置 `TextWrapped = false`**（会被引擎静默重置为 8px）；按钮清晰度、PNG 图标替换与 Edit 必查清单详见 [3D 空间 UI 规范](references/4-billboard-and-surface-gui.md)。
+   - 结构统一为根 Frame 贴底锚定（`AnchorPoint = Vector2.new(0.5, 1)`, `Position = UDim2.new(0.5, 0, 1, 0)`），设置 `AlwaysOnTop = true`, `LightInfluence = 0`；`UIScale` 仅在需要动效或走像素画布例外时按需挂载；
+   - **唯一首选原生全 `Scale` + `TextScaled` + `ScaledSize` 零帧轮询方案**，**严禁业务脚本在 `RenderStepped` 中手动轮询距离修改 Thickness 或 Size**；仅纯 `Offset` 屏幕贴合标牌或固定像素画布标牌（如像素裁剪血条）按规范走 `UIAdapter` 例外分支且不得混用流派；
+   - 可点击交互标牌必设 `Active = true`，近景交互标牌优先 `Scale + Offset` 混合缩放，原生流派**严禁在 `TextScaled = true` 后设置 `TextWrapped = false`**（会被引擎静默重置为 8px）；按钮清晰度、PNG 图标替换与 Edit 必查清单详见 [3D 空间 UI 规范](references/4-billboard-and-surface-gui.md)。
 8. **声明式 Attribute 契约驱动 (Declarative Attribute Contracts)**：
    - 所有屏幕 UI（含移动端触控操作按钮）的固定几何均直接维护在模板 Position/Size 中，不增加区域绑定、原生跳跃键依附或最小物理尺寸补偿 Attributes（已废除 `JumpAnchor`、`JumpGapDirection`、`JumpRelativeSize`、`MinimumTouchSize`）；状态、颜色与动画参数仍由模板 Attributes 声明，运行时代码读取。
 
@@ -54,7 +54,7 @@ description: 通用 Roblox UI 与 GUI 系统开发规范与架构指南。涵盖
 | **1. UI 设计与 Studio 模板** | [设计与模板规范](references/1-ui-design-and-templates.md) | 1920×1080 画布、三大视觉主题（SIM/STUDS）、14 类语义布局模板矩阵、控件 UpperCamelCase 命名与属性契约全景表 |
 | **2. GUI 架构与生命周期** | [GUI 架构与生命周期](references/2-gui-architecture-and-lifecycle.md) | UIManager 窗口单例分层、WindowConfigs 配置驱动、CreateFrame 常驻生成、WindowBase 弹性动效、GuiWrapperBase、全局模态遮罩与按钮交互系统 |
 | **3. 文本拟合与描边** | [文本与描边自适应规范](references/3-text-and-stroke-fitting.md) | 7 级标准字号层级模板（T1: 72pt ~ T7: 9pt）、二分查找字号算法原理、DesignBox 坐标换算、RichText 剥离、弱引用零 GC 缓存、ShadowText 阴影同步与 UIStroke 权威配比表 |
-| **4. 3D 空间 UI** | [3D 空间 UI 规范](references/4-billboard-and-surface-gui.md) | BillboardGui 核心属性（AlwaysOnTop/LightInfluence）、贴底锚点、Local-Only 隔离、UIAdapter 投影接入与注销闭环、SurfaceGui 像素密度规范 |
+| **4. 3D 空间 UI** | [3D 空间 UI 规范](references/4-billboard-and-surface-gui.md) | BillboardGui 核心属性（AlwaysOnTop/LightInfluence）、贴底锚点、Local-Only 隔离、UIAdapter 特定例外边界与注销闭环、SurfaceGui 像素密度规范 |
 | **5. 固定画布与公共禁放参考** | [多端适配与安全区规范](references/5-safe-regions-and-multidevice.md) | 开发期设备采样、画布坐标投影、矩形并集合并、静态参考模板、根等比缩放与验收边界 |
 | **6. 本地化与资源管线** | [本地化与资源管线规范](references/6-localization-and-assets.md) | 多语言防污染分流（纯英文静态 vs 动态带参 vs 纯数字/符号）、图标流、Preload 下载与 Warmup 渲染预热、清理清单 |
 

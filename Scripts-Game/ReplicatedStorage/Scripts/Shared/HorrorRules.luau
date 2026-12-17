@@ -52,6 +52,9 @@ export type ClockCycleConfig = {
 	DayStartClock: number,
 	DayEndClock: number,
 	NightEndClock: number,
+	DisplayClockMode: ("Segmented" | "Uniform")?,
+	DisplayClockStepMinutes: number?,
+	DisplayClockUse12Hour: boolean?,
 }
 
 export type OutdoorLightConfig = {
@@ -691,6 +694,27 @@ function HorrorRules.ComputeWorldClockTime(
 	nightDuration: number,
 	cfg: ClockCycleConfig
 ): number
+	if cfg.DisplayClockMode == "Uniform" then
+		local dayDur = math.max(0, dayDuration)
+		local nightDur = math.max(0, nightDuration)
+		local totalDur = math.max(1, dayDur + nightDur)
+		local rawSpan = (cfg.NightEndClock - cfg.DayStartClock) % 24
+		local totalSpan = if rawSpan <= 1e-6 then 24 else rawSpan
+		if phase == "Day" then
+			local elapsed = math.clamp(dayDur - remainingSeconds, 0, dayDur)
+			return HorrorRules.WrapClockTime(cfg.DayStartClock + totalSpan * (elapsed / totalDur))
+		elseif phase == "Night" then
+			local elapsed = dayDur + math.clamp(nightDur - remainingSeconds, 0, nightDur)
+			return HorrorRules.WrapClockTime(cfg.DayStartClock + totalSpan * (elapsed / totalDur))
+		elseif phase == "DawnBlocked" then
+			return HorrorRules.WrapClockTime(cfg.NightEndClock)
+		end
+		local initialClock = if cfg.InitialPhase == "Night"
+			then cfg.DayStartClock + totalSpan * (dayDur / totalDur)
+			else cfg.DayStartClock
+		return HorrorRules.WrapClockTime(initialClock)
+	end
+
 	if phase == "Day" then
 		local dur = math.max(1, dayDuration)
 		local progress = math.clamp(1 - remainingSeconds / dur, 0, 1)
@@ -724,12 +748,38 @@ function HorrorRules.ComputeOutdoorLightFactor(clockTime: number, cfg: OutdoorLi
 	return 0
 end
 
-function HorrorRules.FormatClockTime(clockTime: number): string
+function HorrorRules.FormatClockTime(clockTime: number, stepMinutes: number?, use12Hour: boolean?): string
 	local t = HorrorRules.WrapClockTime(clockTime)
-	local totalMinutes = math.floor(t * 60 + 0.5) % (24 * 60)
+	local totalMinutes: number
+	if stepMinutes == nil then
+		totalMinutes = math.floor(t * 60 + 0.5) % (24 * 60)
+	else
+		local step = math.max(1, math.floor(stepMinutes))
+		local rawMinutes = math.floor(t * 60 + 1e-6) % (24 * 60)
+		totalMinutes = (math.floor(rawMinutes / step) * step) % (24 * 60)
+	end
 	local hour = math.floor(totalMinutes / 60)
 	local minute = totalMinutes % 60
+	if use12Hour == true then
+		local period = if hour >= 12 then "PM" else "AM"
+		local hour12 = hour % 12
+		if hour12 == 0 then
+			hour12 = 12
+		end
+		return string.format("%d:%02d %s", hour12, minute, period)
+	end
 	return string.format("%02d:%02d", hour, minute)
+end
+
+function HorrorRules.FormatWorldClockTime(
+	phase: HorrorTypes.PhaseKind,
+	remainingSeconds: number,
+	dayDuration: number,
+	nightDuration: number,
+	cfg: ClockCycleConfig
+): string
+	local clockTime = HorrorRules.ComputeWorldClockTime(phase, remainingSeconds, dayDuration, nightDuration, cfg)
+	return HorrorRules.FormatClockTime(clockTime, cfg.DisplayClockStepMinutes or 1, cfg.DisplayClockUse12Hour == true)
 end
 
 local function PickNumericField(overrides: { [string]: any }?, baseCfg: { [string]: any }, key: string, fallback: number): number

@@ -45,7 +45,7 @@ return {
 		["order"] = 5,
 	},
 	[6] = {
-		["desc_t"] = "Auto-sells Soul Stones for coins",
+		["desc_t"] = "Auto-sells Soul Stones for Cash",
 		["padName"] = "A05_AutoClerk",
 		["cost"] = 1800,
 		["id"] = 6,

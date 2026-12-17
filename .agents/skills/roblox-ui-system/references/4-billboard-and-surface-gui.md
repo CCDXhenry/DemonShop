@@ -36,8 +36,8 @@
   - `AnchorPoint = Vector2.new(0.5, 1)`。
   - `Position = UDim2.new(0.5, 0, 1, 0)`。
   - 说明：贴在 Billboard 画布的底部正中，保证当标牌高度或缩放变化时，标牌始终牢牢锚定在 3D 附着点（Adornee）上方，不会上下漂移悬空。
-- **根缩放**：
-  - 根 `XxxFrame` 下必须挂载直接子节点 `UIScale`。
+- **根缩放（按需挂载）**：
+  - 仅在需要缩放动效（弹出/呼吸等）或接入第四点 4.2 `UIAdapter` 固定像素画布例外分支时，在根 `XxxFrame` 下挂载直接子节点 `UIScale`；常规原生全 `Scale` 标牌无需预留空闲 `UIScale`。
 
 ---
 
@@ -73,11 +73,12 @@
 
 ## 三、3D 文本与描边自适应
 
-### 1. 原生自适应规则
-- 与屏幕 UI 不同，3D BillboardGui 会随着相机拉远而物理缩小，因此：
-  - **BillboardGui 内的所有文本必须开启 `TextScaled = true`**：
+### 1. 原生自适应规则（首选默认流派）
+- 与屏幕 UI 不同，3D BillboardGui 会随着相机拉远而物理缩小，因此常规 3D 标牌采用**原生全 `Scale` 排布 + 原生字号/描边自适应**：
+  - **原生全 `Scale` BillboardGui 内的所有自适应文本必须开启 `TextScaled = true`**：
     - **高危陷阱**：**严禁在 `TextScaled = true` 之后再赋值 `TextWrapped = false`**。Roblox 引擎会在将 `TextWrapped` 设为 `false` 时**静默把 `TextScaled` 重置回 `false`**，导致字号锁死在默认的 `8` px（画面中缩成极小字体）；如需单行自适应，应保持 `TextWrapped = true` 并把 `TextScaled = true` 放在属性赋值末尾；
-  - 文本挂载的 `UIStroke` **严禁使用 `FixedSize`，必须强制设置为 `StrokeSizingMode = ScaledSize`**，`Thickness` 常规设为 `0.05`；
+    - **例外对齐**：若属于第四点 4.2 固定像素画布 + `UIScale` 例外分支，因整块画布已由 `UIScale` 等比缩放，文本允许保留固定 `TextSize`；
+  - 文本挂载的 `UIStroke`（无论原生流派或例外分支）**严禁使用 `FixedSize`，必须强制设置为 `StrokeSizingMode = ScaledSize`**，`Thickness` 常规设为 `0.05`；
   - 容器边框 `UIStroke` 强制使用 `StrokeSizingMode = ScaledSize`，`Thickness` 设为 `0.025`（2.5% 短边比例），**严禁误填整数像素**。
 
 ### 2. 高亮按钮清晰度、角标避让与图标替换
@@ -89,28 +90,34 @@
   - **Robux 图标优先直接使用 Roblox 内置高清贴图 `rbxasset://textures/ui/common/robux@3x.png`**（免上传、免审核、高分锐利）；其余游戏自定义货币图标使用 `512×512` 透明底 PNG（`rbxassetid://`）；
   - 均通过 `ImageLabel`（`SizeConstraint = Enum.SizeConstraint.RelativeYY`、`ScaleType = Enum.ScaleType.Fit`）与 `TextLabel` 一同放入横向居中 `UIListLayout` 容器；已购态仅隐藏 `ImageLabel` 并扩宽文本显示 `OWNED`。
 
-### 3. 杜绝 RenderStepped 距离轮询反模式
-- 严禁在客户端写 `RunService.RenderStepped` 计算 `(camera.CFrame.Position - part.Position).Magnitude` 去动态调整 `Thickness` 或 `Size`。
-- 必须依赖 Roblox C++ 原生引擎的 `ScaledSize` 驱动，达成零脚本开销与无抖动镜头缩放。
+### 3. 杜绝业务脚本 RenderStepped 距离轮询反模式
+- 严禁业务脚本在客户端编写 `RunService.RenderStepped` 计算 `(camera.CFrame.Position - part.Position).Magnitude` 去动态调整 `Thickness` 或 `Size`。
+- **首选方案**必须完全依赖 Roblox C++ 原生引擎（`Scale` 排布 + `TextScaled` + `ScaledSize`）驱动，达成零脚本开销与无抖动镜头缩放；仅当遇到像素宽裁剪等刚需、符合第四点 4.2 准入条件时，才允许交由框架级 `UIAdapter` 集中托管。
 
 ---
 
-## 四、UIAdapter 自适应接入与生命周期
+## 四、UIAdapter 特定场景例外与生命周期
 
-若项目集成了视口适配器（如 `UIAdapter`），需按场景调用对应接口：
+> [!IMPORTANT]
+> **主次关系与互斥禁令**：常规 3D 标牌**一律首选第三点的原生全 `Scale` + `ScaledSize` 零帧轮询方案**，无需接入 `UIAdapter`。以下两个接口仅作为**特定场景例外/兼容分支**使用，且**严禁与原生全 `Scale` 流派混用**。
 
-### 1. 随屏幕分辨率等比缩放
-- 针对希望在不同分辨率屏幕下保持物理视觉占比一致的 BillboardGui：
+### 1. 纯 Offset 屏幕贴合标牌随分辨率缩放（仅限纯 Offset）
+- 针对纯像素 `Offset` 屏幕贴合型 BillboardGui，需要在不同视口分辨率下保持相同视觉占比时：
   ```luau
   UIAdapter.AddAdaptiveBillboardGui(billboardGui)
   ```
-- 适配器在视口分辨率变化时自动按等比重算 Offset。
+- **触发时机与代价**：仅在初始化及 `OnScreenSizeChange` 时按等比重算 `Offset`，**无每帧开销**。
+- **硬性禁令**：适配器底层会直接以 `UDim2.fromOffset(...)` 覆写 `billboardGui.Size`（将 `Scale` 清零），因此**仅限纯像素 `Offset` 屏幕贴合标牌，严禁用于世界 `Scale` 或 `Scale + Offset` 混合尺度标牌**。
 
-### 2. 内部 Frame 随 3D 投影实时自适应
-- 当需要根据 3D 投影到视口后的真实像素大小（`billboardGui.AbsoluteSize`）实时调整内部元素的精细缩放时：
+### 2. 固定像素画布随 3D 投影缩放（唯一框架级每帧例外）
+- **适用边界**：仅限内部结构必须使用固定像素 `Offset` 排版、无法改为全 `Scale` 排布的特殊标牌（例如依赖像素宽裁剪的头顶血条 `PlayerHealthBarView`）：
   ```luau
   UIAdapter.AddAdaptiveFrameOfBillboardGui(frame, billboardGui, frameUIScale)
   ```
+- **性能与互斥约束**：
+  - 底层通过 `RunService:BindToRenderStep` 每帧读取 `billboardGui.AbsoluteSize` 更新 `frameUIScale.Scale`，是第三点 `RenderStepped` 禁令的**唯一框架级集中例外**（严禁业务脚本自行另写轮询）；
+  - 单屏同时活跃实例数量必须受控，严禁常规世界标牌滥用；
+  - 要求根 `frame` 使用固定像素 `Offset` 尺寸（`Size.X.Offset > 0`、`Size.Y.Offset > 0`）并挂载 `UIScale`，不得与内部全 `Scale` 流派混用。
 
 ### 3. 注销与对象池回收闭环
 - **生命周期铁律**：当 3D 标牌所属的实体死亡、被销毁或归还对象池时，必须显式调用注销，否则适配器中残留的引用将导致严重内存泄漏：
@@ -140,7 +147,7 @@
 
 1. **交互可达性**：含可点击按钮的标牌，`BillboardGui.Active == true` 且目标按钮 `Active == true`。
 2. **尺度合规性**：核对 `BillboardGui.Size` 符合场景需求（近景交互型使用 `Scale + Offset` 混合尺度，远景世界型使用纯 `Scale`）。
-3. **文本缩放防静默重置**：遍历所有需要自适应的 `TextLabel` / `TextButton`，断言 `TextScaled == true`（杜绝因后设 `TextWrapped = false` 退化为 8px）。
+3. **文本缩放防静默重置**：原生全 `Scale` 标牌遍历所有需要自适应的 `TextLabel` / `TextButton`，断言 `TextScaled == true`（杜绝因后设 `TextWrapped = false` 退化为 8px）；若为 4.2 固定像素画布 + `UIScale` 例外分支，允许固定 `TextSize`。
 4. **描边全量缩放**：遍历所有后代 `UIStroke`，断言 `StrokeSizingMode == Enum.StrokeSizingMode.ScaledSize`（高对比按钮文本描边 `0.08 ~ 0.09`）。
 5. **图标资源有效性**：遍历货币/功能 `ImageLabel`，确认 `Image` 为非空有效 `rbxasset://` 或 `rbxassetid://`（Robux 优先 `rbxasset://textures/ui/common/robux@3x.png`）。
 6. **无旧结构残留**：重构模板时确认旧版容器（如已淘汰的列表或冗余节点）已清理干净。

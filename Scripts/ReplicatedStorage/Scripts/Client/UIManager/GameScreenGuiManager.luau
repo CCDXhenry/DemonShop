@@ -2,6 +2,7 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
@@ -12,6 +13,11 @@ local ProcessingText = require(script.Parent.Parent.ProcessingTextTool)
 local PaintPointer = require(script.Parent.Parent.PaintPointer)
 local Manager = {}
 Manager.__index = Manager
+local DEFAULT_NOTICE_COLOR = Color3.fromRGB(245, 238, 255)
+local BLOCKED_NOTICE_COLOR = Color3.fromRGB(255, 77, 79)
+local SUCCESS_NOTICE_COLOR = Color3.fromRGB(255, 216, 77)
+local NOTICE_SHAKE_OFFSETS = { 10, -8, 5, 0 }
+local NOTICE_SHAKE_STEP_SECONDS = 0.05
 export type Actions = {
 	attack: (() -> ())?,
 	setFireHeld: ((held: boolean) -> ())?,
@@ -67,6 +73,9 @@ export type Manager = typeof(setmetatable(
 		horrorAlertBanner: GuiObject?,
 		onFireHeld: ((held: boolean) -> ())?,
 		touchFireHeld: boolean,
+		noticeBasePosition: UDim2?,
+		noticeShakeToken: number,
+		noticeShakeTween: Tween?,
 	},
 	Manager
 ))
@@ -112,9 +121,98 @@ function Manager.new(): Manager
 			horrorAlertBanner = nil,
 			onFireHeld = nil,
 			touchFireHeld = false,
+			noticeBasePosition = nil,
+			noticeShakeToken = 0,
+			noticeShakeTween = nil,
 		},
 		Manager
 	)
+end
+local function StopNoticeShake(self: Manager, label: TextLabel?): ()
+	self.noticeShakeToken += 1
+	local activeTween = self.noticeShakeTween
+	if activeTween then
+		self.noticeShakeTween = nil
+		activeTween:Cancel()
+	end
+	local basePos = self.noticeBasePosition
+	if label and typeof(basePos) == "UDim2" then
+		label.Position = basePos
+	end
+end
+local function ResolveNoticeColor(label: TextLabel, tone: string): Color3
+	if tone == "Blocked" then
+		local attr = label:GetAttribute("BlockedColor")
+		if typeof(attr) == "Color3" then
+			return attr
+		end
+		return BLOCKED_NOTICE_COLOR
+	elseif tone == "Success" then
+		local attr = label:GetAttribute("SuccessColor")
+		if typeof(attr) == "Color3" then
+			return attr
+		end
+		return SUCCESS_NOTICE_COLOR
+	end
+	local attr = label:GetAttribute("DefaultColor")
+	if typeof(attr) == "Color3" then
+		return attr
+	end
+	return DEFAULT_NOTICE_COLOR
+end
+local function PlayBlockedShake(self: Manager, label: TextLabel): ()
+	StopNoticeShake(self, label)
+	local basePos = self.noticeBasePosition
+	if typeof(basePos) ~= "UDim2" then
+		local currentPos = label.Position
+		if typeof(currentPos) ~= "UDim2" then
+			return
+		end
+		basePos = currentPos
+		self.noticeBasePosition = currentPos
+	end
+	local token = self.noticeShakeToken
+	local resolvedBase = basePos :: UDim2
+	local tweenInfo = TweenInfo.new(NOTICE_SHAKE_STEP_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local function RunStep(stepIndex: number): ()
+		if self.noticeShakeToken ~= token then
+			return
+		end
+		local dx = NOTICE_SHAKE_OFFSETS[stepIndex]
+		if dx == nil then
+			self.noticeShakeTween = nil
+			return
+		end
+		local targetPos = UDim2.new(
+			resolvedBase.X.Scale,
+			resolvedBase.X.Offset + dx,
+			resolvedBase.Y.Scale,
+			resolvedBase.Y.Offset
+		)
+		local tween = TweenService:Create(label, tweenInfo, { Position = targetPos })
+		self.noticeShakeTween = tween
+		tween.Completed:Connect(function(playbackState: Enum.PlaybackState): ()
+			if self.noticeShakeToken ~= token or playbackState ~= Enum.PlaybackState.Completed then
+				return
+			end
+			if stepIndex >= #NOTICE_SHAKE_OFFSETS then
+				self.noticeShakeTween = nil
+				return
+			end
+			RunStep(stepIndex + 1)
+		end)
+		tween:Play()
+	end
+	RunStep(1)
+end
+local function ApplyNoticePresentation(self: Manager, label: TextLabel, textId: GameTexts.TextId?): ()
+	local tone = GameTexts.GetNoticeTone(textId)
+	label.TextColor3 = ResolveNoticeColor(label, tone)
+	if tone == "Blocked" then
+		PlayBlockedShake(self, label)
+	else
+		StopNoticeShake(self, label)
+	end
 end
 function Manager.SetText(self: Manager, name: string, description: GameTexts.Description?): ()
 	local label = self.labels[name]
@@ -123,14 +221,31 @@ function Manager.SetText(self: Manager, name: string, description: GameTexts.Des
 	end
 	if description then
 		self.texts:Bind(label, description)
+		if name == "NoticeText" then
+			ApplyNoticePresentation(self, label, description.textId)
+		end
 	else
 		self.texts:Clear(label)
+		if name == "NoticeText" then
+			StopNoticeShake(self, label)
+			label.TextColor3 = ResolveNoticeColor(label, "Default")
+		end
 	end
 end
 function Manager.ShowNotice(self: Manager, notice: Types.Notice): ()
 	local label = self.labels.NoticeText
 	if label then
+		local resolvedTextId: GameTexts.TextId = "UnknownNotice"
+		if notice.textId and GameTexts.GetEntry(notice.textId) then
+			resolvedTextId = notice.textId
+		elseif notice.text then
+			local legacyDesc = GameTexts.ResolveLegacy(notice.text)
+			if legacyDesc then
+				resolvedTextId = legacyDesc.textId
+			end
+		end
 		self.texts:Notice(label, notice.textId, notice.textArgs, notice.text)
+		ApplyNoticePresentation(self, label, resolvedTextId)
 	end
 end
 function Manager.RefreshTouchVisibility(self: Manager): ()
@@ -435,6 +550,12 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 			end
 		end
 	end
+	local noticeLabel = self.labels.NoticeText
+	if noticeLabel and typeof(noticeLabel.Position) == "UDim2" then
+		self.noticeBasePosition = noticeLabel.Position
+	else
+		self.noticeBasePosition = nil
+	end
 	if self.autoShootButton then
 		local visual = self.autoShootButton:FindFirstChild("VisualFrame") or self.autoShootButton
 		local actionText = visual:FindFirstChild("ActionText")
@@ -499,6 +620,8 @@ function Manager.Create(self: Manager): ScreenGui
 	return gui
 end
 function Manager.Destroy(self: Manager): ()
+	StopNoticeShake(self, self.labels.NoticeText)
+	self.noticeBasePosition = nil
 	self:ApplyBrushCursor(false)
 	self:SetReticleActive(false)
 	self:UnbindActions()

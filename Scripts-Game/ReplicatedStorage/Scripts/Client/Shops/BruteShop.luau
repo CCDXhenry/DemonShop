@@ -117,7 +117,6 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 	local ready = false
 	local refreshWindow: (() -> ())? = nil
 	local shopBillboard: BillboardGui? = nil
-	local statusBadge: Frame? = nil
 
 	local function IsVariantUnlocked(variant: number): boolean
 		local facilityId = if variant == 1 then GameData.FacilityId.Brute1 else GameData.FacilityId.Brute2
@@ -134,30 +133,35 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 		local autoLine = if district then district:FindFirstChild("AutomationLine") else nil
 		local shopModel = if autoLine then autoLine:FindFirstChild("BruteShop") else nil
 		local anchor = if shopModel then shopModel:FindFirstChild("InteractionAnchor") else nil
-		local uiFolder = ReplicatedStorage:FindFirstChild("UI")
-		local templateNode = if uiFolder then uiFolder:FindFirstChild("ShopBillboardGui") else nil
-		if
-			not shopModel
-			or not shopModel:IsA("Model")
-			or not anchor
-			or not anchor:IsA("BasePart")
-			or not templateNode
-			or not templateNode:IsA("BillboardGui")
-		then
+		if not shopModel or not shopModel:IsA("Model") or not anchor or not anchor:IsA("BasePart") then
 			return
 		end
 
-		local billboard = templateNode:Clone()
+		local mountedNode = anchor:FindFirstChild("ShopBillboardGui")
+		local useSceneMounted = mountedNode ~= nil and mountedNode:IsA("BillboardGui")
+		local billboard: BillboardGui
+		if mountedNode and mountedNode:IsA("BillboardGui") then
+			-- 优先接管场景已挂载标牌，保留 Edit 调整的几何与视觉样式，仅移入 PlayerGui 实现客户端隔离
+			billboard = mountedNode
+		else
+			local uiFolder = ReplicatedStorage:FindFirstChild("UI")
+			local templateNode = if uiFolder then uiFolder:FindFirstChild("ShopBillboardGui") else nil
+			if not templateNode or not templateNode:IsA("BillboardGui") then
+				return
+			end
+			billboard = templateNode:Clone()
+			billboard.Size = UDim2.fromScale(7.6, 2.5)
+			local cf, size = shopModel:GetBoundingBox()
+			billboard.StudsOffset = Vector3.zero
+			billboard.StudsOffsetWorldSpace = Vector3.new(
+				cf.Position.X - anchor.Position.X,
+				(cf.Position.Y + size.Y * 0.5) - anchor.Position.Y + BILLBOARD_TOP_MARGIN,
+				cf.Position.Z - anchor.Position.Z
+			)
+		end
+
 		billboard.Name = "BruteShopBillboard"
-		billboard.Size = UDim2.fromScale(7.6, 2.5)
 		billboard.Adornee = anchor
-		local cf, size = shopModel:GetBoundingBox()
-		billboard.StudsOffset = Vector3.zero
-		billboard.StudsOffsetWorldSpace = Vector3.new(
-			cf.Position.X - anchor.Position.X,
-			(cf.Position.Y + size.Y * 0.5) - anchor.Position.Y + BILLBOARD_TOP_MARGIN,
-			cf.Position.Z - anchor.Position.Z
-		)
 		billboard.Enabled = false
 		billboard.Parent = playerGui
 		scope:Own(billboard)
@@ -167,22 +171,26 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 		if not cardFrame or not cardFrame:IsA("Frame") then
 			return
 		end
-		local cardStroke = cardFrame:FindFirstChild("CardStroke")
-		if cardStroke and cardStroke:IsA("UIStroke") then
-			cardStroke.Color = BILLBOARD_ACCENT
-		end
-		local accentBar = cardFrame:FindFirstChild("AccentBar")
-		if accentBar and accentBar:IsA("Frame") then
-			accentBar.BackgroundColor3 = BILLBOARD_ACCENT
+		if not useSceneMounted then
+			local cardStroke = cardFrame:FindFirstChild("CardStroke")
+			if cardStroke and cardStroke:IsA("UIStroke") then
+				cardStroke.Color = BILLBOARD_ACCENT
+			end
+			local accentBar = cardFrame:FindFirstChild("AccentBar")
+			if accentBar and accentBar:IsA("Frame") then
+				accentBar.BackgroundColor3 = BILLBOARD_ACCENT
+			end
 		end
 
 		local textContainer = cardFrame:FindFirstChild("TextContainer")
 		if textContainer then
 			local titleLabel = textContainer:FindFirstChild("TitleText")
 			if titleLabel and titleLabel:IsA("TextLabel") then
-				local titleGradient = titleLabel:FindFirstChild("TitleGradient")
-				if titleGradient and titleGradient:IsA("UIGradient") then
-					titleGradient.Color = BILLBOARD_TITLE_GRADIENT
+				if not useSceneMounted then
+					local titleGradient = titleLabel:FindFirstChild("TitleGradient")
+					if titleGradient and titleGradient:IsA("UIGradient") then
+						titleGradient.Color = BILLBOARD_TITLE_GRADIENT
+					end
 				end
 				TranslationTool.CustomAutoLocalizeTextLabel(
 					titleLabel,
@@ -200,32 +208,12 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 			end
 		end
 
-		local badge = cardFrame:FindFirstChild("StatusBadge")
-		if badge and badge:IsA("Frame") then
-			statusBadge = badge
-			local label = badge:FindFirstChild("BadgeText")
-			if label and label:IsA("TextLabel") then
-				TranslationTool.CustomAutoLocalizeTextLabel(
-					label,
-					GameTexts.PersonalShop.ShopBillboardUpgradeAvailable.source,
-					GameTexts.PersonalShop.ShopBillboardUpgradeAvailable.key
-				)
-			end
-		end
 	end
 
 	local function RefreshBillboard(): ()
 		local unlocked = ready and (IsVariantUnlocked(1) or IsVariantUnlocked(2))
 		if shopBillboard then
 			shopBillboard.Enabled = unlocked
-		end
-		if statusBadge then
-			local coins = Coins()
-			statusBadge.Visible = unlocked
-				and (
-					(IsVariantUnlocked(1) and CanBuyAny(bruteUpgrades[1], coins))
-					or (IsVariantUnlocked(2) and CanBuyAny(bruteUpgrades[2], coins))
-				)
 		end
 	end
 

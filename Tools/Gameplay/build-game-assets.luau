@@ -286,7 +286,11 @@ else
  local guideLabel=label(guideFrame,"TutorialGuideText","",0,0,1180,66,46)
  guideLabel.AnchorPoint=Vector2.new(.5,.5);guideLabel.Position=UDim2.new(.5,0,.45,0);guideLabel.Size=UDim2.new(1,0,1,-8);guideLabel.ZIndex=25;guideLabel.TextColor3=Color3.fromRGB(255,240,148)
  local guideStroke=guideLabel:FindFirstChildOfClass("UIStroke");if guideStroke then guideStroke.Thickness=.085;guideStroke.Color=Color3.fromRGB(20,8,34);guideStroke.LineJoinMode=Enum.LineJoinMode.Round end
- label(root,"NoticeText","",460,860,1000,48,28)
+ local noticeLabel=label(root,"NoticeText","",0,0,1200,64,44)
+ noticeLabel.AnchorPoint=Vector2.new(.5,0);noticeLabel.Position=UDim2.new(.5,0,0,792)
+ noticeLabel:SetAttribute("DefaultColor",Color3.fromRGB(245,238,255))
+ noticeLabel:SetAttribute("BlockedColor",Color3.fromRGB(255,77,79))
+ noticeLabel:SetAttribute("SuccessColor",Color3.fromRGB(255,216,77))
  local paint=panel("PaintFrame",680,24,560,82);paint.Visible=false
  local paintHint=label(paint,"PaintHintText","",0,0,920,38,26);paintHint.AnchorPoint=Vector2.new(.5,0);paintHint.Position=UDim2.new(.5,0,1,10)
  local titleLbl=label(paint,"TitleText","DRAW THE RUNE",22,8,360,34,26);titleLbl.TextXAlignment=Enum.TextXAlignment.Left
