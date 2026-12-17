@@ -853,7 +853,10 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		return true
 	end)
 	self.closePersonalShop = PersonalShop.Init(gui, self.ui:GetSprintButton(), self.scope)
-	self.closeBruteShop = BruteShop.Init(gui, self.scope)
+	self.closeBruteShop = BruteShop.Init(gui, self.scope, function(textId: GameTexts.TextId): ()
+		self:Text("NoticeText", { textId = textId })
+		self.messageEnds = os.clock() + 2.5
+	end)
 	self.worldInteraction = WorldInteractionManager.new(interactionAnchors, function(): WorldInteractionManager.State
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")

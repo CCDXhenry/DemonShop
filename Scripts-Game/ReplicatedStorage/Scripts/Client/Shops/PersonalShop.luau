@@ -5,6 +5,7 @@ local GuiService = game:GetService("GuiService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
+local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local Shared = ReplicatedStorage.Scripts.Shared
 local GameData = require(Shared.GameData)
 local GameTexts = require(Shared.GameTexts)
@@ -23,6 +24,9 @@ local ClientPreloadManager = require(script.Parent.Parent.ClientPreloadManager)
 local Shop = {}
 local player = Players.LocalPlayer
 local WindowId = "PersonalShop"
+local BILLBOARD_ACCENT = Color3.fromRGB(255, 206, 86)
+local BILLBOARD_TITLE_GRADIENT = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(255, 224, 128))
+local BILLBOARD_TOP_MARGIN = 1.2
 local AbilityCategories: {GameData.UpgradeCategory} = {"moveSpeed", "runeBatch", "sellBonus"}
 local ToolCategories: {GameData.UpgradeCategory} = {"weapon", "carryTool"}
 local Titles: {[string]: GameTexts.TextId} = {
@@ -144,10 +148,100 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	local levels = Rules.New()
 	local ready = false
 	local refreshWindow: (() -> ())? = nil
+	local statusBadge: Frame? = nil
+
+	local function SetupBillboard(): ()
+		local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+		local district = workspace:FindFirstChild("NeonContractDistrict")
+		local shopModel = if district then district:FindFirstChild("PersonalShop") else nil
+		local anchor = if shopModel then shopModel:FindFirstChild("InteractionAnchor") else nil
+		local uiFolder = ReplicatedStorage:FindFirstChild("UI")
+		local templateNode = if uiFolder then uiFolder:FindFirstChild("ShopBillboardGui") else nil
+		if
+			not shopModel
+			or not shopModel:IsA("Model")
+			or not anchor
+			or not anchor:IsA("BasePart")
+			or not templateNode
+			or not templateNode:IsA("BillboardGui")
+		then
+			return
+		end
+
+		local billboard = templateNode:Clone()
+		billboard.Name = "PersonalShopBillboard"
+		billboard.Adornee = anchor
+		local cf, size = shopModel:GetBoundingBox()
+		billboard.StudsOffset = Vector3.zero
+		billboard.StudsOffsetWorldSpace = Vector3.new(
+			cf.Position.X - anchor.Position.X,
+			(cf.Position.Y + size.Y * 0.5) - anchor.Position.Y + BILLBOARD_TOP_MARGIN,
+			cf.Position.Z - anchor.Position.Z
+		)
+		billboard.Enabled = true
+		billboard.Parent = playerGui
+		scope:Own(billboard)
+
+		local cardFrame = billboard:FindFirstChild("CardFrame")
+		if not cardFrame or not cardFrame:IsA("Frame") then
+			return
+		end
+		local cardStroke = cardFrame:FindFirstChild("CardStroke")
+		if cardStroke and cardStroke:IsA("UIStroke") then
+			cardStroke.Color = BILLBOARD_ACCENT
+		end
+		local accentBar = cardFrame:FindFirstChild("AccentBar")
+		if accentBar and accentBar:IsA("Frame") then
+			accentBar.BackgroundColor3 = BILLBOARD_ACCENT
+		end
+
+		local textContainer = cardFrame:FindFirstChild("TextContainer")
+		if textContainer then
+			local titleLabel = textContainer:FindFirstChild("TitleText")
+			if titleLabel and titleLabel:IsA("TextLabel") then
+				local titleGradient = titleLabel:FindFirstChild("TitleGradient")
+				if titleGradient and titleGradient:IsA("UIGradient") then
+					titleGradient.Color = BILLBOARD_TITLE_GRADIENT
+				end
+				TranslationTool.CustomAutoLocalizeTextLabel(
+					titleLabel,
+					GameTexts.PersonalShop.PersonalShopBillboardTitle.source,
+					GameTexts.PersonalShop.PersonalShopBillboardTitle.key
+				)
+			end
+			local subtitleLabel = textContainer:FindFirstChild("SubtitleText")
+			if subtitleLabel and subtitleLabel:IsA("TextLabel") then
+				TranslationTool.CustomAutoLocalizeTextLabel(
+					subtitleLabel,
+					GameTexts.PersonalShop.PersonalShopBillboardSubtitle.source,
+					GameTexts.PersonalShop.PersonalShopBillboardSubtitle.key
+				)
+			end
+		end
+
+		local badge = cardFrame:FindFirstChild("StatusBadge")
+		if badge and badge:IsA("Frame") then
+			statusBadge = badge
+			local badgeText = badge:FindFirstChild("BadgeText")
+			if badgeText and badgeText:IsA("TextLabel") then
+				TranslationTool.CustomAutoLocalizeTextLabel(
+					badgeText,
+					GameTexts.PersonalShop.ShopBillboardUpgradeAvailable.source,
+					GameTexts.PersonalShop.ShopBillboardUpgradeAvailable.key
+				)
+			end
+		end
+	end
+
+	SetupBillboard()
 
 	local function Refresh(): ()
 		local allowed = ready and player:GetAttribute("Painting") ~= true
 		if not allowed then UIManager.CloseWindow(WindowId) end
+		if statusBadge then
+			local coins = Coins()
+			statusBadge.Visible = ready and (CanBuyAny(levels, AbilityCategories, coins) or CanBuyAny(levels, ToolCategories, coins))
+		end
 		if refreshWindow then refreshWindow() end
 	end
 

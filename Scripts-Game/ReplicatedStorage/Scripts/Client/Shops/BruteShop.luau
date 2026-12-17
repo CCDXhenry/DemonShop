@@ -5,6 +5,7 @@ local GuiService = game:GetService("GuiService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
+local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local Shared = ReplicatedStorage.Scripts.Shared
 local GameData = require(Shared.GameData)
 local GameTexts = require(Shared.GameTexts)
@@ -22,6 +23,9 @@ local ClientPreloadManager = require(script.Parent.Parent.ClientPreloadManager)
 local BruteShop = {}
 local player = Players.LocalPlayer
 local WindowId = "BruteShop"
+local BILLBOARD_ACCENT = Color3.fromRGB(255, 114, 72)
+local BILLBOARD_TITLE_GRADIENT = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(255, 156, 110))
+local BILLBOARD_TOP_MARGIN = 1.2
 local ToolCategories: { GameData.BruteUpgradeCategory } = GameData.GetBruteUpgradeOrder()
 local WeaponTypeTexts: { [string]: GameTexts.TextId } = {
 	Melee = "ShopWeaponMelee",
@@ -107,11 +111,13 @@ local function CanBuyAny(levels: BruteRules.BruteLevels, coins: number): boolean
 	return false
 end
 
-function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle): () -> ()
+function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: ((textId: GameTexts.TextId) -> ())?): () -> ()
 	local bruteUpgrades = BruteRules.New()
 	local unlockedFacilities: { [number]: boolean } = {}
 	local ready = false
 	local refreshWindow: (() -> ())? = nil
+	local shopBillboard: BillboardGui? = nil
+	local statusBadge: Frame? = nil
 
 	local function IsVariantUnlocked(variant: number): boolean
 		local facilityId = if variant == 1 then GameData.FacilityId.Brute1 else GameData.FacilityId.Brute2
@@ -122,7 +128,111 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle): () -> ()
 		return ready and (IsVariantUnlocked(1) or IsVariantUnlocked(2)) and player:GetAttribute("Painting") ~= true
 	end
 
+	local function SetupBillboard(): ()
+		local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+		local district = workspace:FindFirstChild("NeonContractDistrict")
+		local autoLine = if district then district:FindFirstChild("AutomationLine") else nil
+		local shopModel = if autoLine then autoLine:FindFirstChild("BruteShop") else nil
+		local anchor = if shopModel then shopModel:FindFirstChild("InteractionAnchor") else nil
+		local uiFolder = ReplicatedStorage:FindFirstChild("UI")
+		local templateNode = if uiFolder then uiFolder:FindFirstChild("ShopBillboardGui") else nil
+		if
+			not shopModel
+			or not shopModel:IsA("Model")
+			or not anchor
+			or not anchor:IsA("BasePart")
+			or not templateNode
+			or not templateNode:IsA("BillboardGui")
+		then
+			return
+		end
+
+		local billboard = templateNode:Clone()
+		billboard.Name = "BruteShopBillboard"
+		billboard.Size = UDim2.fromScale(7.6, 2.5)
+		billboard.Adornee = anchor
+		local cf, size = shopModel:GetBoundingBox()
+		billboard.StudsOffset = Vector3.zero
+		billboard.StudsOffsetWorldSpace = Vector3.new(
+			cf.Position.X - anchor.Position.X,
+			(cf.Position.Y + size.Y * 0.5) - anchor.Position.Y + BILLBOARD_TOP_MARGIN,
+			cf.Position.Z - anchor.Position.Z
+		)
+		billboard.Enabled = false
+		billboard.Parent = playerGui
+		scope:Own(billboard)
+		shopBillboard = billboard
+
+		local cardFrame = billboard:FindFirstChild("CardFrame")
+		if not cardFrame or not cardFrame:IsA("Frame") then
+			return
+		end
+		local cardStroke = cardFrame:FindFirstChild("CardStroke")
+		if cardStroke and cardStroke:IsA("UIStroke") then
+			cardStroke.Color = BILLBOARD_ACCENT
+		end
+		local accentBar = cardFrame:FindFirstChild("AccentBar")
+		if accentBar and accentBar:IsA("Frame") then
+			accentBar.BackgroundColor3 = BILLBOARD_ACCENT
+		end
+
+		local textContainer = cardFrame:FindFirstChild("TextContainer")
+		if textContainer then
+			local titleLabel = textContainer:FindFirstChild("TitleText")
+			if titleLabel and titleLabel:IsA("TextLabel") then
+				local titleGradient = titleLabel:FindFirstChild("TitleGradient")
+				if titleGradient and titleGradient:IsA("UIGradient") then
+					titleGradient.Color = BILLBOARD_TITLE_GRADIENT
+				end
+				TranslationTool.CustomAutoLocalizeTextLabel(
+					titleLabel,
+					GameTexts.BruteShop.BruteShopTitle.source,
+					GameTexts.BruteShop.BruteShopTitle.key
+				)
+			end
+			local subtitleLabel = textContainer:FindFirstChild("SubtitleText")
+			if subtitleLabel and subtitleLabel:IsA("TextLabel") then
+				TranslationTool.CustomAutoLocalizeTextLabel(
+					subtitleLabel,
+					GameTexts.BruteShop.BruteShopBillboardSubtitle.source,
+					GameTexts.BruteShop.BruteShopBillboardSubtitle.key
+				)
+			end
+		end
+
+		local badge = cardFrame:FindFirstChild("StatusBadge")
+		if badge and badge:IsA("Frame") then
+			statusBadge = badge
+			local label = badge:FindFirstChild("BadgeText")
+			if label and label:IsA("TextLabel") then
+				TranslationTool.CustomAutoLocalizeTextLabel(
+					label,
+					GameTexts.PersonalShop.ShopBillboardUpgradeAvailable.source,
+					GameTexts.PersonalShop.ShopBillboardUpgradeAvailable.key
+				)
+			end
+		end
+	end
+
+	local function RefreshBillboard(): ()
+		local unlocked = ready and (IsVariantUnlocked(1) or IsVariantUnlocked(2))
+		if shopBillboard then
+			shopBillboard.Enabled = unlocked
+		end
+		if statusBadge then
+			local coins = Coins()
+			statusBadge.Visible = unlocked
+				and (
+					(IsVariantUnlocked(1) and CanBuyAny(bruteUpgrades[1], coins))
+					or (IsVariantUnlocked(2) and CanBuyAny(bruteUpgrades[2], coins))
+				)
+		end
+	end
+
+	SetupBillboard()
+
 	local function Refresh(): ()
+		RefreshBillboard()
 		if not CanOpen() then
 			UIManager.CloseWindow(WindowId)
 		elseif refreshWindow then
@@ -233,16 +343,26 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle): () -> ()
 	})
 
 	local function OnShopPrompt(prompt: ProximityPrompt, triggeringPlayer: Player): ()
-		if triggeringPlayer ~= player or not CanOpen() or GuiService.MenuIsOpen then
+		if triggeringPlayer ~= player or GuiService.MenuIsOpen then
 			return
 		end
 		local district = workspace:FindFirstChild("NeonContractDistrict")
 		local autoLine = if district then district:FindFirstChild("AutomationLine") else nil
 		local shop = if autoLine then autoLine:FindFirstChild("BruteShop") else nil
 		local anchor = if shop then shop:FindFirstChild("InteractionAnchor") else nil
-		if anchor and prompt == anchor:FindFirstChild("ShopPrompt") then
-			UIManager.OpenWindow(WindowId)
+		if not anchor or prompt ~= anchor:FindFirstChild("ShopPrompt") then
+			return
 		end
+		if not ready or player:GetAttribute("Painting") == true then
+			return
+		end
+		if not (IsVariantUnlocked(1) or IsVariantUnlocked(2)) then
+			if showNotice then
+				showNotice("BruteShopUnlockFirst")
+			end
+			return
+		end
+		UIManager.OpenWindow(WindowId)
 	end
 
 	local function OnNotice(notice: Types.Notice): ()

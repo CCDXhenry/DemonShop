@@ -14,6 +14,7 @@ local UIManager = require(ClientRoot.UIManager)
 local LobbyFolder = script.Parent
 local ClientLobbyTeamAreaManager = require(LobbyFolder.ClientLobbyTeamAreaManager)
 local ClientLobbyDisplayStandController = require(LobbyFolder.ClientLobbyDisplayStandController)
+local ClientLobbyUpgradeShopController = require(LobbyFolder.ClientLobbyUpgradeShopController)
 local ClientLobbyCyberpunkEffects = require(LobbyFolder.ClientLobbyCyberpunkEffects)
 local CreateTeamWindow = require(LobbyFolder.CreateTeamWindow)
 local LobbyFrameController = require(LobbyFolder.LobbyFrameController)
@@ -28,6 +29,7 @@ export type Manager = typeof(setmetatable(
 		scope: Lifecycle.Lifecycle,
 		teamAreaManager: ClientLobbyTeamAreaManager.Manager?,
 		displayStandController: ClientLobbyDisplayStandController.Controller?,
+		upgradeShopController: ClientLobbyUpgradeShopController.Controller?,
 		cyberpunkEffects: ClientLobbyCyberpunkEffects.Controller?,
 		lobbyFrame: LobbyFrameController.Controller?,
 	},
@@ -39,6 +41,7 @@ function Manager.new(): Manager
 		scope = Lifecycle.new(),
 		teamAreaManager = nil,
 		displayStandController = nil,
+		upgradeShopController = nil,
 		cyberpunkEffects = nil,
 		lobbyFrame = nil,
 	}, Manager)
@@ -91,6 +94,10 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 	local displayStands = ClientLobbyDisplayStandController.new()
 	self.displayStandController = displayStands
 	displayStands:Init()
+
+	local upgradeShop = ClientLobbyUpgradeShopController.new()
+	self.upgradeShopController = upgradeShop
+	upgradeShop:Init()
 
 	local cyberpunkEffects = ClientLobbyCyberpunkEffects.new()
 	self.cyberpunkEffects = cyberpunkEffects
@@ -177,6 +184,10 @@ function Manager.Destroy(self: Manager): ()
 	if self.cyberpunkEffects then
 		self.cyberpunkEffects:Destroy()
 		self.cyberpunkEffects = nil
+	end
+	if self.upgradeShopController then
+		self.upgradeShopController:Destroy()
+		self.upgradeShopController = nil
 	end
 	if self.displayStandController then
 		self.displayStandController:Destroy()
