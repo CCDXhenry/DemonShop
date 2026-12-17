@@ -72,7 +72,7 @@ type PlayerRecord = {
 	lastRequestPickedUpBody: boolean?,
 	lastSync: number,
 	lastUpgrade: number,
-	carryOverflowCount: number,
+	carryOverflowQualities: { number },
 	depositQueue: DepositBatch?,
 	levels: PersonalRules.Levels,
 	movement: PersonalMovement.State,
@@ -98,7 +98,7 @@ export type Manager = typeof(setmetatable(
 		players: { [Player]: PlayerRecord },
 		removing: { [Player]: boolean },
 		pool: { string },
-		poolOverflowCount: number,
+		poolOverflowQualities: { number },
 		poolStack: { CageStackRules.StackNode },
 		shelfCounts: { [number]: number },
 		unlockedFacilities: { [number]: boolean },
@@ -106,17 +106,18 @@ export type Manager = typeof(setmetatable(
 		hiddenFacilities: { [Model]: { () -> () } },
 		dimmedFacilityLights: { [number]: { () -> () } },
 		chuteVisible: { string },
-		chuteOverflowCount: number,
+		chuteOverflowQualities: { number },
 		chuteStack: { CageStackRules.StackNode },
 		pendingCageCollide: { [string]: boolean },
 		nextPoseSeed: number,
 		chuteTakeSerial: number,
 		autoPaintedVisible: { string },
-		autoPaintedOverflowCount: number,
+		autoPaintedOverflowQualities: { number },
 		autoOutputTakeSerial: number,
 		autoIntakeQueue: { string },
 		autoIntakeSlides: { [string]: { kind: "Entry" | "Shift", slot: number, startedAt: number, origin: CFrame, duration: number } },
 		autoRuneItemId: string?,
+		autoRuneVirtualQuality: number?,
 		autoRuneEnds: number,
 		autoRuneIntake: { startedAt: number, origin: CFrame, fromQueue: boolean? }?,
 		autoRuneSegments: { Types.VisualSegment }?,
@@ -125,9 +126,10 @@ export type Manager = typeof(setmetatable(
 		autoOutputSlides: { [string]: { kind: "Ramp" | "Shift", startedAt: number, origin: CFrame, duration: number } },
 		autoOverflowSlides: { { id: string, model: Model, startedAt: number, origin: CFrame, target: CFrame, duration: number } },
 		autoSmelterItemId: string?,
+		autoSmelterVirtualQuality: number?,
 		autoTransfer: { startedAt: number, origin: CFrame, fromOutput: boolean }?,
 		autoSmelterEnds: number,
-		autoShelfCount: number,
+		autoShelfCounts: { [number]: number },
 		autoShelfTakeSerial: number,
 		agents: AutomationAgents.State?,
 		bruteUpgrades: BruteRules.BruteUpgradeState,
@@ -167,6 +169,15 @@ local AutomationCtx: (self: Manager) -> AutomationController.Context
 local PaintCtx: (self: Manager) -> PaintSessionController.Context
 local EconomyCtx: (self: Manager) -> PotionEconomyController.Context
 local CarryCtx: (self: Manager) -> CarryThrowController.Context
+local function PushOverflow(queue: { number }, quality: number): ()
+	table.insert(queue, quality)
+end
+local function PushOverflowFront(queue: { number }, quality: number): ()
+	table.insert(queue, 1, quality)
+end
+local function PopOverflow(queue: { number }): number
+	return table.remove(queue, 1) or 1
+end
 function Manager.new(data: PlayerData?): Manager
 	local playerData: PlayerData = data or {
 		IsActive = Info.IsActive,
@@ -191,7 +202,7 @@ function Manager.new(data: PlayerData?): Manager
 		players = {},
 		removing = {},
 		pool = {},
-		poolOverflowCount = 0,
+		poolOverflowQualities = {},
 		poolStack = {},
 		shelfCounts = {},
 		unlockedFacilities = {},
@@ -199,17 +210,18 @@ function Manager.new(data: PlayerData?): Manager
 		hiddenFacilities = {},
 		dimmedFacilityLights = {},
 		chuteVisible = {},
-		chuteOverflowCount = 0,
+		chuteOverflowQualities = {},
 		chuteStack = {},
 		pendingCageCollide = {},
 		nextPoseSeed = 1,
 		chuteTakeSerial = 0,
 		autoPaintedVisible = {},
-		autoPaintedOverflowCount = 0,
+		autoPaintedOverflowQualities = {},
 		autoOutputTakeSerial = 0,
 		autoIntakeQueue = {},
 		autoIntakeSlides = {},
 		autoRuneItemId = nil,
+		autoRuneVirtualQuality = nil,
 		autoRuneEnds = 0,
 		autoRuneIntake = nil,
 		autoRuneSegments = nil,
@@ -218,9 +230,10 @@ function Manager.new(data: PlayerData?): Manager
 		autoOutputSlides = {},
 		autoOverflowSlides = {},
 		autoSmelterItemId = nil,
+		autoSmelterVirtualQuality = nil,
 		autoTransfer = nil,
 		autoSmelterEnds = 0,
-		autoShelfCount = 0,
+		autoShelfCounts = {},
 		autoShelfTakeSerial = 0,
 		agents = nil,
 		bruteUpgrades = BruteRules.New(),
@@ -280,16 +293,35 @@ function Manager.Root(_self: Manager, player: Player): BasePart?
 	return nil
 end
 function Manager.PoolCount(self: Manager): number
-	return #self.pool + self.poolOverflowCount
+	return #self.pool + #self.poolOverflowQualities
 end
 function Manager.ChuteCount(self: Manager): number
-	return #self.chuteVisible + self.chuteOverflowCount
+	return #self.chuteVisible + #self.chuteOverflowQualities
 end
 function Manager.AutoPaintedCount(self: Manager): number
-	return #self.autoPaintedVisible + self.autoPaintedOverflowCount
+	return #self.autoPaintedVisible + #self.autoPaintedOverflowQualities
 end
 function Manager.AutoShelfCount(self: Manager): number
-	return self.autoShelfCount
+	local count = 0
+	for _, amount in self.autoShelfCounts do
+		count += amount
+	end
+	return count
+end
+function Manager.AutoShelfKey(self: Manager): string
+	local qualities: { number } = {}
+	for quality, amount in self.autoShelfCounts do
+		if amount > 0 then
+			table.insert(qualities, quality)
+		end
+	end
+	table.sort(qualities)
+	local parts: { string } = {}
+	for _, quality in qualities do
+		local count = self.autoShelfCounts[quality] or 0
+		table.insert(parts, tostring(quality) .. ":" .. tostring(count))
+	end
+	return table.concat(parts, ";")
 end
 local function ModelPivot(model: Model): CFrame
 	local ok, pivot = pcall(function(): CFrame
@@ -301,8 +333,8 @@ local function ModelPivot(model: Model): CFrame
 	local primary = model.PrimaryPart
 	return if primary then primary.CFrame else CFrame.identity
 end
-function Manager.SpawnPoolBody(self: Manager): Types.Item?
-	return StorageCageController.SpawnPoolBody(CageCtx(self))
+function Manager.SpawnPoolBody(self: Manager, quality: number?): Types.Item?
+	return StorageCageController.SpawnPoolBody(CageCtx(self), quality)
 end
 function Manager.ReplenishPoolVisible(self: Manager): ()
 	StorageCageController.ReplenishPoolVisible(CageCtx(self))
@@ -313,8 +345,8 @@ end
 function Manager.SpawnChuteBody(self: Manager): Types.Item?
 	return StorageCageController.SpawnChuteBody(CageCtx(self))
 end
-function Manager.SpawnAutoPaintedBody(self: Manager): Types.Item?
-	return StorageCageController.SpawnAutoPaintedBody(CageCtx(self))
+function Manager.SpawnAutoPaintedBody(self: Manager, quality: number?): Types.Item?
+	return StorageCageController.SpawnAutoPaintedBody(CageCtx(self), quality)
 end
 function Manager.ReplenishChuteVisible(self: Manager): ()
 	StorageCageController.ReplenishChuteVisible(CageCtx(self))
@@ -373,9 +405,10 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 	end
 	local autoShelfItems: Types.PotionShelfStock = {}
 	local autoShelfCount = self:AutoShelfCount()
-	if autoShelfCount > 0 then
-		local quality = tostring(Config.Player.Economy.DefaultPotionQuality)
-		autoShelfItems[quality] = { count = autoShelfCount, pose = Scene.AutoShelfPose() }
+	for quality, count in self.autoShelfCounts do
+		if count > 0 then
+			autoShelfItems[tostring(quality)] = { count = count, pose = Scene.AutoShelfPose(quality) }
+		end
 	end
 	local list: { Types.ItemView } = {}
 	for _, item in self.items do
@@ -387,6 +420,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 			location = item.location,
 			version = item.version,
 			model = item.model,
+			quality = item.quality,
 			hits = item.hits,
 			hp = item.hp,
 			maxHp = item.maxHp,
@@ -481,14 +515,14 @@ function Manager.Changed(self: Manager, altarOutput: Types.AltarOutput?): ()
 	end
 	local _, _, altarKey = self:AltarSummary()
 	local keys: { [string]: string } = {
-		Pool = table.concat(self.pool, ",") .. "#" .. tostring(self.poolOverflowCount),
+		Pool = table.concat(self.pool, ",") .. "#" .. tostring(#self.poolOverflowQualities),
 		Table = (self.tableId or "") .. (if self.paint then self.paint.token else ""),
 		Altar = altarKey,
 		Shelf = self:ShelfKey(),
 		Chute = if self.unlockedFacilities[GameData.FacilityId.FastChute] then "1" else "0",
 		ChutePickup = (if self:ChuteCount() > 0 then "ready:" else "empty:") .. tostring(self.chuteTakeSerial),
 		AutoOutput = (if self:AutoPaintedCount() > 0 then "ready:" else "empty:") .. tostring(self.autoOutputTakeSerial),
-		AutoShelf = (if self.autoShelfCount > 0 then "ready:" else "empty:") .. tostring(self.autoShelfTakeSerial),
+		AutoShelf = self:AutoShelfKey() .. "@" .. tostring(self.autoShelfTakeSerial),
 	}
 	for name, key in keys do
 		if self.stationKeys[name] ~= key then
@@ -516,12 +550,33 @@ function Manager.Carried(self: Manager, player: Player): { Types.Item }
 	return CarryThrowController.Carried(CarryCtx(self), player)
 end
 function Manager.CarryCount(self: Manager, player: Player, record: PlayerRecord?): number
-	return CarryThrowController.CarryCount(CarryCtx(self), player, if record then record.carryOverflowCount else nil)
+	return CarryThrowController.CarryCount(CarryCtx(self), player, if record then #record.carryOverflowQualities else nil)
 end
 function Manager.TakeBody(self: Manager, player: Player, item: Types.Item): boolean
 	return CarryThrowController.TakeBody(CarryCtx(self), player, item)
 end
-function Manager.GiveDebugBody(self: Manager, player: Player): (boolean, string)
+local function ResolveDebugBodyQuality(rawArg: string?): (number?, string?)
+	if rawArg == nil or rawArg == "" then
+		return 1, nil
+	end
+	local parsed = tonumber(rawArg)
+	if parsed ~= nil and parsed % 1 == 0 then
+		for _, entry in GameData.GetAllWhiteBodies() do
+			if entry.id == parsed then
+				return entry.id, nil
+			end
+		end
+		return nil, "未知白膜品级 ID：" .. rawArg
+	end
+	local lower = string.lower(rawArg)
+	for _, entry in GameData.GetAllWhiteBodies() do
+		if string.lower(entry.code) == lower then
+			return entry.id, nil
+		end
+	end
+	return nil, "未知白膜类型：" .. rawArg
+end
+function Manager.GiveDebugBody(self: Manager, player: Player, quality: number?): (boolean, string)
 	local record = self.players[player]
 	local root = self:Root(player)
 	if self.closing or not record or record.closing or not root
@@ -532,7 +587,8 @@ function Manager.GiveDebugBody(self: Manager, player: Player): (boolean, string)
 	if not CarryThrowController.HasCarrySpace(CarryCtx(self), player, self:CarryCount(player, record)) then
 		return false, "搬运已满，无法再携带白膜"
 	end
-	local item = CarryThrowController.CreateStationBody(self.runtime, self.items, "Ground", "Unpainted", root.CFrame)
+	local resolved = GameData.GetWhiteBodyById(quality)
+	local item = CarryThrowController.CreateStationBody(self.runtime, self.items, "Ground", "Unpainted", root.CFrame, resolved.id)
 	if not item then
 		return false, "白膜模板不可用"
 	end
@@ -542,7 +598,25 @@ function Manager.GiveDebugBody(self: Manager, player: Player): (boolean, string)
 		return false, "当前角色无法携带白膜"
 	end
 	self:Changed()
-	return true, "已携带 1 具白膜"
+	return true, string.format("已携带 1 具白膜 (%s)", resolved.code)
+end
+function Manager.SpawnDebugStreetBody(self: Manager, player: Player, quality: number?): (boolean, string)
+	if self.closing then
+		return false, "对局正在关闭，无法生成白膜"
+	end
+	local root = self:Root(player)
+	local resolved = GameData.GetWhiteBodyById(quality)
+	local item = NPC.Spawn(self.runtime, self.items, {
+		fromTunnel = false,
+		quality = resolved.id,
+		nearPosition = if root then root.Position else nil,
+	})
+	if not item then
+		return false, "街道当前拥挤，未能找到合法生成点"
+	end
+	self.items[item.id] = item
+	self:Changed()
+	return true, string.format("已在街道生成白膜：%s (HP %d)", resolved.code, resolved.maxHp)
 end
 function Manager.Held(self: Manager, player: Player): Types.Item?
 	return CarryThrowController.Held(CarryCtx(self), player)
@@ -633,18 +707,18 @@ end
 function Manager.OwnedPotions(self: Manager, player: Player): ({ Types.Item }, number)
 	return PotionEconomyController.OwnedPotions(EconomyCtx(self), player)
 end
-function Manager.PayPotionSale(self: Manager, count: number, warnIfBlocked: boolean): boolean
-	return PotionEconomyController.PayPotionSale(EconomyCtx(self), count, warnIfBlocked)
+function Manager.PayPotionSale(self: Manager, baseValue: number, warnIfBlocked: boolean): boolean
+	return PotionEconomyController.PayPotionSale(EconomyCtx(self), baseValue, warnIfBlocked)
 end
-function Manager.CanPayPotionSale(self: Manager, count: number): boolean
-	return PotionEconomyController.CanPayPotionSale(EconomyCtx(self), count)
+function Manager.CanPayPotionSale(self: Manager, baseValue: number): boolean
+	return PotionEconomyController.CanPayPotionSale(EconomyCtx(self), baseValue)
 end
 function Manager.IsCustomerReady(self: Manager): boolean
 	return CustomerController.IsReady(self.customer)
 end
-function Manager.BeginCustomerTrade(self: Manager, submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean): boolean
+function Manager.BeginCustomerTrade(self: Manager, submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?): boolean
 	local now = workspace:GetServerTimeNow()
-	local trade = CustomerController.BeginTrade(self.customer, now, submitterUserId, fromPosition, count, warnIfBlocked)
+	local trade = CustomerController.BeginTrade(self.customer, now, submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities)
 	if not trade then
 		return false
 	end
@@ -1063,10 +1137,10 @@ end
 
 function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?): (Types.Item?, ("Pool" | "Chute")?)
 	local now = workspace:GetServerTimeNow()
-	if #self.pool == 0 and self.poolOverflowCount > 0 then
+	if #self.pool == 0 and #self.poolOverflowQualities > 0 then
 		self:ReplenishPoolVisible()
 	end
-	if #self.chuteVisible == 0 and self.chuteOverflowCount > 0 then
+	if #self.chuteVisible == 0 and #self.chuteOverflowQualities > 0 then
 		self:ReplenishChuteVisible()
 	end
 	local candidates: { Types.Item } = {}
@@ -1290,7 +1364,7 @@ function Manager.ResetSession(self: Manager): ()
 		end
 		record.levels = PersonalRules.New()
 		record.movement = PersonalMovement.New()
-		record.carryOverflowCount = 0
+		table.clear(record.carryOverflowQualities)
 		record.depositQueue = nil
 		player:SetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR, false)
 	end
@@ -1321,10 +1395,12 @@ function Manager.ResetSession(self: Manager): ()
 	table.clear(self.autoOutputSlides)
 	table.clear(self.autoOverflowSlides)
 	table.clear(self.pendingCageCollide)
-	self.poolOverflowCount = 0
-	self.chuteOverflowCount = 0
-	self.autoPaintedOverflowCount = 0
-	self.autoShelfCount = 0
+	table.clear(self.poolOverflowQualities)
+	table.clear(self.chuteOverflowQualities)
+	table.clear(self.autoPaintedOverflowQualities)
+	table.clear(self.autoShelfCounts)
+	self.autoRuneVirtualQuality = nil
+	self.autoSmelterVirtualQuality = nil
 	self.roundStartedAt = workspace:GetServerTimeNow()
 	self.roundProducedSoulStones = 0
 	self.tableId = nil
@@ -1489,7 +1565,7 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	local record: PlayerRecord = {
 		scope = Lifecycle.new(), characterScope = nil, lastAttack = 0, lastThrow = 0,
 		lastRequest = 0, lastSync = 0, lastUpgrade = -math.huge, closing = false,
-		levels = PersonalRules.New(), movement = PersonalMovement.New(), carryOverflowCount = 0,
+		levels = PersonalRules.New(), movement = PersonalMovement.New(), carryOverflowQualities = {},
 	}
 	self.players[player] = record
 	player:SetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR, false)
@@ -1643,8 +1719,8 @@ function Manager.Update(self: Manager): ()
 	if Manager.StepAutomationAgents and self:StepAutomationAgents(now) then
 		changedMotion = true
 	end
-	if CustomerController.Step(self.customer, now, function(count: number, warnIfBlocked: boolean): boolean
-		return self:PayPotionSale(count, warnIfBlocked)
+	if CustomerController.Step(self.customer, now, function(baseValue: number, warnIfBlocked: boolean): boolean
+		return self:PayPotionSale(baseValue, warnIfBlocked)
 	end) then
 		self.stationVersions.Sigil += 1
 		changedMotion = true
@@ -1795,9 +1871,11 @@ function Manager.Update(self: Manager): ()
 	local altarOutput: Types.AltarOutput? = nil
 	for _, item in ready do
 		if self.items[item.id] ~= item then continue end
+		local quality = item.quality or GameData.DefaultWhiteBodyId
 		local output: Types.AltarOutput = altarOutput or {
 			bodyIds = {},
-			shelfKey = tostring(Config.Player.Economy.DefaultPotionQuality),
+			shelfKey = tostring(quality),
+			quality = quality,
 		}
 		table.insert(output.bodyIds, item.id)
 		self:SpawnAltarPotion(item)
@@ -1827,8 +1905,8 @@ function Manager.Update(self: Manager): ()
 	end
 end
 function Manager.Close(self: Manager): ()
-	CustomerController.FlushPayouts(self.customer, function(count: number, warnIfBlocked: boolean): boolean
-		return self:PayPotionSale(count, warnIfBlocked)
+	CustomerController.FlushPayouts(self.customer, function(baseValue: number, warnIfBlocked: boolean): boolean
+		return self:PayPotionSale(baseValue, warnIfBlocked)
 	end)
 	self.closing = true
 	for _, stowed in self.stowedEggBodies do
@@ -1990,10 +2068,24 @@ function Manager.Init(self: Manager): ()
 	self.nextSpawn = workspace:GetServerTimeNow() + 0.5
 	self:Changed()
 	QuickCommandService.RegisterHandler("carrybody", function(player: Player, args: { string }): (boolean, string)
-		if #args ~= 0 then
-			return false, "用法：/carrybody"
+		if #args > 1 then
+			return false, "用法：/carrybody [1|2|3|normal|gold|diamond]"
 		end
-		return self:GiveDebugBody(player)
+		local quality, errMsg = ResolveDebugBodyQuality(args[1])
+		if not quality then
+			return false, errMsg or "参数无效"
+		end
+		return self:GiveDebugBody(player, quality)
+	end)
+	QuickCommandService.RegisterHandler("spawnbody", function(player: Player, args: { string }): (boolean, string)
+		if #args > 1 then
+			return false, "用法：/spawnbody [1|2|3|normal|gold|diamond]"
+		end
+		local quality, errMsg = ResolveDebugBodyQuality(args[1])
+		if not quality then
+			return false, errMsg or "参数无效"
+		end
+		return self:SpawnDebugStreetBody(player, quality)
 	end)
 	QuickCommandService.RegisterHandler("customer", function(_player: Player, args: { string }): (boolean, string)
 		local total = #Config.Customer.TemplateNames
@@ -2010,8 +2102,8 @@ function Manager.Init(self: Manager): ()
 		elseif #args > 1 then
 			return false, string.format("用法：/customer [next | 1~%d]", total)
 		end
-		CustomerController.FlushPayouts(self.customer, function(count: number, warnIfBlocked: boolean): boolean
-			return self:PayPotionSale(count, warnIfBlocked)
+		CustomerController.FlushPayouts(self.customer, function(baseValue: number, warnIfBlocked: boolean): boolean
+			return self:PayPotionSale(baseValue, warnIfBlocked)
 		end)
 		local name, idx, count = CustomerController.ForceSwitch(self.customer, workspace:GetServerTimeNow(), targetIndex)
 		self.stationVersions.Sigil += 1
@@ -2056,6 +2148,7 @@ function Manager.Destroy(self: Manager): ()
 	end
 	self.initialized = false
 	QuickCommandService.UnregisterHandler("carrybody")
+	QuickCommandService.UnregisterHandler("spawnbody")
 	QuickCommandService.UnregisterHandler("customer")
 	self:Close()
 	if self.horror then
@@ -2087,29 +2180,44 @@ CageCtx = function(self: Manager): StorageCageController.Context
 			return self:Root(player)
 		end,
 		getPoolOverflowCount = function(): number
-			return self.poolOverflowCount
+			return #self.poolOverflowQualities
 		end,
-		setPoolOverflowCount = function(count: number): ()
-			self.poolOverflowCount = count
+		pushPoolOverflow = function(quality: number): ()
+			PushOverflow(self.poolOverflowQualities, quality)
+		end,
+		popPoolOverflow = function(): number
+			return PopOverflow(self.poolOverflowQualities)
+		end,
+		pushPoolOverflowFront = function(quality: number): ()
+			PushOverflowFront(self.poolOverflowQualities, quality)
 		end,
 		getChuteOverflowCount = function(): number
-			return self.chuteOverflowCount
+			return #self.chuteOverflowQualities
 		end,
-		setChuteOverflowCount = function(count: number): ()
-			self.chuteOverflowCount = count
+		pushChuteOverflow = function(quality: number): ()
+			PushOverflow(self.chuteOverflowQualities, quality)
+		end,
+		popChuteOverflow = function(): number
+			return PopOverflow(self.chuteOverflowQualities)
+		end,
+		pushChuteOverflowFront = function(quality: number): ()
+			PushOverflowFront(self.chuteOverflowQualities, quality)
 		end,
 		getAutoPaintedOverflowCount = function(): number
-			return self.autoPaintedOverflowCount
+			return #self.autoPaintedOverflowQualities
 		end,
-		setAutoPaintedOverflowCount = function(count: number): ()
-			self.autoPaintedOverflowCount = count
+		pushAutoPaintedOverflow = function(quality: number): ()
+			PushOverflow(self.autoPaintedOverflowQualities, quality)
+		end,
+		popAutoPaintedOverflow = function(): number
+			return PopOverflow(self.autoPaintedOverflowQualities)
 		end,
 		nextPoseSeed = function(): number
 			self.nextPoseSeed += 1
 			return self.nextPoseSeed
 		end,
-		createStationBody = function(location: string, stage: string, pose: CFrame): Types.Item?
-			return CarryThrowController.CreateStationBody(self.runtime, self.items, location, stage, pose)
+		createStationBody = function(location: string, stage: string, pose: CFrame, quality: number?): Types.Item?
+			return CarryThrowController.CreateStationBody(self.runtime, self.items, location, stage, pose, quality)
 		end,
 		queueAutoRuneSegments = function(item: Types.Item, segments: { Types.VisualSegment }): ()
 			AutomationController.QueueAutoRuneSegments(AutomationCtx(self), item, segments)
@@ -2142,6 +2250,7 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		autoIntakeQueue = self.autoIntakeQueue,
 		autoIntakeSlides = self.autoIntakeSlides,
 		autoRuneVisualQueue = self.autoRuneVisualQueue,
+		autoShelfCounts = self.autoShelfCounts,
 		bruteUpgrades = self.bruteUpgrades,
 		isClosing = function(): boolean
 			return self.closing
@@ -2156,10 +2265,10 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 			self.agents = state
 		end,
 		getChuteOverflowCount = function(): number
-			return self.chuteOverflowCount
+			return #self.chuteOverflowQualities
 		end,
-		setChuteOverflowCount = function(count: number): ()
-			self.chuteOverflowCount = count
+		popChuteOverflow = function(): number
+			return PopOverflow(self.chuteOverflowQualities)
 		end,
 		getChuteCount = function(): number
 			return self:ChuteCount()
@@ -2168,16 +2277,16 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 			return self:AutoPaintedCount()
 		end,
 		getAutoPaintedOverflowCount = function(): number
-			return self.autoPaintedOverflowCount
+			return #self.autoPaintedOverflowQualities
 		end,
-		setAutoPaintedOverflowCount = function(count: number): ()
-			self.autoPaintedOverflowCount = count
+		pushAutoPaintedOverflow = function(quality: number): ()
+			PushOverflow(self.autoPaintedOverflowQualities, quality)
+		end,
+		popAutoPaintedOverflow = function(): number
+			return PopOverflow(self.autoPaintedOverflowQualities)
 		end,
 		getAutoShelfCount = function(): number
-			return self.autoShelfCount
-		end,
-		setAutoShelfCount = function(count: number): ()
-			self.autoShelfCount = count
+			return self:AutoShelfCount()
 		end,
 		incrementAutoShelfTakeSerial = function(): ()
 			self.autoShelfTakeSerial += 1
@@ -2190,6 +2299,12 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		end,
 		setAutoRuneItemId = function(id: string?): ()
 			self.autoRuneItemId = id
+		end,
+		getAutoRuneVirtualQuality = function(): number?
+			return self.autoRuneVirtualQuality
+		end,
+		setAutoRuneVirtualQuality = function(quality: number?): ()
+			self.autoRuneVirtualQuality = quality
 		end,
 		getAutoRuneEnds = function(): number
 			return self.autoRuneEnds
@@ -2221,6 +2336,12 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		setAutoSmelterItemId = function(id: string?): ()
 			self.autoSmelterItemId = id
 		end,
+		getAutoSmelterVirtualQuality = function(): number?
+			return self.autoSmelterVirtualQuality
+		end,
+		setAutoSmelterVirtualQuality = function(quality: number?): ()
+			self.autoSmelterVirtualQuality = quality
+		end,
 		getAutoTransfer = function(): { startedAt: number, origin: CFrame, fromOutput: boolean }?
 			return self.autoTransfer
 		end,
@@ -2249,8 +2370,8 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		pushChuteItem = function(item: Types.Item, restoreTool: boolean?): ()
 			self:PushChuteItem(item, restoreTool)
 		end,
-		spawnAutoPaintedBody = function(): Types.Item?
-			return self:SpawnAutoPaintedBody()
+		spawnAutoPaintedBody = function(quality: number?): Types.Item?
+			return self:SpawnAutoPaintedBody(quality)
 		end,
 		peekAutoPaintedItem = function(): Types.Item?
 			return self:PeekAutoPaintedItem()
@@ -2261,23 +2382,23 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		replenishAutoPaintedVisible = function(now: number?): ()
 			self:ReplenishAutoPaintedVisible(now)
 		end,
-		takeAutoPaintedOverflow = function(): ()
-			StorageCageController.TakeAutoPaintedOverflow(CageCtx(self))
+		takeAutoPaintedOverflow = function(): number
+			return StorageCageController.TakeAutoPaintedOverflow(CageCtx(self))
 		end,
 		markAutoPaintedAppearance = function(item: Types.Item): ()
 			StorageCageController.MarkAutoPaintedAppearance(item)
 		end,
-		payPotionSale = function(count: number, warnIfBlocked: boolean): boolean
-			return self:PayPotionSale(count, warnIfBlocked)
+		payPotionSale = function(baseValue: number, warnIfBlocked: boolean): boolean
+			return self:PayPotionSale(baseValue, warnIfBlocked)
 		end,
-		canPayPotionSale = function(count: number): boolean
-			return self:CanPayPotionSale(count)
+		canPayPotionSale = function(baseValue: number): boolean
+			return self:CanPayPotionSale(baseValue)
 		end,
 		isCustomerReady = function(): boolean
 			return self:IsCustomerReady()
 		end,
-		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean): boolean
-			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, warnIfBlocked)
+		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?): boolean
+			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities)
 		end,
 		applyBruteGunPassives = function(bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, stepNow: number): ()
 			local combat = EnsureGunCombat(self)
@@ -2312,19 +2433,26 @@ PaintCtx = function(self: Manager): PaintSessionController.Context
 			self.tableId = id
 		end,
 		getPoolOverflowCount = function(): number
-			return self.poolOverflowCount
+			return #self.poolOverflowQualities
 		end,
-		setPoolOverflowCount = function(count: number): ()
-			self.poolOverflowCount = count
+		popPoolOverflow = function(): number
+			return PopOverflow(self.poolOverflowQualities)
+		end,
+		pushPoolOverflowFront = function(quality: number): ()
+			PushOverflowFront(self.poolOverflowQualities, quality)
 		end,
 		getPlayerCarryOverflowCount = function(player: Player): number
 			local record = self.players[player]
-			return if record then record.carryOverflowCount else 0
+			return if record then #record.carryOverflowQualities else 0
 		end,
-		setPlayerCarryOverflowCount = function(player: Player, count: number): ()
+		popPlayerCarryOverflow = function(player: Player): number
+			local record = self.players[player]
+			return if record then PopOverflow(record.carryOverflowQualities) else 1
+		end,
+		pushPlayerCarryOverflowFront = function(player: Player, quality: number): ()
 			local record = self.players[player]
 			if record then
-				record.carryOverflowCount = count
+				PushOverflowFront(record.carryOverflowQualities, quality)
 			end
 		end,
 		getPlayerRuneBatchLimit = function(player: Player): number
@@ -2372,11 +2500,11 @@ PaintCtx = function(self: Manager): PaintSessionController.Context
 		replenishPoolVisible = function(): ()
 			self:ReplenishPoolVisible()
 		end,
-		spawnPoolBody = function(): Types.Item?
-			return self:SpawnPoolBody()
+		spawnPoolBody = function(quality: number?): Types.Item?
+			return self:SpawnPoolBody(quality)
 		end,
-		createStationBody = function(location: string, stage: string, pose: CFrame): Types.Item?
-			return CarryThrowController.CreateStationBody(self.runtime, self.items, location, stage, pose)
+		createStationBody = function(location: string, stage: string, pose: CFrame, quality: number?): Types.Item?
+			return CarryThrowController.CreateStationBody(self.runtime, self.items, location, stage, pose, quality)
 		end,
 		placeIntoCageKinematic = function(
 			item: Types.Item,
@@ -2412,16 +2540,14 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		data = self.data,
 		items = self.items,
 		shelfCounts = self.shelfCounts,
+		autoShelfCounts = self.autoShelfCounts,
 		bruteUpgrades = self.bruteUpgrades,
 		stationVersions = self.stationVersions,
 		getPaintPlayer = function(): Player?
 			return if self.paint then self.paint.player else nil
 		end,
 		getAutoShelfCount = function(): number
-			return self.autoShelfCount
-		end,
-		setAutoShelfCount = function(count: number): ()
-			self.autoShelfCount = count
+			return self:AutoShelfCount()
 		end,
 		incrementAutoShelfTakeSerial = function(): ()
 			self.autoShelfTakeSerial += 1
@@ -2467,17 +2593,17 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		ownedPotions = function(player: Player): ({ Types.Item }, number)
 			return self:OwnedPotions(player)
 		end,
-		payPotionSale = function(count: number, warnIfBlocked: boolean): boolean
-			return self:PayPotionSale(count, warnIfBlocked)
+		payPotionSale = function(baseValue: number, warnIfBlocked: boolean): boolean
+			return self:PayPotionSale(baseValue, warnIfBlocked)
 		end,
-		canPayPotionSale = function(count: number): boolean
-			return self:CanPayPotionSale(count)
+		canPayPotionSale = function(baseValue: number): boolean
+			return self:CanPayPotionSale(baseValue)
 		end,
 		isCustomerReady = function(): boolean
 			return self:IsCustomerReady()
 		end,
-		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean): boolean
-			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, warnIfBlocked)
+		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?): boolean
+			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities)
 		end,
 		giveWeapon = function(player: Player, level: number): ()
 			self:GiveWeapon(player, level)
@@ -2529,16 +2655,16 @@ CarryCtx = function(self: Manager): CarryThrowController.Context
 			self.tableId = id
 		end,
 		getPoolOverflowCount = function(): number
-			return self.poolOverflowCount
+			return #self.poolOverflowQualities
 		end,
-		setPoolOverflowCount = function(count: number): ()
-			self.poolOverflowCount = count
+		pushPoolOverflow = function(quality: number): ()
+			PushOverflow(self.poolOverflowQualities, quality)
 		end,
 		getChuteOverflowCount = function(): number
-			return self.chuteOverflowCount
+			return #self.chuteOverflowQualities
 		end,
-		setChuteOverflowCount = function(count: number): ()
-			self.chuteOverflowCount = count
+		pushChuteOverflow = function(quality: number): ()
+			PushOverflow(self.chuteOverflowQualities, quality)
 		end,
 		incrementChuteTakeSerial = function(): ()
 			self.chuteTakeSerial += 1
@@ -2551,12 +2677,28 @@ CarryCtx = function(self: Manager): CarryThrowController.Context
 		end,
 		getPlayerCarryOverflowCount = function(player: Player): number
 			local record = self.players and self.players[player]
-			return if record then (record.carryOverflowCount or 0) else 0
+			return if record then #record.carryOverflowQualities else 0
 		end,
-		setPlayerCarryOverflowCount = function(player: Player, count: number): ()
+		pushPlayerCarryOverflow = function(player: Player, quality: number): ()
 			local record = self.players and self.players[player]
 			if record then
-				record.carryOverflowCount = count
+				PushOverflow(record.carryOverflowQualities, quality)
+			end
+		end,
+		popPlayerCarryOverflow = function(player: Player): number
+			local record = self.players and self.players[player]
+			return if record then PopOverflow(record.carryOverflowQualities) else 1
+		end,
+		pushPlayerCarryOverflowFront = function(player: Player, quality: number): ()
+			local record = self.players and self.players[player]
+			if record then
+				PushOverflowFront(record.carryOverflowQualities, quality)
+			end
+		end,
+		clearPlayerCarryOverflow = function(player: Player): ()
+			local record = self.players and self.players[player]
+			if record then
+				table.clear(record.carryOverflowQualities)
 			end
 		end,
 		getPlayerCarryToolLevel = function(player: Player): number

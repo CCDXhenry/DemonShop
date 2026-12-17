@@ -12,7 +12,7 @@ return {
 	},
 	[2] = {
 		["sprint"] = 26,
-		["cost"] = 50,
+		["cost"] = 10,
 		["id"] = 2,
 		["runeBatch"] = 0,
 		["category"] = "moveSpeed",
@@ -23,7 +23,7 @@ return {
 	},
 	[3] = {
 		["sprint"] = 30,
-		["cost"] = 200,
+		["cost"] = 40,
 		["id"] = 3,
 		["runeBatch"] = 0,
 		["category"] = "moveSpeed",
@@ -34,7 +34,7 @@ return {
 	},
 	[4] = {
 		["sprint"] = 34,
-		["cost"] = 600,
+		["cost"] = 120,
 		["id"] = 4,
 		["runeBatch"] = 0,
 		["category"] = "moveSpeed",
@@ -45,7 +45,7 @@ return {
 	},
 	[5] = {
 		["sprint"] = 38,
-		["cost"] = 2000,
+		["cost"] = 400,
 		["id"] = 5,
 		["runeBatch"] = 0,
 		["category"] = "moveSpeed",
@@ -67,7 +67,7 @@ return {
 	},
 	[7] = {
 		["sprint"] = 0,
-		["cost"] = 250,
+		["cost"] = 50,
 		["id"] = 7,
 		["runeBatch"] = 2,
 		["category"] = "runeBatch",
@@ -78,7 +78,7 @@ return {
 	},
 	[8] = {
 		["sprint"] = 0,
-		["cost"] = 800,
+		["cost"] = 160,
 		["id"] = 8,
 		["runeBatch"] = 3,
 		["category"] = "runeBatch",
@@ -89,7 +89,7 @@ return {
 	},
 	[9] = {
 		["sprint"] = 0,
-		["cost"] = 2000,
+		["cost"] = 400,
 		["id"] = 9,
 		["runeBatch"] = 4,
 		["category"] = "runeBatch",
@@ -100,7 +100,7 @@ return {
 	},
 	[10] = {
 		["sprint"] = 0,
-		["cost"] = 4500,
+		["cost"] = 900,
 		["id"] = 10,
 		["runeBatch"] = 5,
 		["category"] = "runeBatch",
@@ -122,7 +122,7 @@ return {
 	},
 	[12] = {
 		["sprint"] = 0,
-		["cost"] = 150,
+		["cost"] = 30,
 		["id"] = 12,
 		["runeBatch"] = 0,
 		["category"] = "sellBonus",
@@ -133,7 +133,7 @@ return {
 	},
 	[13] = {
 		["sprint"] = 0,
-		["cost"] = 600,
+		["cost"] = 120,
 		["id"] = 13,
 		["runeBatch"] = 0,
 		["category"] = "sellBonus",
@@ -144,7 +144,7 @@ return {
 	},
 	[14] = {
 		["sprint"] = 0,
-		["cost"] = 2000,
+		["cost"] = 400,
 		["id"] = 14,
 		["runeBatch"] = 0,
 		["category"] = "sellBonus",
@@ -155,7 +155,7 @@ return {
 	},
 	[15] = {
 		["sprint"] = 0,
-		["cost"] = 7500,
+		["cost"] = 1500,
 		["id"] = 15,
 		["runeBatch"] = 0,
 		["category"] = "sellBonus",

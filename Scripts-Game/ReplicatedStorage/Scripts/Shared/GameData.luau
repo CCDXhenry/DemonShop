@@ -8,6 +8,7 @@ local rawBruteCarryTools = require(script.Parent.GameConfig.BruteCarryToolData) 
 local rawAbilities = require(script.Parent.GameConfig.PersonalAbilityData) :: { { [string]: unknown } }
 local rawFacilities = require(script.Parent.GameConfig.AutomationFacilityData) :: { { [string]: unknown } }
 local rawBulletPassives = require(script.Parent.GameConfig.BulletPassiveData) :: { { [string]: unknown } }
+local rawWhiteBodies = require(script.Parent.GameConfig.WhiteBodyData) :: { { [string]: unknown } }
 
 export type UpgradeCategory = "moveSpeed" | "runeBatch" | "sellBonus" | "weapon" | "carryTool"
 export type BruteUpgradeCategory = "weapon" | "carryTool"
@@ -115,7 +116,21 @@ export type BulletPassiveConfig = {
 	fireRateBonus: number,
 }
 
+export type WhiteBodyConfig = {
+	id: number,
+	code: string,
+	name_t: string,
+	model: string,
+	spawnWeight: number,
+	maxHp: number,
+	sellPrice: number,
+	crystalColorHex: string,
+	crystalColor: Color3,
+}
+
 local GameData = {}
+
+GameData.DefaultWhiteBodyId = 1
 
 GameData.FacilityId = table.freeze({
 	FastChute = 1,
@@ -547,6 +562,56 @@ for _, byLevel in bulletPassivesByType do
 end
 table.freeze(bulletPassivesByType)
 
+local function ParseHexColor(hexText: string, context: string): Color3
+	local clean = if string.sub(hexText, 1, 1) == "#" then string.sub(hexText, 2) else hexText
+	assert(#clean == 6, context .. ".crystalColor must be a 6-digit hex color")
+	local r = tonumber(string.sub(clean, 1, 2), 16)
+	local g = tonumber(string.sub(clean, 3, 4), 16)
+	local b = tonumber(string.sub(clean, 5, 6), 16)
+	assert(r ~= nil and g ~= nil and b ~= nil, context .. ".crystalColor invalid hex digits")
+	return Color3.fromRGB(r :: number, g :: number, b :: number)
+end
+
+local whiteBodiesList: { WhiteBodyConfig } = {}
+local whiteBodiesById: { [number]: WhiteBodyConfig } = {}
+local whiteBodyTotalWeight = 0
+for index, row in rawWhiteBodies do
+	local context = "WhiteBodyData[" .. tostring(index) .. "]"
+	local id = AsPositiveInt(row, "id", context)
+	assert(whiteBodiesById[id] == nil, context .. ".id duplicate")
+	local code = AsString(row, "code", context)
+	local nameText = AsString(row, "name_t", context)
+	local model = AsString(row, "model", context)
+	local spawnWeight = AsNonNegativeInt(row, "spawnWeight", context)
+	local maxHp = AsPositiveInt(row, "maxHp", context)
+	local sellPrice = AsPositiveInt(row, "sellPrice", context)
+	local crystalColorHex = AsString(row, "crystalColor", context)
+	assert(code ~= "", context .. ".code must not be empty")
+	assert(nameText ~= "", context .. ".name_t must not be empty")
+	assert(model ~= "", context .. ".model must not be empty")
+	local item: WhiteBodyConfig = table.freeze({
+		id = id,
+		code = code,
+		name_t = nameText,
+		model = model,
+		spawnWeight = spawnWeight,
+		maxHp = maxHp,
+		sellPrice = sellPrice,
+		crystalColorHex = crystalColorHex,
+		crystalColor = ParseHexColor(crystalColorHex, context),
+	})
+	table.insert(whiteBodiesList, item)
+	whiteBodiesById[id] = item
+	whiteBodyTotalWeight += spawnWeight
+end
+table.sort(whiteBodiesList, function(a: WhiteBodyConfig, b: WhiteBodyConfig): boolean
+	return a.id < b.id
+end)
+assert(#whiteBodiesList > 0 and whiteBodiesById[1] ~= nil, "WhiteBodyData must contain id=1 default row")
+assert(whiteBodyTotalWeight > 0, "WhiteBodyData total spawnWeight must be > 0")
+table.freeze(whiteBodiesList)
+table.freeze(whiteBodiesById)
+
 function GameData.GetPersonalUpgradeOrder(): { UpgradeCategory }
 	return personalUpgradeOrder
 end
@@ -688,6 +753,45 @@ end
 
 function GameData.GetAllBulletPassives(): { BulletPassiveConfig }
 	return bulletPassivesList
+end
+
+function GameData.GetAllWhiteBodies(): { WhiteBodyConfig }
+	return whiteBodiesList
+end
+
+function GameData.GetWhiteBodyById(id: number?): WhiteBodyConfig
+	if typeof(id) == "number" then
+		local found = whiteBodiesById[id]
+		if found then
+			return found
+		end
+	end
+	return whiteBodiesById[1]
+end
+
+function GameData.RollWhiteBody(rng: Random): WhiteBodyConfig
+	local pick = rng:NextNumber(0, whiteBodyTotalWeight)
+	for _, entry in whiteBodiesList do
+		if entry.spawnWeight > 0 then
+			pick -= entry.spawnWeight
+			if pick <= 0 then
+				return entry
+			end
+		end
+	end
+	return whiteBodiesList[1]
+end
+
+function GameData.GetPotionSellPrice(quality: number?): number
+	return GameData.GetWhiteBodyById(quality).sellPrice
+end
+
+function GameData.GetPotionCrystalColor(quality: number?): Color3
+	return GameData.GetWhiteBodyById(quality).crystalColor
+end
+
+function GameData.GetPotionName(quality: number?): string
+	return GameData.GetWhiteBodyById(quality).name_t
 end
 
 table.freeze(GameData)

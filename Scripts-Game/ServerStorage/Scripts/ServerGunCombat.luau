@@ -650,7 +650,7 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 	local damage = ScalePlayerDirectDamage(player, BulletPassiveRules.GetBulletHitDamage(tier, pending.scatterIndex, pierceHitIndex))
 	local hitPos = validRequestHit or targetPos
 	if item then
-		local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage) <= 0
+		local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage, item.maxHp) <= 0
 		ApplyHitToItem(self, player, player.UserId, item, pending.direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
 	elseif self.host.damageHorrorTarget then
 		self.host.damageHorrorTarget(player, targetId, damage, hitPos, pending.weaponLevel)

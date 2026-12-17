@@ -164,7 +164,8 @@ local player={UserId=1}
 local Players={LocalPlayer=player}
 local UserInputService={TouchEnabled=false}
 local NumberExtension={FormatBigNumberAA=function(v) return tostring(v) end}
-local Config={Npc={Street={StunHits=3}},Combat={HitFeedback={SecondPoseSeconds=0.45,HealthSeconds=1.5,EffectSeconds=0.12,FinalEffectSeconds=0.18}},Paint={Flip={PhysicsEnabled=false,RotationEnabled=false}},Processing={Altar={ConversionSeconds=5}},Player={Interaction={Range=10},Economy={PotionReward=10}}}
+local Config={Npc={Street={StunHits=3}},Combat={HitFeedback={SecondPoseSeconds=0.45,HealthSeconds=1.5,EffectSeconds=0.12,FinalEffectSeconds=0.18}},Paint={Flip={PhysicsEnabled=false,RotationEnabled=false}},Processing={Altar={ConversionSeconds=5}},Player={Interaction={Range=10}}}
+local GameData={DefaultWhiteBodyId=1,GetPotionSellPrice=function() return 20 end}
 local Types,GameTexts,Hints,WorldInteractionRules,PersonalRules,TotemConfig,Physics={},{},{},{},{},{Get=function() return {brush={}} end},{AltarToss={LandSeconds=1}}
 local Net={FireRequest=function() end}
 local Sound={Play=function() end,Stop=function() end}

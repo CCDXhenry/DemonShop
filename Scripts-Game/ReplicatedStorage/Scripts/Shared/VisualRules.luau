@@ -3,6 +3,7 @@
 local GameTexts = require(script.Parent.GameTexts)
 local Types = require(script.Parent.GameTypes)
 local Config = require(script.Parent.GameConfig)
+local GameData = require(script.Parent.GameData)
 local Surface = require(script.Parent.PaintSurface)
 local Curve = require(script.Parent.CurvedSurface)
 local Rules = {}
@@ -177,6 +178,19 @@ function Rules.Apply(state: Types.VisualState, segments: { Types.VisualSegment }
 		state.revision += 1
 	end
 	return accepted, nil
+end
+
+function Rules.ApplyPotionColor(model: Instance, quality: number?): ()
+	local color = GameData.GetPotionCrystalColor(quality)
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") and (descendant.Name == "Starter Soul" or descendant.Name == "InnerBody") then
+			descendant.Color = color
+		elseif descendant:IsA("PointLight") and descendant.Name == "CrystalLight" then
+			descendant.Color = color
+		elseif descendant:IsA("ParticleEmitter") then
+			descendant.Color = ColorSequence.new(color)
+		end
+	end
 end
 
 return Rules

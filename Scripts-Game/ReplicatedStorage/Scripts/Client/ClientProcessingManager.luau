@@ -66,6 +66,15 @@ local ShelfVisibilityInterval = 0.10
 local function IsCutsceneActive(): boolean
 	return player:GetAttribute("OpeningActive") == true or player:GetAttribute("CutsceneActive") == true
 end
+type HiddenCarriedEntry = {
+	model: Model,
+	parts: { [BasePart]: number },
+	decals: { [Decal]: number },
+	textures: { [Texture]: number },
+	guis: { [LayerCollector]: boolean },
+	effects: { [Instance]: boolean },
+	descConn: RBXScriptConnection?,
+}
 export type Client = typeof(setmetatable(
 	{} :: {
 		scope: Lifecycle.Lifecycle,
@@ -149,6 +158,7 @@ export type Client = typeof(setmetatable(
 		touchGuiEnabled: boolean?,
 		hiddenPlayerParts: { [Instance]: boolean }?,
 		hidePlayersScope: Lifecycle.Lifecycle?,
+		hiddenCarriedItems: { [string]: HiddenCarriedEntry },
 		padTextsBound: { [Model]: boolean },
 		ignoreMouseMove: boolean,
 		catchHardwareOrigin: boolean,
@@ -285,6 +295,167 @@ local function GetShelfPickupRange(anchor: BasePart?): number
 		then prompt.MaxActivationDistance else Config.Player.Interaction.Range
 end
 
+local function ShouldHideCarriedItems(self: Client): boolean
+	return (self.paintId ~= nil)
+		or (self.paintCamera.follow ~= nil)
+		or (self.horror ~= nil and self.horror.wallRitual.locked == true)
+end
+
+local function IsCarriedToggleEffect(inst: Instance): boolean
+	return inst:IsA("ParticleEmitter")
+		or inst:IsA("Trail")
+		or inst:IsA("Beam")
+		or inst:IsA("Light")
+		or inst:IsA("Highlight")
+end
+
+local function HideCarriedDescendant(entry: HiddenCarriedEntry, desc: Instance): ()
+	if desc:IsA("BasePart") then
+		if entry.parts[desc] == nil then
+			entry.parts[desc] = desc.LocalTransparencyModifier
+		end
+		desc.LocalTransparencyModifier = 1
+	elseif desc:IsA("Decal") then
+		local decalAny = desc :: any
+		if entry.decals[desc] == nil then
+			entry.decals[desc] = decalAny.LocalTransparencyModifier
+		end
+		decalAny.LocalTransparencyModifier = 1
+	elseif desc:IsA("Texture") then
+		if entry.textures[desc] == nil then
+			entry.textures[desc] = desc.Transparency
+		end
+		desc.Transparency = 1
+	elseif desc:IsA("BillboardGui") or desc:IsA("SurfaceGui") then
+		local gui: LayerCollector = desc
+		if entry.guis[gui] == nil then
+			entry.guis[gui] = gui.Enabled
+		end
+		gui.Enabled = false
+	elseif IsCarriedToggleEffect(desc) then
+		local fxAny = desc :: any
+		if entry.effects[desc] == nil then
+			entry.effects[desc] = fxAny.Enabled
+		end
+		fxAny.Enabled = false
+	end
+end
+
+local function RestoreCarriedEntry(entry: HiddenCarriedEntry): ()
+	if entry.descConn then
+		entry.descConn:Disconnect()
+		entry.descConn = nil
+	end
+	for part, old in entry.parts do
+		if part.Parent then
+			part.LocalTransparencyModifier = old
+		end
+	end
+	table.clear(entry.parts)
+	for decal, old in entry.decals do
+		if decal.Parent then
+			(decal :: any).LocalTransparencyModifier = old
+		end
+	end
+	table.clear(entry.decals)
+	for tex, old in entry.textures do
+		if tex.Parent then
+			tex.Transparency = old
+		end
+	end
+	table.clear(entry.textures)
+	for gui, old in entry.guis do
+		if gui.Parent then
+			gui.Enabled = old
+		end
+	end
+	table.clear(entry.guis)
+	for fx, old in entry.effects do
+		if fx.Parent then
+			(fx :: any).Enabled = old
+		end
+	end
+	table.clear(entry.effects)
+end
+
+local function RestoreAllHiddenCarriedItems(self: Client): ()
+	for _, entry in self.hiddenCarriedItems do
+		RestoreCarriedEntry(entry)
+	end
+	table.clear(self.hiddenCarriedItems)
+end
+
+local function ReleaseNoLongerCarriedItems(self: Client): ()
+	if not ShouldHideCarriedItems(self) then
+		if next(self.hiddenCarriedItems) ~= nil then
+			RestoreAllHiddenCarriedItems(self)
+		end
+		return
+	end
+	for id, entry in self.hiddenCarriedItems do
+		local item = self.items[id]
+		if not item or item.location ~= "Carried" or item.model ~= entry.model or entry.model.Parent == nil then
+			RestoreCarriedEntry(entry)
+			self.hiddenCarriedItems[id] = nil
+		end
+	end
+end
+
+local function HideCarriedItem(self: Client, id: string, model: Model): ()
+	local existing = self.hiddenCarriedItems[id]
+	if existing then
+		if existing.model == model then
+			-- 防止 WhiteBodyPresentationManager.Release 或 ApplyFaceState 在同帧重置 LocalTransparencyModifier
+			for part in existing.parts do
+				if part.Parent and part.LocalTransparencyModifier ~= 1 then
+					part.LocalTransparencyModifier = 1
+				end
+			end
+			for decal in existing.decals do
+				if decal.Parent then
+					local decalAny = decal :: any
+					if decalAny.LocalTransparencyModifier ~= 1 then
+						decalAny.LocalTransparencyModifier = 1
+					end
+				end
+			end
+			return
+		end
+		RestoreCarriedEntry(existing)
+		self.hiddenCarriedItems[id] = nil
+	end
+	local entry: HiddenCarriedEntry = {
+		model = model,
+		parts = {},
+		decals = {},
+		textures = {},
+		guis = {},
+		effects = {},
+		descConn = nil,
+	}
+	for _, desc in model:GetDescendants() do
+		HideCarriedDescendant(entry, desc)
+	end
+	entry.descConn = model.DescendantAdded:Connect(function(desc: Instance): ()
+		if self.hiddenCarriedItems[id] == entry then
+			HideCarriedDescendant(entry, desc)
+		end
+	end)
+	self.hiddenCarriedItems[id] = entry
+end
+
+local function SyncHiddenCarriedItems(self: Client): ()
+	ReleaseNoLongerCarriedItems(self)
+	if not ShouldHideCarriedItems(self) then
+		return
+	end
+	for id, item in self.items do
+		if item.location == "Carried" and item.model and item.model.Parent then
+			HideCarriedItem(self, id, item.model)
+		end
+	end
+end
+
 function Client.new(): Client
 	local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 	local defaultBrush = TotemConfig.Get(nil).brush
@@ -387,6 +558,7 @@ function Client.new(): Client
 			brushNetPressed = false,
 			pendingBrushGlow = false,
 			hidePlayersScope = nil,
+			hiddenCarriedItems = {},
 			padTextsBound = {},
 			ignoreMouseMove = false,
 			catchHardwareOrigin = false,
@@ -888,7 +1060,9 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		self.gunStrafe:Apply(dt, self.gun ~= nil and self.gun:IsAimActive())
 		local now=workspace:GetServerTimeNow()
 		self.hitView:Apply(now)
+		ReleaseNoLongerCarriedItems(self)
 		self.bodies:Step(now,dt,self.paintId~=nil)
+		SyncHiddenCarriedItems(self)
 		self:UpdateAltar(now)
 		if self.presentation.model then
 			if self.paintId then
@@ -946,6 +1120,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		if self.horror then
 			self.horror:Update(dt)
 		end
+		SyncHiddenCarriedItems(self)
 		if self.tutorial then
 			self.tutorial:Step(dt, os.clock(), {
 				positions = positions,
@@ -985,6 +1160,7 @@ function Client.OnHorrorRoundReset(self: Client, wipeState: string): ()
 	self.hitState = HitRules.New()
 	self:ExitView()
 	ClientPaintController.RestoreHiddenPlayers(AsPaintState(self))
+	RestoreAllHiddenCarriedItems(self)
 	ClientPaintController.ClearRitualVisuals(AsPaintState(self))
 	self.completeRitualEnds = 0
 	if self.tutorial and wipeState == "Complete" then
@@ -1024,6 +1200,7 @@ function Client.Destroy(self: Client): ()
 	self.hitState=HitRules.New()
 	self:ExitView()
 	ClientPaintController.RestoreHiddenPlayers(AsPaintState(self))
+	RestoreAllHiddenCarriedItems(self)
 	ClientPaintController.ClearRitualVisuals(AsPaintState(self))
 	self.paintCamera:Destroy()
 	self.ui:UnbindActions()

@@ -16,7 +16,7 @@ local Config=require('./GameConfig')
 local checks=0
 local function check(v,label) assert(v,label);checks+=1 end
 local initial=Save.New(100000)
-check(initial.dataVersion==0 and initial.version==nil and initial.coins==0,'first-release save uses original version zero and native fields')
+check(initial.dataVersion==0 and initial.version==nil and initial.coins==Config.Player.Economy.StartingCoins,'first-release save uses original version zero and native fields')
 check(initial.settingInfo.bgmVolume==1 and initial.settingInfo.soundEffectVolume==1 and initial.settingInfo.vibrationOn,'setting defaults')
 check(initial.firstEnterTime==100000 and initial.gameTime==0 and #initial.ownedGamePassList==0,'statistics defaults')
 check(not Save.Validate({version=1,coins=123}),'coin-only shape is rejected without conversion')
@@ -296,6 +296,20 @@ do
 	local rejoined = Info.GetPlayerInfo(sessionPlayer)
 	check(rejoined ~= nil and rejoined.coins == 0 and rejoined.settingInfo.bgmVolume == 0.25 and rejoined.gameTime == 3.5, 'rejoin under SessionOnlyEconomy starts with coins=0 and restores settings')
 	server:RemovePlayer(sessionPlayer)
+
+	local savedStartingCoins = Config.Player.Economy.StartingCoins
+	Config.Player.Economy.StartingCoins = 75
+	server:AddPlayer(sessionPlayer)
+	local customStartInfo = Info.GetPlayerInfo(sessionPlayer)
+	check(customStartInfo ~= nil and customStartInfo.coins == 75 and sessionPlayer.attributes.Coins == 75, 'SessionOnlyEconomy applies StartingCoins on join')
+	check(Info.AddCoins(sessionPlayer, 100) and customStartInfo.coins == 175, 'SessionOnlyEconomy allows gains above StartingCoins')
+	Info.ResetSessionCoins()
+	check(customStartInfo.coins == 75 and sessionPlayer.attributes.Coins == 75, 'ResetSessionCoins resets active player coins to StartingCoins')
+	local customStartSnap = Info.CreatePlayerSaveInfoByPlayerInfo(customStartInfo)
+	check(customStartSnap.coins == 0, 'CreatePlayerSaveInfoByPlayerInfo still zeroes coins when StartingCoins > 0')
+	check(Info.Save(sessionPlayer) and B.db.values['7007'].coins == 0, 'SessionOnlyEconomy persists coins=0 even when StartingCoins > 0')
+	server:RemovePlayer(sessionPlayer)
+	Config.Player.Economy.StartingCoins = savedStartingCoins
 end
 local closingLoad=B.Player(8008)
 local beforeCloseNotices=#B.notices

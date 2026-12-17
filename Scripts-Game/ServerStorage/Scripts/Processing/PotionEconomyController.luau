@@ -11,6 +11,7 @@ local GameTexts = require(Shared.GameTexts)
 local Types = require(Shared.GameTypes)
 local Net = require(Shared.ProcessingNet)
 local Physics = require(Shared.PhysicsConfig)
+local VisualRules = require(Shared.VisualRules)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BruteRules = require(Shared.BruteUpgradeRules)
 local ModelTemplates = require(Shared.ModelTemplates)
@@ -26,11 +27,11 @@ export type Context = {
 	data: PlayerEconomyData,
 	items: { [string]: Types.Item },
 	shelfCounts: { [number]: number },
+	autoShelfCounts: { [number]: number },
 	bruteUpgrades: BruteRules.BruteUpgradeState,
 	stationVersions: { [string]: number },
 	getPaintPlayer: () -> Player?,
 	getAutoShelfCount: () -> number,
-	setAutoShelfCount: (count: number) -> (),
 	incrementAutoShelfTakeSerial: () -> (),
 	nextToolbarOrder: () -> number,
 	getPlayerSellBonusLevel: (player: Player) -> number,
@@ -44,10 +45,10 @@ export type Context = {
 	grantStack: (player: Player, quality: number, count: number) -> Tool?,
 	ownedPotion: (player: Player, quality: number) -> Types.Item?,
 	ownedPotions: (player: Player) -> ({ Types.Item }, number),
-	payPotionSale: (count: number, warnIfBlocked: boolean) -> boolean,
-	canPayPotionSale: (count: number) -> boolean,
+	payPotionSale: (baseValue: number, warnIfBlocked: boolean) -> boolean,
+	canPayPotionSale: (baseValue: number) -> boolean,
 	isCustomerReady: () -> boolean,
-	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean) -> boolean,
+	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?) -> boolean,
 	giveWeapon: (player: Player, level: number) -> (),
 	syncPersonal: (player: Player) -> (),
 	isFacilityUnlocked: (facilityId: number) -> boolean,
@@ -279,7 +280,7 @@ function PotionEconomyController.ShelfKey(ctx: Context): string
 end
 
 function PotionEconomyController.SpawnAltarPotion(ctx: Context, item: Types.Item): ()
-	local quality = Config.Player.Economy.DefaultPotionQuality
+	local quality = item.quality or GameData.DefaultWhiteBodyId
 	item.model:Destroy()
 	ctx.items[item.id] = nil
 	ctx.shelfCounts[quality] = (ctx.shelfCounts[quality] or 0) + 1
@@ -343,6 +344,7 @@ function PotionEconomyController.GrantStack(ctx: Context, player: Player, qualit
 		return nil
 	end
 	local tool = template:Clone()
+	VisualRules.ApplyPotionColor(tool, quality)
 	local id = HttpService:GenerateGUID(false)
 	for _, descendant in tool:GetDescendants() do
 		if descendant:IsA("BasePart") then
@@ -500,8 +502,7 @@ function PotionEconomyController.Shelf(ctx: Context, player: Player): boolean
 end
 
 function PotionEconomyController.AutoShelf(ctx: Context, player: Player): boolean
-	local autoShelfCount = ctx.getAutoShelfCount()
-	if autoShelfCount <= 0 then
+	if ctx.getAutoShelfCount() <= 0 then
 		ctx.tell(player, "NoAutoPotion")
 		return false
 	end
@@ -511,21 +512,40 @@ function PotionEconomyController.AutoShelf(ctx: Context, player: Player): boolea
 	if ctx.getPaintPlayer() == player or not character or not humanoid or humanoid.Health <= 0 or not backpack then
 		return false
 	end
-	local tool = ctx.grantStack(player, Config.Player.Economy.DefaultPotionQuality, autoShelfCount)
-	if not tool then
+	local qualities: { number } = {}
+	for quality, count in ctx.autoShelfCounts do
+		if count > 0 then
+			table.insert(qualities, quality)
+		end
+	end
+	table.sort(qualities)
+	local equip: Tool? = nil
+	local granted: { number } = {}
+	for _, quality in qualities do
+		local count = ctx.autoShelfCounts[quality] or 0
+		local tool = if count > 0 then ctx.grantStack(player, quality, count) else nil
+		if tool then
+			if tool.Parent ~= backpack and tool.Parent ~= character then
+				pcall(function(): ()
+					tool.Parent = backpack
+				end)
+			end
+			if tool.Parent == backpack or tool.Parent == character then
+				table.insert(granted, quality)
+				equip = tool
+			end
+		end
+	end
+	if #granted == 0 then
 		return false
 	end
-	if tool.Parent ~= backpack and tool.Parent ~= character then
-		pcall(function(): ()
-			tool.Parent = backpack
-		end)
+	for _, quality in granted do
+		ctx.autoShelfCounts[quality] = nil
 	end
-	if tool.Parent ~= backpack and tool.Parent ~= character then
-		return false
-	end
-	ctx.setAutoShelfCount(0)
 	ctx.incrementAutoShelfTakeSerial()
-	humanoid:EquipTool(tool)
+	if equip then
+		humanoid:EquipTool(equip)
+	end
 	return true
 end
 
@@ -554,11 +574,11 @@ function PotionEconomyController.OwnedPotions(ctx: Context, player: Player): ({ 
 	return list, totalCount
 end
 
-function PotionEconomyController.CanPayPotionSale(ctx: Context, count: number): boolean
+function PotionEconomyController.CanPayPotionSale(ctx: Context, baseValue: number): boolean
 	for _, other in Players:GetPlayers() do
 		if ctx.data.IsActive(other) then
 			local hasGoldPouch = other:GetAttribute("Perm_PERM02") == true
-			local amount = PersonalRules.ComputePlayerPayout(count * Config.Player.Economy.PotionReward, ctx.getPlayerSellBonusLevel(other), hasGoldPouch)
+			local amount = PersonalRules.ComputePlayerPayout(baseValue, ctx.getPlayerSellBonusLevel(other), hasGoldPouch)
 			if ctx.data.CanAddCoins(other, amount) then
 				return true
 			end
@@ -567,14 +587,14 @@ function PotionEconomyController.CanPayPotionSale(ctx: Context, count: number): 
 	return false
 end
 
-function PotionEconomyController.PayPotionSale(ctx: Context, count: number, warnIfBlocked: boolean): boolean
+function PotionEconomyController.PayPotionSale(ctx: Context, baseValue: number, warnIfBlocked: boolean): boolean
 	local paid = false
 	local blocked: { Player } = {}
 	local burstTargets: { Player } = {}
 	for _, other in Players:GetPlayers() do
 		if ctx.data.IsActive(other) then
 			local hasGoldPouch = other:GetAttribute("Perm_PERM02") == true
-			local amount = PersonalRules.ComputePlayerPayout(count * Config.Player.Economy.PotionReward, ctx.getPlayerSellBonusLevel(other), hasGoldPouch)
+			local amount = PersonalRules.ComputePlayerPayout(baseValue, ctx.getPlayerSellBonusLevel(other), hasGoldPouch)
 			if ctx.data.CanAddCoins(other, amount) and ctx.data.AddCoins(other, amount) then
 				ctx.tell(other, "CoinsAwarded", { NumberExtension.FormatBigNumberAA(amount) })
 				paid = true
@@ -612,14 +632,28 @@ function PotionEconomyController.Submit(ctx: Context, player: Player): boolean
 		ctx.tell(player, "BringPotionSigil")
 		return false
 	end
-	if not ctx.canPayPotionSale(totalCount) then
+	local baseValue = 0
+	local qualities: { number } = {}
+	local visualLimit = math.max(1, Config.Customer.CrystalVisualMax or 8)
+	for _, potion in potions do
+		local quality = potion.quality or GameData.DefaultWhiteBodyId
+		local stackCount = math.max(1, potion.stack or 1)
+		baseValue += stackCount * GameData.GetPotionSellPrice(quality)
+		for _ = 1, stackCount do
+			if #qualities >= visualLimit then
+				break
+			end
+			table.insert(qualities, quality)
+		end
+	end
+	if not ctx.canPayPotionSale(baseValue) then
 		ctx.tell(player, "CoinLimit")
 		return false
 	end
 	local character = player.Character
 	local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	local fromPos = if hrp and hrp:IsA("BasePart") then hrp.Position else Vector3.zero
-	if not ctx.beginCustomerTrade(player.UserId, fromPos, totalCount, false) then
+	if not ctx.beginCustomerTrade(player.UserId, fromPos, totalCount, baseValue, false, qualities) then
 		ctx.tell(player, "CustomerNotReady")
 		return false
 	end

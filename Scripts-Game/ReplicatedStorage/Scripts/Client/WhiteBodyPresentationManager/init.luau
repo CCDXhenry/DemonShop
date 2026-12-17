@@ -47,6 +47,7 @@ type LocalAltarPart = {
 	depth: number,
 	baseColor: Color3,
 	baseTransparency: number,
+	isPrototype: boolean?,
 }
 type AltarFKNode = {
 	name: string,
@@ -773,7 +774,7 @@ end
 
 local function Sanitize(parent: Instance, clone: Model, anchorAll: boolean, keepSockets: boolean)
 	for _, node in parent:GetChildren() do
-		if node:IsA("WeldConstraint") and node.Name == "FaceShellWeld" then
+		if node:IsA("WeldConstraint") and (node.Name == "FaceShellWeld" or node.Name == "PrototypeMeshWeld") then
 			continue
 		elseif node:IsA("LuaSourceContainer") or node:IsA("Humanoid") or node:IsA("Animator") or node:IsA("AnimationController")
 			or node:IsA("ProximityPrompt") or node:IsA("LayerCollector") or node:IsA("BodyMover")
@@ -784,7 +785,8 @@ local function Sanitize(parent: Instance, clone: Model, anchorAll: boolean, keep
 			node:Destroy()
 			continue
 		elseif node:IsA("BasePart") then
-			node.Anchored = anchorAll or node == clone.PrimaryPart
+			local isPrototype = node:GetAttribute("PrototypeMesh") == true
+			node.Anchored = not isPrototype and (anchorAll or node == clone.PrimaryPart)
 			node.CanCollide, node.CanTouch, node.CanQuery = false, false, false
 			node.Massless = true
 		end
@@ -841,13 +843,14 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 	assert(root and target, "lost root during bind")
 	root.CFrame = target.CFrame
 	-- Clone may not copy non-replicated local properties. Transfer each current display value explicitly.
+	local overlayOnly = source:GetAttribute("PaintOverlayOnly") == true
 	for _, node in source:GetDescendants() do
 		if node:IsA("BasePart") then
-			local copy = clone:FindFirstChild(node.Name)
+			local copy = clone:FindFirstChild(node.Name, true)
 			assert(copy and copy:IsA("BasePart"), "missing visual part "..node.Name)
 			local modifier = node.LocalTransparencyModifier
 			if forAltar then
-				if copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" and copy.Transparency >= 0.99 then
+				if not overlayOnly and copy:GetAttribute("PrototypeMesh") ~= true and copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" and copy.Transparency >= 0.99 then
 					copy.Transparency = 0
 				end
 				modifier = 0
@@ -916,6 +919,7 @@ local function BeginHandoff(v: BodyView, version: number, duration: number, alta
 		fromRoot=visualRoot.CFrame, sourceRoot=sourceRoot, parts={},
 	}
 	for part in v.hidden do
+		if part:GetAttribute("PrototypeMesh") == true then continue end
 		local copy = visual:FindFirstChild(part.Name)
 		if not copy or not copy:IsA("BasePart") or not part:IsDescendantOf(v.authorityModel) then return false end
 		table.insert(handoff.parts, {visual=copy, source=part, from=handoff.fromRoot:ToObjectSpace(copy.CFrame)})
@@ -1363,7 +1367,7 @@ local function StepAltarBoil(self: Manager, v: BodyView, now: number, dt: number
 
 	for _, part in toss.parts do
 		local copy = part.visual
-		if copy.Parent ~= visual then continue end
+		if (not part.isPrototype and copy.Parent ~= visual) or (part.isPrototype and not copy:IsDescendantOf(visual)) then continue end
 		if copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" then
 			copy.Color = part.baseColor:Lerp(cfg.CookTintColor, tintAlpha)
 		end
@@ -1428,6 +1432,13 @@ local function StepTableAltarToss(self: Manager, v: BodyView, toss: LocalAltarTo
 	bases[root] = frame
 	for _, part in toss.parts do
 		local visual = part.visual
+		if part.isPrototype then
+			local visualModel = v.visualModel
+			if visualModel and visual:IsDescendantOf(visualModel) then
+				SetPartVisibility(visual, part.baseTransparency + (1 - part.baseTransparency) * overflowFade)
+			end
+			continue
+		end
 		if visual.Parent ~= v.visualModel then continue end
 		local base = frame * part.fromOffset:Lerp(part.restOffset, restBlend)
 		bases[visual] = base
@@ -1511,6 +1522,12 @@ local function StepAltarToss(self: Manager, v: BodyView, now: number, dt: number
 	visualRoot.CFrame = rootCFrame
 	toss.prevRootY = rootCFrame.Position.Y
 	for _, part in toss.parts do
+		if part.isPrototype then
+			if part.visual:IsDescendantOf(visual) then
+				SetPartVisibility(part.visual, part.baseTransparency + (1 - part.baseTransparency) * overflowFade)
+			end
+			continue
+		end
 		if part.visual.Parent ~= visual then continue end
 		local delayed = math.clamp((limbProgress - part.lag * 0.12) / math.max(1 - part.lag * 0.12, 0.001), 0, 1)
 		local localFrame = part.fromOffset:Lerp(part.restOffset, SmoothStep(delayed))
@@ -1576,16 +1593,18 @@ local function BeginAltarToss(self: Manager, v: BodyView, item: Types.ItemView, 
 	local parts: { LocalAltarPart } = {}
 	local jointsByPart: { [BasePart]: Adapter.Joint } = {}
 	for _, joint in v.jointMap do jointsByPart[joint.child] = joint end
+	local overlayOnly = v.authorityModel:GetAttribute("PaintOverlayOnly") == true
 	for part in v.hidden do
-		local copy = visual:FindFirstChild(part.Name)
+		local copy = visual:FindFirstChild(part.Name, true)
 		if not copy or not copy:IsA("BasePart") or not part:IsDescendantOf(v.authorityModel) then return false end
-		copy.Anchored = true
+		local isPrototype = copy:GetAttribute("PrototypeMesh") == true
+		copy.Anchored = not isPrototype
 		copy.CanCollide = false
 		copy.CanTouch = false
 		copy.CanQuery = false
 		copy.AssemblyLinearVelocity = Vector3.zero
 		copy.AssemblyAngularVelocity = Vector3.zero
-		if copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" and copy.Transparency >= 0.99 then
+		if not isPrototype and not overlayOnly and copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" and copy.Transparency >= 0.99 then
 			copy.Transparency = 0
 		end
 		local baseTransparency = if copy.Name == "HumanoidRootPart" then 1 else 0
@@ -1612,6 +1631,7 @@ local function BeginAltarToss(self: Manager, v: BodyView, item: Types.ItemView, 
 			depth = depth,
 			baseColor = copy.Color,
 			baseTransparency = baseTransparency,
+			isPrototype = isPrototype,
 		})
 	end
 	table.sort(parts, function(a, b) return a.depth < b.depth end)
@@ -2334,7 +2354,7 @@ local function StepLocalCage(self: Manager, v: BodyView, now: number, nowClock: 
 				end
 			end
 			for part, original in v.hidden do
-				local copy = visual:FindFirstChild(part.Name)
+				local copy = visual:FindFirstChild(part.Name, true)
 				if copy and copy:IsA("BasePart") then
 					SetPartVisibility(copy, original + (1 - original) * fadeT)
 				end
@@ -2440,7 +2460,7 @@ local function StepLocalCage(self: Manager, v: BodyView, now: number, nowClock: 
 			local fadeT = math.clamp(bounceAge / delaySpan, 0, 1)
 			rootCFrame = rootCFrame - Vector3.yAxis * (fadeT * 0.85)
 			for part, original in v.hidden do
-				local copy = visual:FindFirstChild(part.Name)
+				local copy = visual:FindFirstChild(part.Name, true)
 				if copy and copy:IsA("BasePart") then
 					SetPartVisibility(copy, original + (1 - original) * fadeT)
 				end
@@ -2480,7 +2500,7 @@ local function StepManual(v: BodyView, item: Types.ItemView, now: number): boole
 		local clone = state.model
 		for part, original in v.hidden do
 			SetPartVisibility(part, if show then 1 else original)
-			local copy = clone:FindFirstChild(part.Name)
+			local copy = clone:FindFirstChild(part.Name, true)
 			if copy and copy:IsA("BasePart") then SetPartVisibility(copy, if show then original else 1) end
 		end
 	end

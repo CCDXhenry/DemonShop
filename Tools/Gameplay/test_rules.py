@@ -46,9 +46,12 @@ def verify_data_tables_primary_key():
             )
             assert val not in seen, f"{json_path.name}[{idx}]: duplicate id {val}"
             seen.add(val)
+        found_any = False
         for cfg_root in ("Scripts", "Scripts-Game"):
             luau_path = ROOT / cfg_root / "ReplicatedStorage/Scripts/Shared/GameConfig" / (json_path.stem + ".luau")
-            assert luau_path.exists(), f"Missing Luau module for {json_path.name}: {luau_path}"
+            if not luau_path.exists():
+                continue
+            found_any = True
             luau_text = luau_path.read_text(encoding="utf-8")
             row_matches = list(re.finditer(r"(?m)^\t\[(\d+)\]\s*=\s*\{", luau_text))
             assert len(row_matches) == len(rows), f"{cfg_root}/{luau_path.name}: row count mismatch ({len(row_matches)} vs {len(rows)})"
@@ -69,6 +72,7 @@ def verify_data_tables_primary_key():
                 assert id_val == json_row["id"], (
                     f"{cfg_root}/{luau_path.name}[{idx}]: id mismatch ({id_val} vs {json_row['id']})"
                 )
+        assert found_any, f"Missing Luau module for {json_path.name} in Scripts or Scripts-Game"
     print(f"PASS: Data table primary key gate ({len(excel_files)} xlsx, {len(json_files)} json/luau)")
 
 verify_data_tables_primary_key()
@@ -79,7 +83,7 @@ shared=ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Shared"
 server=ROOT/"Scripts-Game/ServerStorage/Scripts"
 (OUT/"FoundationDateBoundary.luau").write_text((ROOT/"Tools/Gameplay/FoundationDateBoundary.luau").read_text(encoding="utf-8"),encoding="utf-8")
 (OUT/"GameConfig").mkdir(parents=True,exist_ok=True)
-for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","PermanentItemData","BulletPassiveData","PermanentUpgradeData","SettlementDiamondData"):
+for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","PermanentItemData","BulletPassiveData","PermanentUpgradeData","SettlementDiamondData","WhiteBodyData"):
     (OUT/"GameConfig"/(data_name+".luau")).write_text((shared/"GameConfig"/(data_name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
 for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData","GunStrafeRules","BulletPassiveRules"):
     src_path=(shared/"GameConfig"/"init.luau") if name == "GameConfig" else (shared/(name+".luau"))
@@ -89,8 +93,9 @@ for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules"
     for dep in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","VisualRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData","BulletPassiveRules"):
         text=text.replace("require(script.Parent."+dep+")", "require('./"+dep+"')")
     if name == "GameData":
-        for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","BulletPassiveData"):
+        for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","BulletPassiveData","WhiteBodyData"):
             text=text.replace("require(script.Parent.GameConfig."+data_name+")", "require('./GameConfig/"+data_name+"')")
+        text="local Color3=require('@lune/roblox').Color3\n"+text
     if name == "GameConfig":
         start=text.index('local replicatedStorage:')
         end=text.index('--游戏版本')

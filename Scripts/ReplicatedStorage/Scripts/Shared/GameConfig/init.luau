@@ -9,7 +9,7 @@ local coreSharedScripts = coreScripts:WaitForChild("Shared")
 local DateTimeExtension = require(coreSharedScripts:FindFirstChild("DateTimeExtension"))
 
 --游戏版本
-GameConfig.GameVersion = "1.0.0" -- 当前版本字符串，用于记录玩家首次进入的版本及统计构建版本
+GameConfig.GameVersion = "1.0.0" --  当前版本字符串，用于记录玩家首次进入的版本及统计构建版本
 --本次AB测试版本
 GameConfig.ABTestVersion = "1.0.0" -- 可获取玩家级 A/B 配置的最低首次进入版本，较早版本使用全局配置
 --玩家存档数据版本
@@ -197,13 +197,16 @@ function GameConfig.CreateDefaultDiamondData(): DiamondSaveData
 	}
 end
 
+-- 默认初始金币与新档初始金币统一真值源（非负整数）
+local DEFAULT_STARTING_COINS = 25
+
 --默认玩家存档
 function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo -- now 可传 Unix 时间戳（秒），省略时取服务器当前时间
 	local timestamp = math.floor(now or os.time())
 	local nowDate: DateTimeExtension.DateTimeTable = DateTimeExtension.GetDate(DateTime.fromUnixTimestamp(timestamp))
 	return {
 		dataVersion = GameConfig.PlayerSaveInfoDataVersion, -- 新存档使用的结构版本号
-		coins = 0, -- 新玩家初始金币，非负整数
+		coins = DEFAULT_STARTING_COINS, -- 新玩家初始金币，非负整数
 		firstEnterTime = timestamp, -- 首次进入体验的 Unix 时间戳，秒
 		firstEnterVersion = GameConfig.GameVersion, -- 首次进入体验时的版本字符串
 		gameTime = 0, -- 累计在线时长，秒，新存档从 0 开始
@@ -427,7 +430,7 @@ GameConfig.Assets = {
 		WeaponSlash = "rbxassetid://91452841866894", -- 武器 Tool 未挂 SlashSound 时的回退挥击音效
 	},
 	Icons = {
-		Potion = "rbxassetid://78647754520033", -- 工具栏晶石槽图标（原药水槽位，双层青蓝灵魂球与上升灵火）
+		Potion = "rbxassetid://129169793779408", -- 工具栏晶石槽图标（纯白灰阶可染色灵魂晶石图标）
 	},
 }
 
@@ -443,10 +446,9 @@ GameConfig.Player = {
 		ToolbarSlotLimit = 9, -- 底部工具栏可见槽位数
 	},
 	Economy = {
-		SessionOnly = true, -- 本局化经济：进服金币归零，写库时金币固定归零
+		SessionOnly = true, -- 本局化经济：进服与重开重置为 StartingCoins，写库时金币固定归零
+		StartingCoins = DEFAULT_STARTING_COINS, -- 本局化模式下每位玩家每局开局与重开的基础初始金币，非负整数（与永久道具/局外升级加成叠加；写库时仍固定归零）
 		MaximumCoins = 9007199254740000, -- 保持整数精确的金币上限
-		PotionReward = 100, -- 每瓶售出时，当前服务器每位资料已就绪的玩家各得的金币
-		DefaultPotionQuality = 1, -- 当前唯一品质；点位序号与品质相同，第 1 档用排序后的第一个点
 	},
 	Sprint = { -- 玩家冲刺体力、状态同步与服务端移动校验参数
 		stamina = 100, -- 满体力值，点
@@ -555,7 +557,6 @@ GameConfig.Npc = {
 		TunnelSpawnZMargin = 4.0, -- 通道内生成与离场采样点距通道南北侧墙的横向安全边距，studs
 		TunnelExitArriveRadius = 2.6, -- 白膜进入离场通道内部后触发销毁回收的判定半径，studs
 		TunnelDespawnTimeout = 18.0, -- 白膜处于进出通道阶段卡住时的超时保护时长，秒
-		MaxHp = 30, -- 街道白膜生成时的最大生命值，生命值点数
 		StunHits = 3, -- 累计命中击晕次数，无自动苏醒
 		StunImpulseSpeed = 3, -- 最后一击的受控水平倒地冲量，studs/s
 		SpawnIntervalJitter = 0.30, -- 通道补充间隔的随机抖动比例（±30%），避免行人按固定节拍排队走出
@@ -787,10 +788,7 @@ GameConfig.Automation = {
 		HeightTolerance = 5.5, -- 踩踏解锁底盘垂直高度容差，studs
 	},
 	Brute = {
-		Damage = 10, -- 自动打手单击伤害和白膜受击档位换算基准，生命值点数
 		WalkSpeed = 8, -- A01/A02 地狱打手巡逻与搬运移动速度，studs/s
-		HitInterval = 0.65, -- A01/A02 地狱打手近战击打节拍，秒
-		HitRange = 6.5, -- A01/A02 地狱打手近战攻击距离，studs
 		PickupRange = 3.2, -- A01/A02 地狱打手靠近至可伸手拾取白膜的距离，studs
 		LiftDuration = 0.62, -- A01/A02 地狱打手俯身提起白膜并落肩的过渡时长，秒
 		DropDuration = 0.3, -- A01/A02 地狱打手向快速通道井口投料时长，秒
@@ -816,16 +814,16 @@ GameConfig.Automation = {
 GameConfig.Horror = {
 	Cycle = {
 		InitialPhase = "Day", -- 新开局及团灭重开后的初始阶段（"Day" | "Night"）
-		DayDuration = 120, -- 白天持续时长，秒
-		NightDuration = 120, -- 黑夜基础持续时长，秒
+		DayDuration = 420, -- 白天持续时长，秒
+		NightDuration = 180, -- 黑夜基础持续时长，秒
 		DayStartClock = 6.0, -- 白天起始世界时刻（06:00）
-		DayEndClock = 18.0, -- 白天结束 / 入夜起始世界时刻（18:00）
+		DayEndClock = 22.75, -- 白天结束 / 入夜起始世界时刻（18:00）
 		NightEndClock = 5.75, -- 黑夜终点及黎明阻塞冻结时刻（05:45）
 		ClockSmoothSeconds = 1.0, -- 小幅跨度（如黎明阻塞解除后）世界时钟平滑过渡时长，秒
 		LightingTransitionSeconds = 4.0, -- 昼夜天空与光照过渡时长，秒
 	},
 	Lighting = {
-		-- Day、Night 与 Keyframes 使用相同字段。ClockTime 是世界时刻（小时，0～24，不含 24）。
+		-- Day 与 Keyframes 使用相同字段。ClockTime 是世界时刻（小时，0～24，不含 24）。
 		-- Brightness 是全局光照亮度。Ambient 和 OutdoorAmbient 分别是遮蔽区域与室外的环境光颜色。
 		-- AtmosphereDensity 是大气密度（0～1）。AtmosphereHaze 是大气雾霭强度，数值越大越朦胧。
 		Day = { -- 关键帧列表为空时的回退光照，也用于销毁光照视图时恢复白天
@@ -835,14 +833,6 @@ GameConfig.Horror = {
 			OutdoorAmbient = Color3.fromRGB(115, 120, 155),
 			AtmosphereDensity = 0.072,
 			AtmosphereHaze = 0.7,
-		},
-		Night = { -- 预留的夜间光照预设，当前夜间光照由 Keyframes 插值
-			ClockTime = 0.5,
-			Brightness = 0.55,
-			Ambient = Color3.fromRGB(32, 38, 58),
-			OutdoorAmbient = Color3.fromRGB(24, 30, 48),
-			AtmosphereDensity = 0.22,
-			AtmosphereHaze = 1.6,
 		},
 		-- 24 小时关键帧表（按 ClockTime 升序排列，跨零点自动闭环插值）
 		Keyframes = {
@@ -1030,8 +1020,6 @@ GameConfig.Horror = {
 		},
 	},
 	WallRitual = {
-		TotalCells = 96, -- 墙面法阵兼容路径单元格总数
-		InitialLitCount = 5, -- 兼容模式初始点亮格数
 		InitialLitRatio = 0.30, -- 法阵生成时服务端初始点亮比例，0～1，按微格总数取整
 		IntroVisualSeconds = 0.60, -- 客户端亮纹从裂隙向外展开并追上实际进度的时长，秒
 		EraseGrowthPauseBelowRatio = 0.20, -- 有效擦除结算后剩余比例不高于此值（<=）时暂停自然增长并清零残留预算，0～1
@@ -1080,11 +1068,9 @@ GameConfig.Horror = {
 				VisualPulseSeconds = 0.35, -- 发声同步驱动虚影描边瞬闪与触须抽搐的持续时长，秒
 			},
 		},
-		GroundScale = 2.0, -- 地面阵法与俯拍锁定镜头的默认放大倍率
 		GroundSize = Vector3.new(15.0, 15.0, 0.3), -- 地面阵法承载面默认尺寸（正方形贴合阵法边缘，若场景存在 GroundRitualTemplate 则以其 Size 为准），studs
 		BaseSigilSpan = 7.5, -- 原墙面阵法正方形基准边长（用于按模板尺寸自动换算相机/画笔缩放），studs
 		BaseCameraDistance = 10.5, -- 原墙面基准相机距离（用于按比例自动换算俯拍高度），studs
-		GroundCameraHeight = 21.0, -- 俯拍锁定镜头距阵法顶面的默认高度，studs
 		GroundCameraFov = 54, -- 俯拍锁定镜头视野角，度
 		GroundSurfaceOffset = 0.04, -- 地面阵法顶面高于地板的防闪烁偏移，studs
 		MonsterPreviewExteriorTransparency = 0.45, -- 自由视角下阵法中央钻出怪物的半透明虚影透明度
@@ -1263,7 +1249,6 @@ GameConfig.PlayerDamagePresentation = {
 GameConfig.PlayerHealthBar = {
 	HighRatio = 2 / 3, -- 血量比例大于此值时使用高血量贴图，0～1
 	MediumRatio = 1 / 3, -- 血量比例大于此值且不超过 HighRatio 时使用中血量贴图，0～1
-	BarBgImage = "rbxassetid://133021459778498", -- 血条底图预加载 URI，实际显示使用界面模板的底图
 	BarImageHigh = "rbxassetid://126599533484751", -- 高血量填充贴图资产 URI
 	BarImageMedium = "rbxassetid://111213450281834", -- 中血量填充贴图资产 URI
 	BarImageLow = "rbxassetid://117124846227158", -- 低血量填充贴图资产 URI
@@ -1405,7 +1390,6 @@ export type PermanentItemConfig = {
 export type PermanentBrushSkinConfig = {
 	id: string, -- 皮肤唯一编码（"Default" | "BloodMoon" | "MasterAbyss"）
 	effectModelName: string, -- ReplicatedStorage.Models.Effects 下的 3D 悬浮画笔模板名
-	requiredItemId: number?, -- 关联直解道具整型 ID，nil 表示初始默认可用
 	accentColor: Color3, -- 装备库卡片高亮颜色
 }
 
@@ -1545,19 +1529,16 @@ GameConfig.PermanentBrushSkins = {
 	Default = {
 		id = "Default", -- 基础默认符文刷
 		effectModelName = "PaintBrush", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush
-		requiredItemId = nil, -- 无需购买默认拥有
 		accentColor = Color3.fromRGB(165, 130, 235),
 	},
 	BloodMoon = {
 		id = "BloodMoon", -- 血月猩红符文刷（StarterGearBox id=1 解锁）
 		effectModelName = "PaintBrush_BloodMoon", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_BloodMoon
-		requiredItemId = 1,
 		accentColor = Color3.fromRGB(255, 72, 92),
 	},
 	MasterAbyss = {
 		id = "MasterAbyss", -- 大师级深渊符文刷（MasterRuneBrush id=3 解锁）
 		effectModelName = "PaintBrush_MasterAbyss", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_MasterAbyss
-		requiredItemId = 3,
 		accentColor = Color3.fromRGB(255, 185, 65),
 	},
 } :: { [string]: PermanentBrushSkinConfig }
@@ -1601,8 +1582,8 @@ GameConfig.Customer = {
 		"Customer_08", -- 客人模板 8（assetId: 157599653）
 	}, -- 客人模型模板名称列表（位于 ReplicatedStorage.Models.Characters）
 	InitialReady = true, -- 开局后首位客人是否立即处于待命可提交状态
-	WaitMinSeconds = 3.0, -- 客人离开黑雾后等待下一位客人出场的最小间隔，秒
-	WaitMaxSeconds = 5.0, -- 客人离开黑雾后等待下一位客人出场的最大间隔，秒
+	WaitMinSeconds = 10.0, -- 客人离开黑雾后等待下一位客人出场的最小间隔，秒
+	WaitMaxSeconds = 30.0, -- 客人离开黑雾后等待下一位客人出场的最大间隔，秒
 	WalkSpeed = 7.5, -- 客人进出黑雾的行走移动速度，studs/秒
 	WalkDistance = 12.0, -- 客人进出黑雾往返的单程位移距离，studs
 	StandOffset = Vector3.new(0, 0, 0), -- 相对 SummoningCircle 基准站位的三维微调偏移，studs

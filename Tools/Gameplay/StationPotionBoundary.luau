@@ -302,11 +302,7 @@ function B.BuildDistrict(ranges)
 	local autoShelfPickup = makePart(autoRack, 'AutoShelfPickupAnchor', Vector3.new(10.0, 2.0, -27.2))
 	attachPrompt(autoShelfPickup, ranges.AutoShelf or 8)
 
-	local clerkStation = Instance.new('Model')
-	clerkStation.Name = 'AutoClerkStation'
-	clerkStation.Parent = autoLine
-	makePart(clerkStation, 'DispatchDeck', Vector3.new(22.0, 0.875, -27.25), Vector3.new(7.0, 0.25, 7.0))
-	makePart(clerkStation, 'ClerkSpawnAnchor', Vector3.new(22.0, 1.15, -27.25), Vector3.new(0.1, 0.1, 0.1))
+	makePart(autoLine, 'ClerkSpawnAnchor', Vector3.new(22.0, 0.15, -27.25), Vector3.new(0.1, 0.1, 0.1))
 
 	local padsFolder = Instance.new('Folder')
 	padsFolder.Name = 'UnlockPads'

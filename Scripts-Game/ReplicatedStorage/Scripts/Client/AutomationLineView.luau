@@ -32,7 +32,7 @@ local SmelterStartVolumeMultiplier = 0.42
 local SmelterCompleteVolumeMultiplier = 0.48
 
 type Ripple = { part: BasePart, origin: Vector3, started: number }
-type Flight = { shelfKey: string, count: number, target: Vector3, origin: Vector3, started: number, parts: { BasePart } }
+type Flight = { shelfKey: string, count: number, color: Color3, target: Vector3, origin: Vector3, started: number, parts: { BasePart } }
 type Impact = { part: BasePart, started: number }
 type RuneFlash = { id: string, started: number }
 type ChimneySpark = { part: BasePart, phase: number, offsetX: number, offsetZ: number }
@@ -78,7 +78,8 @@ export type View = typeof(setmetatable(
 		impacts: { Impact },
 		runeFlashes: { [string]: RuneFlash },
 		lastSmelterEnds: number,
-		lastAutoShelfCount: number,
+		lastAutoShelfCounts: { [string]: number },
+		hasAutoShelfSnapshot: boolean,
 		lastFastChuteUnlocked: boolean?,
 		fastChuteDoorPart: BasePart?,
 		lastSoundAt: { [string]: number },
@@ -324,7 +325,8 @@ function View.new(district: Instance, paintView: PaintView.View): View?
 		impacts = {},
 		runeFlashes = {},
 		lastSmelterEnds = 0,
-		lastAutoShelfCount = -1,
+		lastAutoShelfCounts = {},
+		hasAutoShelfSnapshot = false,
 		lastFastChuteUnlocked = nil,
 		fastChuteDoorPart = fastChuteDoorPart,
 		lastSoundAt = {},
@@ -351,14 +353,24 @@ local function SpawnRipple(self: View, pos: Vector3, now: number): ()
 	table.insert(self.ripples, { part = ring, origin = Vector3.new(pos.X, pos.Y, pos.Z), started = now })
 end
 
-local function AcquireTrail(self: View): { BasePart }
+local function ResolveShelfColor(quality: number?): Color3
+	if quality and quality > 1 then
+		return GameData.GetPotionCrystalColor(quality)
+	end
+	return Cyan
+end
+
+local function AcquireTrail(self: View, baseColor: Color3): { BasePart }
 	local cached = table.remove(self.freeTrails)
 	if cached then
+		for i, part in cached do
+			part.Color = baseColor:Lerp(Violet, (i - 1) / TrailCount)
+		end
 		return cached
 	end
 	local parts: { BasePart } = {}
 	for i = 1, TrailCount do
-		table.insert(parts, MakePart(self.folder, "AutoPotionTrail_" .. tostring(i), Cyan:Lerp(Violet, (i - 1) / TrailCount)))
+		table.insert(parts, MakePart(self.folder, "AutoPotionTrail_" .. tostring(i), baseColor:Lerp(Violet, (i - 1) / TrailCount)))
 	end
 	return parts
 end
@@ -367,8 +379,9 @@ local function TrailPoint(from: Vector3, to: Vector3, t: number): Vector3
 	return from:Lerp(to, t) + Vector3.yAxis * (math.sin(t * math.pi) * 2.1)
 end
 
-local function SpawnImpact(self: View, pos: Vector3, now: number): ()
-	local part = table.remove(self.freeImpacts) or MakePart(self.folder, "AutoPotionImpact", Cyan, Enum.PartType.Ball)
+local function SpawnImpact(self: View, pos: Vector3, now: number, color: Color3): ()
+	local part = table.remove(self.freeImpacts) or MakePart(self.folder, "AutoPotionImpact", color, Enum.PartType.Ball)
+	part.Color = color
 	part.Position = pos
 	table.insert(self.impacts, { part = part, started = now })
 end
@@ -381,9 +394,14 @@ function View.OnSnapshot(
 	animate: boolean,
 	now: number
 ): ()
-	local prevShelfCount = self.lastAutoShelfCount
-	local nextShelfCount = snapshot.autoShelfCount or 0
-	self.lastAutoShelfCount = nextShelfCount
+	local shelf: Types.PotionShelfStock = snapshot.autoShelfItems or ({} :: Types.PotionShelfStock)
+	local prevShelfCounts = table.clone(self.lastAutoShelfCounts)
+	local hadSnapshot = self.hasAutoShelfSnapshot
+	table.clear(self.lastAutoShelfCounts)
+	for key, stock in shelf do
+		self.lastAutoShelfCounts[key] = stock.count
+	end
+	self.hasAutoShelfSnapshot = true
 	local nextFastChuteUnlocked = (snapshot.unlockedFacilities ~= nil and snapshot.unlockedFacilities[FacilityId.FastChute] == true)
 	local prevFastChuteUnlocked = self.lastFastChuteUnlocked
 	self.lastFastChuteUnlocked = nextFastChuteUnlocked
@@ -448,26 +466,34 @@ function View.OnSnapshot(
 	end
 	self.lastSmelterEnds = nextSmelterEnds
 
-	if prevShelfCount >= 0 and nextShelfCount > prevShelfCount then
-		local delta = nextShelfCount - prevShelfCount
-		local shelfKey = tostring(Config.Player.Economy.DefaultPotionQuality)
+	if hadSnapshot then
 		local center = if self.smelterCenter then self.smelterCenter.Position else Vector3.new(-3.78, 4.45, -26.53)
 		local origin = center + Vector3.new(5.2, 1.0, -2.8)
-		local shelf = snapshot.autoShelfItems
-		local stock = if shelf then shelf[shelfKey] else nil
-		local target = if stock then stock.pose.Position + Vector3.yAxis * 0.4 else Vector3.new(9.50, 5.70, -29.50)
-		table.insert(self.flights, {
-			shelfKey = shelfKey,
-			count = delta,
-			target = target,
-			origin = origin,
-			started = now,
-			parts = AcquireTrail(self),
-		})
-		if self.onHoldArrival then
-			self.onHoldArrival(shelfKey, delta)
+		local producedAny = false
+		for shelfKey, stock in shelf do
+			local prevCount = prevShelfCounts[shelfKey] or 0
+			if stock.count > prevCount then
+				local delta = stock.count - prevCount
+				local baseColor = ResolveShelfColor(tonumber(shelfKey))
+				local target = stock.pose.Position + Vector3.yAxis * 0.4
+				table.insert(self.flights, {
+					shelfKey = shelfKey,
+					count = delta,
+					color = baseColor,
+					target = target,
+					origin = origin,
+					started = now,
+					parts = AcquireTrail(self, baseColor),
+				})
+				if self.onHoldArrival then
+					self.onHoldArrival(shelfKey, delta)
+				end
+				producedAny = true
+			end
 		end
-		PlayLocalAutoSound(self, "AltarComplete", origin, SmelterCompleteVolumeMultiplier, now)
+		if producedAny then
+			PlayLocalAutoSound(self, "AltarComplete", origin, SmelterCompleteVolumeMultiplier, now)
+		end
 	end
 end
 
@@ -507,7 +533,7 @@ local function StepFlights(self: View, now: number): ()
 		local target = flight.target
 		local t = math.clamp((now - flight.started) / FlightSeconds, 0, 1)
 		if t >= 1 then
-			SpawnImpact(self, target, now)
+			SpawnImpact(self, target, now, flight.color)
 			for _, part in flight.parts do
 				part.Transparency = 1
 			end

@@ -5,6 +5,7 @@ local CFrame, Vector3, Instance, Enum = R.CFrame, R.Vector3, R.Instance, R.Enum
 local B = require('./StationPotionBoundary')
 local AltarFurnace = require('./AltarFurnaceView')
 local Config = require('./GameConfig')
+local GameData = require('./GameData')
 local Physics = require('./PhysicsConfig')
 local Scene = require('./StationScene')
 local Manager = require('./StationProcessingManager')
@@ -653,7 +654,7 @@ end
 -- 4. P1-03 & P2-08: 死亡重生 Backpack 药水保护、僵尸 OwnedPotion 清理与 characterScope 连接不泄漏
 do
 	-- 先给 playerA 发放 2 瓶药水并切回木棒（使药水处于 Backpack 未装备状态）
-	local grantedTool = manager:GrantStack(playerA, Config.Player.Economy.DefaultPotionQuality, 2)
+	local grantedTool = manager:GrantStack(playerA, GameData.DefaultWhiteBodyId, 2)
 	check(grantedTool ~= nil and grantedTool.Parent == backpackA and grantedTool:GetAttribute('StackCount') == 2, 'potion granted into Backpack')
 
 	-- 首次 OnCharacter 建立角色作用域
@@ -702,7 +703,7 @@ do
 	local zombieId = grantedTool:GetAttribute('ItemId')
 	grantedTool:Destroy()
 	check(manager.items[zombieId] ~= nil, 'item entry exists before OwnedPotion cleanup')
-	check(manager:OwnedPotion(playerA, Config.Player.Economy.DefaultPotionQuality) == nil, 'OwnedPotion returns nil for destroyed tool')
+	check(manager:OwnedPotion(playerA, GameData.DefaultWhiteBodyId) == nil, 'OwnedPotion returns nil for destroyed tool')
 	check(manager.items[zombieId] == nil, 'OwnedPotion cleans destroyed zombie entry from manager.items')
 
 	local bodyForShelf = makeBodyItem('body-for-shelf-2', 'Converting', 'Altar')
@@ -712,7 +713,7 @@ do
 		sendRequest(playerA, { action = 'Interact', target = 'Shelf', version = manager.stationVersions.Shelf })
 	end)
 	check(ok, 'collecting same-quality potion from Shelf after zombie destruction does not throw: ' .. tostring(err))
-	local freshPotion = manager:OwnedPotion(playerA, Config.Player.Economy.DefaultPotionQuality)
+	local freshPotion = manager:OwnedPotion(playerA, GameData.DefaultWhiteBodyId)
 	check(freshPotion ~= nil and freshPotion.model.Parent == charA and freshPotion.stack == 1, 'fresh potion granted and equipped cleanly after zombie cleanup')
 end
 
@@ -1192,7 +1193,7 @@ do
 	for _ in snapShelf.shelfItems do
 		visibleShelfCount += 1
 	end
-	check(m1:ShelfCount() == 8 and m1:QualityCount(Config.Player.Economy.DefaultPotionQuality) == 8 and snapShelf.shelf == 8, 'shelf counts all 8 potions past the previous display limit without blocking altar')
+	check(m1:ShelfCount() == 8 and m1:QualityCount(GameData.DefaultWhiteBodyId) == 8 and snapShelf.shelf == 8, 'shelf counts all 8 potions past the previous display limit without blocking altar')
 	check(visibleShelfCount == 1, 'manual shelf snapshot contains one representative for eight potions')
 	check(m1.altarId == nil, 'no altar body left waiting or held when shelf exceeds 6')
 
@@ -1213,16 +1214,18 @@ do
 	sendM1(p1, { action = 'Interact', target = 'Sigil', version = m1.stationVersions.Sigil })
 	local remList, remCount = m1:OwnedPotions(p1)
 	check(#remList == 0 and remCount == 0, 'Sigil sell-all consumes both equipped Character potion and unequipped Backpack potion')
-	check(coinTotals[p1] == 11 * Config.Player.Economy.PotionReward and coinTotals[p2] == 1210, 'Sigil sell-all applies each recipient multiplier')
+	local defaultPrice = GameData.GetPotionSellPrice()
+	local goldPrice = GameData.GetPotionSellPrice(2)
+	check(coinTotals[p1] == 8 * defaultPrice + 3 * goldPrice and coinTotals[p2] == 2 * (8 * defaultPrice + 3 * goldPrice) * 1.1, 'Sigil sell-all applies each recipient multiplier')
 
 	-- 仅背包未装备药水（不需先切出）直接靠近法阵一键全卖
-	local bpOnly = m1:GrantStack(p1, Config.Player.Economy.DefaultPotionQuality, 4)
+	local bpOnly = m1:GrantStack(p1, GameData.DefaultWhiteBodyId, 4)
 	check(bpOnly ~= nil and bpOnly.Parent == p1Bp and m1:EquippedPotion(p1) == nil, 'Backpack-only potion is unequipped')
 	table.clear(coinTotals)
 	sendM1(p1, { action = 'Interact', target = 'Sigil', version = m1.stationVersions.Sigil })
 	local remList2, remCount2 = m1:OwnedPotions(p1)
 	check(#remList2 == 0 and remCount2 == 0, 'Sigil sell-all consumes unequipped Backpack potions directly')
-	check(coinTotals[p1] == 4 * Config.Player.Economy.PotionReward and coinTotals[p2] == 440, 'Backpack-only sale applies each recipient multiplier')
+	check(coinTotals[p1] == 4 * defaultPrice and coinTotals[p2] == 2 * (4 * defaultPrice) * 1.1, 'Backpack-only sale applies each recipient multiplier')
 end
 
 -- 8. 多白膜肩扛堆叠 carryOrder 同步、Delta 增量检测与抛掷一致性
@@ -1404,7 +1407,7 @@ do
 	body1.model.Parent = m3.runtime
 	m3.items[body1.id] = body1
 
-	m3.shelfCounts[Config.Player.Economy.DefaultPotionQuality] = 2
+	m3.shelfCounts[GameData.DefaultWhiteBodyId] = 2
 	m3:Changed()
 	movePlayer(tpRoot, Scene.Shelf.Position)
 	m3:OnRequest(tp, { action = 'Interact', target = 'Shelf', version = m3.stationVersions.Shelf })

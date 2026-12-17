@@ -45,7 +45,7 @@ function Hints.Next(snapshot: Types.Snapshot?, held: Types.ItemView?, potions: P
 		local throwHint: GameTexts.TextId = if Physics.ManualThrow.AimPreviewEnabled then "ThrowAim" else "ThrowDirect"
 		return Describe(if weaponEquipped then "HolsterToThrow" else throwHint)
 	end
-	if potions and (potions.equipped or potions.stored > 0) then return Describe("TakePotion", { NumberExtension.FormatBigNumberAA(potions.reward or Config.Player.Economy.PotionReward) }) end
+	if potions and (potions.equipped or potions.stored > 0) then return Describe("TakePotion", { NumberExtension.FormatBigNumberAA(potions.reward or GameData.GetPotionSellPrice()) }) end
 	if snapshot then
 		if snapshot.shelf > 0 then return Describe("PotionReady") end
 		if (snapshot.autoShelfCount or 0) > 0 then return Describe("CollectAutoPotion") end
@@ -82,7 +82,7 @@ function Hints.Action(target: string, snapshot: Types.Snapshot?, held: Types.Ite
 	elseif target == "Shelf" then
 		return if snapshot and snapshot.shelf > 0 then Describe("CollectPotion") else Describe("NoPotion")
 	elseif target == "Sigil" then
-		if potions and (potions.equipped or potions.stored > 0) then return Describe("OfferPotion", { NumberExtension.FormatBigNumberAA(potions.reward or Config.Player.Economy.PotionReward) }) end
+		if potions and (potions.equipped or potions.stored > 0) then return Describe("OfferPotion", { NumberExtension.FormatBigNumberAA(potions.reward or GameData.GetPotionSellPrice()) }) end
 		return Describe("BringPotion")
 	elseif target == "Chute" then
 		if not (snapshot and snapshot.unlockedFacilities and snapshot.unlockedFacilities[GameData.FacilityId.FastChute]) then return Describe("ChuteLocked") end

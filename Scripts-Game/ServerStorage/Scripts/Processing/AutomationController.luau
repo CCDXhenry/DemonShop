@@ -48,23 +48,26 @@ export type Context = {
 	autoIntakeQueue: { string },
 	autoIntakeSlides: { [string]: { kind: "Entry" | "Shift", slot: number, startedAt: number, origin: CFrame, duration: number } },
 	autoRuneVisualQueue: { { id: string, segments: { Types.VisualSegment }, revision: number } },
+	autoShelfCounts: { [number]: number },
 	bruteUpgrades: BruteRules.BruteUpgradeState,
 	isClosing: () -> boolean,
 	getRoot: (player: Player) -> BasePart?,
 	getAgents: () -> AutomationAgents.State?,
 	setAgents: (state: AutomationAgents.State?) -> (),
 	getChuteOverflowCount: () -> number,
-	setChuteOverflowCount: (count: number) -> (),
+	popChuteOverflow: () -> number,
 	getChuteCount: () -> number,
 	getAutoPaintedCount: () -> number,
 	getAutoPaintedOverflowCount: () -> number,
-	setAutoPaintedOverflowCount: (count: number) -> (),
+	pushAutoPaintedOverflow: (quality: number) -> (),
+	popAutoPaintedOverflow: () -> number,
 	getAutoShelfCount: () -> number,
-	setAutoShelfCount: (count: number) -> (),
 	incrementAutoShelfTakeSerial: () -> (),
 	onAutoPotionProduced: (() -> ())?,
 	getAutoRuneItemId: () -> string?,
 	setAutoRuneItemId: (id: string?) -> (),
+	getAutoRuneVirtualQuality: () -> number?,
+	setAutoRuneVirtualQuality: (quality: number?) -> (),
 	getAutoRuneEnds: () -> number,
 	setAutoRuneEnds: (ends: number) -> (),
 	getAutoRuneIntake: () -> { startedAt: number, origin: CFrame, fromQueue: boolean? }?,
@@ -75,6 +78,8 @@ export type Context = {
 	setAutoRuneCursor: (cursor: number) -> (),
 	getAutoSmelterItemId: () -> string?,
 	setAutoSmelterItemId: (id: string?) -> (),
+	getAutoSmelterVirtualQuality: () -> number?,
+	setAutoSmelterVirtualQuality: (quality: number?) -> (),
 	getAutoTransfer: () -> { startedAt: number, origin: CFrame, fromOutput: boolean }?,
 	setAutoTransfer: (transfer: { startedAt: number, origin: CFrame, fromOutput: boolean }?) -> (),
 	getAutoSmelterEnds: () -> number,
@@ -83,16 +88,16 @@ export type Context = {
 	removeFromChuteAndCollapse: (id: string, removedPos: Vector3?, now: number) -> (),
 	replenishChuteVisible: () -> (),
 	pushChuteItem: (item: Types.Item, restoreTool: boolean?) -> (),
-	spawnAutoPaintedBody: () -> Types.Item?,
+	spawnAutoPaintedBody: (quality: number?) -> Types.Item?,
 	peekAutoPaintedItem: () -> Types.Item?,
 	pushAutoPaintedItem: (item: Types.Item, now: number?, animateFromBed: boolean?) -> (),
 	replenishAutoPaintedVisible: (now: number?) -> (),
-	takeAutoPaintedOverflow: () -> (),
+	takeAutoPaintedOverflow: () -> number,
 	markAutoPaintedAppearance: (item: Types.Item) -> (),
-	payPotionSale: (count: number, warnIfBlocked: boolean) -> boolean,
-	canPayPotionSale: (count: number) -> boolean,
+	payPotionSale: (baseValue: number, warnIfBlocked: boolean) -> boolean,
+	canPayPotionSale: (baseValue: number) -> boolean,
 	isCustomerReady: () -> boolean,
-	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean) -> boolean,
+	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?) -> boolean,
 	applyBruteGunPassives: ((bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, now: number) -> ())?,
 	changed: () -> (),
 }
@@ -102,7 +107,6 @@ local FacilityModels: { [number]: Model? } = {
 	[FacilityId.FastChute] = Scene.FastChuteLanding,
 	[FacilityId.AutoRune] = Scene.AutoRuneMachine,
 	[FacilityId.AutoSmelter] = Scene.AutoSmelterMachine,
-	[FacilityId.AutoClerk] = Scene.AutoClerkStation,
 }
 
 local AutomationController = {}
@@ -853,26 +857,49 @@ function AutomationController.EnsureAgents(ctx: Context): AutomationAgents.State
 		getAutoShelfCount = function(): number
 			return ctx.getAutoShelfCount()
 		end,
-		takeAutoShelf = function(): number
-			local count = ctx.getAutoShelfCount()
-			if count <= 0 then
-				return 0
+		takeAutoShelf = function(): (number, number, { number })
+			local totalCount = 0
+			local baseValue = 0
+			local qualities: { number } = {}
+			local visualLimit = math.max(1, Config.Customer.CrystalVisualMax or 8)
+			local sortedQualities: { number } = {}
+			for quality, count in ctx.autoShelfCounts do
+				if count > 0 then
+					table.insert(sortedQualities, quality)
+				end
 			end
-			ctx.setAutoShelfCount(0)
+			table.sort(sortedQualities)
+			for _, quality in sortedQualities do
+				local count = ctx.autoShelfCounts[quality] or 0
+				if count > 0 then
+					totalCount += count
+					baseValue += count * GameData.GetPotionSellPrice(quality)
+					for _ = 1, count do
+						if #qualities >= visualLimit then
+							break
+						end
+						table.insert(qualities, quality)
+					end
+				end
+			end
+			if totalCount <= 0 then
+				return 0, 0, {}
+			end
+			table.clear(ctx.autoShelfCounts)
 			ctx.incrementAutoShelfTakeSerial()
-			return count
+			return totalCount, baseValue, qualities
 		end,
-		payPotionSale = function(count: number, warnIfBlocked: boolean): boolean
-			return ctx.payPotionSale(count, warnIfBlocked)
+		payPotionSale = function(baseValue: number, warnIfBlocked: boolean): boolean
+			return ctx.payPotionSale(baseValue, warnIfBlocked)
 		end,
-		canPayPotionSale = function(count: number): boolean
-			return ctx.canPayPotionSale(count)
+		canPayPotionSale = function(baseValue: number): boolean
+			return ctx.canPayPotionSale(baseValue)
 		end,
 		isCustomerReady = function(): boolean
 			return ctx.isCustomerReady()
 		end,
-		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean): boolean
-			return ctx.beginCustomerTrade(submitterUserId, fromPosition, count, warnIfBlocked)
+		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?): boolean
+			return ctx.beginCustomerTrade(submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities)
 		end,
 		pushChuteItem = function(item: Types.Item): ()
 			ctx.pushChuteItem(item, false)
@@ -936,7 +963,9 @@ function AutomationController.StepAutomation(ctx: Context, now: number): boolean
 		if autoRuneItemId ~= nil and now >= ctx.getAutoRuneEnds() then
 			AdvanceAutoRuneVisual(ctx, now)
 			local doneId = autoRuneItemId
+			local virtualQuality = ctx.getAutoRuneVirtualQuality()
 			ctx.setAutoRuneItemId(nil)
+			ctx.setAutoRuneVirtualQuality(nil)
 			ctx.setAutoRuneIntake(nil)
 			ctx.setAutoRuneEnds(0)
 			ctx.setAutoRuneSegments(nil)
@@ -954,15 +983,20 @@ function AutomationController.StepAutomation(ctx: Context, now: number): boolean
 				local model = doneItem.model
 				model:PivotTo(bedPose)
 				ctx.pushAutoPaintedItem(doneItem, now, true)
+			elseif not doneItem and AutomationController.IsFacilityUnlocked(ctx, FacilityId.AutoSmelter)
+				and ctx.getAutoSmelterItemId() == nil and ctx.getAutoPaintedCount() == 0
+			then
+				ctx.setAutoSmelterVirtualQuality(virtualQuality or 1)
+				BeginAutoTransfer(ctx, nil, now)
 			elseif #ctx.autoPaintedVisible < Config.Automation.Line.QueueVisibleLimit then
-				local created = ctx.spawnAutoPaintedBody()
+				local created = ctx.spawnAutoPaintedBody(virtualQuality)
 				if created then
 					table.insert(ctx.autoPaintedVisible, created.id)
 				else
-					ctx.setAutoPaintedOverflowCount(ctx.getAutoPaintedOverflowCount() + 1)
+					ctx.pushAutoPaintedOverflow(virtualQuality or 1)
 				end
 			else
-				ctx.setAutoPaintedOverflowCount(ctx.getAutoPaintedOverflowCount() + 1)
+				ctx.pushAutoPaintedOverflow(virtualQuality or 1)
 			end
 			changed = true
 		elseif autoRuneItemId ~= nil then
@@ -997,8 +1031,9 @@ function AutomationController.StepAutomation(ctx: Context, now: number): boolean
 				AdvanceAutoRuneVisual(ctx, now)
 				changed = true
 			elseif #ctx.autoIntakeQueue == 0 and #ctx.chuteVisible == 0 and ctx.getChuteOverflowCount() > 0 then
-				ctx.setChuteOverflowCount(ctx.getChuteOverflowCount() - 1)
+				local quality = ctx.popChuteOverflow()
 				ctx.setAutoRuneItemId(HttpService:GenerateGUID(false))
+				ctx.setAutoRuneVirtualQuality(quality)
 				ctx.setAutoRuneIntake(nil)
 				ctx.setAutoRuneEnds(now + Config.Automation.Line.RuneSeconds)
 				ctx.setAutoRuneSegments(nil)
@@ -1014,11 +1049,13 @@ function AutomationController.StepAutomation(ctx: Context, now: number): boolean
 			ctx.setAutoSmelterItemId(nil)
 			ctx.setAutoSmelterEnds(0)
 			local doneItem = ctx.items[smelterId]
+			local quality = if doneItem then (doneItem.quality or 1) else (ctx.getAutoSmelterVirtualQuality() or 1)
+			ctx.setAutoSmelterVirtualQuality(nil)
 			if doneItem then
 				ctx.items[smelterId] = nil
 				doneItem.model:Destroy()
 			end
-			ctx.setAutoShelfCount(ctx.getAutoShelfCount() + 1)
+			ctx.autoShelfCounts[quality] = (ctx.autoShelfCounts[quality] or 0) + 1
 			if ctx.onAutoPotionProduced then
 				ctx.onAutoPotionProduced()
 			end
@@ -1029,10 +1066,12 @@ function AutomationController.StepAutomation(ctx: Context, now: number): boolean
 			if nextItem then
 				table.remove(ctx.autoPaintedVisible, 1)
 				ctx.replenishAutoPaintedVisible(now)
+				ctx.setAutoSmelterVirtualQuality(nil)
 				BeginAutoTransfer(ctx, nextItem, now)
 				changed = true
 			elseif ctx.getAutoPaintedOverflowCount() > 0 then
-				ctx.takeAutoPaintedOverflow()
+				local quality = ctx.takeAutoPaintedOverflow()
+				ctx.setAutoSmelterVirtualQuality(quality)
 				BeginAutoTransfer(ctx, nil, now)
 				changed = true
 			end
@@ -1101,6 +1140,7 @@ function AutomationController.RemoveMutatingBodyFromAutomation(ctx: Context, id:
 	end
 	if ctx.getAutoRuneItemId() == id then
 		ctx.setAutoRuneItemId(nil)
+		ctx.setAutoRuneVirtualQuality(nil)
 		ctx.setAutoRuneEnds(0)
 		ctx.setAutoRuneIntake(nil)
 		ctx.setAutoRuneSegments(nil)
@@ -1120,12 +1160,13 @@ function AutomationController.RemoveMutatingBodyFromAutomation(ctx: Context, id:
 	for index, slide in ctx.autoOverflowSlides do
 		if slide.id == id then
 			table.remove(ctx.autoOverflowSlides, index)
-			ctx.setAutoPaintedOverflowCount(math.max(0, ctx.getAutoPaintedOverflowCount() - 1))
+			ctx.popAutoPaintedOverflow()
 			break
 		end
 	end
 	if ctx.getAutoSmelterItemId() == id then
 		ctx.setAutoSmelterItemId(nil)
+		ctx.setAutoSmelterVirtualQuality(nil)
 		ctx.setAutoSmelterEnds(0)
 		ctx.setAutoTransfer(nil)
 		Scene.SetAutoTransferLight(false)
@@ -1165,11 +1206,13 @@ function AutomationController.ResetAutomation(ctx: Context): ()
 	table.clear(ctx.autoIntakeSlides)
 	table.clear(ctx.autoRuneVisualQueue)
 	ctx.setAutoRuneItemId(nil)
+	ctx.setAutoRuneVirtualQuality(nil)
 	ctx.setAutoRuneEnds(0)
 	ctx.setAutoRuneIntake(nil)
 	ctx.setAutoRuneSegments(nil)
 	ctx.setAutoRuneCursor(0)
 	ctx.setAutoSmelterItemId(nil)
+	ctx.setAutoSmelterVirtualQuality(nil)
 	ctx.setAutoTransfer(nil)
 	ctx.setAutoSmelterEnds(0)
 	Scene.SetAutoTransferLight(false)

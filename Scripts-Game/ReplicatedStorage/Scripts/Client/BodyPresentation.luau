@@ -90,15 +90,16 @@ function Presentation.Attach(self: Presentation,source: Model,model: Model,rootD
 			if string.find(instance.Name,"Neck") then instance.UpperAngle=Config.TableNeckAngle end
 			table.insert(self.sockets,instance)
 		elseif instance:IsA("Constraint") then
-			if not instance:IsA("NoCollisionConstraint") and instance.Name ~= "FaceShellWeld" then instance:Destroy() end
+			if not instance:IsA("NoCollisionConstraint") and instance.Name ~= "FaceShellWeld" and instance.Name ~= "PrototypeMeshWeld" then instance:Destroy() end
 		elseif instance:IsA("Attachment") and instance.Name=="TableZeroGravityAttachment" then
 			instance:Destroy()
 		elseif instance:IsA("BasePart") then
 			local isFaceShell = instance.Name == "FaceShell"
-			instance.Anchored=true
+			local isPrototype = instance:GetAttribute("PrototypeMesh") == true
+			instance.Anchored = not isPrototype
 			instance.CanCollide,instance.CanTouch=false,false
-			instance.CanQuery=not isFaceShell and instance.Name~="HumanoidRootPart" and instance:GetAttribute("Paintable")==true
-			instance.Massless=isFaceShell or instance.Name=="HumanoidRootPart"
+			instance.CanQuery=not isFaceShell and not isPrototype and instance.Name~="HumanoidRootPart" and instance:GetAttribute("Paintable")==true
+			instance.Massless=isFaceShell or isPrototype or instance.Name=="HumanoidRootPart"
 			instance.LocalTransparencyModifier=0
 			if isFaceShell then
 				for _, decalName in { "FaceDecal", "FaceDecalOverlay" } do
@@ -109,8 +110,10 @@ function Presentation.Attach(self: Presentation,source: Model,model: Model,rootD
 				end
 			end
 			instance.AssemblyLinearVelocity,instance.AssemblyAngularVelocity=Vector3.zero,Vector3.zero
-			self.parts[instance.Name]=instance
-			if not isFaceShell and instance.Name~="UpperTorso" and instance.Name~="HumanoidRootPart" then
+			if not isPrototype then
+				self.parts[instance.Name]=instance
+			end
+			if not isFaceShell and not isPrototype and instance.Name~="UpperTorso" and instance.Name~="HumanoidRootPart" then
 				local attachment=Instance.new("Attachment")
 				attachment.Name="TableZeroGravityAttachment"
 				attachment.Parent=instance

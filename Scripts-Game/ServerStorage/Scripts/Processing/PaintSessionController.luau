@@ -30,9 +30,11 @@ export type Context = {
 	getTableId: () -> string?,
 	setTableId: (id: string?) -> (),
 	getPoolOverflowCount: () -> number,
-	setPoolOverflowCount: (count: number) -> (),
+	popPoolOverflow: () -> number,
+	pushPoolOverflowFront: (quality: number) -> (),
 	getPlayerCarryOverflowCount: (player: Player) -> number,
-	setPlayerCarryOverflowCount: (player: Player, count: number) -> (),
+	popPlayerCarryOverflow: (player: Player) -> number,
+	pushPlayerCarryOverflowFront: (player: Player, quality: number) -> (),
 	getPlayerRuneBatchLimit: (player: Player) -> number,
 	getPlayerMoveSpeedLevel: (player: Player) -> number,
 	getPlayerMovement: (player: Player) -> PersonalMovement.State?,
@@ -47,8 +49,8 @@ export type Context = {
 	endPaint: (player: Player, allowContinuation: boolean?) -> (),
 	launchToAltar: (item: Types.Item, started: number?) -> (),
 	replenishPoolVisible: () -> (),
-	spawnPoolBody: () -> Types.Item?,
-	createStationBody: (location: string, stage: string, pose: CFrame) -> Types.Item?,
+	spawnPoolBody: (quality: number?) -> Types.Item?,
+	createStationBody: (location: string, stage: string, pose: CFrame, quality: number?) -> Types.Item?,
 	placeIntoCageKinematic: (
 		item: Types.Item,
 		cage: "Pool" | "Chute",
@@ -146,8 +148,11 @@ local function TakePoolBody(ctx: Context, freshOnly: boolean, settledOnly: boole
 	end
 	local overflow = ctx.getPoolOverflowCount()
 	if not assignedOnly and overflow > 0 then
-		local item = ctx.spawnPoolBody()
-		if item then ctx.setPoolOverflowCount(overflow - 1) end
+		local quality = ctx.popPoolOverflow()
+		local item = ctx.spawnPoolBody(quality)
+		if not item then
+			ctx.pushPoolOverflowFront(quality)
+		end
 		return item
 	end
 	return nil
@@ -200,10 +205,13 @@ local function FillPaintBatch(
 			local root = ctx.root(session.player)
 			local originPose = if root then root.CFrame else Scene.TablePose(#batch + 2)
 			while #batch < limit - 1 and overflow > 0 do
-				local body = ctx.createStationBody("Table", "Painting", originPose)
-				if not body then break end
+				local quality = ctx.popPlayerCarryOverflow(session.player)
+				local body = ctx.createStationBody("Table", "Painting", originPose, quality)
+				if not body then
+					ctx.pushPlayerCarryOverflowFront(session.player, quality)
+					break
+				end
 				overflow -= 1
-				ctx.setPlayerCarryOverflowCount(session.player, overflow)
 				Place(body)
 			end
 		end

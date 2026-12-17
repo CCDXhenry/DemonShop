@@ -44,6 +44,7 @@ type AssistHighlight = {
 }
 type Texture = {
 	image: EditableImage,
+	overlayOnly: boolean,
 	baseUri: string?,
 	basePixels: buffer?,
 	totem: TotemLookup,
@@ -62,6 +63,8 @@ type Texture = {
 	rebuilding: boolean,
 	waveCursor: number,
 	assistHighlight: AssistHighlight?,
+	overlayAppearance: SurfaceAppearance?,
+	overlayLoading: boolean?,
 }
 type Diagnostics = { submitted: number, completed: number, scanned: number, commits: number, commitSeconds: number }
 
@@ -133,7 +136,28 @@ function View.new(): View
 	}, View)
 end
 
-local function SetModelTexture(model: Model, image: EditableImage?): ()
+local function SetModelTexture(model: Model, image: EditableImage?, overlayTemplate: SurfaceAppearance?): ()
+	if model:GetAttribute("PaintOverlayOnly") == true then
+		local show = image ~= nil and overlayTemplate ~= nil
+		local transparency = if show then 0 else 1
+		for _, part in model:GetChildren() do
+			if part:IsA("MeshPart") and Curve.IsPart(part) then
+				part.Transparency = transparency
+				part.TextureContent = Content.none
+				local existing = part:FindFirstChild("RuneOverlayAppearance")
+				if existing and existing:IsA("SurfaceAppearance") then
+					existing:Destroy()
+				end
+				if show and overlayTemplate then
+					local clone = overlayTemplate:Clone()
+					clone.Name = "RuneOverlayAppearance"
+					clone.AlphaMode = Enum.AlphaMode.Transparency
+					clone.Parent = part
+				end
+			end
+		end
+		return
+	end
 	local baseAtlas = model:GetAttribute("PaintBaseTexture")
 	local content = if image then Content.fromObject(image)
 		elseif type(baseAtlas) == "string" then Content.fromUri(baseAtlas) else Content.none
@@ -144,14 +168,44 @@ local function SetModelTexture(model: Model, image: EditableImage?): ()
 	end
 end
 
-local function SetTexture(self: View, id: string, model: Model, image: EditableImage?): ()
-	SetModelTexture(model, image)
+local function SetTexture(self: View, id: string, model: Model, image: EditableImage?, overlayTemplate: SurfaceAppearance?): ()
+	SetModelTexture(model, image, overlayTemplate)
 	for mirror, source in self.mirrors do
 		local follower = self.models[mirror]
 		if source == id and follower then
-			SetModelTexture(follower, image)
+			SetModelTexture(follower, image, overlayTemplate)
 		end
 	end
+end
+
+local function EnsureOverlayAppearance(self: View, id: string, texture: Texture): ()
+	if not texture.overlayOnly or texture.overlayAppearance or texture.overlayLoading then
+		return
+	end
+	texture.overlayLoading = true
+	local image = texture.image
+	task.spawn(function()
+		local ok, created = pcall(function(): SurfaceAppearance?
+			return (AssetService :: any):CreateSurfaceAppearanceAsync({
+				ColorMap = Content.fromObject(image),
+			})
+		end)
+		texture.overlayLoading = false
+		if not ok or not created or typeof(created) ~= "Instance" or not created:IsA("SurfaceAppearance") then
+			warn("[Paint] CreateSurfaceAppearanceAsync failed:", created)
+			return
+		end
+		if self.textures[id] ~= texture then
+			created:Destroy()
+			return
+		end
+		created.Name = "RuneOverlayAppearance"
+		created.AlphaMode = Enum.AlphaMode.Transparency
+		texture.overlayAppearance = created
+		if not texture.rebuilding then
+			SetTexture(self, id, texture.model, texture.image, created)
+		end
+	end)
 end
 
 local function ScalePixels(pixels: buffer, width: number, height: number, target: number): buffer
@@ -553,13 +607,58 @@ local function CompositePixel(
 	pixelIndex: number,
 	act: number,
 	flashRatio: number,
-	pulseBrightness: number
+	pulseBrightness: number,
+	overlayOnly: boolean
 ): ()
 	local off = pixelIndex * 4
+	local alpha = buffer.readu8(maskPixels, off + 3)
+
+	if overlayOnly then
+		if alpha == 0 then
+			buffer.writeu8(pixels, off, 0)
+			buffer.writeu8(pixels, off + 1, 0)
+			buffer.writeu8(pixels, off + 2, 0)
+			buffer.writeu8(pixels, off + 3, 0)
+			return
+		end
+
+		if act <= 0 then
+			local guide = effects.guide
+			if guide.enabled and guide.opacity > 0 then
+				local color = guide.color
+				buffer.writeu8(pixels, off, math.clamp(math.floor(color.R * 255 + 0.5), 0, 255))
+				buffer.writeu8(pixels, off + 1, math.clamp(math.floor(color.G * 255 + 0.5), 0, 255))
+				buffer.writeu8(pixels, off + 2, math.clamp(math.floor(color.B * 255 + 0.5), 0, 255))
+				buffer.writeu8(pixels, off + 3, math.clamp(math.floor(alpha * guide.opacity + 0.5), 0, 255))
+				return
+			end
+			buffer.writeu8(pixels, off, 0)
+			buffer.writeu8(pixels, off + 1, 0)
+			buffer.writeu8(pixels, off + 2, 0)
+			buffer.writeu8(pixels, off + 3, 0)
+			return
+		end
+
+		local r = buffer.readu8(maskPixels, off)
+		local g = buffer.readu8(maskPixels, off + 1)
+		local b = buffer.readu8(maskPixels, off + 2)
+		local boost = math.clamp(math.max(flashRatio * effects.strokeFlash.intensity, pulseBrightness * 0.72), 0, 1)
+		if boost > 0 then
+			r = r + (255 - r) * boost
+			g = g + (255 - g) * boost
+			b = b + (255 - b) * boost
+		end
+
+		buffer.writeu8(pixels, off, math.clamp(math.floor(r + 0.5), 0, 255))
+		buffer.writeu8(pixels, off + 1, math.clamp(math.floor(g + 0.5), 0, 255))
+		buffer.writeu8(pixels, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
+		buffer.writeu8(pixels, off + 3, alpha)
+		return
+	end
+
 	local baseR = if basePixels then buffer.readu8(basePixels, off) else 255
 	local baseG = if basePixels then buffer.readu8(basePixels, off + 1) else 255
 	local baseB = if basePixels then buffer.readu8(basePixels, off + 2) else 255
-	local alpha = buffer.readu8(maskPixels, off + 3)
 
 	if alpha == 0 then
 		buffer.writeu8(pixels, off, baseR)
@@ -632,22 +731,37 @@ local function RenderAssistHighlight(texture: Texture, highlight: AssistHighligh
 	local gG = gapColor.G * 255
 	local gB = gapColor.B * 255
 
+	local overlayOnly = texture.overlayOnly
 	for _, pixelIndex in indices do
 		if buffer.readu8(actBuf, pixelIndex) > 0 then
 			continue
 		end
 		local off = pixelIndex * 4
 		local alpha = buffer.readu8(maskPixels, off + 3)
-		local baseR = if basePixels then buffer.readu8(basePixels, off) else 255
-		local baseG = if basePixels then buffer.readu8(basePixels, off + 1) else 255
-		local baseB = if basePixels then buffer.readu8(basePixels, off + 2) else 255
-		local strength = alpha / 255
-		local r = baseR + (gR - baseR) * strength
-		local g = baseG + (gG - baseG) * strength
-		local b = baseB + (gB - baseB) * strength
-		buffer.writeu8(pixels, off, math.clamp(math.floor(r + 0.5), 0, 255))
-		buffer.writeu8(pixels, off + 1, math.clamp(math.floor(g + 0.5), 0, 255))
-		buffer.writeu8(pixels, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
+		if overlayOnly then
+			if alpha == 0 then
+				buffer.writeu8(pixels, off, 0)
+				buffer.writeu8(pixels, off + 1, 0)
+				buffer.writeu8(pixels, off + 2, 0)
+				buffer.writeu8(pixels, off + 3, 0)
+			else
+				buffer.writeu8(pixels, off, math.clamp(math.floor(gR + 0.5), 0, 255))
+				buffer.writeu8(pixels, off + 1, math.clamp(math.floor(gG + 0.5), 0, 255))
+				buffer.writeu8(pixels, off + 2, math.clamp(math.floor(gB + 0.5), 0, 255))
+				buffer.writeu8(pixels, off + 3, alpha)
+			end
+		else
+			local baseR = if basePixels then buffer.readu8(basePixels, off) else 255
+			local baseG = if basePixels then buffer.readu8(basePixels, off + 1) else 255
+			local baseB = if basePixels then buffer.readu8(basePixels, off + 2) else 255
+			local strength = alpha / 255
+			local r = baseR + (gR - baseR) * strength
+			local g = baseG + (gG - baseG) * strength
+			local b = baseB + (gB - baseB) * strength
+			buffer.writeu8(pixels, off, math.clamp(math.floor(r + 0.5), 0, 255))
+			buffer.writeu8(pixels, off + 1, math.clamp(math.floor(g + 0.5), 0, 255))
+			buffer.writeu8(pixels, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
+		end
 		MarkDirtyPixel(texture, pixelIndex % size, math.floor(pixelIndex / size))
 	end
 end
@@ -665,7 +779,7 @@ local function ClearAssistHighlight(texture: Texture): ()
 	local size = texture.size
 	for _, pixelIndex in indices do
 		if buffer.readu8(texture.activated, pixelIndex) == 0 then
-			CompositePixel(texture.pixels, texture.basePixels, texture.totem.maskPixels, texture.effects, pixelIndex, 0, 0, 0)
+			CompositePixel(texture.pixels, texture.basePixels, texture.totem.maskPixels, texture.effects, pixelIndex, 0, 0, 0, texture.overlayOnly)
 			MarkDirtyPixel(texture, pixelIndex % size, math.floor(pixelIndex / size))
 		end
 	end
@@ -723,8 +837,8 @@ function View.GetAssistColor(self: View, id: string): Color3
 	return ResolveAssistGapColor(self.totemIds[id] or TotemConfig.GetDefaultId())
 end
 
-local function MakeGuideKey(totemId: string, baseUri: string?, size: number): string
-	return totemId .. "|" .. (baseUri or "") .. "|" .. tostring(size)
+local function MakeGuideKey(totemId: string, baseUri: string?, size: number, overlayOnly: boolean): string
+	return totemId .. "|" .. (baseUri or "") .. "|" .. tostring(size) .. (if overlayOnly then "|overlay" else "")
 end
 
 local function GetOrBuildGuideBuffer(
@@ -733,15 +847,18 @@ local function GetOrBuildGuideBuffer(
 	totem: TotemLookup,
 	baseUri: string?,
 	basePixels: buffer?,
-	size: number
+	size: number,
+	overlayOnly: boolean
 ): buffer
-	local key = MakeGuideKey(totemId, baseUri, size)
+	local key = MakeGuideKey(totemId, baseUri, size, overlayOnly)
 	local cached = self.guideAtlases[key]
 	if cached then
 		return cached
 	end
 	local buf = buffer.create(size * size * 4)
-	if basePixels then
+	if overlayOnly then
+		buffer.fill(buf, 0, 0)
+	elseif basePixels then
 		buffer.copy(buf, 0, basePixels)
 	else
 		buffer.fill(buf, 0, 255)
@@ -750,7 +867,7 @@ local function GetOrBuildGuideBuffer(
 	if effects.guide.enabled and effects.guide.opacity > 0 then
 		local maskPixels = totem.maskPixels
 		for _, idx in totem.coreIndices do
-			CompositePixel(buf, basePixels, maskPixels, effects, idx, 0, 0, 0)
+			CompositePixel(buf, basePixels, maskPixels, effects, idx, 0, 0, 0, overlayOnly)
 		end
 	end
 	self.guideAtlases[key] = buf
@@ -764,7 +881,8 @@ local function ApplyGuideBase(self: View, texture: Texture): ()
 		texture.totem,
 		texture.baseUri,
 		texture.basePixels,
-		texture.size
+		texture.size,
+		texture.overlayOnly
 	)
 	buffer.copy(texture.pixels, 0, guideBuf)
 	texture.fullDirty = true
@@ -779,12 +897,12 @@ PrerenderReadyGuides = function(self: View): ()
 			for _, size in sizes do
 				local totem = bySize[size]
 				if totem then
-					GetOrBuildGuideBuffer(self, entry.id, totem, nil, nil, size)
+					GetOrBuildGuideBuffer(self, entry.id, totem, nil, nil, size, false)
 					for baseUri in self.prewarmBaseUris do
 						local baseBySize = self.baseAtlases[baseUri]
 						local basePixels = if baseBySize then baseBySize[size] else nil
 						if basePixels then
-							GetOrBuildGuideBuffer(self, entry.id, totem, baseUri, basePixels, size)
+							GetOrBuildGuideBuffer(self, entry.id, totem, baseUri, basePixels, size, false)
 						end
 					end
 				end
@@ -801,14 +919,14 @@ PrerenderReadyGuides = function(self: View): ()
 			for baseUri in self.prewarmBaseUris do
 				local baseBySize = self.baseAtlases[baseUri]
 				if baseBySize and baseBySize[activeSize] then
-					warmBuf = self.guideAtlases[MakeGuideKey(defaultCfg.id, baseUri, activeSize)]
+					warmBuf = self.guideAtlases[MakeGuideKey(defaultCfg.id, baseUri, activeSize, false)]
 					if warmBuf then
 						break
 					end
 				end
 			end
 			if not warmBuf then
-				warmBuf = self.guideAtlases[MakeGuideKey(defaultCfg.id, nil, activeSize)]
+				warmBuf = self.guideAtlases[MakeGuideKey(defaultCfg.id, nil, activeSize, false)]
 			end
 			if warmBuf then
 				local ok, img = pcall(function(): EditableImage?
@@ -846,7 +964,7 @@ local function RecordFlash(texture: Texture, flashPixels: { number }): ()
 			local basePixels = texture.basePixels
 			for _, pixelIndex in oldest.pixels do
 				local act = buffer.readu8(actBuf, pixelIndex)
-				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, 0)
+				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, 0, texture.overlayOnly)
 				local y = math.floor(pixelIndex / size)
 				MarkDirtyPixel(texture, pixelIndex - y * size, y)
 			end
@@ -879,7 +997,7 @@ local function StepFlashes(texture: Texture, now: number): ()
 			for _, pixelIndex in batch.pixels do
 				local act = buffer.readu8(actBuf, pixelIndex)
 				if act > 0 then
-					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, flashRatio, 0)
+					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, flashRatio, 0, texture.overlayOnly)
 					local y = math.floor(pixelIndex / size)
 					MarkDirtyPixel(texture, pixelIndex - y * size, y)
 				end
@@ -940,7 +1058,7 @@ local function ActivateDotOnTexture(
 				local dy = buffer.readf32(ryBuf, off) - restY
 				if dx * dx + dy * dy <= radiusSq then
 					buffer.writeu8(actBuf, pixelIndex, 255)
-					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0)
+					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly)
 					local py = math.floor(pixelIndex / size)
 					MarkDirtyPixel(texture, pixelIndex - py * size, py)
 					if buffer.readu8(maskPixels, off + 3) > 0 then
@@ -975,7 +1093,7 @@ local function ActivateAllOnTexture(texture: Texture, withFlash: boolean): numbe
 	for _, pixelIndex in texture.totem.totemIndices do
 		if buffer.readu8(actBuf, pixelIndex) < 255 then
 			buffer.writeu8(actBuf, pixelIndex, 255)
-			CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0)
+			CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly)
 			local py = math.floor(pixelIndex / size)
 			MarkDirtyPixel(texture, pixelIndex - py * size, py)
 			if buffer.readu8(maskPixels, pixelIndex * 4 + 3) > 0 then
@@ -1017,7 +1135,7 @@ local function ApplyWaveOnTexture(texture: Texture, progress: number, withFlash:
 		for _, pixelIndex in list do
 			if buffer.readu8(actBuf, pixelIndex) < 255 then
 				buffer.writeu8(actBuf, pixelIndex, 255)
-				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0)
+				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly)
 				local py = math.floor(pixelIndex / size)
 				MarkDirtyPixel(texture, pixelIndex - py * size, py)
 				if flashPixels and buffer.readu8(maskPixels, pixelIndex * 4 + 3) > 0 then
@@ -1070,7 +1188,7 @@ local function UploadTint(texture: Texture, brightness: number): ()
 	for _, pixelIndex in texture.totem.totemIndices do
 		local act = buffer.readu8(actBuf, pixelIndex)
 		if act > 0 then
-			CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, brightness)
+			CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, brightness, texture.overlayOnly)
 			local py = math.floor(pixelIndex / size)
 			MarkDirtyPixel(texture, pixelIndex - py * size, py)
 		end
@@ -1084,7 +1202,11 @@ function View.RemoveTexture(self: View, id: string): ()
 	if not texture then
 		return
 	end
-	SetTexture(self, id, texture.model, nil)
+	SetTexture(self, id, texture.model, nil, nil)
+	if texture.overlayAppearance then
+		texture.overlayAppearance:Destroy()
+		texture.overlayAppearance = nil
+	end
 	table.clear(texture.dirtyBoxes)
 	table.clear(texture.flashes)
 	texture.image:Destroy()
@@ -1105,7 +1227,11 @@ function View.SetMirror(self: View, id: string, source: string?): ()
 	local model = self.models[id]
 	if model then
 		local texture = if source then self.textures[source] else nil
-		SetModelTexture(model, if texture and not texture.rebuilding then texture.image else nil)
+		SetModelTexture(
+			model,
+			if texture and not texture.rebuilding then texture.image else nil,
+			if texture and not texture.rebuilding then texture.overlayAppearance else nil
+		)
 	end
 end
 
@@ -1174,7 +1300,8 @@ function View.Ensure(self: View, id: string): Texture?
 		if not totem then
 			return nil
 		end
-		local uri = model:GetAttribute("PaintBaseTexture")
+		local overlayOnly = model:GetAttribute("PaintOverlayOnly") == true
+		local uri = if overlayOnly then nil else model:GetAttribute("PaintBaseTexture")
 		local basePixels: buffer? = nil
 		if type(uri) == "string" then
 			basePixels = GetBasePixels(self, uri, size)
@@ -1224,6 +1351,7 @@ function View.Ensure(self: View, id: string): Texture?
 		end
 		local created: Texture = {
 			image = image,
+			overlayOnly = overlayOnly,
 			baseUri = if type(uri) == "string" then uri else nil,
 			basePixels = basePixels,
 			totem = totem,
@@ -1245,6 +1373,9 @@ function View.Ensure(self: View, id: string): Texture?
 		ApplyGuideBase(self, created)
 		texture = created
 		self.textures[id] = created
+		if created.overlayOnly then
+			EnsureOverlayAppearance(self, id, created)
+		end
 		self.failed = false
 		self.queue[id] = initialQueue
 		self.heads[id] = 1
@@ -1266,7 +1397,7 @@ function View.Bind(self: View, id: string, model: Model, records: { [string]: Ty
 	if source then
 		local texture = self.textures[source]
 		if texture and not texture.rebuilding then
-			SetModelTexture(model, texture.image)
+			SetModelTexture(model, texture.image, texture.overlayAppearance)
 		end
 		return
 	end
@@ -1274,7 +1405,7 @@ function View.Bind(self: View, id: string, model: Model, records: { [string]: Ty
 	if texture then
 		texture.model = model
 		if not texture.rebuilding then
-			SetTexture(self, id, model, texture.image)
+			SetTexture(self, id, model, texture.image, texture.overlayAppearance)
 		end
 	end
 end
@@ -1487,7 +1618,7 @@ function View.Update(self: View, active: string?): ()
 				end
 			end
 			texture.rebuilding = false
-			SetTexture(self, id, texture.model, texture.image)
+			SetTexture(self, id, texture.model, texture.image, texture.overlayAppearance)
 		end
 		StepFlashes(texture, now)
 		local wasDirty = texture.dirty

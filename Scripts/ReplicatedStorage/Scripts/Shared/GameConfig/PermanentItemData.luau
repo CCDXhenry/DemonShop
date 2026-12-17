@@ -1,14 +1,14 @@
 return {
 	[1] = {
 		["slot_t"] = "BUNDLE: WALLET + BRUSH + 2 TALISMANS",
-		["startBonusCoins"] = 300,
+		["startBonusCoins"] = 60,
 		["equipMode"] = "Bundle",
 		["productId"] = 3742241085,
 		["priority"] = "P0",
 		["accentColorHex"] = "#FF5C6C",
 		["standSubtitle_t"] = "Get 3 rewards every match",
 		["desc_t"] = "Unlock Blood Moon Brush skin, start every match with +300 DC, and receive 2 Demon Revive Talismans",
-		["standBullets_t"] = "[\n  \"+300 DC every match\",\n  \"1 Blood Moon Brush skin\",\n  \"2 Demon Revive Talismans\"\n]",
+		["standBullets_t"] = "[\n  \"+60 DC every match\",\n  \"1 Blood Moon Brush skin\",\n  \"2 Demon Revive Talismans\"\n]",
 		["previewModel"] = "Permanent_StarterBox",
 		["id"] = 1,
 		["grantTalismanCount"] = 2,

@@ -8,6 +8,7 @@ local Carry=require(SS.Scripts.Carry)
 local Surface=require(game.ReplicatedStorage.Scripts.Shared.PaintSurface)
 local Lifecycle=require(game.ReplicatedStorage.Scripts.Shared.LifecycleTool)
 local Config=require(RS.Scripts.Shared.GameConfig)
+local GameData=require(RS.Scripts.Shared.GameData)
 local players=game.Players:GetPlayers();assert(#players>=2)
 local a,b=players[1],players[2]
 local originalPose=a.Character:GetPivot()
@@ -17,8 +18,9 @@ local credited={}
 local data={IsActive=function() return true end,CanAddCoins=function() return true end,AddCoins=function(player,coins) credited[player]=(credited[player] or 0)+coins;testCoins+=coins;return true end}
 local function saleTotal()
  local total=0
+ local reward=GameData.GetPotionSellPrice()
  for _,player in game.Players:GetPlayers() do
-  if data.IsActive(player) and data.CanAddCoins(player,Config.Player.Economy.PotionReward) then total+=Config.Player.Economy.PotionReward end
+  if data.IsActive(player) and data.CanAddCoins(player,reward) then total+=reward end
  end
  return total
 end
@@ -55,7 +57,7 @@ local ok,result=pcall(function()
  manager:EndPaint(b);Carry.Take(body,a);manager.tableId=nil
  manager:Altar(a);check(manager.altarId==nil and body.holder==a,'unpainted altar input rejected')
  body.stage='Painted';manager:Altar(a);check(manager.altarId==body.id and body.stage=='Converting','completed body enters altar')
- local quality=Config.Player.Economy.DefaultPotionQuality
+ local quality=GameData.DefaultWhiteBodyId
  manager.shelfCounts[quality]=7
  body.convertEnds=workspace:GetServerTimeNow()-1;manager.nextUpdate=0;manager:Update()
  local stock=manager:Snapshot().shelfItems[tostring(quality)]
@@ -89,7 +91,7 @@ local ok,result=pcall(function()
  local shared=manager.items[partial.id]==nil and partial.model.Parent==nil
  for _,player in present do
   local gained=(credited[player] or 0)-before[player]
-  shared=shared and gained==(if player==b then 0 else Config.Player.Economy.PotionReward)
+  shared=shared and gained==(if player==b then 0 else GameData.GetPotionSellPrice())
  end
  check(shared,'capped player is skipped while others receive the full reward')
  data.CanAddCoins=function() return false end

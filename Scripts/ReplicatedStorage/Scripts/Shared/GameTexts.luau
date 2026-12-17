@@ -116,7 +116,7 @@ local GameTexts = {
 		PaintAssistSweep = { source = "SWEEP THE HIGHLIGHT TO FINISH", key = "" },
 		PaintAssistConfirm = { source = "CONFIRMING STROKES", key = "" },
 		TakeTableBody = { source = "TAKE TABLE BODY", key = "" }, -- 用途：空手靠近已占用工作台时按 Q 取回台上的身体；没有对应屏幕按钮
-		ToolbarPotion = { source = "POTION {1}", key = "Processing.ToolbarPotion" }, -- 用途：底部工具栏显示药水名称与堆叠数；{1} 为当前堆叠数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.BottomButtonsFrame.ToolButton.ToolNameText
+		ToolbarPotion = { source = "{1} x{2}", key = "Processing.ToolbarPotion" }, -- 用途：底部工具栏显示药水名称与堆叠数；{1} 为晶石名称，{2} 为当前堆叠数量；UI：ReplicatedStorage.UI.GameScreenGui.CenterFrame.BottomButtonsFrame.ToolButton.ToolNameText
 	},
 	Combat = {
 		TargetStunned = { source = "STUNNED", key = "" }, -- 用途：击晕状态文案；头顶标牌在击晕后直接隐藏，不再显示这段文字

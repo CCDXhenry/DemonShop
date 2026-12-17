@@ -126,10 +126,11 @@ local function stepSeconds(manager, seconds, stepDt)
 end
 
 -- 1. 配置参数与 M2 场景锚点契约
-check(Config.Automation.Brute.WalkSpeed > 0 and Config.Automation.Brute.HitInterval > 0 and Config.Automation.Brute.HitRange > 0, 'Brute AI config parameters present')
+local bruteLv1 = GameData.GetBruteWeaponByLevel(1)
+check(Config.Automation.Brute.WalkSpeed > 0 and bruteLv1.fireInterval > 0 and bruteLv1.range > 0, 'Brute AI config parameters present')
 check(Config.Automation.Clerk.WalkSpeed > 0 and Config.Automation.Clerk.PickupRange > 0 and Config.Automation.Clerk.SubmitRange > 0, 'AutoClerk AI config parameters present')
 check(Scene.Brute1Spawn ~= nil and Scene.Brute2Spawn ~= nil, 'Scene exposes BrutePost spawn anchors')
-check(Scene.ClerkSpawn ~= nil and Scene.AutoShelfPickup ~= nil and Scene.ChuteTopDrop ~= nil, 'Scene exposes AutoClerkStation, AutoShelfPickup and ChuteTopDrop anchors')
+check(Scene.ClerkSpawn ~= nil and Scene.AutoShelfPickup ~= nil and Scene.ChuteTopDrop ~= nil, 'Scene exposes ClerkSpawnAnchor, AutoShelfPickup and ChuteTopDrop anchors')
 
 -- 2. A01 地狱打手 1 号生成、模型碰撞隔离、击晕搬运、防玩家抢夺与合法穿过 NewShop_Noodles 投料入 chuteQueue
 do
@@ -566,7 +567,7 @@ do
 	makeManualBody(manager, 'Unpainted', 'Pool')
 	table.insert(manager.pool, 'manual-p1')
 	manager.poolOverflowCount = 1
-	manager.shelfCounts[Config.Player.Economy.DefaultPotionQuality] = 5
+	manager.shelfCounts[GameData.DefaultWhiteBodyId] = 5
 
 	stepSeconds(manager, 10.0, 0.1)
 	check(clerk.state == 'IdleAtStation' and clerk.carryingPotions == 0, 'AutoClerk stays idle when autoShelfCount == 0 despite manual shelf having 5 potions')
@@ -578,13 +579,23 @@ do
 	local autoShelfVerBefore = manager.stationVersions.AutoShelf
 	table.clear(B.notices)
 
+	check(B.ModelsFolder.Items:FindFirstChild('Potion') ~= nil, 'Models.Items.Potion exists for AutoClerk dynamic cloning')
 	local sawZeroRack = false
+	local sawHeldPotion = false
 	local sawReturnedIdle = false
 	for _ = 1, math.ceil(150 * clerkWindowScale) do
 		B.now += 0.1
 		manager:Update()
 		if manager:AutoShelfCount() == 0 and next(manager:Snapshot().autoShelfItems or {}) == nil and clerk.state == 'GoToSigil' then
 			sawZeroRack = true
+			local held = clerk.heldPotionModel
+			if held and held.Parent == clerk.model and held.Name == 'HeldPotion' then
+				local handle = held:FindFirstChild('Handle')
+				local weld = if handle then handle:FindFirstChild('ClerkHeldPotionWeld') else nil
+				if handle and weld and weld:IsA('WeldConstraint') and weld.Part0 == clerk.model:FindFirstChild('UpperTorso') and weld.Part1 == handle then
+					sawHeldPotion = true
+				end
+			end
 		end
 		if sawZeroRack and clerk.state == 'IdleAtStation' and (clerk.floorPos - Scene.ClerkSpawn.Position).Magnitude < 1.0 then
 			sawReturnedIdle = true
@@ -593,9 +604,12 @@ do
 	end
 
 	check(sawZeroRack, 'AutoClerk clears the auto shelf count and presentation at AutoShelfPickupAnchor')
+	check(sawHeldPotion, 'AutoClerk clones Models.Items.Potion as HeldPotion welded to UpperTorso while carrying')
+	check(clerk.heldPotionModel == nil and clerk.model:FindFirstChild('HeldPotion') == nil, 'AutoClerk destroys HeldPotion after delivery')
 	check(manager.stationVersions.AutoShelf > autoShelfVerBefore, 'AutoClerk pickup increments AutoShelf station version and broadcasts Changed')
-	check(sawReturnedIdle, 'AutoClerk returns to AutoClerkStation IdleAtStation after delivery')
-	check(coinsEarned[pActive1] == 4 * Config.Player.Economy.PotionReward and coinsEarned[pActive2] == 8 * Config.Player.Economy.PotionReward,
+	check(sawReturnedIdle, 'AutoClerk returns to ClerkSpawnAnchor IdleAtStation after delivery')
+	local rewardPrice = GameData.GetPotionSellPrice()
+	check(coinsEarned[pActive1] == 4 * rewardPrice and coinsEarned[pActive2] == 8 * rewardPrice,
 		'AutoClerk applies each recipient multiplier via AddCoins')
 	check((coinsEarned[pLeft] or 0) == 0, 'AutoClerk skips inactive player')
 	check(manager:ShelfCount() == 5 and manager:PoolCount() == 2, 'strict isolation: manual ShelfCount(5) and PoolCount(2) remain untouched')
@@ -603,9 +617,9 @@ do
 	local awardedCount1, awardedCount2 = 0, 0
 	for _, entry in B.notices do
 		if entry.notice.kind == 'Message' and entry.notice.textId == 'CoinsAwarded' and entry.notice.textArgs then
-			if entry.player == pActive1 and entry.notice.textArgs[1] == NumberExtension.FormatBigNumberAA(4 * Config.Player.Economy.PotionReward) then
+			if entry.player == pActive1 and entry.notice.textArgs[1] == NumberExtension.FormatBigNumberAA(4 * rewardPrice) then
 				awardedCount1 += 1
-			elseif entry.player == pActive2 and entry.notice.textArgs[1] == NumberExtension.FormatBigNumberAA(8 * Config.Player.Economy.PotionReward) then
+			elseif entry.player == pActive2 and entry.notice.textArgs[1] == NumberExtension.FormatBigNumberAA(8 * rewardPrice) then
 				awardedCount2 += 1
 			end
 		end
@@ -618,7 +632,7 @@ do
 
 	makeStreetBody(manager, Vector3.new(-35, 23.0, -60), 0)
 	stepSeconds(manager, 26.0 * math.max(bruteWindowScale, clerkWindowScale), 0.1)
-	check(coinsEarned[pActive1] == 5 * Config.Player.Economy.PotionReward and coinsEarned[pActive2] == 10 * Config.Player.Economy.PotionReward,
+	check(coinsEarned[pActive1] == 5 * rewardPrice and coinsEarned[pActive2] == 10 * rewardPrice,
 		'full A00->A01->A03->A04->A05 pipeline applies personal payout for one street NPC')
 	check(manager:ShelfCount() == 5 and manager:PoolCount() == 2,
 		'manual shelf and pool remain completely untouched across full automation pipeline')

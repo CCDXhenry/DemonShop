@@ -106,9 +106,10 @@ function Rules.RotateDirectionYaw(direction: Vector3, yawRadians: number): Vecto
 	return rotated.Unit
 end
 
-function Rules.RemainingNpcHp(hp: number?, hits: number, damage: number): number
-	local before = hp or (Config.Npc.Street.MaxHp - hits * Config.Automation.Brute.Damage)
-	return math.clamp(before - damage, 0, Config.Npc.Street.MaxHp)
+function Rules.RemainingNpcHp(hp: number?, hits: number, damage: number, maxHp: number?): number
+	local resolvedMaxHp = math.max(1, maxHp or GameData.GetWhiteBodyById().maxHp)
+	local before = hp or math.max(0, resolvedMaxHp - hits * GameData.GetBruteWeaponByLevel(1).damage)
+	return math.clamp(before - damage, 0, resolvedMaxHp)
 end
 
 function Rules.GetCarryTier(level: number): GameData.CarryToolConfig

@@ -818,25 +818,8 @@ makeAnchor(smelterModel, "MachineCenterAnchor", "MachineCenter", Vector3.new(-1.
 makeAnchor(smelterModel, "UnlockPadAnchor", "UnlockPad", Vector3.new(-1.0, 0.0, -19.0), false)
 weldAllToRoot(smelterModel, smelterRoot)
 
--- 4.6 AutoClerkStation (22.0, 1.0, -27.25)
-local clerkModel, clerkRoot = makeRootedModel(autoLine, "AutoClerkStation", Vector3.new(22.0, 1.0, -27.25))
-makeBox(clerkModel, "StationBase", Vector3.new(18.0, 0.0, -31.25), Vector3.new(26.0, 0.75, -23.25), COLORS.SlateDark, Enum.Material.Slate, true, 0)
-makeBox(clerkModel, "DispatchDeck", Vector3.new(18.5, 0.75, -30.75), Vector3.new(25.5, 1.0, -23.75), COLORS.SlateMid, Enum.Material.SmoothPlastic, true, 0)
-makeCylinder(clerkModel, "DispatchCircleOuter", 4.8, 0.06, Vector3.new(22.0, 1.02, -27.25), COLORS.NeonGreen, Enum.Material.Neon, false, 0)
-makeCylinder(clerkModel, "DispatchCircleMask", 4.2, 0.07, Vector3.new(22.0, 1.025, -27.25), COLORS.SlateMid, Enum.Material.SmoothPlastic, false, 0)
-makeCylinder(clerkModel, "DispatchCircleCore", 1.8, 0.08, Vector3.new(22.0, 1.03, -27.25), COLORS.NeonCyan, Enum.Material.Neon, false, 0.25)
-makeBox(clerkModel, "ConsoleDesk", Vector3.new(19.2, 1.0, -30.85), Vector3.new(24.8, 3.6, -29.65), COLORS.MetalDark, Enum.Material.Metal, true, 0)
-makePlaque(clerkModel, "ConsoleScreen", Vector3.new(5.2, 1.8, 0.2), CFrame.new(22.0, 4.6, -30.15), "  AUTO CLERK DISPATCH  ", Enum.NormalId.Back, COLORS.NeonGreen)
-for idx, sideX in { 18.7, 25.3 } do
-	makeBox(clerkModel, "BeaconPillar_" .. tostring(idx), Vector3.new(sideX - 0.45, 1.0, -30.55), Vector3.new(sideX + 0.45, 5.2, -29.65), COLORS.SlateDark, Enum.Material.Slate, true, 0)
-	local crystal = makePart(clerkModel, "BeaconCrystal_" .. tostring(idx), Vector3.new(0.65, 0.65, 0.65), CFrame.new(sideX, 5.75, -30.1) * CFrame.Angles(math.rad(45), math.rad(45), 0), COLORS.NeonGreen, Enum.Material.Neon, false, 0)
-	crystal.CastShadow = false
-end
-makePlaque(clerkModel, "StationPlaque", Vector3.new(6.8, 1.1, 0.22), CFrame.new(22.0, 0.55, -23.13), "AUTO CLERK", Enum.NormalId.Back, COLORS.NeonGreen)
-makeWorkLight(clerkModel, Vector3.new(22.0, 8.8, -24.75), Color3.fromRGB(140, 240, 200), 1.2, 22)
-makeAnchor(clerkModel, "ClerkSpawnAnchor", "ClerkSpawn", Vector3.new(22.0, 1.15, -27.25), false)
-makeAnchor(clerkModel, "UnlockPadAnchor", "UnlockPad", Vector3.new(22.0, 0.0, -19.25), false)
-weldAllToRoot(clerkModel, clerkRoot)
+-- 4.6 ClerkSpawnAnchor (24.0, 0.15, -22.114)
+makeAnchor(autoLine, "ClerkSpawnAnchor", "ClerkSpawn", Vector3.new(24.0, 0.15, -22.114), false)
 
 -- ============================================================================
 -- 5. 放置 6 处解锁底盘圈（A00 ~ A05，使用英文基准词条 + PadGui.AutoLocalize=false）

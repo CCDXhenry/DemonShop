@@ -18,6 +18,13 @@ local Info = {}
 local function NewSession(): Session
 	return { revision = 0, closing = false, saving = false, releasing = false }
 end
+local function GetSessionStartingCoins(): number
+	local raw = Config.Player.Economy.StartingCoins
+	if type(raw) ~= "number" or raw ~= raw or raw <= 0 then
+		return 0
+	end
+	return math.clamp(math.floor(raw), 0, Config.Player.Economy.MaximumCoins)
+end
 local function SyncPermanentAttributes(player: Player, perm: Config.PermanentSaveData): ()
 	for _, itemId in Config.PermanentItemOrder do
 		local cfg = Config.PermanentItems[itemId]
@@ -120,7 +127,7 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 	local oldDays, oldDate = playerSaveInfo.loginDays, playerSaveInfo.lastOnlineDateUTC
 	local info: PlayerInfo = {
 		dataVersion = playerSaveInfo.dataVersion,
-		coins = if Config.Player.Economy.SessionOnly then 0 else playerSaveInfo.coins,
+		coins = if Config.Player.Economy.SessionOnly then GetSessionStartingCoins() else playerSaveInfo.coins,
 		firstEnterTime = playerSaveInfo.firstEnterTime,
 		firstEnterVersion = playerSaveInfo.firstEnterVersion,
 		gameTime = playerSaveInfo.gameTime,
@@ -733,11 +740,12 @@ function Info.ResetSessionCoins(): ()
 	if not Config.Player.Economy.SessionOnly then
 		return
 	end
+	local startingCoins = GetSessionStartingCoins()
 	for player, info in records do
 		local session = sessions[player]
 		if session and not session.closing and not session.releasing then
-			info.coins = 0
-			player:SetAttribute("Coins", 0)
+			info.coins = startingCoins
+			player:SetAttribute("Coins", startingCoins)
 			Info.SendPlayerInfo(player)
 		end
 	end

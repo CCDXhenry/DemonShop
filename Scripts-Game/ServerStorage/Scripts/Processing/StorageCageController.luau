@@ -26,13 +26,18 @@ export type Context = {
 	autoOverflowSlides: { { id: string, model: Model, startedAt: number, origin: CFrame, target: CFrame, duration: number } },
 	getRoot: (player: Player) -> BasePart?,
 	getPoolOverflowCount: () -> number,
-	setPoolOverflowCount: (count: number) -> (),
+	pushPoolOverflow: (quality: number) -> (),
+	popPoolOverflow: () -> number,
+	pushPoolOverflowFront: (quality: number) -> (),
 	getChuteOverflowCount: () -> number,
-	setChuteOverflowCount: (count: number) -> (),
+	pushChuteOverflow: (quality: number) -> (),
+	popChuteOverflow: () -> number,
+	pushChuteOverflowFront: (quality: number) -> (),
 	getAutoPaintedOverflowCount: () -> number,
-	setAutoPaintedOverflowCount: (count: number) -> (),
+	pushAutoPaintedOverflow: (quality: number) -> (),
+	popAutoPaintedOverflow: () -> number,
 	nextPoseSeed: () -> number,
-	createStationBody: (location: string, stage: string, pose: CFrame) -> Types.Item?,
+	createStationBody: (location: string, stage: string, pose: CFrame, quality: number?) -> Types.Item?,
 	queueAutoRuneSegments: (item: Types.Item, segments: { Types.VisualSegment }) -> (),
 }
 
@@ -405,10 +410,10 @@ function StorageCageController.MarkChuteEntered(item: Types.Item, enterNow: numb
 	item.chuteRecoverAt = enterNow + Config.Automation.Line.ChuteDwellSeconds
 end
 
-function StorageCageController.SpawnPoolBody(ctx: Context): Types.Item?
+function StorageCageController.SpawnPoolBody(ctx: Context, quality: number?): Types.Item?
 	if Config.Processing.Storage.KinematicCageEnabled then
 		local space = CageSpace("Pool")
-		local item = ctx.createStationBody("Pool", "Unpainted", Scene.PoolPose(#ctx.pool + 1))
+		local item = ctx.createStationBody("Pool", "Unpainted", Scene.PoolPose(#ctx.pool + 1), quality)
 		if item and space then
 			local seed = ctx.nextPoseSeed()
 			local node, slot = CageStackRules.PlaceNode(space, ctx.poolStack, item.id, seed, nil, CollectCagePlayerPositions(ctx, "Pool"))
@@ -421,7 +426,7 @@ function StorageCageController.SpawnPoolBody(ctx: Context): Types.Item?
 		end
 		return item
 	end
-	local item = ctx.createStationBody("Pool", "Unpainted", Scene.PoolPose(#ctx.pool + 1))
+	local item = ctx.createStationBody("Pool", "Unpainted", Scene.PoolPose(#ctx.pool + 1), quality)
 	if item then
 		Carry.RecoverPool(item)
 	end
@@ -431,11 +436,12 @@ end
 function StorageCageController.ReplenishPoolVisible(ctx: Context): ()
 	local maxVisible = if Config.Processing.Storage.KinematicCageEnabled then Config.Processing.Storage.PoolVisibleLimit else math.huge
 	while ctx.getPoolOverflowCount() > 0 and #ctx.pool < maxVisible do
-		local item = StorageCageController.SpawnPoolBody(ctx)
+		local quality = ctx.popPoolOverflow()
+		local item = StorageCageController.SpawnPoolBody(ctx, quality)
 		if not item then
+			ctx.pushPoolOverflowFront(quality)
 			break
 		end
-		ctx.setPoolOverflowCount(ctx.getPoolOverflowCount() - 1)
 		table.insert(ctx.pool, item.id)
 	end
 end
@@ -459,9 +465,9 @@ function StorageCageController.ReleaseChuteBody(ctx: Context, item: Types.Item, 
 	StorageCageController.MarkChuteEntered(item, workspace:GetServerTimeNow())
 end
 
-function StorageCageController.SpawnChuteBody(ctx: Context): Types.Item?
+function StorageCageController.SpawnChuteBody(ctx: Context, quality: number?): Types.Item?
 	local pose = Scene.ChuteDropPose(random)
-	local item = ctx.createStationBody("Chute", "Unpainted", pose)
+	local item = ctx.createStationBody("Chute", "Unpainted", pose, quality)
 	if item then
 		if Config.Processing.Storage.KinematicCageEnabled then
 			local space = CageSpace("Chute")
@@ -480,9 +486,9 @@ function StorageCageController.SpawnChuteBody(ctx: Context): Types.Item?
 	return item
 end
 
-function StorageCageController.SpawnAutoPaintedBody(ctx: Context): Types.Item?
+function StorageCageController.SpawnAutoPaintedBody(ctx: Context, quality: number?): Types.Item?
 	local pose = Scene.AutoOutputPose(#ctx.autoPaintedVisible + 1)
-	local item = ctx.createStationBody("AutoOutput", "Painted", pose)
+	local item = ctx.createStationBody("AutoOutput", "Painted", pose, quality)
 	if item then
 		item.totemId = item.totemId or RuneTotemConfig.GetDefaultId()
 		StorageCageController.MarkAutoPaintedAppearance(item)
@@ -500,16 +506,17 @@ function StorageCageController.ReplenishChuteVisible(ctx: Context): ()
 	end
 	local maxVisible = if Config.Processing.Storage.KinematicCageEnabled then Config.Processing.Storage.ChuteVisibleLimit else math.huge
 	while ctx.getChuteOverflowCount() > 0 and #ctx.chuteVisible < maxVisible do
-		local item = StorageCageController.SpawnChuteBody(ctx)
+		local quality = ctx.popChuteOverflow()
+		local item = StorageCageController.SpawnChuteBody(ctx, quality)
 		if not item then
+			ctx.pushChuteOverflowFront(quality)
 			break
 		end
-		ctx.setChuteOverflowCount(ctx.getChuteOverflowCount() - 1)
 		table.insert(ctx.chuteVisible, item.id)
 	end
 end
 
-function StorageCageController.TakeAutoPaintedOverflow(ctx: Context): ()
+function StorageCageController.TakeAutoPaintedOverflow(ctx: Context): number
 	-- 溢出滑行动画对应最新入队的份额。份额提前被取用时同步移除它的展示实体。
 	if ctx.getAutoPaintedOverflowCount() <= #ctx.autoOverflowSlides then
 		local slide = table.remove(ctx.autoOverflowSlides, 1)
@@ -518,7 +525,7 @@ function StorageCageController.TakeAutoPaintedOverflow(ctx: Context): ()
 			slide.model:Destroy()
 		end
 	end
-	ctx.setAutoPaintedOverflowCount(ctx.getAutoPaintedOverflowCount() - 1)
+	return ctx.popAutoPaintedOverflow()
 end
 
 function StorageCageController.ReplenishAutoPaintedVisible(ctx: Context, now: number?): ()
@@ -528,11 +535,12 @@ function StorageCageController.ReplenishAutoPaintedVisible(ctx: Context, now: nu
 		end
 	end
 	while #ctx.autoPaintedVisible < Config.Automation.Line.QueueVisibleLimit and ctx.getAutoPaintedOverflowCount() > 0 do
-		local item = StorageCageController.SpawnAutoPaintedBody(ctx)
+		local quality = StorageCageController.TakeAutoPaintedOverflow(ctx)
+		local item = StorageCageController.SpawnAutoPaintedBody(ctx, quality)
 		if not item then
+			ctx.pushAutoPaintedOverflow(quality)
 			break
 		end
-		StorageCageController.TakeAutoPaintedOverflow(ctx)
 		table.insert(ctx.autoPaintedVisible, item.id)
 	end
 	for index, id in ctx.autoPaintedVisible do
@@ -628,7 +636,7 @@ function StorageCageController.PushAutoPaintedItem(ctx: Context, item: Types.Ite
 	else
 		local origin = if animateFromBed and item.model.Parent ~= nil then ModelPivot(item.model) else nil
 		ctx.autoOutputSlides[item.id] = nil
-		ctx.setAutoPaintedOverflowCount(ctx.getAutoPaintedOverflowCount() + 1)
+		ctx.pushAutoPaintedOverflow(item.quality or 1)
 		if animateFromBed and origin and item.model.Parent ~= nil then
 			item.location = "AutoOverflow"
 			item.stage = "Painted"
@@ -710,15 +718,16 @@ function StorageCageController.StepKinematicCages(ctx: Context, now: number): bo
 		local item = ctx.items[id]
 		if item and item.cageState then
 			local cage = item.cageState.cage
+			local quality = item.quality or 1
 			ctx.pendingCageCollide[id] = nil
 			ctx.items[id] = nil
 			if item.model.Parent then
 				item.model:Destroy()
 			end
 			if cage == "Pool" then
-				ctx.setPoolOverflowCount(ctx.getPoolOverflowCount() + 1)
+				ctx.pushPoolOverflow(quality)
 			else
-				ctx.setChuteOverflowCount(ctx.getChuteOverflowCount() + 1)
+				ctx.pushChuteOverflow(quality)
 			end
 			changed = true
 		end

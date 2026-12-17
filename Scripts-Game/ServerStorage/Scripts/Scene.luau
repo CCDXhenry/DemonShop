@@ -362,8 +362,7 @@ Scene.AutoShelfPickup = OptionalPart(Scene.AutoPotionRack, "AutoShelfPickupAncho
 Scene.BrutePost = OptionalModel(autoLine, "BrutePost")
 Scene.Brute1Spawn = OptionalPart(autoLine, "BrutePost", "Brute1SpawnAnchor")
 Scene.Brute2Spawn = OptionalPart(autoLine, "BrutePost", "Brute2SpawnAnchor")
-Scene.AutoClerkStation = OptionalModel(autoLine, "AutoClerkStation")
-Scene.ClerkSpawn = OptionalPart(autoLine, "AutoClerkStation", "ClerkSpawnAnchor")
+Scene.ClerkSpawn = OptionalPart(autoLine, "ClerkSpawnAnchor")
 Scene.Noodles = OptionalModel(district, "UpperStreetCompletion", "NewShop_Noodles")
 Scene.FastChuteDoor = OptionalModel(Scene.Noodles, "Bldg_E_Bot_15_GarageDoor_a")
 Scene.FastChuteDoorRollup = OptionalPart(Scene.FastChuteDoor, "Bldg_A_Bot_15_GarageDoor_a_rollup")
@@ -882,20 +881,13 @@ function Scene.SetAutoTransferLight(enabled: boolean): ()
 		end
 	end
 end
-function Scene.AutoShelfPose(): CFrame
-	local first = autoPotionPoints[1]
-	if not first then
+function Scene.AutoShelfPose(quality: number?): CFrame
+	if #autoPotionPoints == 0 then
 		return CFrame.new(9.50, 8.905, -29.50)
 	end
-	local last = first
-	for index = 2, #autoPotionPoints do
-		local point = autoPotionPoints[index]
-		if math.abs(point.Position.Y - first.Position.Y) > PointRowBand then break end
-		last = point
-	end
-	-- 用顶层左右陈列点的中点，保留自动架原有瓶底高度。
-	local center = first.Position:Lerp(last.Position, 0.5)
-	return (first.CFrame.Rotation + center) * CFrame.new(0, 0.57, 0)
+	local point = autoPotionPoints[math.clamp(quality or 1, 1, #autoPotionPoints)]
+	-- 保留自动架原有瓶底高度偏移。
+	return point.CFrame * CFrame.new(0, 0.57, 0)
 end
 function Scene.SafePose(position: Vector3, fallback: Vector3, ignored: { Instance }): CFrame
 	local params = RaycastParams.new()

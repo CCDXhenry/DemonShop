@@ -6,6 +6,7 @@ local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
 local Types = require(Shared:WaitForChild("GameTypes"))
 local ModelTemplates = require(Shared:WaitForChild("ModelTemplates"))
+local VisualRules = require(Shared:WaitForChild("VisualRules"))
 
 local CustomerView = {}
 CustomerView.__index = CustomerView
@@ -286,12 +287,13 @@ local function DestroyCustomerModel(active: ActiveCustomerModel?): ()
 	end
 end
 
-local function CreateCrystalVisual(container: Folder): Model?
+local function CreateCrystalVisual(container: Folder, quality: number?): Model?
 	local template = ModelTemplates.FindItem("Potion")
 	if not template then
 		return nil
 	end
 	local clone = template:Clone()
+	VisualRules.ApplyPotionColor(clone, quality)
 	local model = Instance.new("Model")
 	model.Name = "CustomerCrystalVfx"
 	for _, child in clone:GetChildren() do
@@ -454,7 +456,10 @@ function CustomerView.PlayTrade(self: View, trade: Types.CustomerTrade): ()
 	local count = math.max(1, trade.potionCount)
 	local crystalCount = math.clamp(count, 1, Config.Customer.CrystalVisualMax)
 	for i = 1, crystalCount do
-		local model = CreateCrystalVisual(self.container)
+		local quality = if trade.qualities and #trade.qualities > 0
+			then (trade.qualities[((i - 1) % #trade.qualities) + 1] or 1)
+			else 1
+		local model = CreateCrystalVisual(self.container, quality)
 		if model then
 			local offset = Vector3.new(rng:NextNumber(-0.7, 0.7), rng:NextNumber(1.3, 2.1), rng:NextNumber(-0.7, 0.7))
 			table.insert(self.crystalFlights, {

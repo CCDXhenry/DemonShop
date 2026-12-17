@@ -12,6 +12,7 @@ local ModelTemplates = require(Shared.ModelTemplates)
 local Physics = require(Shared.PhysicsConfig)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BruteRules = require(Shared.BruteUpgradeRules)
+local VisualRules = require(Shared.VisualRules)
 local BulletPassiveRules = require(Shared.BulletPassiveRules)
 local MeleeHitbox = require(Shared.MeleeHitbox)
 local CarryLayoutRules = require(Shared.CarryLayoutRules)
@@ -30,11 +31,11 @@ export type Host = {
 	isUnlocked: (facilityId: number) -> boolean,
 	getBruteLevels: ((variant: number) -> { [string]: number }?)?,
 	getAutoShelfCount: () -> number,
-	takeAutoShelf: () -> number,
-	payPotionSale: (count: number, warnIfBlocked: boolean) -> boolean,
-	canPayPotionSale: (count: number) -> boolean,
+	takeAutoShelf: () -> (number, number, { number }),
+	payPotionSale: (baseValue: number, warnIfBlocked: boolean) -> boolean,
+	canPayPotionSale: (baseValue: number) -> boolean,
 	isCustomerReady: () -> boolean,
-	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, warnIfBlocked: boolean) -> boolean,
+	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?) -> boolean,
 	pushChuteItem: (item: Types.Item) -> (),
 	stepAutomation: (now: number) -> boolean,
 	applyBruteGunPassives: ((bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, now: number) -> ())?,
@@ -100,10 +101,11 @@ export type ClerkAgent = {
 	facing: Vector3,
 	state: ClerkPhase,
 	carryingPotions: number,
+	carryingBaseValue: number,
+	carryingQualities: { number },
 	retryAt: number,
 	warnedLimit: boolean,
-	potionParts: { BasePart },
-	potionVfxAnchors: { Instance },
+	heldPotionModel: Model?,
 }
 
 export type State = {
@@ -126,7 +128,7 @@ local SHOP_FLOOR_Y = 21.397
 local SIDEWALK_Y = 20.345
 local STREET_DECK_Y = 20.08
 local POST_DECK_Y = SIDEWALK_Y
-local CLERK_DECK_Y = 1.0
+local CLERK_DECK_Y = 0.0
 local BASEMENT_FLOOR_Y = 0.0
 
 local WAYPOINT_STREET_LANE = Vector3.new(-58.8, STREET_DECK_Y, -51.0)
@@ -393,16 +395,87 @@ local function SetAgentMotion(tracks: Tracks, current: string, nextState: string
 end
 
 
-local function SetClerkPotionVisible(agent: ClerkAgent, visible: boolean): ()
-	for _, part in agent.potionParts do
-		if part.Name == "Bottle" or part.Name == "Neck" then
-			part.Transparency = if visible then 0.35 else 1
-		else
-			part.Transparency = if visible then 0 else 1
+local CLERK_POTION_OFFSET = CFrame.new(0, -0.05, -1.05)
+
+local function ClearClerkHeldPotion(agent: ClerkAgent): ()
+	if agent.heldPotionModel then
+		agent.heldPotionModel:Destroy()
+		agent.heldPotionModel = nil
+	end
+	if agent.mover then
+		agent.mover:RefreshGravity()
+	end
+end
+
+local function SetClerkPotionVisible(agent: ClerkAgent, visible: boolean, quality: number?): ()
+	if not visible then
+		ClearClerkHeldPotion(agent)
+		return
+	end
+	if agent.heldPotionModel and agent.heldPotionModel.Parent ~= nil then
+		VisualRules.ApplyPotionColor(agent.heldPotionModel, quality)
+		return
+	end
+	ClearClerkHeldPotion(agent)
+
+	local template = ModelTemplates.FindItem("Potion")
+	if not template then
+		return
+	end
+	local cloned = template:Clone()
+	VisualRules.ApplyPotionColor(cloned, quality)
+	local container = Instance.new("Model")
+	container.Name = "HeldPotion"
+	for _, desc in cloned:GetDescendants() do
+		if desc:IsA("LuaSourceContainer") or desc:IsA("TouchTransmitter") or desc:IsA("Sound") then
+			desc:Destroy()
 		end
 	end
-	for _, anchor in agent.potionVfxAnchors do
-		anchor:SetAttribute("VfxActive", visible)
+	for _, child in cloned:GetChildren() do
+		child.Parent = container
+	end
+	cloned:Destroy()
+
+	local handlePart = container:FindFirstChild("Handle")
+	local handle: BasePart? = if handlePart and handlePart:IsA("BasePart")
+		then handlePart
+		else container:FindFirstChildWhichIsA("BasePart", true)
+	if not handle then
+		container:Destroy()
+		return
+	end
+	container.PrimaryPart = handle
+
+	for _, desc in container:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = false
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.Massless = true
+			desc.CollisionGroup = "Default"
+		end
+	end
+
+	local supportInst = agent.model:FindFirstChild("UpperTorso")
+		or agent.model:FindFirstChild("Torso")
+		or agent.root
+	if not supportInst or not supportInst:IsA("BasePart") then
+		container:Destroy()
+		return
+	end
+	local support: BasePart = supportInst
+
+	container:PivotTo(support.CFrame * CLERK_POTION_OFFSET)
+	local weld = Instance.new("WeldConstraint")
+	weld.Name = "ClerkHeldPotionWeld"
+	weld.Part0 = support
+	weld.Part1 = handle
+	weld.Parent = handle
+	container.Parent = agent.model
+	agent.heldPotionModel = container
+	if agent.mover then
+		agent.mover:RefreshGravity()
 	end
 end
 
@@ -1082,26 +1155,6 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 	state.brutes[agentId] = agent
 end
 
-local CLERK_POTION_PARTS: { [string]: boolean } = {
-	Bottle = true,
-	Neck = true,
-	HeldPotionCore = true,
-	HeldPotionStopper = true,
-}
-
-local function CollectClerkProps(model: Model): ({ BasePart }, { Instance })
-	local parts: { BasePart } = {}
-	local anchors: { Instance } = {}
-	for _, desc in model:GetDescendants() do
-		if desc:IsA("BasePart") and CLERK_POTION_PARTS[desc.Name] then
-			table.insert(parts, desc)
-		elseif desc:IsA("Attachment") and (desc:GetAttribute("VfxId") == "AutoClerk_HeldPotionLight" or desc.Name == "HeldPotionLightAnchor") then
-			table.insert(anchors, desc)
-		end
-	end
-	return parts, anchors
-end
-
 local function SpawnClerk(state: State): ()
 	local template = ModelTemplates.FindCharacter("AutoClerk")
 	if not template then
@@ -1118,7 +1171,6 @@ local function SpawnClerk(state: State): ()
 	end
 	local model = cloned
 	local root = PrepareClonedAgent(model, "AutoClerk", "Clerk")
-	local potionParts, potionVfxAnchors = CollectClerkProps(model)
 	local floorPos = ClerkSpawnFloor()
 	local facing = Vector3.zAxis
 	local initialPose = FacingFrame(RootPosFromFloor(floorPos), facing)
@@ -1136,10 +1188,11 @@ local function SpawnClerk(state: State): ()
 		facing = facing,
 		state = "IdleAtStation",
 		carryingPotions = 0,
+		carryingBaseValue = 0,
+		carryingQualities = {},
 		retryAt = 0,
 		warnedLimit = false,
-		potionParts = potionParts,
-		potionVfxAnchors = potionVfxAnchors,
+		heldPotionModel = nil,
 	}
 	SetClerkPotionVisible(clerk, false)
 	clerk.motionState = SetAgentMotion(tracks, clerk.motionState, "Idle")
@@ -1368,7 +1421,7 @@ local function FireBruteWeapon(
 			end
 		end
 		for _, entry in hitTargets do
-			local willStun = PersonalRules.RemainingNpcHp(entry.item.hp, entry.item.hits, tier.damage) <= 0
+			local willStun = PersonalRules.RemainingNpcHp(entry.item.hp, entry.item.hits, tier.damage, entry.item.maxHp) <= 0
 			local knockDir: Vector3? = if tier.knockback > 0 or willStun then entry.dir else nil
 			ApplyBruteBulletHit(host, entry.item, knockDir, tier.damage, agent.floorPos, now)
 		end
@@ -1405,7 +1458,7 @@ local function FireBruteWeapon(
 		for hitIdx, entry in rayHits do
 			local hitTarget = entry.item
 			local damage = BulletPassiveRules.GetBulletHitDamage(tier, scatterIndex, hitIdx - 1)
-			local willStun = PersonalRules.RemainingNpcHp(hitTarget.hp, hitTarget.hits, damage) <= 0
+			local willStun = PersonalRules.RemainingNpcHp(hitTarget.hp, hitTarget.hits, damage, hitTarget.maxHp) <= 0
 			local knockDir: Vector3? = if tier.knockback > 0 or willStun then dir else nil
 			ApplyBruteBulletHit(host, hitTarget, knockDir, damage, agent.floorPos, now)
 			if host.applyBruteGunPassives then
@@ -1765,23 +1818,26 @@ end
 
 local function TrySubmitClerkPotions(host: Host, agent: ClerkAgent): (boolean, boolean)
 	local count = agent.carryingPotions
+	local baseValue = agent.carryingBaseValue
 	if count <= 0 then
 		return false, true
 	end
 	if not host.isCustomerReady() then
 		return false, false
 	end
-	if not host.canPayPotionSale(count) then
+	if not host.canPayPotionSale(baseValue) then
 		if not agent.warnedLimit then
-			host.payPotionSale(count, true)
+			host.payPotionSale(baseValue, true)
 			agent.warnedLimit = true
 		end
 		return false, false
 	end
-	if not host.beginCustomerTrade(nil, agent.floorPos + Vector3.new(0, 3, 0), count, not agent.warnedLimit) then
+	if not host.beginCustomerTrade(nil, agent.floorPos + Vector3.new(0, 3, 0), count, baseValue, not agent.warnedLimit, agent.carryingQualities) then
 		return false, false
 	end
 	agent.carryingPotions = 0
+	agent.carryingBaseValue = 0
+	agent.carryingQualities = {}
 	agent.warnedLimit = false
 	SetClerkPotionVisible(agent, false)
 	host.stationVersions.Sigil += 1
@@ -1812,11 +1868,13 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 				dist = FlatDistance(agent.floorPos, pickupPos)
 			end
 			if dist <= Config.Automation.Clerk.PickupRange then
-				local count = host.takeAutoShelf()
+				local count, baseValue, qualities = host.takeAutoShelf()
 				if count > 0 then
 					agent.carryingPotions = count
+					agent.carryingBaseValue = baseValue
+					agent.carryingQualities = qualities
 					agent.warnedLimit = false
-					SetClerkPotionVisible(agent, true)
+					SetClerkPotionVisible(agent, true, qualities[1])
 					agent.facing = SmoothFacing(agent.facing, -Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
 					agent.state = "GoToSigil"
 					agent.retryAt = 0
@@ -1971,6 +2029,7 @@ function AutomationAgents.Destroy(state: State): ()
 	end
 	table.clear(state.brutes)
 	if state.clerk then
+		ClearClerkHeldPotion(state.clerk)
 		StopAndDestroyTracks(state.clerk.tracks)
 		state.clerk.mover:Destroy()
 		if state.clerk.model.Parent ~= nil then

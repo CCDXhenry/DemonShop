@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
+local GameData = require(Shared:WaitForChild("GameData"))
 local ModelTemplates = require(Shared.ModelTemplates)
 local Types = require(Shared:WaitForChild("GameTypes"))
 local GameTexts = require(Shared.GameTexts)
@@ -176,6 +177,7 @@ end
 
 function ClientHudAndNoticeController.Potions(_state: HudState): Hints.Potions
 	local stored = 0
+	local baseValue = 0
 	local equipped = false
 	local character = player.Character
 	local backpack: Instance? = if (player :: any).FindFirstChildOfClass
@@ -189,7 +191,11 @@ function ClientHudAndNoticeController.Potions(_state: HudState): Hints.Potions
 		for _, child in container:GetChildren() do
 			if not seen[child] and child:IsA("Tool") and child.Name == "Potion" then
 				seen[child] = true
-				stored += StackCount(child)
+				local count = StackCount(child)
+				local rawQuality = child:GetAttribute("Quality")
+				local quality = if typeof(rawQuality) == "number" then rawQuality else GameData.DefaultWhiteBodyId
+				stored += count
+				baseValue += count * GameData.GetPotionSellPrice(quality)
 				if isEquipped or (character ~= nil and child.Parent == character) then
 					equipped = true
 				end
@@ -199,7 +205,7 @@ function ClientHudAndNoticeController.Potions(_state: HudState): Hints.Potions
 	Scan(backpack, false)
 	Scan(character, true)
 	local sellLevel = if character then character:GetAttribute("Upgrade_sellBonus") :: number? else nil
-	local reward = PersonalRules.ComputePlayerPayout(Config.Player.Economy.PotionReward * stored, sellLevel or 1)
+	local reward = PersonalRules.ComputePlayerPayout(baseValue, sellLevel or 1)
 	return { stored = stored, equipped = equipped, reward = reward }
 end
 

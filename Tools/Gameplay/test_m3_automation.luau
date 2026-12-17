@@ -169,7 +169,6 @@ do
 		[F.FastChute] = Scene.AutomationLine.FastChuteLanding,
 		[F.AutoRune] = Scene.AutoRuneMachine,
 		[F.AutoSmelter] = Scene.AutoPotionRack,
-		[F.AutoClerk] = Scene.AutoClerkStation,
 	}
 	local parts = {}
 	for id, model in facilities do
@@ -330,7 +329,6 @@ do
 	check(isRestored(parts[F.Brute1]), 'second brute keeps the shared post visible')
 	root1.CFrame = CFrame.new(padA05Pos); root1.Position = padA05Pos
 	check(manager:TryUnlockFacility(p1, F.AutoClerk) and p1:GetAttribute('Coins') == 2500, 'A05 unlocks after A04 for 9000 coins')
-	check(isRestored(parts[F.AutoClerk]), 'A05 restores the clerk station')
 	manager:Destroy()
 end
 
@@ -705,7 +703,7 @@ do
 	p4.Character.HumanoidRootPart.CFrame = CFrame.new(Scene.SigilPosition)
 	p4.Character.HumanoidRootPart.Position = Scene.SigilPosition
 	manager:OnRequest(p4, { action = 'Interact', target = 'Sigil', version = manager.stationVersions.Sigil })
-	check(coinsEarned[p4] == 8 * Config.Player.Economy.PotionReward, 'Sigil sells auto-shelf potions using standard economy reward')
+	check(coinsEarned[p4] == 8 * GameData.GetPotionSellPrice(), 'Sigil sells auto-shelf potions using standard economy reward')
 	local fresh = makeTestBody(manager)
 	manager:PushChuteItem(fresh, false)
 	-- 模拟刚投入时速度未降稳，即使经过 Dwell 时长也不得被抽走

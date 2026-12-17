@@ -10,6 +10,7 @@ local rng = Random.new()
 
 export type PendingPayout = {
 	count: number,
+	baseValue: number,
 	dueAt: number,
 	warnIfBlocked: boolean,
 }
@@ -95,7 +96,9 @@ function CustomerController.BeginTrade(
 	submitterUserId: number?,
 	fromPosition: Vector3,
 	potionCount: number,
-	warnIfBlocked: boolean
+	baseValue: number,
+	warnIfBlocked: boolean,
+	qualities: { number }?
 ): Types.CustomerTrade?
 	if state.phase ~= "Ready" or potionCount <= 0 then
 		return nil
@@ -107,6 +110,7 @@ function CustomerController.BeginTrade(
 	state.tradeSeq += 1
 	table.insert(state.pendingPayouts, {
 		count = potionCount,
+		baseValue = baseValue,
 		dueAt = now + math.max(0, Config.Customer.PayoutDelaySeconds),
 		warnIfBlocked = warnIfBlocked,
 	})
@@ -116,16 +120,17 @@ function CustomerController.BeginTrade(
 		submitterUserId = submitterUserId,
 		fromPosition = fromPosition,
 		potionCount = potionCount,
+		qualities = qualities,
 		started = now,
 	}
 end
 
-function CustomerController.Step(state: State, now: number, payCallback: (count: number, warnIfBlocked: boolean) -> boolean): boolean
+function CustomerController.Step(state: State, now: number, payCallback: (baseValue: number, warnIfBlocked: boolean) -> boolean): boolean
 	for i = #state.pendingPayouts, 1, -1 do
 		local entry = state.pendingPayouts[i]
 		if now >= entry.dueAt then
 			table.remove(state.pendingPayouts, i)
-			payCallback(entry.count, entry.warnIfBlocked)
+			payCallback(entry.baseValue, entry.warnIfBlocked)
 		end
 	end
 
@@ -165,14 +170,14 @@ function CustomerController.Step(state: State, now: number, payCallback: (count:
 	return changed
 end
 
-function CustomerController.FlushPayouts(state: State, payCallback: (count: number, warnIfBlocked: boolean) -> boolean): ()
+function CustomerController.FlushPayouts(state: State, payCallback: (baseValue: number, warnIfBlocked: boolean) -> boolean): ()
 	if #state.pendingPayouts == 0 then
 		return
 	end
 	local list = table.clone(state.pendingPayouts)
 	table.clear(state.pendingPayouts)
 	for _, entry in list do
-		payCallback(entry.count, entry.warnIfBlocked)
+		payCallback(entry.baseValue, entry.warnIfBlocked)
 	end
 end
 

@@ -43,14 +43,17 @@ export type Context = {
 	getTableId: () -> string?,
 	setTableId: (id: string?) -> (),
 	getPoolOverflowCount: () -> number,
-	setPoolOverflowCount: (count: number) -> (),
+	pushPoolOverflow: (quality: number) -> (),
 	getChuteOverflowCount: () -> number,
-	setChuteOverflowCount: (count: number) -> (),
+	pushChuteOverflow: (quality: number) -> (),
 	incrementChuteTakeSerial: () -> (),
 	incrementAutoOutputTakeSerial: () -> (),
 	hasPlayerRecord: (player: Player) -> boolean,
 	getPlayerCarryOverflowCount: (player: Player) -> number,
-	setPlayerCarryOverflowCount: (player: Player, count: number) -> (),
+	pushPlayerCarryOverflow: (player: Player, quality: number) -> (),
+	popPlayerCarryOverflow: (player: Player) -> number,
+	pushPlayerCarryOverflowFront: (player: Player, quality: number) -> (),
+	clearPlayerCarryOverflow: (player: Player) -> (),
 	getPlayerCarryToolLevel: (player: Player) -> number,
 	getPlayerLastThrow: (player: Player) -> number,
 	setPlayerLastThrow: (player: Player, value: number) -> (),
@@ -114,9 +117,11 @@ function CarryThrowController.CreateStationBody(
 	items: { [string]: Types.Item },
 	location: string,
 	stage: string,
-	pose: CFrame
+	pose: CFrame,
+	quality: number?
 ): Types.Item?
-	local template = ModelTemplates.FindCharacter("WhiteR15-People")
+	local bodyConfig = GameData.GetWhiteBodyById(quality)
+	local template = ModelTemplates.FindCharacter(bodyConfig.model) or ModelTemplates.FindCharacter("WhiteR15-People")
 	if not template then
 		return nil
 	end
@@ -124,6 +129,7 @@ function CarryThrowController.CreateStationBody(
 	local id = HttpService:GenerateGUID(false)
 	model.Name = "WhiteNPC"
 	model:SetAttribute("ItemId", id)
+	model:SetAttribute("Quality", bodyConfig.id)
 	model:SetAttribute("GroundPresentation", Physics.GroundRootEnabled)
 	model:PivotTo(pose)
 	model.Parent = runtime
@@ -136,7 +142,10 @@ function CarryThrowController.CreateStationBody(
 		version = 1,
 		model = model,
 		holder = nil,
+		quality = bodyConfig.id,
 		hits = Config.Npc.Street.StunHits,
+		hp = 0,
+		maxHp = bodyConfig.maxHp,
 		covered = {},
 		strokes = {},
 		strokePoints = 0,
@@ -205,11 +214,12 @@ function CarryThrowController.TakeBody(ctx: Context, player: Player, item: Types
 		ctx.tell(player, "HandsFull")
 		return false
 	end
+	local bodyQuality = item.quality or 1
 	Carry.Detach(item, false)
 	NPC.StopMotion(item)
 	ctx.items[item.id] = nil
 	item.model:Destroy()
-	ctx.setPlayerCarryOverflowCount(player, carryOverflowCount + 1)
+	ctx.pushPlayerCarryOverflow(player, bodyQuality)
 	return true
 end
 
@@ -253,15 +263,19 @@ function CarryThrowController.Restack(ctx: Context, player: Player, replenish: b
 	local root = ctx.root(player)
 	if hasRecord and root and replenish ~= false then
 		while #stack < Config.Player.Interaction.CarryVisibleLimit and carryOverflowCount > 0 do
-			local item = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", root.CFrame)
-			if not item then break end
+			local quality = ctx.popPlayerCarryOverflow(player)
+			local item = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", root.CFrame, quality)
+			if not item then
+				ctx.pushPlayerCarryOverflowFront(player, quality)
+				break
+			end
 			if not Carry.Take(item, player, #stack, carryLevel) then
 				ctx.items[item.id] = nil
 				item.model:Destroy()
+				ctx.pushPlayerCarryOverflowFront(player, quality)
 				break
 			end
 			carryOverflowCount -= 1
-			ctx.setPlayerCarryOverflowCount(player, carryOverflowCount)
 			table.insert(stack, 1, item)
 		end
 	end
@@ -412,16 +426,16 @@ function CarryThrowController.LaunchNextDeposit(ctx: Context, player: Player, no
 		local originPose = if root then root.CFrame
 			elseif batch.kind == "Chute" and Scene.ChutePrompt then Scene.ChutePrompt.CFrame
 			else Scene.PoolPickup.CFrame
-		local spawned = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", originPose)
+		local quality = ctx.popPlayerCarryOverflow(player)
+		local spawned = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", originPose, quality)
 		overflowCount -= 1
-		ctx.setPlayerCarryOverflowCount(player, overflowCount)
 		batch.overflowRemaining -= 1
 		if spawned then
 			chosen = spawned
 		elseif batch.kind == "Chute" then
-			ctx.setChuteOverflowCount(ctx.getChuteOverflowCount() + 1)
+			ctx.pushChuteOverflow(quality)
 		else
-			ctx.setPoolOverflowCount(ctx.getPoolOverflowCount() + 1)
+			ctx.pushPoolOverflow(quality)
 		end
 	end
 	local launched = false
@@ -460,15 +474,18 @@ function CarryThrowController.LaunchNextDeposit(ctx: Context, player: Player, no
 			local root = ctx.root(player)
 			local stack = ctx.carried(player)
 			if root and #stack < Config.Player.Interaction.CarryVisibleLimit then
-				local spawned = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", root.CFrame)
+				local quality = ctx.popPlayerCarryOverflow(player)
+				local spawned = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", root.CFrame, quality)
 				if spawned and Carry.Take(spawned, player, #stack, ctx.getPlayerCarryToolLevel(player)) then
 					overflowCount -= 1
-					ctx.setPlayerCarryOverflowCount(player, overflowCount)
 					batch.overflowRemaining -= 1
 					table.insert(batch.itemIds, spawned.id)
-				elseif spawned then
-					ctx.items[spawned.id] = nil
-					spawned.model:Destroy()
+				else
+					ctx.pushPlayerCarryOverflowFront(player, quality)
+					if spawned then
+						ctx.items[spawned.id] = nil
+						spawned.model:Destroy()
+					end
 				end
 			end
 		end
@@ -758,15 +775,18 @@ function CarryThrowController.ReleasePlayer(ctx: Context, player: Player): ()
 		for index = 1, spawnCount do
 			local offset = Vector3.new((index - 1) % 5 - 2, 0, math.floor((index - 1) / 5) + 1)
 			local position = origin + offset * Physics.CarryReleaseSpacing
-			local body = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", CFrame.new(position))
+			local quality = ctx.popPlayerCarryOverflow(player)
+			local body = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", CFrame.new(position), quality)
 			if body then
 				Carry.Drop(body, position, false)
+			else
+				ctx.pushPoolOverflow(quality)
 			end
 		end
-		if overflowToPool > 0 then
-			ctx.setPoolOverflowCount(ctx.getPoolOverflowCount() + overflowToPool)
+		for _ = 1, overflowToPool do
+			ctx.pushPoolOverflow(ctx.popPlayerCarryOverflow(player))
 		end
-		ctx.setPlayerCarryOverflowCount(player, 0)
+		ctx.clearPlayerCarryOverflow(player)
 	end
 	ctx.changed()
 end

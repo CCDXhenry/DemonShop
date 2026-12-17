@@ -1271,6 +1271,14 @@ local function UpdateCameraOcclusion(self: View, force: boolean?): ()
 			table.insert(ignoreList, player.Character)
 		end
 	end
+	local gameRuntime = workspace:FindFirstChild("GameRuntime")
+	if gameRuntime then
+		for _, child in gameRuntime:GetChildren() do
+			if child:IsA("Model") and child:GetAttribute("MotionState") == "Carried" and child:GetAttribute("BruteCarrier") == nil then
+				table.insert(ignoreList, child)
+			end
+		end
+	end
 
 	local nextOccluded: { [BasePart]: boolean } = {}
 	local obscureHits = cam:GetPartsObscuringTarget(targetPoints, ignoreList)

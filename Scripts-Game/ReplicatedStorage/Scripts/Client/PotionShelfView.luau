@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
 local Types = require(ReplicatedStorage.Scripts.Shared.GameTypes)
+local VisualRules = require(ReplicatedStorage.Scripts.Shared.VisualRules)
 local View = {}
 View.__index = View
 
@@ -66,7 +67,9 @@ local function CreateBottle(self: View, quality: string, pose: CFrame, initialPo
 	local model = ModelTemplates.WaitItem("Potion"):Clone() :: Model
 	local parts: { BasePart } = {}
 	local lights: { [PointLight]: number } = {}
-	model:SetAttribute("PotionQuality", tonumber(quality))
+	local qualityNum = tonumber(quality)
+	model:SetAttribute("PotionQuality", qualityNum)
+	VisualRules.ApplyPotionColor(model, qualityNum)
 	for _, child in model:GetDescendants() do
 		if child:IsA("BasePart") then
 			child.Anchored = true

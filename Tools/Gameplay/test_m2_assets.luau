@@ -120,26 +120,22 @@ check(clerk ~= nil and clerk:IsA("Model"), "AutoClerk template exists under Char
 check(clerk:FindFirstChild("HumanoidRootPart") ~= nil, "AutoClerk has HumanoidRootPart")
 check(clerk:FindFirstChildOfClass("Humanoid") ~= nil, "AutoClerk has Humanoid")
 check(clerk:GetAttribute("Paintable") == nil and clerk:GetAttribute("SurfaceVersion") == nil, "AutoClerk is not a paintable white body")
-for _, partName in { "ClerkVisor", "ClerkBadge", "Bottle", "HeldPotionCore", "HeldPotionStopper" } do
+for _, partName in { "ClerkVisor", "ClerkBadge" } do
 	local part = clerk:FindFirstChild(partName)
 	check(part ~= nil and part:IsA("BasePart"), "AutoClerk has baked part: " .. partName)
 end
-local clerkAnchor = clerk.HeldPotionCore:FindFirstChild("HeldPotionLightAnchor")
-check(
-	clerkAnchor ~= nil
-		and clerkAnchor:HasTag("ClientVfxAnchor")
-		and clerkAnchor:GetAttribute("VfxId") == "AutoClerk_HeldPotionLight",
-	"AutoClerk potion core owns a HeldPotionLightAnchor"
-)
+for _, legacyName in { "Bottle", "Neck", "HeldPotionCore", "HeldPotionStopper" } do
+	check(clerk:FindFirstChild(legacyName, true) == nil, "AutoClerk removes legacy potion placeholder: " .. legacyName)
+end
 local mountedVfx = models.Effects and models.Effects:FindFirstChild("MountedVfx")
-local clerkBucket = mountedVfx and mountedVfx:FindFirstChild("AutoClerk_HeldPotionLight")
-check(clerkBucket ~= nil and clerkBucket:FindFirstChildOfClass("PointLight") ~= nil, "MountedVfx contains AutoClerk_HeldPotionLight")
-check(clerk.Bottle.Transparency == 1 and clerk.ClerkVisor.Transparency == 0, "AutoClerk hides the carried potion and shows the visor")
+check(mountedVfx ~= nil and mountedVfx:FindFirstChild("AutoClerk_HeldPotionLight") == nil, "MountedVfx removes unused AutoClerk_HeldPotionLight")
+check(clerk.ClerkVisor.Transparency == 0, "AutoClerk shows the visor")
 
 local builder = fs.readFile("Tools/Gameplay/build-automation-assets.luau")
 check(string.find(builder, 'workspace:WaitForChild("NeonContractDistrict")', 1, true) ~= nil, "build-automation-assets targets static Workspace.NeonContractDistrict")
 check(string.find(builder, "pad.Parent = modelsFolder", 1, true) == nil, "build-automation-assets does not persist UnlockPad into ReplicatedStorage.Models")
 check(string.find(builder, "TextWrapped = false", 1, true) == nil, "build-automation-assets does not reset TextScaled via TextWrapped=false")
+check(string.find(builder, "AutoClerkStation", 1, true) == nil, "build-automation-assets removes AutoClerkStation model")
 for _, token in {
 	"FastChuteCover",
 	"FastChuteLanding",
@@ -147,7 +143,7 @@ for _, token in {
 	"AutoRuneMachine",
 	"AutoSmelterMachine",
 	"AutoPotionRack",
-	"AutoClerkStation",
+	"ClerkSpawnAnchor",
 	"Box_001_West",
 	"Box_001_East",
 	"Box_001_NorthStrip",

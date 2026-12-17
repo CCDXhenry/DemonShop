@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
+local GameData = require(ReplicatedStorage.Scripts.Shared.GameData)
 local Surface = require(ReplicatedStorage.Scripts.Shared.PaintSurface)
 local Types = require(ReplicatedStorage.Scripts.Shared.GameTypes)
 local Ragdoll = require(script.Parent.Ragdoll)
@@ -196,6 +197,8 @@ end
 export type SpawnOptions = {
 	fromTunnel: boolean?,
 	side: Scene.TunnelSide?,
+	quality: number?,
+	nearPosition: Vector3?,
 }
 
 local function IsSpawnOccupied(candidate: Vector3, items: { [string]: Types.Item }, minSpacing: number, overlap: OverlapParams): boolean
@@ -240,14 +243,30 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }, options: Sp
 			return nil
 		end
 	else
-		local preferredSpacing = Config.Npc.Rvo.TargetMinSpacing or 7
-		for attempt = 1, 24 do
-			local candidate = Scene.StreetFloor(Scene.StreetPoint(random))
-			if not candidate then continue end
-			local minSpacing = if attempt <= 16 then preferredSpacing else 5
-			if not IsSpawnOccupied(candidate, items, minSpacing, overlap) then
-				point = candidate
-				break
+		if options and options.nearPosition then
+			local origin = options.nearPosition
+			for _ = 1, 16 do
+				local angle = random:NextNumber(0, math.pi * 2)
+				local radius = random:NextNumber(5, 16)
+				local probe = origin + Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+				local clamped = Scene.ClampToStreetWalkZones(probe)
+				local candidate = if clamped then Scene.StreetFloor(clamped) else nil
+				if candidate and Scene.IsInStreetWalkZones(candidate) and not IsSpawnOccupied(candidate, items, 4, overlap) then
+					point = candidate
+					break
+				end
+			end
+		end
+		if not point then
+			local preferredSpacing = Config.Npc.Rvo.TargetMinSpacing or 7
+			for attempt = 1, 24 do
+				local candidate = Scene.StreetFloor(Scene.StreetPoint(random))
+				if not candidate then continue end
+				local minSpacing = if attempt <= 16 then preferredSpacing else 5
+				if not IsSpawnOccupied(candidate, items, minSpacing, overlap) then
+					point = candidate
+					break
+				end
 			end
 		end
 		if not point then
@@ -261,10 +280,14 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }, options: Sp
 	if fromTunnel then
 		lastTunnelSpawnZ[entrySide] = spawnPoint.Z
 	end
-	local model = ModelTemplates.WaitCharacter("WhiteR15-People"):Clone()
+	local bodyConfig = if options and options.quality ~= nil
+		then GameData.GetWhiteBodyById(options.quality)
+		else GameData.RollWhiteBody(random)
+	local model = ModelTemplates.WaitCharacter(bodyConfig.model):Clone()
 	local id = HttpService:GenerateGUID(false)
 	model.Name = "WhiteNPC"
 	model:SetAttribute("ItemId", id)
+	model:SetAttribute("Quality", bodyConfig.id)
 	model:SetAttribute("GroundPresentation", Physics.GroundRootEnabled)
 	if fromTunnel then
 		local portalVec = Flat(assert(entryPortal) - spawnPoint)
@@ -288,9 +311,10 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }, options: Sp
 		version = 1,
 		model = model,
 		holder = nil,
+		quality = bodyConfig.id,
 		hits = 0,
-		hp = Config.Npc.Street.MaxHp,
-		maxHp = Config.Npc.Street.MaxHp,
+		hp = bodyConfig.maxHp,
+		maxHp = bodyConfig.maxHp,
 		covered = {},
 		strokes = {},
 		strokePoints = 0,
@@ -993,11 +1017,14 @@ local function Push(item: Types.Item, root: BasePart, direction: Vector3)
 end
 
 function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundTravel: number?, attackerPosition: Vector3?, items: { [string]: Types.Item }?): ()
-	item.maxHp = item.maxHp or Config.Npc.Street.MaxHp
-	local hp = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage or Config.Automation.Brute.Damage)
+	local maxHp = math.max(1, item.maxHp or GameData.GetWhiteBodyById().maxHp)
+	item.maxHp = maxHp
+	local hp = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage or GameData.GetBruteWeaponByLevel(1).damage, maxHp)
 	item.hp = hp
-	-- 保留已有击晕和表现协议的三档状态，血条读取实际 HP。
-	item.hits = Config.Npc.Street.StunHits - math.ceil(hp / Config.Automation.Brute.Damage)
+	-- 保留已有击晕和表现协议的三档状态，血条读取实际 HP，击晕严格以 HP 归零为准。
+	item.hits = if hp <= 0
+		then Config.Npc.Street.StunHits
+		else math.clamp(math.floor((1 - hp / maxHp) * Config.Npc.Street.StunHits), 0, Config.Npc.Street.StunHits - 1)
 	item.version += 1
 	local humanoid = item.model:FindFirstChildOfClass("Humanoid")
 	local root = item.model.PrimaryPart

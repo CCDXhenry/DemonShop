@@ -1,6 +1,7 @@
 -- 手动祭坛炉口表现：统一驱动岩浆沸腾、蒸汽、炉口灯光、出药光迹与落位闪光。
 --!strict
 local Config = require(script.Parent.Parent.Shared.GameConfig)
+local GameData = require(script.Parent.Parent.Shared.GameData)
 local Types = require(script.Parent.Parent.Shared.GameTypes)
 
 local View = {}
@@ -39,6 +40,7 @@ type Flight = {
 	shelfKey: string,
 	targetId: string?,
 	count: number,
+	color: Color3,
 	origin: Vector3,
 	head: Vector3,
 	started: number,
@@ -495,12 +497,24 @@ local function FindTarget(self: View, shelfKey: string, slots: Types.PotionShelf
 	return nil, self.shelfSign.Position + Vector3.yAxis * 0.55
 end
 
-local function AcquireTrail(self: View): { BasePart }
+local function ResolveOutputColor(quality: number?): Color3
+	if quality and quality > 1 then
+		return GameData.GetPotionCrystalColor(quality)
+	end
+	return Cyan
+end
+
+local function AcquireTrail(self: View, baseColor: Color3): { BasePart }
 	local cached = table.remove(self.freeTrails)
-	if cached then return cached end
+	if cached then
+		for index, part in cached do
+			part.Color = baseColor:Lerp(Violet, (index - 1) / TrailCount)
+		end
+		return cached
+	end
 	local parts = {}
 	for index = 1, TrailCount do
-		table.insert(parts, MakePart(self.folder, "PotionLightTrail", Cyan:Lerp(Violet, (index - 1) / TrailCount)))
+		table.insert(parts, MakePart(self.folder, "PotionLightTrail", baseColor:Lerp(Violet, (index - 1) / TrailCount)))
 	end
 	return parts
 end
@@ -521,9 +535,11 @@ function View.PlayOutput(self: View, output: Types.AltarOutput, slots: Types.Pot
 
 	local targetId = FindTarget(self, output.shelfKey, slots)
 	local origin = self.mouth.WorldPosition + self.mouth.WorldCFrame.UpVector * 0.75
+	local quality = output.quality or tonumber(output.shelfKey)
+	local baseColor = ResolveOutputColor(quality)
 	table.insert(self.flights, {
-		shelfKey = output.shelfKey, targetId = targetId, count = freshCount,
-		origin = origin, head = origin, started = now, parts = AcquireTrail(self),
+		shelfKey = output.shelfKey, targetId = targetId, count = freshCount, color = baseColor,
+		origin = origin, head = origin, started = now, parts = AcquireTrail(self, baseColor),
 	})
 	self.outputStarted = now
 	return freshCount
@@ -533,8 +549,9 @@ local function TrailPoint(from: Vector3, to: Vector3, t: number): Vector3
 	return from:Lerp(to, t) + Vector3.yAxis * (math.sin(t * math.pi) * 1.7)
 end
 
-local function FlashSlot(self: View, position: Vector3, now: number): ()
-	local part = table.remove(self.freeImpacts) or MakePart(self.folder, "PotionArrivalFlash", Cyan, true)
+local function FlashSlot(self: View, position: Vector3, now: number, color: Color3): ()
+	local part = table.remove(self.freeImpacts) or MakePart(self.folder, "PotionArrivalFlash", color, true)
+	part.Color = color
 	part.Position = position
 	table.insert(self.impacts, { part = part, started = now })
 end
@@ -551,7 +568,7 @@ local function StepOutput(self: View, slots: Types.PotionShelfStock, now: number
 		local t = math.clamp((now - flight.started) / FlightSeconds, 0, 1)
 		flight.head = TrailPoint(flight.origin, target, t)
 		if t >= 1 then
-			FlashSlot(self, target, now)
+			FlashSlot(self, target, now, flight.color)
 			for _, part in flight.parts do part.Transparency = 1 end
 			table.insert(self.freeTrails, flight.parts)
 			table.remove(self.flights, index)

@@ -2,7 +2,7 @@ return {
 	[1] = {
 		["desc_t"] = "OPENS AN IN-SHOP CHUTE TO THE BASEMENT",
 		["padName"] = "A00_FastChute",
-		["cost"] = 250,
+		["cost"] = 50,
 		["id"] = 1,
 		["prerequisite"] = 0,
 		["name_t"] = "FAST DROP CHUTE",
@@ -11,7 +11,7 @@ return {
 	[2] = {
 		["desc_t"] = "AUTO-STUNS CITIZENS AND DROPS INTO CHUTE",
 		["padName"] = "A01_Brute1",
-		["cost"] = 1000,
+		["cost"] = 200,
 		["id"] = 2,
 		["prerequisite"] = 1,
 		["name_t"] = "HELL BRUTE #1",
@@ -20,7 +20,7 @@ return {
 	[3] = {
 		["desc_t"] = "ADDS A SECOND BRUTE TO DOUBLE SUPPLY",
 		["padName"] = "A02_Brute2",
-		["cost"] = 2500,
+		["cost"] = 500,
 		["id"] = 3,
 		["prerequisite"] = 2,
 		["name_t"] = "HELL BRUTE #2",
@@ -29,7 +29,7 @@ return {
 	[4] = {
 		["desc_t"] = "AUTO-PULLS BODIES AND ENGRAVES RUNES",
 		["padName"] = "A03_AutoRune",
-		["cost"] = 2000,
+		["cost"] = 400,
 		["id"] = 4,
 		["prerequisite"] = 1,
 		["name_t"] = "AUTO RUNE TABLE",
@@ -38,7 +38,7 @@ return {
 	[5] = {
 		["desc_t"] = "AUTO-SMELTS RUNE BODIES INTO POTIONS",
 		["padName"] = "A04_AutoSmelter",
-		["cost"] = 4500,
+		["cost"] = 900,
 		["id"] = 5,
 		["prerequisite"] = 4,
 		["name_t"] = "AUTO SMELTER",
@@ -47,7 +47,7 @@ return {
 	[6] = {
 		["desc_t"] = "AUTO-DELIVERS POTIONS FOR COINS",
 		["padName"] = "A05_AutoClerk",
-		["cost"] = 9000,
+		["cost"] = 1800,
 		["id"] = 6,
 		["prerequisite"] = 5,
 		["name_t"] = "AUTO CLERK",

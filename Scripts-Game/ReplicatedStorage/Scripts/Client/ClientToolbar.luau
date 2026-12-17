@@ -62,11 +62,24 @@ local function WeaponSource(tool: Tool): string
 	end
 	return string.gsub(string.gsub(tool.Name, "^W%d%d_", ""), "(%l)(%u)", "%1 %2")
 end
+local function PotionQualityOf(tool: Tool): number
+	local value = tool:GetAttribute("Quality")
+	if typeof(value) == "number" then
+		return value
+	end
+	return GameData.DefaultWhiteBodyId
+end
 local function ApplyToolName(texts: ProcessingTextTool.Controller, button: ImageButton, tool: Tool): ()
 	local nameLabel = UIManager.GetButtonVisual(button):FindFirstChild("ToolNameText")
 	if nameLabel and nameLabel:IsA("TextLabel") then
 		if tool.Name == "Potion" then
-			texts:Bind(nameLabel, { textId = "ToolbarPotion", args = { NumberExtension.FormatBigNumberAA(StackCount(tool)) } })
+			local quality = PotionQualityOf(tool)
+			local nameSource = GameData.GetPotionName(quality)
+			texts:Bind(nameLabel, {
+				textId = "ToolbarPotion",
+				args = { nameSource, NumberExtension.FormatBigNumberAA(StackCount(tool)) },
+				argSources = { [1] = nameSource },
+			})
 		else
 			texts:BindSource(nameLabel, WeaponSource(tool))
 		end
@@ -103,6 +116,11 @@ local function CollectTools(): { Tool }
 	local list: { Tool } = {}
 	if weapon then table.insert(list, weapon) end
 	table.sort(potions, function(a: Tool, b: Tool): boolean
+		local qa = PotionQualityOf(a)
+		local qb = PotionQualityOf(b)
+		if qa ~= qb then
+			return qa < qb
+		end
 		return ToolbarOrderOf(a) < ToolbarOrderOf(b)
 	end)
 	local character = player.Character
@@ -142,6 +160,11 @@ local function SetToolIcon(button: ImageButton, tool: Tool): ()
 	local icon = UIManager.GetButtonVisual(button):WaitForChild("IconImage") :: ImageLabel
 	local level = PersonalRules.WeaponLevel(tool.Name)
 	icon.Image = if tool.Name == "Potion" then Config.Assets.Icons.Potion elseif level then GameData.GetWeaponByLevel(level).icon else ""
+	if tool.Name == "Potion" then
+		icon.ImageColor3 = GameData.GetPotionCrystalColor(PotionQualityOf(tool))
+	else
+		icon.ImageColor3 = Color3.new(1, 1, 1)
+	end
 end
 
 local function SetEquipped(button: ImageButton, tool: Tool): ()
@@ -241,6 +264,11 @@ function Toolbar.Create(self: Controller, tool: Tool): Slot
 	SetToolIcon(button, tool)
 	slotScope:Connect(tool:GetAttributeChangedSignal("StackCount"):Connect(function(): ()
 		ApplyToolName(self.texts, button, tool)
+	end))
+	slotScope:Connect(tool:GetAttributeChangedSignal("Quality"):Connect(function(): ()
+		ApplyToolName(self.texts, button, tool)
+		SetToolIcon(button, tool)
+		self:ScheduleRefresh()
 	end))
 	slotScope:Connect(button.Activated:Connect(function(): ()
 		self:Select(tool)

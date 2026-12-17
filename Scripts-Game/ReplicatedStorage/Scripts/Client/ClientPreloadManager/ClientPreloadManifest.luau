@@ -66,10 +66,22 @@ Manifest.IgnoredUi = {
 	ScreenLayoutGuideFrame = true,
 }
 
+local function BuildCriticalCharacters(): { string }
+	local list = { "WhiteR15" }
+	local seen: { [string]: boolean } = { WhiteR15 = true }
+	for _, entry in GameData.GetAllWhiteBodies() do
+		if entry.model ~= "" and not seen[entry.model] then
+			seen[entry.model] = true
+			table.insert(list, entry.model)
+		end
+	end
+	return list
+end
+
 -- 按优先级分档集中声明所有业务资产规则；未命中 Critical/High 的目录节点自动落入 Normal 兜底。
 Manifest.Tiers = {
 	Critical = {
-		characters = { "WhiteR15", "WhiteR15-People" },
+		characters = BuildCriticalCharacters(),
 		effects = { "Bullet1", "Bullet2", "LivingOrganismImpact", "NonLivingThingImpact" },
 		ui = {
 			{ name = "GameScreenGui" },
@@ -380,7 +392,7 @@ local function AddConfigAssets(bundle: Bundle): ()
 	end
 
 	local hpCfg = Config.PlayerHealthBar
-	for _, uri in { hpCfg.BarBgImage, hpCfg.BarImageHigh, hpCfg.BarImageMedium, hpCfg.BarImageLow } do
+	for _, uri in { hpCfg.BarImageHigh, hpCfg.BarImageMedium, hpCfg.BarImageLow } do
 		if uri ~= "" then
 			table.insert(bundle.uris, {
 				uri = uri,

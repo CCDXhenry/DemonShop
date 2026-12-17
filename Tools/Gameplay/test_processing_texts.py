@@ -10,7 +10,7 @@ SHARED = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Shared"
 CLIENT = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Client"
 
 (OUT / "GameConfig").mkdir(parents=True, exist_ok=True)
-for data_name in ("WeaponData", "CarryToolData", "PersonalAbilityData", "AutomationFacilityData"):
+for data_name in ("WeaponData", "CarryToolData", "BruteWeaponData", "BruteCarryToolData", "PersonalAbilityData", "AutomationFacilityData", "BulletPassiveData", "WhiteBodyData"):
     (OUT / "GameConfig" / f"{data_name}.luau").write_text(
         (SHARED / "GameConfig" / f"{data_name}.luau").read_text(encoding="utf-8"), encoding="utf-8"
     )
@@ -31,12 +31,13 @@ for name in ("Hints", "GameTexts", "GameData", "PhysicsConfig"):
             "require('./NumberExtension')",
         )
     if name == "GameData":
-        for data_name in ("WeaponData", "CarryToolData", "PersonalAbilityData", "AutomationFacilityData"):
+        for data_name in ("WeaponData", "CarryToolData", "BruteWeaponData", "BruteCarryToolData", "PersonalAbilityData", "AutomationFacilityData", "BulletPassiveData", "WhiteBodyData"):
             source = source.replace(f"require(script.Parent.GameConfig.{data_name})", f"require('./GameConfig/{data_name}')")
+        source = "local Color3=require('@lune/roblox').Color3\n" + source
     (OUT / f"{name}.luau").write_text(source, encoding="utf-8")
 (OUT / "GameTypes.luau").write_text("return {}", encoding="utf-8")
 (OUT / "GameConfig.luau").write_text(
-    'return {Player={Economy={PotionReward=237}},Npc={Street={StunHits=5}},Processing={Storage={PoolCapacity=11}},Assets={Animations={R15={WeaponSlash=""}},Sounds={WeaponSlash=""}}}',
+    'return {Npc={Street={StunHits=5}},Processing={Storage={PoolCapacity=11}},Assets={Animations={R15={WeaponSlash=""}},Sounds={WeaponSlash=""}}}',
     encoding="utf-8",
 )
 source = (CLIENT / "ProcessingTextTool.luau").read_text(encoding="utf-8")

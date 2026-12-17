@@ -219,7 +219,7 @@ function BodyPlacementMarkers.ApplyToModel(
 	geometry: PaintRotation.Geometry?,
 	lift: number?
 ): ()
-	if spec.partSizes then
+	if spec.partSizes and model:GetAttribute("PaintOverlayOnly") ~= true then
 		for _, child in model:GetChildren() do
 			if child:IsA("BasePart") then
 				local size = spec.partSizes[child.Name]
