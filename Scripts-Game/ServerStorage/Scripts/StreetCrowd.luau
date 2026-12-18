@@ -7,6 +7,8 @@ local RVO = require(ReplicatedStorage.Core.Scripts.Shared.RVO)
 local Scene = require(script.Parent.Scene)
 
 local StreetCrowd = {}
+local Rules = require(ReplicatedStorage.Scripts.Shared.StreetRules)
+local Life = require(script.Parent.StreetLife)
 StreetCrowd.__index = StreetCrowd
 
 export type DynamicObstacle = {
@@ -40,6 +42,9 @@ export type Crowd = typeof(setmetatable(
 		poiOccupant: { [string]: string },
 		itemPoi: { [string]: string },
 		poiCooldownUntil: { [string]: number },
+		seen: {[string]:{[string]:number}},
+		met: {[string]:{[string]:boolean}},
+		nextSocial: number,
 		lastItems: { [string]: Types.Item }?,
 		random: Random,
 	},
@@ -95,6 +100,7 @@ function StreetCrowd.new(rvoOverride: any?): Crowd
 		poiOccupant = {},
 		itemPoi = {},
 		poiCooldownUntil = {},
+		seen={},met={},nextSocial=0,
 		lastItems = nil,
 		random = Random.new(),
 	}, StreetCrowd)
@@ -107,6 +113,9 @@ function StreetCrowd.Reset(self: Crowd): ()
 	table.clear(self.poiOccupant)
 	table.clear(self.itemPoi)
 	table.clear(self.poiCooldownUntil)
+	table.clear(self.seen)
+	table.clear(self.met)
+	self.nextSocial=0
 	self.lastItems = nil
 end
 
@@ -135,6 +144,23 @@ function StreetCrowd.RemoveAgent(self: Crowd, itemId: string, now: number?, appl
 	end
 end
 
+function StreetCrowd.Free(position: Vector3, id: string, items: {[string]: Types.Item}, key: string): boolean
+	for _,p in game:GetService("Players"):GetPlayers() do
+		local root = p.Character and p.Character.PrimaryPart
+		if root and FlatDist(root.Position,position)<PoiCrowdCheckRadius then return false end
+	end
+	for oid,o in items do
+		if oid==id or o.location~="Street" then continue end
+		local root=o.model.PrimaryPart
+		if not root then continue end
+		local d=FlatDist(root.Position,position)
+		local group=key:match("^(.+)/")
+		if group and o.poiId and o.poiId~=key and o.poiId:match("^(.+)/")==group and d>=2*Config.Npc.Rvo.Radius then continue end
+		if d<PoiCrowdCheckRadius then return false end
+	end
+	return true
+end
+
 function StreetCrowd.ReservePoi(
 	self: Crowd,
 	itemId: string,
@@ -153,6 +179,11 @@ function StreetCrowd.ReservePoi(
 	local candidates: { { poi: Scene.InterestPoint, weight: number } } = {}
 	local totalWeight = 0
 	for _, poi in points do
+		if Life.Night() and poi.night==false then continue end
+		if poi.kind=="Sit" then
+			local track=Life.Track(items[itemId],"SitBench")
+			if not track or track.Length<=0 then continue end
+		end
 		local occupant = self.poiOccupant[poi.id]
 		if occupant and occupant ~= itemId then
 			continue
@@ -168,19 +199,7 @@ function StreetCrowd.ReservePoi(
 		if dist < 2 or dist > 65 then
 			continue
 		end
-		local crowded = false
-		for otherId, other in items do
-			if otherId ~= itemId and IsActiveStreetWalker(other) then
-				local otherRoot = other.model.PrimaryPart
-				if otherRoot and FlatDist(otherRoot.Position, poi.position) < PoiCrowdCheckRadius then
-					crowded = true
-					break
-				end
-			end
-		end
-		if crowded then
-			continue
-		end
+		if not StreetCrowd.Free(poi.position,itemId,items,poi.id) then continue end
 		if not routeCheck(position, poi.position) then
 			continue
 		end
@@ -320,7 +339,8 @@ function StreetCrowd.NotifyIncident(
 	victimId: string,
 	items: { [string]: Types.Item }?,
 	now: number,
-	random: Random?
+	random: Random?,
+	down: boolean?
 ): ()
 	local pool: { [string]: Types.Item }? = items or self.lastItems
 	if not pool then
@@ -328,7 +348,11 @@ function StreetCrowd.NotifyIncident(
 	end
 	local itemsMap = pool :: { [string]: Types.Item }
 	local rng = random or self.random
-	local radius = Config.Npc.Rvo.PanicRadius
+	local radius = Config.Npc.Rvo.PanicRadius * (if Life.Night() then Config.Npc.NightMood.PanicRadiusScale else 1)
+	local cfg=Config.Npc.Reaction
+	local slots,speakers=2,Config.Npc.Speech.IncidentMaxSpeakers
+	local victim=itemsMap[victimId]
+	local target=victim and victim.model.PrimaryPart
 	local victimPos = Flat(incidentPos)
 	local index = 0
 	for id, other in itemsMap do
@@ -347,9 +371,51 @@ function StreetCrowd.NotifyIncident(
 		end
 		local offset = Flat(root.Position) - victimPos
 		local dist = offset.Magnitude
-		if dist <= radius and dist > 0.001 then
+		if dist>cfg.ObserveRadius then continue end
+		local visible = target~=nil and dist>cfg.ImmediatePanicDistance and (down==true or dist>radius)
+			and root.CFrame.LookVector:Dot(-offset.Unit)>0 and Life.Visible(root,target)
+		local decision=Rules.Incident(dist,radius,cfg.ImmediatePanicDistance,cfg.ObserveRadius,down==true,visible,slots)
+		if decision=="None" then continue end
+		if down and victim then
+			local seen=self.seen[victimId] or {}
+			self.seen[victimId]=seen
+			Rules.Mark(seen,id,victim.downEpoch or 0)
+		end
+		if decision=="Observe" then
+			if not other.poiId and not other.pair and not other.waveUntil and not other.behavior and not other.panicUntil and not other.witnessId and other.streetPhase=="Strolling" then
+				other.witnessId=victimId
+				other.reactAt=now+rng:NextNumber(0.3,0.7)
+				other.witnessUntil=now+1.5
+				other.alertUntil=math.max(other.alertUntil or 0,now+6)
+			end
+			continue
+		end
+		local fresh=(other.dangerUntil or 0)<=now
+		other.dangerUntil=now+2
+		if decision=="Witness" and fresh and not other.panicUntil and other.streetPhase=="Strolling" then
+			slots-=1
+			self:ReleasePoi(id,now,false)
+			Life.Clear(other)
+			other.poiId,other.walkTarget=nil,nil
+			other.witnessId=victimId
+			other.reactAt=now+rng:NextNumber(0.1,0.35)
+			other.witnessUntil=now+0.72
+			other.reaction="Witness"
+			other.alertUntil=math.max(other.alertUntil or 0,now+7)
+			other.panicHeading=offset.Unit
+			other.panicUntil=now+0.72+rng:NextNumber(Config.Npc.Rvo.PanicDurationMin,Config.Npc.Rvo.PanicDurationMax)
+			if speakers>0 then Life.Say(other,"Witness",now,true) speakers-=1 end
+			continue
+		end
+		if dist <= radius then
+			if dist<0.001 then offset=Vector3.xAxis end
 			index += 1
 			self:ReleasePoi(id, now, false)
+			Life.Clear(other)
+			other.reaction = "Panic"
+			other.threatId = "Item:"..victimId
+			other.reactAt = now + (if dist <= cfg.ImmediatePanicDistance then rng:NextNumber(0,0.12) else rng:NextNumber(0.1,0.35))
+			other.alertUntil = math.max(other.alertUntil or 0,now+7)
 			other.poiId = nil
 			other.poiLookDir = nil
 			other.walkTarget = nil
@@ -361,6 +427,101 @@ function StreetCrowd.NotifyIncident(
 			other.panicHeading = away
 			other.panicUntil = now + rng:NextNumber(Config.Npc.Rvo.PanicDurationMin, Config.Npc.Rvo.PanicDurationMax)
 			other.nextWalk = now
+		end
+	end
+end
+
+local function eligible(i:Types.Item,now:number):boolean
+	return IsActiveStreetWalker(i) and Rules.Available(i.streetPhase,i.tunnelProtected,i.staggerEnds,i.fleeUntil,i.panicUntil,now)
+		and not i.poiId and not i.pair and not i.behavior and not i.witnessId and not i.waveUntil and (i.alertUntil or 0)<=now
+		and i.motionState=="Walking"
+end
+
+local function startPair(a:Types.Item,b:Types.Item,items:{[string]:Types.Item},now:number):boolean
+	local ra,rb=a.model.PrimaryPart,b.model.PrimaryPart
+	if not ra or not rb or not Life.Room(items,2) then return false end
+	local mid=(ra.Position+rb.Position)*0.5
+	local axis=Flat(rb.Position-ra.Position).Unit*2
+	local pa,pb=Scene.StreetRoute(ra.Position,mid-axis-Vector3.yAxis*RootStandingOffset),Scene.StreetRoute(rb.Position,mid+axis-Vector3.yAxis*RootStandingOffset)
+	if not pa or not pb or not Life.Visible(ra,rb) then return false end
+	for _,o in items do
+		if o.pair then return false end
+		local root=o.model.PrimaryPart
+		if o~=a and o~=b and root and o.location=="Street" and math.min(FlatDist(root.Position,pa),FlatDist(root.Position,pb))<4.5 then return false end
+	end
+	for _,p in game:GetService("Players"):GetPlayers() do
+		local root=p.Character and p.Character.PrimaryPart
+		if root and math.min(FlatDist(root.Position,pa),FlatDist(root.Position,pb))<4.5 then return false end
+	end
+	a.pair,b.pair=b,a
+	a.pairRole,b.pairRole="Lead","Reply"
+	a.pairPoint,b.pairPoint=pa,pb
+	a.pairUntil,b.pairUntil=now+4,now+4
+	return true
+end
+
+function StreetCrowd.Schedule(self:Crowd,items:{[string]:Types.Item},now:number)
+	if now<self.nextSocial then return end
+	self.nextSocial=now+0.4
+	for id,seen in self.seen do
+		local body=items[id]
+		if not body or not IsStreetDownedBody(body) then self.seen[id]=nil
+		else for oid in seen do if not items[oid] then seen[oid]=nil end end end
+	end
+	local cfg=Config.Npc.Social
+	for id,met in self.met do
+		local root=items[id] and items[id].model.PrimaryPart
+		if not root then self.met[id]=nil continue end
+		for oid in met do
+			local other=items[oid] and items[oid].model.PrimaryPart
+			if not other or FlatDist(root.Position,other.Position)>cfg.ChatSearchRadius then met[oid]=nil end
+		end
+	end
+	for id,i in items do
+		local root=i.model.PrimaryPart
+		if not root or not eligible(i,now) then continue end
+		for oid,o in items do
+			local other=o.model.PrimaryPart
+			if not other or id==oid then continue end
+			local delta=Flat(other.Position-root.Position)
+			local d=delta.Magnitude
+			if IsStreetDownedBody(o) and d<=Config.Npc.Reaction.WitnessRadius then
+				local seen=self.seen[oid] or {}
+				self.seen[oid]=seen
+				if seen[id]==(o.downEpoch or 0) then continue end
+				if d<=Config.Npc.Reaction.ImmediatePanicDistance then
+					Rules.Mark(seen,id,o.downEpoch or 0)
+					i.panicUntil=now+Config.Npc.Rvo.PanicDurationMin
+					i.panicHeading=if d>0.01 then -delta.Unit else Vector3.xAxis
+					i.reaction="Panic"
+					i.walkTarget,i.nextWalk=nil,now
+					break
+				end
+				if not Life.Room(items,1) or root.CFrame.LookVector:Dot(delta.Unit)<0 or not Life.Visible(root,other) then continue end
+				Rules.Mark(seen,id,o.downEpoch or 0)
+				i.witnessId,i.witnessUntil=oid,now+self.random:NextNumber(0.8,1.2)
+				i.alertUntil=now+6
+				i.walkTarget=nil
+				Life.Action(i,"WitnessDowned","WitnessStepBack",now)
+				break
+			end
+			if Life.Night() or id>oid or d<4 or d>cfg.ChatSearchRadius or not eligible(o,now) then continue end
+			local met=self.met[id] or {}
+			self.met[id]=met
+			if met[oid] then continue end
+			met[oid]=true
+			if math.max(i.socialAt or 0,o.socialAt or 0)>now then continue end
+			local roll=self.random:NextNumber()
+			local chance=cfg.ChatChance*(if i.temper==4 then 1.4 else 1)
+			if roll<chance then
+				if not startPair(i,o,items,now) then continue end
+			elseif roll<chance+cfg.WaveGreetChance and d<=8 and root.CFrame.LookVector:Dot(delta.Unit)>0.4 and other.CFrame.LookVector:Dot(delta.Unit)<-0.4 then
+				i.lookId,i.waveUntil="Item:"..oid,now+1.1
+				Life.Action(i,"None","SocialWave",now)
+				Life.Say(i,"Greet",now)
+			else continue end
+			i.socialAt,o.socialAt=now+cfg.ChatPairCooldown,now+cfg.ChatPairCooldown
+			break
 		end
 	end
 end
@@ -406,7 +567,7 @@ function StreetCrowd.Step(
 		sim:SetAgentPositionFromWorld(agent, pos3)
 		sim:SetAgentVelocityFromWorld(agent, Flat(goal.velocity))
 		agent.Priority = goal.priority
-		agent.Locked = false
+		agent.Locked = not goal.moving
 		if goal.moving and goal.desiredSpeed > 0 then
 			sim:SetAgentTargetFromWorld(agent, goal.target, goal.desiredSpeed, goal.maxSpeed)
 		else

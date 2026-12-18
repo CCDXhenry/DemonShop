@@ -410,6 +410,21 @@ GameConfig.System = {
 GameConfig.Assets = {
 	Animations = {
 		R15 = {
+			SitBench = "rbxassetid://137376647496010", -- 坐姿动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			LeanWall = "rbxassetid://115754657199972", -- 靠墙动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			InspectShop = "rbxassetid://108762222412019", -- 看店动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			InteractVending = "rbxassetid://99368155349543", -- 操作设备动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			IdlePhoneCheck = "rbxassetid://94012165203520", -- 看手机动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			IdleStretch = "rbxassetid://116130658290077", -- 伸展动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			IdleAdjustCoat = "rbxassetid://89234253942891", -- 整理衣服动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			SocialChat = "rbxassetid://138330745274839", -- 交谈动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			SocialWave = "rbxassetid://110330963812277", -- 挥手动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			LimpRun = "rbxassetid://88541207944963", -- 护腰动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			CowerLoop = "rbxassetid://104140494815363", -- 护头动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			SitEnter = "rbxassetid://136183242147830", -- 坐下动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			SitExit = "rbxassetid://96743269780243", -- 起身动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			SurpriseRise = "rbxassetid://106400874856499", -- 惊起动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
+			WitnessStepBack = "rbxassetid://78949196182466", -- 后退动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
 			Idle = "rbxassetid://507766666", -- 白膜及自动化角色使用的 R15 待机动画资产 URI
 			Walk = "rbxassetid://507777826", -- Roblox 标准 R15 行走动画
 			Run = "rbxassetid://507767714", -- 标准 R15 跑步动画
@@ -548,6 +563,53 @@ GameConfig.Combat = {
 -- 5. Npc（街道白膜生成、运动、RVO 避障与面部表情）
 -- ============================================================================
 GameConfig.Npc = {
+	Social = {
+		WalkPairEnabled = false, -- 白天交谈后结伴试验，默认关闭，须先通过拥堵与性能验收
+		WalkPairChance = 0.25, -- 交谈结束后结伴概率，默认 0.25，范围 0～1
+		ChainEnabled = false, -- 连续交互试验，默认关闭，单次驻足至多追加一次
+		ChatChance = 0.22, -- 每次相遇聊天概率，默认 0.22，范围 0～1
+		WaveGreetChance = 0.30, -- 迎面挥手概率，默认 0.30，与聊天概率之和不超过 1
+		ChatSearchRadius = 9, -- 相遇半径，默认 9 studs，不低于 4
+		ChatPairCooldown = 14, -- 个人社交冷却时间，默认 14 秒，非负
+	},
+	Reaction = {
+		ImmediatePanicDistance = 8, -- 立即撤离上限，默认 8 studs，不超过恐慌半径
+		WitnessRadius = 14, -- 路过倒地者的观察半径，默认 14 studs，大于立即撤离范围
+		ObserveRadius = 24, -- 远观距离上限，默认 24 studs，大于恐慌半径
+	},
+	NightMood = {
+		WalkSpeedScale = 1, -- 夜间步速倍率，默认 1，不启用加速试验
+		PoiChanceScale = 0.4, -- 夜间兴趣点抽取倍率，默认 0.4，范围 0～1
+		PanicRadiusScale = 1, -- 夜间恐慌半径倍率，默认 1，正数
+	},
+	Speech = {
+		MaxActiveBubbles = 4, -- 每客户端可见总数上限，默认 4 个
+		MaxAmbientBubbles = 2, -- 日常气泡上限，默认 2 个，不超过总量
+		IncidentMaxSpeakers = 2, -- 单次事件旁观者发言上限，默认 2 人
+		AmbientCooldownMin = 15, -- 日常发言冷却下限，默认 15 秒，正数
+		AmbientCooldownMax = 25, -- 日常发言冷却上限，默认 25 秒，不低于下限
+		AmbientRange = 35, -- 日常最远显示距离，默认 35 studs，大于淡出起点
+		EventRange = 42, -- 事件最远显示距离，默认 42 studs，大于淡出起点
+		FadeStart = 30, -- 开始淡出距离，默认 30 studs，非负
+		AmbientSeconds = 2.2, -- 日常显示秒数，默认 2.2，范围 1.8～2.5
+		EventSeconds = 1.4, -- 事件显示秒数，默认 1.4，范围 1～1.6
+	},
+	Behavior = {
+		IdleActionChance = 0.35, -- 普通节点动作概率，默认 0.35，范围 0～1
+		SitMinSeconds = 5, -- 就坐下限，默认 5 秒，正数
+		SitMaxSeconds = 9, -- 就坐上限，默认 9 秒，不小于下限
+		LeanMinSeconds = 4, -- 靠墙下限，默认 4 秒，正数
+		LeanMaxSeconds = 7.5, -- 靠墙上限，默认 7.5 秒，不小于下限
+		LookPlayerMaxDistance = 12, -- 侧目视距上限，默认 12 studs，正数
+	},
+	Injury = {
+		CowerEnabled = false, -- 受阻护头独立试验，默认关闭，开启后每次逃跑至多一次
+		LimpHpRatio = 0.45, -- 剩余生命比例不高于此值时护腰，默认 0.45，范围 (0,1)
+		LimpSpeedScale = 1, -- 瘸腿逃跑速度倍率，默认 1 不减速，独立试验 0.90～0.95
+		SurpriseExtraStaggerSeconds = 0, -- 惊起附加硬直秒数，默认 0，试验上限 0.15
+		FleeGlanceIntervalMin = 1.2, -- 回头周期下限秒数，默认 1.2，大于动作时长
+		FleeGlanceIntervalMax = 2, -- 回头周期上限秒数，默认 2，不小于下限
+	},
 	Street = {
 		MaximumBodies = 60, -- 同服身体总量保护，避免反复丢弃后无限堆积
 		Population = 18, -- 街道闲逛或晕倒的目标总数，具
@@ -729,15 +791,16 @@ GameConfig.Paint = {
 			randomEnabled = true, -- 手动画符首次开画从启用的图腾随机抽取；关闭时使用默认图腾
 			defaultId = "DemonCrest", -- 固定模式、自动化产线及缺省图腾 ID
 			entries = { -- 全部可按 ID 查询的图腾，条目 ID 必须唯一（默认 threshold=0.9 / partMin=0.85）
-				MakeRuneTotemEntry("DemonCrest", "rbxassetid://94101128242316", Color3.fromRGB(158, 34, 255)), -- 恶魔纹章（默认紫色主图腾）
-				MakeRuneTotemEntry("AlchemyArray", "rbxassetid://129560646786854", Color3.fromRGB(245, 152, 12)), -- 炼金法阵（金橙）
-				MakeRuneTotemEntry("BeastSoul", "rbxassetid://134673804283485", Color3.fromRGB(178, 40, 255)), -- 兽魂印记（紫罗兰）
-				MakeRuneTotemEntry("BloodOath", "rbxassetid://113656753807691", Color3.fromRGB(250, 22, 110)), -- 血誓契约（玫红）
-				MakeRuneTotemEntry("LunarEclipse", "rbxassetid://135074920569447", Color3.fromRGB(15, 184, 255)), -- 月蚀圣痕（冰蓝）
-				MakeRuneTotemEntry("OtherworldlyPupil", "rbxassetid://134298111262089", Color3.fromRGB(250, 158, 14)), -- 异界魔瞳（琥珀金）
-				MakeRuneTotemEntry("TriPhaseRitual", "rbxassetid://130573602061630", Color3.fromRGB(156, 46, 255)), -- 三相仪式（深紫）
-				MakeRuneTotemEntry("VortexCurse", "rbxassetid://118633243031706", Color3.fromRGB(18, 152, 255)), -- 涡流咒印（湛蓝）
-				MakeRuneTotemEntry("WatcherMark", "rbxassetid://73785387327289", Color3.fromRGB(255, 51, 16)), -- 凝视印记（赤橙）
+				MakeRuneTotemEntry("DemonCrest", "rbxassetid://120539253290003", Color3.fromRGB(158, 34, 255)), -- 恶魔纹章（默认紫色主图腾）
+				MakeRuneTotemEntry("AlchemyArray", "rbxassetid://85744287117799", Color3.fromRGB(245, 152, 12)), -- 炼金法阵（金橙）
+				MakeRuneTotemEntry("BeastSoul", "rbxassetid://92299076532527", Color3.fromRGB(178, 40, 255)), -- 兽魂印记（紫罗兰）
+				MakeRuneTotemEntry("BloodOath", "rbxassetid://113608417244845", Color3.fromRGB(250, 22, 110)), -- 血誓契约（玫红）
+				MakeRuneTotemEntry("ContractEye", "rbxassetid://91341921325843", Color3.fromRGB(238, 56, 44)), -- 契约之眼（赤红）
+				MakeRuneTotemEntry("LunarEclipse", "rbxassetid://125288878022924", Color3.fromRGB(15, 184, 255)), -- 月蚀圣痕（冰蓝）
+				MakeRuneTotemEntry("OtherworldlyPupil", "rbxassetid://83477452391723", Color3.fromRGB(250, 158, 14)), -- 异界魔瞳（琥珀金）
+				MakeRuneTotemEntry("TriPhaseRitual", "rbxassetid://130599606887093", Color3.fromRGB(156, 46, 255)), -- 三相仪式（深紫）
+				MakeRuneTotemEntry("VortexCurse", "rbxassetid://116971841625958", Color3.fromRGB(18, 152, 255)), -- 涡流咒印（湛蓝）
+				MakeRuneTotemEntry("WatcherMark", "rbxassetid://108330348189988", Color3.fromRGB(255, 51, 16)), -- 凝视印记（赤橙）
 			} :: { RuneTotemEntry },
 		},
 	},

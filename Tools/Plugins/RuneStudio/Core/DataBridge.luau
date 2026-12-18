@@ -183,7 +183,7 @@ function DataBridge.GetWhiteR15Template(): Model?
 	if not chars then
 		return nil
 	end
-	local white = chars:FindFirstChild("WhiteR15-People") or chars:FindFirstChild("WhiteR15")
+	local white = chars:FindFirstChild("WhiteR15-People")
 	return if white and white:IsA("Model") then white else nil
 end
 

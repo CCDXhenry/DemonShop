@@ -498,7 +498,7 @@ function Stage3D.ShowTotem(
 	if not self.totemModel or not self.totemModel.Parent then
 		local tpl = DataBridge.GetWhiteR15Template()
 		if not tpl then
-			return false, "未找到 ReplicatedStorage.Models.Characters.WhiteR15 模板"
+			return false, "未找到 ReplicatedStorage.Models.Characters.WhiteR15-People 模板"
 		end
 		local tableInfo = DataBridge.GetPaintTableInfo()
 		if tableInfo.tableModel then

@@ -1,4 +1,4 @@
--- 在 Play 客户端用独立 WhiteR15 验证倒地额度、工位预占、远景、旁路和重绑。
+-- 在 Play 客户端用独立 WhiteR15-People 验证倒地额度、工位预占、远景、旁路和重绑。
 --!strict
 local rs=game:GetService("ReplicatedStorage")
 local client=rs.Scripts.Client
@@ -13,7 +13,7 @@ local fixtures={}
 local report={}
 local cfg=Tuning.GetEffectiveConfig()
 local function Start(id: string,distance: number)
-	local rig=rs.Models.Characters.WhiteR15:Clone()
+	local rig=rs.Models.Characters["WhiteR15-People"]:Clone()
 	table.insert(fixtures,rig)
 	local camera=assert(workspace.CurrentCamera)
 	local pose=camera.CFrame*CFrame.new(0,0,-distance)

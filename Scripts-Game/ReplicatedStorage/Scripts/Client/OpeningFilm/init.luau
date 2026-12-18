@@ -69,7 +69,7 @@ end
 
 local function start(gui: ScreenGui): () -> ()
 	local alive = true
-	local stop: (() -> ())? = nil
+	local stop: ((suppressFinish: boolean?) -> ())? = nil
 	local count = 0
 	local debugOpen = false
 	local activeController: BridgeController? = nil
@@ -81,10 +81,15 @@ local function start(gui: ScreenGui): () -> ()
 		local playerGui = me:FindFirstChildOfClass("PlayerGui")
 		return playerGui ~= nil and playerGui:FindFirstChild("LoadingScreenGui") ~= nil
 	end
-	local victoryFinaleFinished = Instance.new("BindableEvent", gui)
+	local victoryFinaleFinished = Instance.new("BindableEvent")
 	victoryFinaleFinished.Name = "VictoryFinaleFinished"
-	local closeVictoryFinale = Instance.new("BindableEvent", gui)
+	victoryFinaleFinished.Parent = gui
+	local openingFilmFinished = Instance.new("BindableEvent")
+	openingFilmFinished.Name = "OpeningFilmFinished"
+	openingFilmFinished.Parent = gui
+	local closeVictoryFinale = Instance.new("BindableEvent")
 	closeVictoryFinale.Name = "CloseVictoryFinale"
+	closeVictoryFinale.Parent = gui
 	closeVictoryFinale.Event:Connect(function()
 		if stop and victoryMode then
 			stop()
@@ -117,15 +122,16 @@ local function start(gui: ScreenGui): () -> ()
 		local undo: { () -> () } = {}
 		local victorySettlementOpen = false
 		local skipRevealAt: number? = nil
+		local suppressFinishOnClose = false
 		local function clean(cb: () -> ())
 			table.insert(undo, cb)
 		end
-		local function close()
+		local function close(suppressFinish: boolean?)
 			if stop ~= close then
 				return
 			end
+			suppressFinishOnClose = suppressFinish == true
 			stop = nil
-			me:SetAttribute("CutsceneActive", false)
 			activeController = nil
 			local wasVictory = isFinale and victoryMode
 			victoryMode = false
@@ -135,6 +141,7 @@ local function start(gui: ScreenGui): () -> ()
 			for i = #undo, 1, -1 do
 				pcall(undo[i])
 			end
+			me:SetAttribute("CutsceneActive", false)
 			if isFinale then
 				camera.CFrame = cf
 				camera.Focus = focus
@@ -176,7 +183,9 @@ local function start(gui: ScreenGui): () -> ()
 				camera.CFrame = cf
 				camera.Focus = focus
 			end
-			OpeningNet.FireFinishOpening()
+			if not suppressFinishOnClose then
+				OpeningNet.FireFinishOpening()
+			end
 		end
 		stop = close
 		local function setup()
@@ -242,12 +251,38 @@ local function start(gui: ScreenGui): () -> ()
 					frame.Bottom.Visible = false
 					local fade = frame.Fade
 					fade.BackgroundTransparency = 0
-					game:GetService("TweenService")
+					if not isFinale then
+						me:SetAttribute("OpeningFadeActive", true)
+					end
+					local fadeTween = game:GetService("TweenService")
 						:Create(fade, TweenInfo.new(0.42), { BackgroundTransparency = 1 })
-						:Play()
-					game:GetService("Debris"):AddItem(canvas, 0.46)
+					local fadeCompleted = false
+					local function finishOpeningFade()
+						if fadeCompleted then
+							return
+						end
+						fadeCompleted = true
+						if canvas.Parent then
+							canvas:Destroy()
+						end
+						if not isFinale then
+							me:SetAttribute("OpeningFadeActive", false)
+							if not suppressFinishOnClose and alive and openingFilmFinished.Parent then
+								openingFilmFinished:Fire()
+							end
+						end
+					end
+					fadeTween.Completed:Once(finishOpeningFade)
+					task.delay(0.8, finishOpeningFade)
+					fadeTween:Play()
 				else
 					canvas:Destroy()
+					if not isFinale then
+						me:SetAttribute("OpeningFadeActive", false)
+						if not suppressFinishOnClose and alive and openingFilmFinished.Parent then
+							openingFilmFinished:Fire()
+						end
+					end
 				end
 			end)
 			scaleObject.Scale = hudScale.Scale
@@ -544,7 +579,9 @@ local function start(gui: ScreenGui): () -> ()
 				for name in DEFAULT_FLAGS do
 					syncFlagButton(name)
 				end
-				button("Stop", close)
+				button("Stop", function()
+					close()
+				end)
 				button("Replay", function()
 					t = 0
 					speed = pace
@@ -568,7 +605,7 @@ local function start(gui: ScreenGui): () -> ()
 				end)
 				button("Cast", function()
 					count = #cast.team % 4 + 1
-					close()
+					close(true)
 					task.defer(play, isFinale)
 				end)
 				for name in DEFAULT_FLAGS do
@@ -674,7 +711,7 @@ local function start(gui: ScreenGui): () -> ()
 						local savedFlags = cloneFlags(flags)
 						local savedFinale = isFinale
 						local savedAutoStarted = activeAutoStarted
-						close()
+						close(true)
 						task.defer(play, savedFinale, {
 							count = targetCount,
 							startTime = if savedTime > 0 then savedTime else nil,
@@ -706,7 +743,7 @@ local function start(gui: ScreenGui): () -> ()
 				command.Event:Connect(function(time: number, rate: number, simulated: number?)
 					if isFinale and simulated then
 						count = math.clamp(math.floor(simulated), 0, 4)
-						close()
+						close(true)
 						task.defer(play, true)
 						return
 					end
@@ -963,8 +1000,9 @@ local function start(gui: ScreenGui): () -> ()
 			close()
 		end
 	end
-	local previewFinale = Instance.new("BindableEvent", gui)
+	local previewFinale = Instance.new("BindableEvent")
 	previewFinale.Name = "PreviewFinale"
+	previewFinale.Parent = gui
 	previewFinale.Event:Connect(function(simulate: number?)
 		if stop then
 			return
@@ -973,8 +1011,9 @@ local function start(gui: ScreenGui): () -> ()
 		count = if studio and simulate then math.clamp(math.floor(simulate), 0, 4) else 0
 		play(true)
 	end)
-	local playVictoryFinale = Instance.new("BindableEvent", gui)
+	local playVictoryFinale = Instance.new("BindableEvent")
 	playVictoryFinale.Name = "PlayVictoryFinale"
+	playVictoryFinale.Parent = gui
 	playVictoryFinale.Event:Connect(function()
 		if stop then
 			stop()
@@ -983,11 +1022,12 @@ local function start(gui: ScreenGui): () -> ()
 		count = 0
 		play(true, { autoFinishVictory = true })
 	end)
-	local preview = Instance.new("BindableEvent", gui)
+	local preview = Instance.new("BindableEvent")
 	preview.Name = "PreviewOpening"
+	preview.Parent = gui
 	preview.Event:Connect(function(simulate: number?)
 		if stop then
-			stop()
+			stop(true)
 		end
 		count = if studio and simulate then math.clamp(math.floor(simulate), 0, 4) else 0
 		debugOpen = false
@@ -1049,7 +1089,7 @@ local function start(gui: ScreenGui): () -> ()
 				local opts = if type(payload) == "table" then payload else {}
 				local targetFinale = opts.finale == true
 				if stop then
-					stop()
+					stop(true)
 				end
 				local playOpts: PlayOptions = {
 					count = if type(opts.count) == "number" then opts.count else count,
@@ -1135,16 +1175,26 @@ local function start(gui: ScreenGui): () -> ()
 			return Enum.ContextActionResult.Sink
 		end, false, Enum.KeyCode.J)
 	end
+	local function fireOpeningFinishedDeferred()
+		task.defer(function()
+			if alive and openingFilmFinished.Parent then
+				openingFilmFinished:Fire()
+			end
+		end)
+	end
 	local startupMode = if studio then RS:GetAttribute("_StudioCutsceneStartupMode") else nil
 	if alive and startupMode == "skip" then
 		OpeningNet.FireFinishOpening()
+		fireOpeningFinishedDeferred()
 	elseif alive and startupMode == "finale" then
 		OpeningNet.FireFinishOpening()
+		fireOpeningFinishedDeferred()
 		play(true, { autoStarted = true })
 	elseif alive and me:GetAttribute("OpeningActive") ~= false then
 		play(false, { autoStarted = true })
 	else
 		OpeningNet.FireFinishOpening()
+		fireOpeningFinishedDeferred()
 	end
 	return function()
 		alive = false
@@ -1153,6 +1203,7 @@ local function start(gui: ScreenGui): () -> ()
 		previewFinale:Destroy()
 		playVictoryFinale:Destroy()
 		victoryFinaleFinished:Destroy()
+		openingFilmFinished:Destroy()
 		closeVictoryFinale:Destroy()
 		if preview then
 			preview:Destroy()
@@ -1166,6 +1217,7 @@ local function start(gui: ScreenGui): () -> ()
 		if stop then
 			stop()
 		end
+		me:SetAttribute("OpeningFadeActive", false)
 		me:SetAttribute("CutsceneActive", false)
 	end
 end

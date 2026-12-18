@@ -29,6 +29,12 @@ type DawnDecorStroke = {
 	baseAlpha: number,
 }
 
+type CityPopDiamondSlot = {
+	image: ImageLabel,
+	scale: UIScale?,
+	pulse: number,
+}
+
 export type View = typeof(setmetatable({} :: {
 	gui: ScreenGui,
 	texts: ProcessingText.Controller,
@@ -97,13 +103,22 @@ export type View = typeof(setmetatable({} :: {
 	dawnComplete: boolean,
 	cityPopFrame: GuiObject?,
 	cityPopScale: UIScale?,
+	cityPopBackdrop: ImageLabel?,
+	cityPopBackdropBaseTrans: number,
+	cityPopIcon: ImageLabel?,
 	cityPopText: TextLabel?,
 	cityPopStroke: UIStroke?,
 	cityPopStrokeBaseTrans: number,
+	cityPopDecorLines: { DawnDecorLine },
+	cityPopDecorStrokes: { DawnDecorStroke },
+	cityPopDiamonds: { CityPopDiamondSlot },
 	cityPopAlpha: number,
 	cityPopFlash: number,
 	lastCityPop: number?,
 	lastCityPopMax: number?,
+	lastCityPopFilled: number?,
+	lastCityPopPlainText: string?,
+	lastCityPopFormatted: string?,
 	alertEndsAt: number,
 	alertTextId: GameTexts.TextId?,
 	lastBannerPaintState: boolean?,
@@ -454,10 +469,45 @@ function HorrorHudView.new(gui: ScreenGui): View
 	local cityPopFrame = if cityPopInst and cityPopInst:IsA("GuiObject") then cityPopInst else nil
 	local cityPopScaleInst = if cityPopFrame then cityPopFrame:FindFirstChild("PopScale") else nil
 	local cityPopScale = if cityPopScaleInst and cityPopScaleInst:IsA("UIScale") then cityPopScaleInst else nil
+	local cityPopBackdropInst = if cityPopFrame then cityPopFrame:FindFirstChild("BackdropImage") else nil
+	local cityPopBackdrop = if cityPopBackdropInst and cityPopBackdropInst:IsA("ImageLabel") then cityPopBackdropInst else nil
+	local cityPopBackdropBaseTrans = if cityPopBackdrop then cityPopBackdrop.ImageTransparency else 0.12
+	local cityPopIconInst = if cityPopFrame then cityPopFrame:FindFirstChild("PeopleIcon") else nil
+	local cityPopIcon = if cityPopIconInst and cityPopIconInst:IsA("ImageLabel") then cityPopIconInst else nil
 	local cityPopText = FindDescendantOfType(cityPopFrame, "PopulationText", "TextLabel") :: TextLabel?
 	local cityPopStroke = if cityPopText then cityPopText:FindFirstChildOfClass("UIStroke") else nil
 	local cityPopStrokeBaseTrans = if cityPopStroke then cityPopStroke.Transparency else 0.08
+	local cityPopDecorLines: { DawnDecorLine } = {}
+	local cityPopDecorStrokes: { DawnDecorStroke } = {}
+	local cityPopDiamonds: { CityPopDiamondSlot } = {}
 	if cityPopFrame then
+		for _, lineName in { "TopLeftLine", "TopRightLine", "BottomLeftLine", "BottomRightLine" } do
+			local line = cityPopFrame:FindFirstChild(lineName)
+			if line and line:IsA("Frame") then
+				table.insert(cityPopDecorLines, { frame = line, baseAlpha = line.BackgroundTransparency })
+			end
+		end
+		for _, dotName in { "TopLeftDot", "TopRightDot" } do
+			local dot = cityPopFrame:FindFirstChild(dotName)
+			local stroke = if dot then dot:FindFirstChildOfClass("UIStroke") else nil
+			if stroke then
+				table.insert(cityPopDecorStrokes, { stroke = stroke, baseAlpha = stroke.Transparency })
+			end
+		end
+		local popDiamondsRow = cityPopFrame:FindFirstChild("DiamondsRow")
+		if popDiamondsRow then
+			for i = 1, 5 do
+				local d = popDiamondsRow:FindFirstChild("Diamond" .. tostring(i))
+				if d and d:IsA("ImageLabel") then
+					local pScale = d:FindFirstChild("PulseScale")
+					table.insert(cityPopDiamonds, {
+						image = d,
+						scale = if pScale and pScale:IsA("UIScale") then pScale else nil,
+						pulse = 0,
+					})
+				end
+			end
+		end
 		cityPopFrame.Visible = false
 	end
 
@@ -529,13 +579,22 @@ function HorrorHudView.new(gui: ScreenGui): View
 		dawnComplete = false,
 		cityPopFrame = cityPopFrame,
 		cityPopScale = cityPopScale,
+		cityPopBackdrop = cityPopBackdrop,
+		cityPopBackdropBaseTrans = cityPopBackdropBaseTrans,
+		cityPopIcon = cityPopIcon,
 		cityPopText = cityPopText,
 		cityPopStroke = cityPopStroke,
 		cityPopStrokeBaseTrans = cityPopStrokeBaseTrans,
+		cityPopDecorLines = cityPopDecorLines,
+		cityPopDecorStrokes = cityPopDecorStrokes,
+		cityPopDiamonds = cityPopDiamonds,
 		cityPopAlpha = 0,
 		cityPopFlash = 0,
 		lastCityPop = nil,
 		lastCityPopMax = nil,
+		lastCityPopFilled = nil,
+		lastCityPopPlainText = nil,
+		lastCityPopFormatted = nil,
 		alertEndsAt = 0,
 		alertTextId = nil,
 		lastBannerPaintState = nil,
@@ -608,21 +667,77 @@ local function ResolveColorAttribute(inst: Instance?, attrName: string, fallback
 	return fallback
 end
 
+local function FormatNumberWithCommas(value: number): string
+	local rounded = math.floor(value)
+	local sign = if rounded < 0 then "-" else ""
+	local formatted = tostring(math.abs(rounded))
+	while true do
+		local nextStr, count = string.gsub(formatted, "^(%d+)(%d%d%d)", "%1,%2")
+		formatted = nextStr
+		if count == 0 then
+			break
+		end
+	end
+	return sign .. formatted
+end
+
+local function Color3ToHex(color: Color3): string
+	local r = math.clamp(math.round(color.R * 255), 0, 255)
+	local g = math.clamp(math.round(color.G * 255), 0, 255)
+	local b = math.clamp(math.round(color.B * 255), 0, 255)
+	return string.format("#%02X%02X%02X", r, g, b)
+end
+
+local function ComputeCityPopFilledDiamonds(current: number, maxVal: number, totalSlots: number): number
+	if current <= 0 or maxVal <= 0 or totalSlots <= 0 then
+		return 0
+	end
+	return math.clamp(math.ceil((current / maxVal) * totalSlots), 1, totalSlots)
+end
+
+local function ApplyCityPopAlpha(self: View, alpha01: number): ()
+	local a = math.clamp(alpha01, 0, 1)
+	if self.cityPopBackdrop then
+		self.cityPopBackdrop.ImageTransparency = 1 - (1 - self.cityPopBackdropBaseTrans) * a
+	end
+	if self.cityPopIcon then
+		self.cityPopIcon.ImageTransparency = 1 - a
+	end
+	if self.cityPopText then
+		self.cityPopText.TextTransparency = 1 - a
+	end
+	if self.cityPopStroke then
+		self.cityPopStroke.Transparency = 1 - (1 - self.cityPopStrokeBaseTrans) * a
+	end
+	for _, entry in self.cityPopDecorLines do
+		entry.frame.BackgroundTransparency = 1 - (1 - entry.baseAlpha) * a
+	end
+	for _, entry in self.cityPopDecorStrokes do
+		entry.stroke.Transparency = 1 - (1 - entry.baseAlpha) * a
+	end
+	for _, slot in self.cityPopDiamonds do
+		slot.image.ImageTransparency = 1 - a
+	end
+end
+
 local function ResetCityPopulation(self: View): ()
 	self.cityPopAlpha = 0
 	self.cityPopFlash = 0
 	if self.cityPopScale then
 		self.cityPopScale.Scale = 1
 	end
+	for _, slot in self.cityPopDiamonds do
+		slot.pulse = 0
+		if slot.scale then
+			slot.scale.Scale = 1
+		end
+	end
 	if self.cityPopFrame then
 		self.cityPopFrame.Visible = false
 	end
+	ApplyCityPopAlpha(self, 0)
 	if self.cityPopText then
-		self.cityPopText.TextTransparency = 1
-		self.cityPopText.TextColor3 = ResolveColorAttribute(self.cityPopFrame, "NormalTextColor", Color3.fromRGB(255, 250, 240))
-	end
-	if self.cityPopStroke then
-		self.cityPopStroke.Transparency = 1
+		self.cityPopText.TextColor3 = ResolveColorAttribute(self.cityPopFrame, "MaxValueColor", Color3.fromRGB(246, 248, 252))
 	end
 end
 
@@ -644,14 +759,33 @@ local function UpdateCityPopulation(
 		if self.lastCityPop ~= nil and current < self.lastCityPop then
 			self.cityPopFlash = 1
 		end
-		if self.lastCityPop ~= current or self.lastCityPopMax ~= maxVal then
-			self.lastCityPop = current
-			self.lastCityPopMax = maxVal
-			if self.cityPopText then
-				self.texts:Bind(self.cityPopText, {
-					textId = "CityPopulation",
-					args = { tostring(current), tostring(maxVal) },
-				})
+		self.lastCityPop = current
+		self.lastCityPopMax = maxVal
+
+		local totalSlots = #self.cityPopDiamonds
+		if totalSlots > 0 then
+			local filledCount = ComputeCityPopFilledDiamonds(current, maxVal, totalSlots)
+			if self.lastCityPopFilled ~= filledCount then
+				local prevFilled = self.lastCityPopFilled
+				self.lastCityPopFilled = filledCount
+				if prevFilled ~= nil and filledCount < prevFilled then
+					for i = filledCount + 1, prevFilled do
+						local slot = self.cityPopDiamonds[i]
+						if slot then
+							slot.pulse = 1
+						end
+					end
+				end
+				local filledAttr = frame:GetAttribute("FilledIcon")
+				local emptyAttr = frame:GetAttribute("EmptyIcon")
+				local filledIcon = if typeof(filledAttr) == "string" then filledAttr else ""
+				local emptyIcon = if typeof(emptyAttr) == "string" then emptyAttr else ""
+				for i, slot in self.cityPopDiamonds do
+					local targetIcon = if i <= filledCount then filledIcon else emptyIcon
+					if targetIcon ~= "" then
+						slot.image.Image = targetIcon
+					end
+				end
 			end
 		end
 	end
@@ -678,12 +812,7 @@ local function UpdateCityPopulation(
 
 	local alpha = self.cityPopAlpha
 	frame.Visible = alpha > 0.01
-	if self.cityPopText then
-		self.cityPopText.TextTransparency = 1 - alpha
-	end
-	if self.cityPopStroke then
-		self.cityPopStroke.Transparency = 1 - (1 - self.cityPopStrokeBaseTrans) * alpha
-	end
+	ApplyCityPopAlpha(self, alpha)
 
 	if self.cityPopFlash > 0 then
 		self.cityPopFlash = math.max(0, self.cityPopFlash - math.max(0, dt) / 0.35)
@@ -692,10 +821,37 @@ local function UpdateCityPopulation(
 	if self.cityPopScale then
 		self.cityPopScale.Scale = if flash > 0 then 1 + 0.09 * math.sin(flash * math.pi) else 1
 	end
-	local normalTextColor = ResolveColorAttribute(frame, "NormalTextColor", Color3.fromRGB(255, 250, 240))
-	local flashTextColor = ResolveColorAttribute(frame, "DecreaseFlashColor", Color3.fromRGB(255, 118, 128))
-	if self.cityPopText then
-		self.cityPopText.TextColor3 = if flash > 0 then normalTextColor:Lerp(flashTextColor, flash) else normalTextColor
+	for _, slot in self.cityPopDiamonds do
+		if slot.pulse > 0 then
+			slot.pulse = math.max(0, slot.pulse - math.max(0, dt) / 0.32)
+		end
+		if slot.scale then
+			slot.scale.Scale = if slot.pulse > 0 then 1 + 0.28 * math.sin(slot.pulse * math.pi) else 1
+		end
+	end
+
+	if self.cityPopText and self.lastCityPop ~= nil and self.lastCityPopMax ~= nil then
+		local normalValueColor = ResolveColorAttribute(frame, "NormalValueColor", Color3.fromRGB(255, 214, 92))
+		local maxValueColor = ResolveColorAttribute(frame, "MaxValueColor", Color3.fromRGB(246, 248, 252))
+		local flashValueColor = ResolveColorAttribute(frame, "DecreaseFlashColor", Color3.fromRGB(255, 118, 128))
+		local valueColor = if flash > 0 then normalValueColor:Lerp(flashValueColor, flash) else normalValueColor
+
+		local currentStr = FormatNumberWithCommas(self.lastCityPop)
+		local maxStr = FormatNumberWithCommas(self.lastCityPopMax)
+		local plainText = currentStr .. " / " .. maxStr
+		local richText = string.format('<font color="%s">%s</font> / %s', Color3ToHex(valueColor), currentStr, maxStr)
+
+		self.cityPopText.RichText = true
+		self.cityPopText.AutoLocalize = false
+		self.cityPopText.TextColor3 = maxValueColor
+		if self.lastCityPopFormatted ~= richText then
+			self.lastCityPopFormatted = richText
+			self.cityPopText.Text = richText
+			if self.lastCityPopPlainText ~= plainText then
+				self.lastCityPopPlainText = plainText
+				TextFitting.FitTextLabel(self.cityPopText)
+			end
+		end
 	end
 end
 
@@ -850,6 +1006,14 @@ function HorrorHudView.ShowDawnSurvivalBanner(self: View, dayIndex: number, isCo
 	self.dawnComplete = isComplete
 	ApplyDawnBannerAlpha(self, 0)
 	banner.Visible = true
+end
+
+function HorrorHudView.IsDawnBannerActive(self: View): boolean
+	return self.dawnActive
+end
+
+function HorrorHudView.CancelDawnBanner(self: View): ()
+	ResetDawnBanner(self)
 end
 
 function HorrorHudView.SetWipeOverlay(self: View, visible: boolean): ()

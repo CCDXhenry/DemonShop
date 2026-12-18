@@ -304,7 +304,7 @@ end)
 local modelsRoot = EnsureFolder(RS, "Models")
 local charsFolder = EnsureFolder(modelsRoot, "Characters")
 local effectsFolder = EnsureFolder(modelsRoot, "Effects")
-local whiteTemplate = charsFolder:WaitForChild("WhiteR15") :: Model
+local whiteTemplate = charsFolder:WaitForChild("WhiteR15-People") :: Model
 
 local function EnsureCharacterSubfolders(model: Model, animOverrides: { [string]: string }?): ()
 	if not model:FindFirstChildOfClass("AnimationController") then
@@ -978,6 +978,8 @@ local UI_ASSETS = {
 	icon_diamond_active = "rbxassetid://91788390936292",
 	icon_diamond_empty = "rbxassetid://127952685784861",
 	icon_revive_talisman = "rbxassetid://79775456444361",
+	icon_city_population = "rbxassetid://87866334493590",
+	backdrop_city_pop_glow = "rbxassetid://87512447181662",
 }
 
 local function AddTextStroke(label: TextLabel, thickness: number?, color: Color3?): UIStroke
@@ -1705,32 +1707,148 @@ end)
 ReplaceChild(centerFrame, "CityPopulationFrame", function(): Instance
 	local f = Instance.new("Frame")
 	f.AnchorPoint = Vector2.new(0.5, 0)
-	f.Position = UDim2.fromOffset(960, 28)
-	f.Size = UDim2.fromOffset(640, 68)
+	f.Position = UDim2.fromOffset(960, 18)
+	f.Size = UDim2.fromOffset(620, 148)
 	f.BackgroundTransparency = 1
 	f.BorderSizePixel = 0
 	f.ZIndex = 20
 	f.Visible = false
-	f:SetAttribute("NormalTextColor", Color3.fromRGB(255, 250, 240))
+	f:SetAttribute("NormalValueColor", Color3.fromRGB(255, 214, 92))
+	f:SetAttribute("MaxValueColor", Color3.fromRGB(246, 248, 252))
 	f:SetAttribute("DecreaseFlashColor", Color3.fromRGB(255, 118, 128))
+	f:SetAttribute("FilledIcon", UI_ASSETS.icon_diamond_filled)
+	f:SetAttribute("EmptyIcon", UI_ASSETS.icon_diamond_empty)
 
 	local popScale = Instance.new("UIScale")
 	popScale.Name = "PopScale"
 	popScale.Scale = 1
 	popScale.Parent = f
 
-	local popLabel = MakeSingleLineLabel("PopulationText", 44, UDim2.fromOffset(640, 64), UDim2.fromOffset(0, 2), Color3.fromRGB(255, 250, 240))
+	local backdrop = Instance.new("ImageLabel")
+	backdrop.Name = "BackdropImage"
+	backdrop.AnchorPoint = Vector2.new(0.5, 0.5)
+	backdrop.Position = UDim2.fromOffset(310, 74)
+	backdrop.Size = UDim2.fromOffset(660, 176)
+	backdrop.BackgroundTransparency = 1
+	backdrop.Image = UI_ASSETS.backdrop_city_pop_glow
+	backdrop.ImageTransparency = 0.12
+	backdrop.ScaleType = Enum.ScaleType.Stretch
+	backdrop.AutoLocalize = false
+	backdrop.ZIndex = 20
+	backdrop.Parent = f
+
+	local function MakePopDecorLine(name: string, anchorX: number, posX: number, posY: number, width: number, fadeLeft: boolean)
+		local line = Instance.new("Frame")
+		line.Name = name
+		line.AnchorPoint = Vector2.new(anchorX, 0.5)
+		line.Position = UDim2.fromOffset(posX, posY)
+		line.Size = UDim2.fromOffset(width, 2)
+		line.BackgroundColor3 = Color3.fromRGB(232, 194, 104)
+		line.BackgroundTransparency = 0.15
+		line.BorderSizePixel = 0
+		line.ZIndex = 22
+		line.Parent = f
+
+		local grad = Instance.new("UIGradient")
+		if fadeLeft then
+			grad.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.65, 0.1),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+		else
+			grad.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.35, 0.1),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+		end
+		grad.Parent = line
+	end
+
+	local function MakePopDecorDot(name: string, posX: number, posY: number, sizePx: number)
+		local dot = Instance.new("Frame")
+		dot.Name = name
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = UDim2.fromOffset(posX, posY)
+		dot.Size = UDim2.fromOffset(sizePx, sizePx)
+		dot.Rotation = 45
+		dot.BackgroundTransparency = 1
+		dot.BorderSizePixel = 0
+		dot.ZIndex = 22
+		dot.Parent = f
+
+		local stroke = Instance.new("UIStroke")
+		stroke.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
+		stroke.Thickness = 0.18
+		stroke.Color = Color3.fromRGB(246, 217, 139)
+		stroke.Transparency = 0.1
+		stroke.Parent = dot
+	end
+
+	local peopleIcon = Instance.new("ImageLabel")
+	peopleIcon.Name = "PeopleIcon"
+	peopleIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	peopleIcon.Position = UDim2.fromOffset(310, 26)
+	peopleIcon.Size = UDim2.fromOffset(68, 44)
+	peopleIcon.BackgroundTransparency = 1
+	peopleIcon.Image = UI_ASSETS.icon_city_population
+	peopleIcon.ScaleType = Enum.ScaleType.Fit
+	peopleIcon.AutoLocalize = false
+	peopleIcon.ZIndex = 22
+	peopleIcon.Parent = f
+
+	MakePopDecorLine("TopLeftLine", 1, 242, 26, 148, true)
+	MakePopDecorDot("TopLeftDot", 252, 26, 8)
+	MakePopDecorDot("TopRightDot", 368, 26, 8)
+	MakePopDecorLine("TopRightLine", 0, 378, 26, 148, false)
+
+	local popLabel = MakeSingleLineLabel("PopulationText", 52, UDim2.fromOffset(520, 62), UDim2.fromOffset(310, 74), Color3.fromRGB(246, 248, 252))
+	popLabel.AnchorPoint = Vector2.new(0.5, 0.5)
 	popLabel.TextXAlignment = Enum.TextXAlignment.Center
+	popLabel.RichText = true
 	popLabel.AutoLocalize = false
 	popLabel.ZIndex = 22
-	popLabel.Text = "City Population: 10000/10000"
+	popLabel.Text = '<font color="#FFD65C">10,000</font> / 10,000'
 	local stroke = popLabel:FindFirstChildOfClass("UIStroke")
 	if stroke then
-		stroke.Thickness = 0.08
+		stroke.Thickness = 0.055
 		stroke.Transparency = 0.08
 		stroke.Color = Color3.fromRGB(16, 12, 24)
 	end
 	popLabel.Parent = f
+
+	MakePopDecorLine("BottomLeftLine", 1, 206, 122, 140, true)
+	MakePopDecorLine("BottomRightLine", 0, 414, 122, 140, false)
+
+	local diamondsRow = Instance.new("Frame")
+	diamondsRow.Name = "DiamondsRow"
+	diamondsRow.AnchorPoint = Vector2.new(0.5, 0.5)
+	diamondsRow.Position = UDim2.fromOffset(310, 122)
+	diamondsRow.Size = UDim2.fromOffset(176, 30)
+	diamondsRow.BackgroundTransparency = 1
+	diamondsRow.BorderSizePixel = 0
+	diamondsRow.ZIndex = 22
+	diamondsRow.Parent = f
+
+	for i = 1, 5 do
+		local d = Instance.new("ImageLabel")
+		d.Name = "Diamond" .. tostring(i)
+		d.AnchorPoint = Vector2.new(0.5, 0.5)
+		d.Position = UDim2.fromOffset(88 + (i - 3) * 32, 15)
+		d.Size = UDim2.fromOffset(24, 24)
+		d.BackgroundTransparency = 1
+		d.Image = UI_ASSETS.icon_diamond_filled
+		d.ScaleType = Enum.ScaleType.Fit
+		d.AutoLocalize = false
+		d.ZIndex = 22
+		d.Parent = diamondsRow
+
+		local pScale = Instance.new("UIScale")
+		pScale.Name = "PulseScale"
+		pScale.Scale = 1
+		pScale.Parent = d
+	end
 
 	return f
 end)

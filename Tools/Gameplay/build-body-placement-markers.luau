@@ -1,4 +1,4 @@
--- 手动画符台 Edit 白膜放置位置标记构建器：在 RuneBodyTable 下生成 6 个半透明 WhiteR15 替身（主位居中 + 外圈半环微斜悬浮环抱）
+-- 手动画符台 Edit 白膜放置位置标记构建器：在 RuneBodyTable 下生成 6 个半透明 WhiteR15-People 替身（主位居中 + 外圈半环微斜悬浮环抱）
 assert(not game:GetService("RunService"):IsRunning(), "Edit mode required")
 assert(game.PlaceId == 91202462830255, "DemonShop Game Edit required")
 
@@ -10,8 +10,8 @@ assert(anchor:IsA("BasePart"), "BodyPlacementAnchor must be a BasePart")
 
 local whiteTemplate = ReplicatedStorage:WaitForChild("Models")
 	:WaitForChild("Characters")
-	:WaitForChild("WhiteR15")
-assert(whiteTemplate:IsA("Model"), "WhiteR15 must be a Model")
+	:WaitForChild("WhiteR15-People")
+assert(whiteTemplate:IsA("Model"), "WhiteR15-People must be a Model")
 
 local existing = tableModel:FindFirstChild("BodyPlacementMarkers")
 if existing then

@@ -1136,6 +1136,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 				potions = self:Potions(),
 				isPainting = self.paintId ~= nil or self.paintCamera.follow ~= nil,
 				guiEnabled = gui.Enabled,
+				dawnBannerBlocking = self.horror ~= nil and self.horror:IsDawnBannerPendingOrActive(),
 			})
 		end
 		self:Update(dt)

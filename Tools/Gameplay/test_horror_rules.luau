@@ -1135,7 +1135,7 @@ do
 	}, activeIds), "Body outside basement layer must be excluded")
 end
 
--- 城市剩余人口 HUD：一楼显示、地下室/楼梯隐藏、弹窗/画符避让及扣减动效
+-- 城市剩余人口 HUD：一楼显示、地下室/楼梯隐藏、弹窗/画符避让、千分位双色、5 菱形分档与扣减动效
 do
 	local roblox = require("@lune/roblox")
 	local Instance, Color3 = roblox.Instance, roblox.Color3
@@ -1168,8 +1168,11 @@ do
 	cityPopFrame.Name = "CityPopulationFrame"
 	cityPopFrame.BackgroundTransparency = 1
 	cityPopFrame.Visible = false
-	cityPopFrame:SetAttribute("NormalTextColor", Color3.fromRGB(255, 250, 240))
+	cityPopFrame:SetAttribute("NormalValueColor", Color3.fromRGB(255, 214, 92))
+	cityPopFrame:SetAttribute("MaxValueColor", Color3.fromRGB(246, 248, 252))
 	cityPopFrame:SetAttribute("DecreaseFlashColor", Color3.fromRGB(255, 118, 128))
+	cityPopFrame:SetAttribute("FilledIcon", "pop://filled")
+	cityPopFrame:SetAttribute("EmptyIcon", "pop://empty")
 	cityPopFrame.Parent = center
 
 	local popScale = Instance.new("UIScale")
@@ -1177,56 +1180,114 @@ do
 	popScale.Scale = 1
 	popScale.Parent = cityPopFrame
 
+	local backdropImage = Instance.new("ImageLabel")
+	backdropImage.Name = "BackdropImage"
+	backdropImage.ImageTransparency = 0.12
+	backdropImage.Parent = cityPopFrame
+
+	local peopleIcon = Instance.new("ImageLabel")
+	peopleIcon.Name = "PeopleIcon"
+	peopleIcon.Parent = cityPopFrame
+
+	local popLines = {}
+	for _, lineName in { "TopLeftLine", "TopRightLine", "BottomLeftLine", "BottomRightLine" } do
+		local line = Instance.new("Frame")
+		line.Name = lineName
+		line.BackgroundTransparency = 0.15
+		line.Parent = cityPopFrame
+		popLines[lineName] = line
+	end
+
+	local popDotStrokes = {}
+	for _, dotName in { "TopLeftDot", "TopRightDot" } do
+		local dot = Instance.new("Frame")
+		dot.Name = dotName
+		dot.Parent = cityPopFrame
+		local dotStroke = Instance.new("UIStroke")
+		dotStroke.Transparency = 0.1
+		dotStroke.Parent = dot
+		popDotStrokes[dotName] = dotStroke
+	end
+
 	local popText = Instance.new("TextLabel")
 	popText.Name = "PopulationText"
+	popText.TextSize = 52
 	popText.Parent = cityPopFrame
 
 	local popStroke = Instance.new("UIStroke")
 	popStroke.Transparency = 0.08
 	popStroke.Parent = popText
 
-	local hud = HudMod.View.new(gui)
-	local boundPopTextId: string? = nil
-	local boundPopArgs: { string }? = nil
-	hud.texts.Bind = function(_, label: any, desc: { textId: string, args: { string }? })
-		if label == popText then
-			boundPopTextId = desc.textId
-			boundPopArgs = desc.args
-		end
+	local diamondsRow = Instance.new("Frame")
+	diamondsRow.Name = "DiamondsRow"
+	diamondsRow.Parent = cityPopFrame
+	local popDiamonds = {}
+	local popDiamondScales = {}
+	for i = 1, 5 do
+		local d = Instance.new("ImageLabel")
+		d.Name = "Diamond" .. tostring(i)
+		d.Parent = diamondsRow
+		local sc = Instance.new("UIScale")
+		sc.Name = "PulseScale"
+		sc.Scale = 1
+		sc.Parent = d
+		popDiamonds[i] = d
+		popDiamondScales[i] = sc
 	end
+
+	local hud = HudMod.View.new(gui)
 	local safeFog = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }
 
-	-- 地下室不显示
+	-- 地下室不显示，但数据已绑定千分位双色 RichText 与 5 颗实心菱形
 	hud:Update(0.5, 100, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, false, 10000, 10000)
 	assert(cityPopFrame.Visible == false, "CityPopulationFrame must stay hidden in basement/stair")
-	assert(boundPopTextId == "CityPopulation" and boundPopArgs and boundPopArgs[1] == "10000" and boundPopArgs[2] == "10000", "CityPopulation text must bind initial args")
+	assert(popText.Text == '<font color="#FFD65C">10,000</font> / 10,000', "CityPopulation text must format 10,000 / 10,000 in gold+white")
+	assert(popText.TextTransparency == 1 and backdropImage.ImageTransparency == 1 and peopleIcon.ImageTransparency == 1, "Hidden CityPopulation elements must stay transparent")
+	for i = 1, 5 do
+		assert(popDiamonds[i].Image == "pop://filled", "10000/10000 must light all 5 diamonds")
+	end
 
 	-- 上一楼淡入常驻显示
 	hud:Update(0.5, 101, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 10000, 10000)
-	assert(cityPopFrame.Visible == true and popText.TextTransparency < 0.05, "CityPopulationFrame must fade in on first floor")
+	assert(cityPopFrame.Visible == true and popText.TextTransparency < 0.05 and peopleIcon.ImageTransparency < 0.05, "CityPopulationFrame must fade in on first floor")
+	assert(backdropImage.ImageTransparency < 0.20 and popLines["TopLeftLine"].BackgroundTransparency < 0.25 and popDotStrokes["TopLeftDot"].Transparency < 0.20, "Backdrop and decor lines must fade in")
 
-	-- 人口减少触发扣减弹跳与高亮
+	-- 人口减少触发千分位更新、扣减弹跳与仅当前值闪红（/ 10,000 维持白色）
 	hud:Update(0.05, 102, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 9999, 10000)
-	assert(boundPopArgs and boundPopArgs[1] == "9999" and boundPopArgs[2] == "10000", "CityPopulation text must update to 9999/10000")
+	assert(string.find(popText.Text, ">9,999</font> / 10,000", 1, true) ~= nil, "CityPopulation text must format 9,999 / 10,000")
+	assert(popText.TextColor3 == Color3.fromRGB(246, 248, 252), "Max denominator color must remain white during flash")
+	assert(string.find(popText.Text, 'color="#FFD65C"', 1, true) == nil, "Current value must shift away from normal gold during flash")
 	assert(popScale.Scale > 1, "PopScale must bounce on population decrease")
+
+	-- 跨 20% 档位（8000 -> 4 颗亮、第 5 颗熄灭并触发缩放脉冲）
+	hud:Update(0.05, 102.5, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 8000, 10000)
+	assert(popDiamonds[4].Image == "pop://filled" and popDiamonds[5].Image == "pop://empty", "8000/10000 must light 4 diamonds and empty 5th")
+	assert(popDiamondScales[5].Scale > 1 and math.abs(popDiamondScales[4].Scale - 1) < 1e-4, "Extinguished 5th diamond must pulse")
 
 	-- 顶部警报与画符面板出现时自动避让隐藏
 	hud:ShowAlert("HorrorFogWarn", Color3.fromRGB(255, 195, 85), 5.0)
-	hud:Update(0.5, 103, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 9999, 10000)
+	hud:Update(0.5, 103, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 8000, 10000)
 	assert(cityPopFrame.Visible == false, "CityPopulationFrame must hide while alertBanner is visible")
 	hud:ClearTransientAlerts()
-	hud:Update(0.5, 103.5, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 9999, 10000)
+	hud:Update(0.5, 103.5, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 8000, 10000)
 	assert(cityPopFrame.Visible == true, "CityPopulationFrame must show again after alert clears")
 
 	paintFrame.Visible = true
-	hud:Update(0.5, 104, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 9999, 10000)
+	hud:Update(0.5, 104, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 8000, 10000)
 	assert(cityPopFrame.Visible == false, "CityPopulationFrame must hide while paintFrame is visible")
 	paintFrame.Visible = false
 
-	-- 回到一楼恢复，回到地下室淡出
+	-- 回到一楼恢复（5665 -> 3 颗亮，闪红结束后恢复纯金色），0 人口全灭，回到地下室淡出
 	hud:Update(0.5, 105, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 5665, 10000)
-	assert(cityPopFrame.Visible == true and boundPopArgs and boundPopArgs[1] == "5665", "CityPopulationFrame must resume on first floor")
-	hud:Update(0.5, 106, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, false, 5665, 10000)
+	assert(cityPopFrame.Visible == true and popText.Text == '<font color="#FFD65C">5,665</font> / 10,000', "CityPopulationFrame must resume 5,665 / 10,000 on first floor")
+	assert(popDiamonds[3].Image == "pop://filled" and popDiamonds[4].Image == "pop://empty", "5665/10000 must light 3 diamonds")
+
+	hud:Update(0.5, 105.5, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 0, 10000)
+	for i = 1, 5 do
+		assert(popDiamonds[i].Image == "pop://empty", "0/10000 must empty all 5 diamonds")
+	end
+
+	hud:Update(0.5, 106, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, false, 0, 10000)
 	assert(cityPopFrame.Visible == false, "CityPopulationFrame must hide when returning to basement/stair")
 end
 

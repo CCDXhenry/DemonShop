@@ -3,7 +3,10 @@
 local Zones = {}
 
 export type Zone = { frame: CFrame, halfX: number, halfZ: number, area: number }
-export type InterestPoint = { id: string, position: Vector3, lookDirection: Vector3 }
+export type InterestPoint = {
+	id: string, position: Vector3, lookDirection: Vector3,
+	kind: string?, align: CFrame?, night: boolean?, minimum: number?, maximum: number?, prop: string?,
+}
 local Epsilon = 1e-5
 local BelowStreet = 1
 local AboveStreet = 8

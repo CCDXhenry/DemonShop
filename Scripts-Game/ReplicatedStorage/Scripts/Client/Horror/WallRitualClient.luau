@@ -43,18 +43,39 @@ type WorldTrail = {
 	lastTime: number,
 }
 
+type DirtyBox = {
+	minX: number,
+	minY: number,
+	maxX: number,
+	maxY: number,
+}
+
+type ScorchCache = {
+	count: number,
+	offsets: { number },
+	alphas: { number },
+	centerWeights: { number },
+}
+
 type ActivePixelCache = {
 	count: number,
 	offsets: { number },
-	cellIds: { number },
+	xs: { number },
+	ys: { number },
+	n0: { number },
+	n1: { number },
+	n2: { number },
+	n3: { number },
+	w0: { number },
+	w1: { number },
+	w2: { number },
+	w3: { number },
 	localOrders: { number },
 	radialDists: { number },
 	coreWeights: { number },
 	srcA: { number },
-	scorchCount: number,
-	scorchOffsets: { number },
-	scorchAlphas: { number },
-	scorchCenterWeights: { number },
+	cellPixels: { [number]: { number } },
+	eyeCells: { number },
 	isRealTexture: boolean,
 }
 
@@ -87,6 +108,10 @@ export type View = typeof(setmetatable({} :: {
 	ritualCFrame: CFrame?,
 	ritualSize: Vector3?,
 	surfaceGui: SurfaceGui?,
+	scorchImageLabel: ImageLabel?,
+	scorchEditable: EditableImage?,
+	scorchBuffer: buffer?,
+	baseSigilImageLabel: ImageLabel?,
 	sigilImageLabel: ImageLabel?,
 	editableImage: EditableImage?,
 	pixelBuffer: buffer?,
@@ -105,6 +130,16 @@ export type View = typeof(setmetatable({} :: {
 	litCells: { [number]: boolean },
 	cellCharge: { number },
 	cellPurify: { number },
+	lastRenderedCharge: { number },
+	lastRenderedPurify: { number },
+	dirtyCells: { [number]: boolean },
+	dirtyBoxes: { [number]: DirtyBox },
+	fullDirty: boolean,
+	pixelVisitStamp: { number },
+	visitEpoch: number,
+	lastScorchUpdateAt: number,
+	lastEyePulseAt: number,
+	lastResiduePulseAt: number,
 	progress: number,
 	introTime: number,
 	heartbeatPhase: number,
@@ -169,8 +204,15 @@ export type View = typeof(setmetatable({} :: {
 	destroyed: boolean,
 }, WallRitualClient))
 
-local SIGIL_RES = 256
+local SCORCH_RES = 256
+local SCORCH_BYTES = SCORCH_RES * SCORCH_RES * 4
+local SIGIL_RES = 1024
 local SIGIL_BYTES = SIGIL_RES * SIGIL_RES * 4
+local DIRTY_CHUNK_SIZE = 64
+local CHUNK_GRID = SIGIL_RES // DIRTY_CHUNK_SIZE
+local SCORCH_UPDATE_INTERVAL = 0.05
+local EYE_PULSE_INTERVAL = 0.05
+local RESIDUE_PULSE_INTERVAL = 0.05
 local INTRO_DURATION = Config.Horror.WallRitual.IntroVisualSeconds
 local CLEARED_HOLD_SECONDS = 1.25
 local SUMMONED_FLASH_SECONDS = 0.28
@@ -204,6 +246,7 @@ local BRUSH_STYLE_REMOTE: Config.RuneTotemBrush = {
 	pulseSeconds = 0.16,
 }
 
+local sharedScorchCache: ScorchCache? = nil
 local realCachesByKey: { [string]: ActivePixelCache } = {}
 local fallbackCachesByKey: { [string]: ActivePixelCache } = {}
 local sourceLoadStartedByKey: { [string]: boolean } = {}
@@ -288,6 +331,50 @@ local function FindWallModel(wallId: string): Model?
 	return if wall and wall:IsA("Model") then wall else nil
 end
 
+local function GetSharedScorchCache(): ScorchCache
+	if sharedScorchCache then
+		return sharedScorchCache
+	end
+	local offsets: { number } = {}
+	local alphas: { number } = {}
+	local centerWeights: { number } = {}
+	local count = 0
+	for y = 0, SCORCH_RES - 1 do
+		local rowOff = y * SCORCH_RES
+		local dy = (y + 0.5) / SCORCH_RES - 0.5
+		for x = 0, SCORCH_RES - 1 do
+			local dx = (x + 0.5) / SCORCH_RES - 0.5
+			local radial = math.sqrt(dx * dx + dy * dy) / 0.5
+			if radial <= SCORCH_MAX_RADIUS then
+				local ang = math.atan2(dy, dx)
+				local organic = 0.88 + 0.12 * math.sin(ang * 7 + radial * 14) * math.cos(ang * 5 - radial * 9)
+				local edgeT = math.clamp((SCORCH_MAX_RADIUS - radial) / (SCORCH_MAX_RADIUS - 0.68), 0, 1)
+				local feather = edgeT * edgeT * (3 - 2 * edgeT)
+				local sAlpha = feather * 0.72 * organic
+				if sAlpha > 0.015 then
+					count += 1
+					offsets[count] = (rowOff + x) * 4
+					alphas[count] = sAlpha
+					if radial <= 0.38 then
+						local swirl = 0.72 + 0.28 * math.sin(ang * 4 - radial * 18)
+						centerWeights[count] = math.clamp((0.38 - radial) / 0.38, 0, 1) * swirl
+					else
+						centerWeights[count] = 0
+					end
+				end
+			end
+		end
+	end
+	local built: ScorchCache = {
+		count = count,
+		offsets = offsets,
+		alphas = alphas,
+		centerWeights = centerWeights,
+	}
+	sharedScorchCache = built
+	return built
+end
+
 local function BuildPixelCacheFromBuffer(
 	rgbaBuf: buffer,
 	isRealTexture: boolean,
@@ -299,102 +386,197 @@ local function BuildPixelCacheFromBuffer(
 	local microMap = sigil.MicroMap
 
 	local offsets: { number } = {}
-	local cellIds: { number } = {}
+	local xs: { number } = {}
+	local ys: { number } = {}
+	local n0: { number } = {}
+	local n1: { number } = {}
+	local n2: { number } = {}
+	local n3: { number } = {}
+	local w0: { number } = {}
+	local w1: { number } = {}
+	local w2: { number } = {}
+	local w3: { number } = {}
 	local localOrders: { number } = {}
 	local radialDists: { number } = {}
 	local coreWeights: { number } = {}
 	local srcA: { number } = {}
+	local cellPixels: { [number]: { number } } = {}
+	local eyeCellSet: { [number]: boolean } = {}
 	local count = 0
 
-	local scorchOffsets: { number } = {}
-	local scorchAlphas: { number } = {}
-	local scorchCenterWeights: { number } = {}
-	local scorchCount = 0
-
 	for y = 0, SIGIL_RES - 1 do
-		local gy = math.clamp(math.floor((y + 0.5) * microGridSize / SIGIL_RES), 0, microGridSize - 1)
-		local sgy = math.clamp(math.floor((y + 0.5) * spreadGridSize / SIGIL_RES), 0, spreadGridSize - 1)
+		local vNorm = (y + 0.5) / SIGIL_RES
+		local fy = vNorm * microGridSize - 0.5
+		local gy0 = math.clamp(math.floor(fy), 0, microGridSize - 1)
+		local gy1 = math.min(microGridSize - 1, gy0 + 1)
+		local ty = math.clamp(fy - gy0, 0, 1)
+		local gyCenter = math.clamp(math.floor(vNorm * microGridSize), 0, microGridSize - 1)
+		local sgy = math.clamp(math.floor(vNorm * spreadGridSize), 0, spreadGridSize - 1)
 		local rowOff = y * SIGIL_RES
-		local microRow = gy * microGridSize
+		local microRow0 = gy0 * microGridSize
+		local microRow1 = gy1 * microGridSize
 		local spreadRow = sgy * spreadGridSize
-		local dy = (y + 0.5) / SIGIL_RES - 0.5
+		local dy = vNorm - 0.5
+
 		for x = 0, SIGIL_RES - 1 do
 			local off = (rowOff + x) * 4
-			local dx = (x + 0.5) / SIGIL_RES - 0.5
-			local radial = math.clamp(math.sqrt(dx * dx + dy * dy) / 0.5, 0, 1.5)
 			local a = buffer.readu8(rgbaBuf, off + 3)
-
-			local mid = 0
 			if a > 6 then
-				local gx = math.clamp(math.floor((x + 0.5) * microGridSize / SIGIL_RES), 0, microGridSize - 1)
-				mid = buffer.readu16(microMap, (microRow + gx) * 2)
-				if mid == 0 then
+				local uNorm = (x + 0.5) / SIGIL_RES
+				local fx = uNorm * microGridSize - 0.5
+				local gx0 = math.clamp(math.floor(fx), 0, microGridSize - 1)
+				local gx1 = math.min(microGridSize - 1, gx0 + 1)
+				local tx = math.clamp(fx - gx0, 0, 1)
+
+				local m00 = buffer.readu16(microMap, (microRow0 + gx0) * 2)
+				local m10 = buffer.readu16(microMap, (microRow0 + gx1) * 2)
+				local m01 = buffer.readu16(microMap, (microRow1 + gx0) * 2)
+				local m11 = buffer.readu16(microMap, (microRow1 + gx1) * 2)
+
+				local wt00 = if m00 > 0 then (1 - tx) * (1 - ty) else 0
+				local wt10 = if m10 > 0 then tx * (1 - ty) else 0
+				local wt01 = if m01 > 0 then (1 - tx) * ty else 0
+				local wt11 = if m11 > 0 then tx * ty else 0
+
+				local idA, wA = 0, 0
+				local idB, wB = 0, 0
+				local idC, wC = 0, 0
+				local idD, wD = 0, 0
+
+				local function AddCorner(cid: number, cwVal: number): ()
+					if cid <= 0 or cwVal <= 0 then
+						return
+					end
+					if idA == 0 or idA == cid then
+						idA = cid
+						wA += cwVal
+					elseif idB == 0 or idB == cid then
+						idB = cid
+						wB += cwVal
+					elseif idC == 0 or idC == cid then
+						idC = cid
+						wC += cwVal
+					elseif idD == 0 or idD == cid then
+						idD = cid
+						wD += cwVal
+					end
+				end
+
+				AddCorner(m00, wt00)
+				AddCorner(m10, wt10)
+				AddCorner(m01, wt01)
+				AddCorner(m11, wt11)
+
+				local wSum = wA + wB + wC + wD
+				if wSum <= 1e-6 then
+					local gxCenter = math.clamp(math.floor(uNorm * microGridSize), 0, microGridSize - 1)
+					local fallbackMid = 0
 					for oy = -1, 1 do
-						local ny = gy + oy
+						local ny = gyCenter + oy
 						if ny >= 0 and ny < microGridSize then
 							for ox = -1, 1 do
-								local nx = gx + ox
+								local nx = gxCenter + ox
 								if nx >= 0 and nx < microGridSize then
-									local neighborMid = buffer.readu16(microMap, (ny * microGridSize + nx) * 2)
-									if neighborMid > 0 then
-										mid = neighborMid
+									local cand = buffer.readu16(microMap, (ny * microGridSize + nx) * 2)
+									if cand > 0 then
+										fallbackMid = cand
 										break
 									end
 								end
 							end
 						end
-						if mid > 0 then
+						if fallbackMid > 0 then
 							break
 						end
 					end
+					if fallbackMid > 0 then
+						idA, wA = fallbackMid, 1
+						wSum = 1
+					end
 				end
-				if mid > 0 then
+
+				if wSum > 1e-6 then
+					local invW = 1 / wSum
+					wA *= invW
+					wB *= invW
+					wC *= invW
+					wD *= invW
+
 					count += 1
-					local sgx = math.clamp(math.floor((x + 0.5) * spreadGridSize / SIGIL_RES), 0, spreadGridSize - 1)
+					local dx = uNorm - 0.5
+					local radial = math.min(1, math.sqrt(dx * dx + dy * dy) / 0.5)
+					local sgx = math.clamp(math.floor(uNorm * spreadGridSize), 0, spreadGridSize - 1)
 					local sg = buffer.readu8(rgbaBuf, off + 1)
 					local sb = buffer.readu8(rgbaBuf, off + 2)
+
 					offsets[count] = off
-					cellIds[count] = mid
+					xs[count] = x
+					ys[count] = y
+					n0[count] = idA
+					n1[count] = idB
+					n2[count] = idC
+					n3[count] = idD
+					w0[count] = wA
+					w1[count] = wB
+					w2[count] = wC
+					w3[count] = wD
 					localOrders[count] = buffer.readu8(spreadMap, spreadRow + sgx) / 255
-					radialDists[count] = math.min(1, radial)
+					radialDists[count] = radial
 					coreWeights[count] = math.clamp((sg + sb) / 420, 0, 1)
 					srcA[count] = a
-				end
-			end
 
-			if mid == 0 and radial <= SCORCH_MAX_RADIUS then
-				local ang = math.atan2(dy, dx)
-				local organic = 0.88 + 0.12 * math.sin(ang * 7 + radial * 14) * math.cos(ang * 5 - radial * 9)
-				local edgeT = math.clamp((SCORCH_MAX_RADIUS - radial) / (SCORCH_MAX_RADIUS - 0.68), 0, 1)
-				local feather = edgeT * edgeT * (3 - 2 * edgeT)
-				local sAlpha = feather * 0.72 * organic
-				if sAlpha > 0.015 then
-					scorchCount += 1
-					scorchOffsets[scorchCount] = off
-					scorchAlphas[scorchCount] = sAlpha
-					if radial <= 0.38 then
-						local swirl = 0.72 + 0.28 * math.sin(ang * 4 - radial * 18)
-						scorchCenterWeights[scorchCount] = math.clamp((0.38 - radial) / 0.38, 0, 1) * swirl
-					else
-						scorchCenterWeights[scorchCount] = 0
+					local isEye = radial <= EYE_CORE_RADIUS
+					local function RegisterPixel(cid: number): ()
+						if cid <= 0 then
+							return
+						end
+						local list = cellPixels[cid]
+						if not list then
+							list = {}
+							cellPixels[cid] = list
+						end
+						table.insert(list, count)
+						if isEye then
+							eyeCellSet[cid] = true
+						end
 					end
+					RegisterPixel(idA)
+					RegisterPixel(idB)
+					RegisterPixel(idC)
+					RegisterPixel(idD)
 				end
 			end
 		end
+
+		if isRealTexture and y % 128 == 127 then
+			task.wait()
+		end
+	end
+
+	local eyeCells: { number } = {}
+	for cid in eyeCellSet do
+		table.insert(eyeCells, cid)
 	end
 
 	return {
 		count = count,
 		offsets = offsets,
-		cellIds = cellIds,
+		xs = xs,
+		ys = ys,
+		n0 = n0,
+		n1 = n1,
+		n2 = n2,
+		n3 = n3,
+		w0 = w0,
+		w1 = w1,
+		w2 = w2,
+		w3 = w3,
 		localOrders = localOrders,
 		radialDists = radialDists,
 		coreWeights = coreWeights,
 		srcA = srcA,
-		scorchCount = scorchCount,
-		scorchOffsets = scorchOffsets,
-		scorchAlphas = scorchAlphas,
-		scorchCenterWeights = scorchCenterWeights,
+		cellPixels = cellPixels,
+		eyeCells = eyeCells,
 		isRealTexture = isRealTexture,
 	}
 end
@@ -905,7 +1087,146 @@ local function SyncWorldSpaceVfx(self: View): ()
 	end
 end
 
-local function RenderSigilPixels(self: View): ()
+local function RenderScorchLayer(self: View, now: number): ()
+	local img = self.scorchEditable
+	local buf = self.scorchBuffer
+	if not img or not buf then
+		return
+	end
+	if now - self.lastScorchUpdateAt < SCORCH_UPDATE_INTERVAL then
+		return
+	end
+	self.lastScorchUpdateAt = now
+
+	local scorch = GetSharedScorchCache()
+	local scorchCount = scorch.count
+	local scorchOffsets = scorch.offsets
+	local scorchAlphas = scorch.alphas
+	local scorchCenterWeights = scorch.centerWeights
+
+	local introProgress = math.clamp(self.introTime / INTRO_DURATION, 0, 1)
+	local p = self.progress
+	local highThreshold = Config.Horror.WallRitual.HighDangerThreshold
+	local highStage = if p >= highThreshold then math.clamp((p - highThreshold) / math.max(0.01, 1 - highThreshold), 0, 1) else 0
+	local heart = SampleHeartbeat(self.heartbeatPhase)
+
+	local visual = if self.template then self.template.visual else nil
+	local scorchR = if visual then visual.scorchColor.R * 255 else 10
+	local scorchG = if visual then visual.scorchColor.G * 255 else 2
+	local scorchB = if visual then visual.scorchColor.B * 255 else 4
+
+	local scorchHeatR = math.clamp(math.floor(scorchR + 10 * p + 12 * highStage * heart + 0.5), 0, 255)
+	local scorchHeatG = math.clamp(math.floor(scorchG + 0.5), 0, 255)
+	local scorchHeatB = math.clamp(math.floor(scorchB + 0.5), 0, 255)
+	local scorchAlphaMul = introProgress * (0.86 + 0.14 * p) * 255
+	local centerAbyssBoost = if p > 0.08 then math.clamp((p - 0.08) / 0.92, 0, 1) * (0.55 + 0.45 * heart) else 0
+
+	for i = 1, scorchCount do
+		local off = scorchOffsets[i]
+		local cwCenter = scorchCenterWeights[i]
+		local rOut = scorchHeatR
+		local gOut = scorchHeatG
+		local bOut = scorchHeatB
+		local aOut = scorchAlphas[i] * scorchAlphaMul
+		if centerAbyssBoost > 0.01 and cwCenter > 0.01 then
+			local glow = cwCenter * centerAbyssBoost
+			rOut = math.min(255, rOut + 145 * glow)
+			gOut = math.min(255, gOut + 12 * glow)
+			bOut = math.min(255, bOut + 16 * glow)
+			aOut = math.min(255, aOut + 85 * glow * introProgress)
+		end
+		buffer.writeu8(buf, off, math.clamp(math.floor(rOut + 0.5), 0, 255))
+		buffer.writeu8(buf, off + 1, math.clamp(math.floor(gOut + 0.5), 0, 255))
+		buffer.writeu8(buf, off + 2, math.clamp(math.floor(bOut + 0.5), 0, 255))
+		buffer.writeu8(buf, off + 3, math.clamp(math.floor(aOut + 0.5), 0, 255))
+	end
+
+	pcall(function(): ()
+		img:WritePixelsBuffer(Vector2.zero, Vector2.new(SCORCH_RES, SCORCH_RES), buf)
+	end)
+end
+
+local function UpdateNativeLayerEffects(self: View): ()
+	local scorchLbl = self.scorchImageLabel
+	local baseLbl = self.baseSigilImageLabel
+	local sigilLbl = self.sigilImageLabel
+	local outcome = self.outcome
+	local outcomeTime = self.outcomeTime
+
+	if outcome == "Cleared" then
+		local waveAlpha = math.clamp(outcomeTime / 0.45, 0, 1)
+		local globalFade = math.clamp(1 - math.max(0, outcomeTime - 0.45) / (CLEARED_HOLD_SECONDS - 0.45), 0, 1)
+		if scorchLbl then
+			scorchLbl.ImageColor3 = Color3.new(1, 1, 1)
+			scorchLbl.ImageTransparency = 1 - globalFade
+		end
+		if baseLbl then
+			baseLbl.ImageColor3 = Color3.fromRGB(76, 80, 94):Lerp(CLEARED_COLOR, waveAlpha)
+			baseLbl.ImageTransparency = 1 - 0.68 * globalFade
+		end
+		if sigilLbl then
+			sigilLbl.ImageColor3 = Color3.new(1, 1, 1):Lerp(CLEARED_COLOR, waveAlpha)
+			sigilLbl.ImageTransparency = 1 - globalFade
+		end
+		return
+	elseif outcome == "Summoned" then
+		local flashBoost = if outcomeTime <= SUMMONED_FLASH_SECONDS
+			then math.sin((outcomeTime / SUMMONED_FLASH_SECONDS) * math.pi)
+			else 0
+		local fadeOut = if outcomeTime <= SUMMONED_FLASH_SECONDS
+			then 1
+			else math.clamp(1 - (outcomeTime - SUMMONED_FLASH_SECONDS) / (SUMMONED_TOTAL_SECONDS - SUMMONED_FLASH_SECONDS), 0, 1)
+		local flashColor = SUMMONED_COLOR:Lerp(Color3.fromRGB(255, 210, 210), flashBoost * 0.75)
+		if scorchLbl then
+			scorchLbl.ImageColor3 = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(255, 110, 110), flashBoost * 0.5)
+			scorchLbl.ImageTransparency = 1 - fadeOut
+		end
+		if baseLbl then
+			baseLbl.ImageColor3 = flashColor
+			baseLbl.ImageTransparency = 1 - 0.68 * fadeOut
+		end
+		if sigilLbl then
+			sigilLbl.ImageColor3 = flashColor
+			sigilLbl.ImageTransparency = 1 - fadeOut
+		end
+		return
+	end
+
+	local introProgress = math.clamp(self.introTime / INTRO_DURATION, 0, 1)
+	local p = self.progress
+	local highThreshold = Config.Horror.WallRitual.HighDangerThreshold
+	local highStage = if p >= highThreshold then math.clamp((p - highThreshold) / math.max(0.01, 1 - highThreshold), 0, 1) else 0
+	local heart = SampleHeartbeat(self.heartbeatPhase)
+
+	if scorchLbl then
+		scorchLbl.ImageColor3 = Color3.new(1, 1, 1)
+		scorchLbl.ImageTransparency = 0
+	end
+	if baseLbl then
+		baseLbl.ImageColor3 = Color3.fromRGB(76, 80, 94)
+		baseLbl.ImageTransparency = 1 - 0.68 * introProgress
+	end
+	if sigilLbl then
+		local tintBoost = highStage * heart * 0.35
+		sigilLbl.ImageColor3 = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(255, 225, 215), tintBoost)
+		sigilLbl.ImageTransparency = 1 - introProgress
+	end
+end
+
+local function ExpandDirtyBox(boxes: { [number]: DirtyBox }, x: number, y: number): ()
+	local chunkKey = math.floor(y / DIRTY_CHUNK_SIZE) * CHUNK_GRID + math.floor(x / DIRTY_CHUNK_SIZE)
+	local box = boxes[chunkKey]
+	if box then
+		if x < box.minX then box.minX = x end
+		if y < box.minY then box.minY = y end
+		if x > box.maxX then box.maxX = x end
+		if y > box.maxY then box.maxY = y end
+	else
+		boxes[chunkKey] = { minX = x, minY = y, maxX = x, maxY = y }
+	end
+end
+
+local function RenderSigilPixels(self: View, now: number): ()
 	local img = self.editableImage
 	local buf = self.pixelBuffer
 	local cache = self.pixelCache
@@ -913,31 +1234,60 @@ local function RenderSigilPixels(self: View): ()
 		return
 	end
 
-	local count = cache.count
-	local offsets = cache.offsets
-	local cellIds = cache.cellIds
-	local localOrders = cache.localOrders
-	local radialDists = cache.radialDists
-	local coreWeights = cache.coreWeights
-	local srcA = cache.srcA
+	local sigil = GetActiveSigil(self)
+	local totalCells = sigil.MicroTotal
+	local cellCharge = self.cellCharge
+	local cellPurify = self.cellPurify
+	local lastCharge = self.lastRenderedCharge
+	local lastPurify = self.lastRenderedPurify
+	local dirtyCells = self.dirtyCells
 
-	local scorchCount = cache.scorchCount
-	local scorchOffsets = cache.scorchOffsets
-	local scorchAlphas = cache.scorchAlphas
-	local scorchCenterWeights = cache.scorchCenterWeights
+	local hasDirtyCell = false
+	for cid = 1, totalCells do
+		local c = cellCharge[cid] or 0
+		local lc = lastCharge[cid] or 0
+		local pu = cellPurify[cid] or 0
+		local lpu = lastPurify[cid] or 0
+		if math.abs(c - lc) > 0.004 or (c == 0 and lc ~= 0) or (c == 1 and lc ~= 1)
+			or math.abs(pu - lpu) > 0.004 or (pu == 0 and lpu ~= 0)
+		then
+			dirtyCells[cid] = true
+			lastCharge[cid] = c
+			lastPurify[cid] = pu
+			hasDirtyCell = true
+		end
+	end
 
-	local introProgress = math.clamp(self.introTime / INTRO_DURATION, 0, 1)
 	local p = self.progress
+	local isResidueHint = not self.outcome and p > 0 and p <= Config.Horror.WallRitual.ResidueHintThreshold
+	if isResidueHint and now - self.lastResiduePulseAt >= RESIDUE_PULSE_INTERVAL then
+		self.lastResiduePulseAt = now
+		for cid = 1, totalCells do
+			if (cellCharge[cid] or 0) > 0.002 then
+				dirtyCells[cid] = true
+				hasDirtyCell = true
+			end
+		end
+	end
+
+	if not self.outcome and now - self.lastEyePulseAt >= EYE_PULSE_INTERVAL then
+		self.lastEyePulseAt = now
+		for _, cid in cache.eyeCells do
+			if (cellCharge[cid] or 0) > 0.002 then
+				dirtyCells[cid] = true
+				hasDirtyCell = true
+			end
+		end
+	end
+
+	if not self.fullDirty and not hasDirtyCell then
+		return
+	end
+
 	local highThreshold = Config.Horror.WallRitual.HighDangerThreshold
 	local midStage = if p >= 0.50 then math.clamp((p - 0.50) / 0.30, 0, 1) else 0
 	local highStage = if p >= highThreshold then math.clamp((p - highThreshold) / math.max(0.01, 1 - highThreshold), 0, 1) else 0
 	local heart = SampleHeartbeat(self.heartbeatPhase)
-
-	local outcome = self.outcome
-	local outcomeTime = self.outcomeTime
-	local cellCharge = self.cellCharge
-	local cellPurify = self.cellPurify
-	local isResidueHint = not outcome and p > 0 and p <= Config.Horror.WallRitual.ResidueHintThreshold
 	local residueFlash = if isResidueHint then (0.5 + 0.5 * math.sin(self.pulseTime * 14)) else 0
 
 	local visual = if self.template then self.template.visual else nil
@@ -947,178 +1297,176 @@ local function RenderSigilPixels(self: View): ()
 	local coreR = if visual then visual.coreColor.R * 255 else 255
 	local coreG = if visual then visual.coreColor.G * 255 else 220
 	local coreB = if visual then visual.coreColor.B * 255 else 210
-	local scorchR = if visual then visual.scorchColor.R * 255 else 10
-	local scorchG = if visual then visual.scorchColor.G * 255 else 2
-	local scorchB = if visual then visual.scorchColor.B * 255 else 4
 
-	if outcome == "Cleared" then
-		local waveR = math.clamp(outcomeTime / 0.72, 0, 1.25)
-		local globalFade = math.clamp(1 - math.max(0, outcomeTime - 0.45) / (CLEARED_HOLD_SECONDS - 0.45), 0, 1)
-		for i = 1, scorchCount do
-			local off = scorchOffsets[i]
-			buffer.writeu8(buf, off, math.clamp(math.floor(scorchR + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 1, math.clamp(math.floor(scorchG + 2 + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 2, math.clamp(math.floor(scorchB + 4 + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 3, math.clamp(math.floor(scorchAlphas[i] * 255 * globalFade + 0.5), 0, 255))
-		end
-		for i = 1, count do
-			local off = offsets[i]
-			local dist = radialDists[i]
-			local aBase = srcA[i]
-			local swept = math.clamp((waveR - dist) / 0.16, 0, 1)
-			local ring = math.exp(-((dist - waveR) / 0.085) ^ 2)
-			local cw = coreWeights[i]
-			local r0 = 195 + 60 * cw
-			local g0 = 28 + 110 * (cw * cw)
-			local b0 = 28 + 95 * (cw * cw)
-			local r = r0 + (115 - r0) * swept + 140 * ring
-			local g = g0 + (235 - g0) * swept + 245 * ring
-			local b = b0 + (255 - b0) * swept + 255 * ring
-			local outA = aBase * globalFade * (1 - swept * 0.45 + ring * 0.5)
-			buffer.writeu8(buf, off, math.clamp(math.floor(r + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 1, math.clamp(math.floor(g + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 3, math.clamp(math.floor(outA + 0.5), 0, 255))
-		end
-	elseif outcome == "Summoned" then
-		local flashBoost = if outcomeTime <= SUMMONED_FLASH_SECONDS
-			then math.sin((outcomeTime / SUMMONED_FLASH_SECONDS) * math.pi)
-			else 0
-		local fadeOut = if outcomeTime <= SUMMONED_FLASH_SECONDS
-			then 1
-			else math.clamp(1 - (outcomeTime - SUMMONED_FLASH_SECONDS) / (SUMMONED_TOTAL_SECONDS - SUMMONED_FLASH_SECONDS), 0, 1)
-		for i = 1, scorchCount do
-			local off = scorchOffsets[i]
-			buffer.writeu8(buf, off, math.floor(14 + 48 * flashBoost))
-			buffer.writeu8(buf, off + 1, 2)
-			buffer.writeu8(buf, off + 2, 4)
-			buffer.writeu8(buf, off + 3, math.clamp(math.floor(scorchAlphas[i] * 255 * fadeOut + 0.5), 0, 255))
-		end
-		for i = 1, count do
-			local off = offsets[i]
-			local cw = coreWeights[i]
-			local a0 = srcA[i]
-			local r = 255
-			local g = math.min(255, 22 + 95 * cw + 175 * flashBoost)
-			local b = math.min(255, 24 + 85 * cw + 170 * flashBoost)
-			local a = a0 * fadeOut
-			buffer.writeu8(buf, off, math.clamp(math.floor(r + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 1, math.clamp(math.floor(g + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 3, math.clamp(math.floor(a + 0.5), 0, 255))
-		end
-	else
-		-- 1. 暗黑烧灼焦痕底衬 + 中心随进度脉动的暗红深渊光晕（强化怪物正从中心破阵而出的焦点）
-		local scorchHeatR = math.clamp(math.floor(scorchR + 10 * p + 12 * highStage * heart + 0.5), 0, 255)
-		local scorchHeatG = math.clamp(math.floor(scorchG + 0.5), 0, 255)
-		local scorchHeatB = math.clamp(math.floor(scorchB + 0.5), 0, 255)
-		local scorchAlphaMul = introProgress * (0.86 + 0.14 * p) * 255
-		local centerAbyssBoost = if p > 0.08 then math.clamp((p - 0.08) / 0.92, 0, 1) * (0.55 + 0.45 * heart) else 0
-		for i = 1, scorchCount do
-			local off = scorchOffsets[i]
-			local cwCenter = scorchCenterWeights[i] or 0
-			local rOut = scorchHeatR
-			local gOut = scorchHeatG
-			local bOut = scorchHeatB
-			local aOut = scorchAlphas[i] * scorchAlphaMul
-			if centerAbyssBoost > 0.01 and cwCenter > 0.01 then
-				local glow = cwCenter * centerAbyssBoost
-				rOut = math.min(255, rOut + 145 * glow)
-				gOut = math.min(255, gOut + 12 * glow)
-				bOut = math.min(255, bOut + 16 * glow)
-				aOut = math.min(255, aOut + 85 * glow * introProgress)
-			end
-			buffer.writeu8(buf, off, math.clamp(math.floor(rOut + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 1, math.clamp(math.floor(gOut + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 2, math.clamp(math.floor(bOut + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 3, math.clamp(math.floor(aOut + 0.5), 0, 255))
+	local offsets = cache.offsets
+	local xs = cache.xs
+	local ys = cache.ys
+	local n0 = cache.n0
+	local n1 = cache.n1
+	local n2 = cache.n2
+	local n3 = cache.n3
+	local w0 = cache.w0
+	local w1 = cache.w1
+	local w2 = cache.w2
+	local w3 = cache.w3
+	local localOrders = cache.localOrders
+	local radialDists = cache.radialDists
+	local coreWeights = cache.coreWeights
+	local srcA = cache.srcA
+	local cellPixels = cache.cellPixels
+
+	local function ShadePixel(pIdx: number): ()
+		local c0 = n0[pIdx]
+		local c1 = n1[pIdx]
+		local c2 = n2[pIdx]
+		local c3 = n3[pIdx]
+
+		local charge = if c0 > 0 then (cellCharge[c0] or 0) * w0[pIdx] else 0
+		if c1 > 0 then charge += (cellCharge[c1] or 0) * w1[pIdx] end
+		if c2 > 0 then charge += (cellCharge[c2] or 0) * w2[pIdx] end
+		if c3 > 0 then charge += (cellCharge[c3] or 0) * w3[pIdx] end
+
+		local purify = if c0 > 0 then (cellPurify[c0] or 0) * w0[pIdx] else 0
+		if c1 > 0 then purify += (cellPurify[c1] or 0) * w1[pIdx] end
+		if c2 > 0 then purify += (cellPurify[c2] or 0) * w2[pIdx] end
+		if c3 > 0 then purify += (cellPurify[c3] or 0) * w3[pIdx] end
+
+		local off = offsets[pIdx]
+		if charge <= 0.002 and purify <= 0.002 then
+			buffer.writeu32(buf, off, 0)
+			return
 		end
 
-		-- 2. 主纹路：血黑高对比 + 多裂隙平滑充能 + 中央恶魔之眼心跳脉动
-		for i = 1, count do
-			local off = offsets[i]
-			local cid = cellIds[i]
-			local order = localOrders[i]
-			local dist = radialDists[i]
-			local cw = coreWeights[i]
+		local order = localOrders[pIdx]
+		local dist = radialDists[pIdx]
+		local cw = coreWeights[pIdx]
+		local sa = srcA[pIdx]
 
-			local introMask = if introProgress >= 1
-				then 1
-				else math.clamp((introProgress * 1.25 - dist * 0.72) / 0.28, 0, 1)
+		local r, g, b, a = 56 + 34 * cw, 58 + 34 * cw, 68 + 38 * cw, 0
 
-			local sa = srcA[i]
-			local charge = cellCharge[cid] or 0
-			local purify = cellPurify[cid] or 0
+		if charge > 0.002 then
+			local litAmt = math.clamp((charge * 1.20 - order) / 0.20, 0, 1)
+			local frontGlow = if charge < 0.98
+				then math.exp(-((order - charge) / 0.12) ^ 2) * 0.85
+				else 0
 
-			-- 未点亮底纹：低饱和静止冷暗灰石刻暗痕（滤掉外发光晕，完全不红、不发光，轮廓清晰）
-			local coreMask = math.clamp((sa - 105) / 110, 0, 1)
-			local baseR = 56 + 34 * cw
-			local baseG = 58 + 34 * cw
-			local baseB = 68 + 38 * cw
-			local baseA = coreMask * 165
+			local eyeFactor = if dist <= EYE_CORE_RADIUS then (1 - dist / EYE_CORE_RADIUS) else 0
+			local eyeBeat = eyeFactor * heart * (0.35 + 0.65 * p)
 
-			local r, g, b, a = baseR, baseG, baseB, baseA
+			local spine = cw * cw
+			local litR = glowR + (coreR - glowR) * (0.65 * spine + 0.1 * cw)
+			local litG = glowG + (coreG - glowG) * (0.65 * spine) + 32 * midStage * spine + 105 * highStage * heart * spine
+			local litB = glowB + (coreB - glowB) * (0.60 * spine) + 26 * midStage * spine + 100 * highStage * heart * spine
 
-			if charge > 0.002 then
-				local litAmt = math.clamp((charge * 1.20 - order) / 0.20, 0, 1)
-				local frontGlow = if charge < 0.98
-					then math.exp(-((order - charge) / 0.12) ^ 2) * 0.85
-					else 0
-
-				-- 中央恶魔之眼与核心裂隙心跳脉动权重（仅作用在已点亮区域）
-				local eyeFactor = if dist <= EYE_CORE_RADIUS then (1 - dist / EYE_CORE_RADIUS) else 0
-				local eyeBeat = eyeFactor * heart * (0.35 + 0.65 * p)
-
-				-- 已点亮腐化：释放完整外发光晕，高饱和主干 + 明亮炽白中心线脊
-				local spine = cw * cw
-				local litR = glowR + (coreR - glowR) * (0.65 * spine + 0.1 * cw)
-				local litG = glowG + (coreG - glowG) * (0.65 * spine) + 32 * midStage * spine + 105 * highStage * heart * spine
-				local litB = glowB + (coreB - glowB) * (0.60 * spine) + 26 * midStage * spine + 100 * highStage * heart * spine
-
-				if eyeBeat > 0.01 then
-					litR = math.min(255, litR + 25 * eyeBeat)
-					litG = math.min(255, litG + 95 * eyeBeat * spine)
-					litB = math.min(255, litB + 85 * eyeBeat * spine)
-				end
-
-				-- 燃烧前沿炽亮光头
-				litR = litR + (math.max(255, coreR) - litR) * frontGlow
-				litG = litG + (coreG - litG) * (frontGlow * (0.50 + 0.50 * cw))
-				litB = litB + (coreB - litB) * (frontGlow * (0.45 + 0.55 * cw))
-
-				-- 尾段残留亮点引导（<= 5%）：剩余极少腐化微格高频耀眼闪烁，方便定位最后残余
-				if isResidueHint then
-					local boost = 0.35 + 0.65 * residueFlash
-					litR = 255
-					litG = math.min(255, litG + (248 - litG) * boost)
-					litB = math.min(255, litB + (228 - litB) * boost)
-				end
-
-				r = baseR + (litR - baseR) * litAmt
-				g = baseG + (litG - baseG) * litAmt
-				b = baseB + (litB - baseB) * litAmt
-				a = baseA + (sa - baseA) * litAmt
+			if eyeBeat > 0.01 then
+				litR = math.min(255, litR + 25 * eyeBeat)
+				litG = math.min(255, litG + 95 * eyeBeat * spine)
+				litB = math.min(255, litB + 85 * eyeBeat * spine)
 			end
 
-			if purify > 0.002 then
-				local pFactor = purify * 0.88
-				r = r + (115 - r) * pFactor
-				g = g + (232 - g) * pFactor
-				b = b + (255 - b) * pFactor
-				a = math.max(a, sa * math.min(1, 0.88 + purify * 0.12))
+			litR = litR + (math.max(255, coreR) - litR) * frontGlow
+			litG = litG + (coreG - litG) * (frontGlow * (0.50 + 0.50 * cw))
+			litB = litB + (coreB - litB) * (frontGlow * (0.45 + 0.55 * cw))
+
+			if isResidueHint then
+				local boost = 0.35 + 0.65 * residueFlash
+				litR = 255
+				litG = math.min(255, litG + (248 - litG) * boost)
+				litB = math.min(255, litB + (228 - litB) * boost)
 			end
 
-			a *= introMask
-			buffer.writeu8(buf, off, math.clamp(math.floor(r + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 1, math.clamp(math.floor(g + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
-			buffer.writeu8(buf, off + 3, math.clamp(math.floor(a + 0.5), 0, 255))
+			r = r + (litR - r) * litAmt
+			g = g + (litG - g) * litAmt
+			b = b + (litB - b) * litAmt
+			a = sa * litAmt
 		end
+
+		if purify > 0.002 then
+			local pFactor = purify * 0.88
+			r = r + (115 - r) * pFactor
+			g = g + (232 - g) * pFactor
+			b = b + (255 - b) * pFactor
+			a = math.max(a, sa * math.min(1, 0.88 + purify * 0.12))
+		end
+
+		buffer.writeu8(buf, off, math.clamp(math.floor(r + 0.5), 0, 255))
+		buffer.writeu8(buf, off + 1, math.clamp(math.floor(g + 0.5), 0, 255))
+		buffer.writeu8(buf, off + 2, math.clamp(math.floor(b + 0.5), 0, 255))
+		buffer.writeu8(buf, off + 3, math.clamp(math.floor(a + 0.5), 0, 255))
 	end
 
-	pcall(function(): ()
-		img:WritePixelsBuffer(Vector2.zero, Vector2.new(SIGIL_RES, SIGIL_RES), buf)
-	end)
+	local boxes = self.dirtyBoxes
+	table.clear(boxes)
+
+	if self.fullDirty then
+		self.fullDirty = false
+		table.clear(dirtyCells)
+		buffer.fill(buf, 0, 0)
+		if self.visitEpoch >= 1000000000 then
+			self.visitEpoch = 0
+			table.clear(self.pixelVisitStamp)
+		end
+		self.visitEpoch += 1
+		local epoch = self.visitEpoch
+		local stamp = self.pixelVisitStamp
+		for cid = 1, totalCells do
+			local c = cellCharge[cid] or 0
+			local pu = cellPurify[cid] or 0
+			lastCharge[cid] = c
+			lastPurify[cid] = pu
+			if c > 0.002 or pu > 0.002 then
+				local pList = cellPixels[cid]
+				if pList then
+					for _, pIdx in pList do
+						if stamp[pIdx] ~= epoch then
+							stamp[pIdx] = epoch
+							ShadePixel(pIdx)
+						end
+					end
+				end
+			end
+		end
+		pcall(function(): ()
+			img:WritePixelsBuffer(Vector2.zero, Vector2.new(SIGIL_RES, SIGIL_RES), buf)
+		end)
+		return
+	end
+
+	if self.visitEpoch >= 1000000000 then
+		self.visitEpoch = 0
+		table.clear(self.pixelVisitStamp)
+	end
+	self.visitEpoch += 1
+	local epoch = self.visitEpoch
+	local stamp = self.pixelVisitStamp
+
+	for cid in dirtyCells do
+		local pList = cellPixels[cid]
+		if pList then
+			for _, pIdx in pList do
+				if stamp[pIdx] ~= epoch then
+					stamp[pIdx] = epoch
+					ShadePixel(pIdx)
+					ExpandDirtyBox(boxes, xs[pIdx], ys[pIdx])
+				end
+			end
+		end
+	end
+	table.clear(dirtyCells)
+
+	for _, box in boxes do
+		local w = box.maxX - box.minX + 1
+		local h = box.maxY - box.minY + 1
+		local chunkBuf = buffer.create(w * h * 4)
+		local rowBytes = w * 4
+		for row = 0, h - 1 do
+			local srcOff = ((box.minY + row) * SIGIL_RES + box.minX) * 4
+			buffer.copy(chunkBuf, row * rowBytes, buf, srcOff, rowBytes)
+		end
+		pcall(function(): ()
+			img:WritePixelsBuffer(Vector2.new(box.minX, box.minY), Vector2.new(w, h), chunkBuf)
+		end)
+	end
 end
 
 local function ReadEffectEnabled(inst: Instance): boolean?
@@ -1837,6 +2185,10 @@ local function ClearWallVisual(self: View): ()
 		self.prompt:Destroy()
 		self.prompt = nil
 	end
+	if self.scorchEditable then
+		self.scorchEditable:Destroy()
+		self.scorchEditable = nil
+	end
 	if self.editableImage then
 		self.editableImage:Destroy()
 		self.editableImage = nil
@@ -1853,6 +2205,9 @@ local function ClearWallVisual(self: View): ()
 		self.dynamicSurface:Destroy()
 		self.dynamicSurface = nil
 	end
+	self.scorchImageLabel = nil
+	self.scorchBuffer = nil
+	self.baseSigilImageLabel = nil
 	self.sigilImageLabel = nil
 	self.pixelBuffer = nil
 	self.pixelCache = nil
@@ -1864,10 +2219,20 @@ local function ClearWallVisual(self: View): ()
 	table.clear(self.cellFrames)
 	table.clear(self.litCells)
 	table.clear(self.pendingEraseDots)
+	table.clear(self.dirtyCells)
+	table.clear(self.dirtyBoxes)
+	table.clear(self.pixelVisitStamp)
+	self.fullDirty = false
+	self.visitEpoch = 0
+	self.lastScorchUpdateAt = 0
+	self.lastEyePulseAt = 0
+	self.lastResiduePulseAt = 0
 	self.lastQueuedDot = nil
 	for i = 1, #self.cellCharge do
 		self.cellCharge[i] = 0
 		self.cellPurify[i] = 0
+		self.lastRenderedCharge[i] = 0
+		self.lastRenderedPurify[i] = 0
 	end
 	for uid, entry in self.remoteBrushes do
 		entry.controller:Destroy()
@@ -1900,6 +2265,8 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 	local serial = instanceSerial
 	local cellCharge = table.create(defaultSigil.MicroTotal, 0)
 	local cellPurify = table.create(defaultSigil.MicroTotal, 0)
+	local lastRenderedCharge = table.create(defaultSigil.MicroTotal, 0)
+	local lastRenderedPurify = table.create(defaultSigil.MicroTotal, 0)
 	local occlusionRayParams = RaycastParams.new()
 	occlusionRayParams.FilterType = Enum.RaycastFilterType.Exclude
 	occlusionRayParams.IgnoreWater = true
@@ -1919,6 +2286,10 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		ritualCFrame = nil,
 		ritualSize = nil,
 		surfaceGui = nil,
+		scorchImageLabel = nil,
+		scorchEditable = nil,
+		scorchBuffer = nil,
+		baseSigilImageLabel = nil,
 		sigilImageLabel = nil,
 		editableImage = nil,
 		pixelBuffer = nil,
@@ -1935,6 +2306,16 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		litCells = {},
 		cellCharge = cellCharge,
 		cellPurify = cellPurify,
+		lastRenderedCharge = lastRenderedCharge,
+		lastRenderedPurify = lastRenderedPurify,
+		dirtyCells = {},
+		dirtyBoxes = {},
+		fullDirty = false,
+		pixelVisitStamp = {},
+		visitEpoch = 0,
+		lastScorchUpdateAt = 0,
+		lastEyePulseAt = 0,
+		lastResiduePulseAt = 0,
 		progress = 0,
 		introTime = 0,
 		heartbeatPhase = 0,
@@ -2075,24 +2456,62 @@ local function EnsureWallSurface(
 	for i = 1, sigil.MicroTotal do
 		self.cellCharge[i] = self.cellCharge[i] or 0
 		self.cellPurify[i] = self.cellPurify[i] or 0
+		self.lastRenderedCharge[i] = 0
+		self.lastRenderedPurify[i] = 0
 	end
 
 	local uiRoot = ReplicatedStorage:FindFirstChild("UI")
 	local sgTemplate = if uiRoot then uiRoot:FindFirstChild("WallRitualSurfaceGui") else nil
 	if sgTemplate and sgTemplate:IsA("SurfaceGui") then
 		local sg = sgTemplate:Clone()
+		local aspect = surface.Size.X / math.max(0.1, surface.Size.Y)
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		if aspect >= 1 then
+			sg.CanvasSize = Vector2.new(math.clamp(math.round(SIGIL_RES * aspect), SIGIL_RES, 1536), SIGIL_RES)
+		else
+			sg.CanvasSize = Vector2.new(SIGIL_RES, math.clamp(math.round(SIGIL_RES / aspect), SIGIL_RES, 1536))
+		end
 		sg.Adornee = surface
 		sg.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 		self.surfaceGui = sg
 
 		local rootFrame = sg:FindFirstChild("RootFrame")
 		local cellsLayer = if rootFrame then rootFrame:FindFirstChild("GlowCellsLayer") else nil
+		local scorchImg = if rootFrame then rootFrame:FindFirstChild("ScorchImage") else nil
+		local baseSigilImg = if rootFrame then rootFrame:FindFirstChild("BaseSigilImage") else nil
 		local sigilImg = if rootFrame then rootFrame:FindFirstChild("SigilImage") else nil
 		local pct = if rootFrame then rootFrame:FindFirstChild("PercentText") else nil
 		self.percentLabel = if pct and pct:IsA("TextLabel") then pct else nil
 		local backdrop = if rootFrame then rootFrame:FindFirstChild("BackdropLayer") else nil
 		if backdrop and backdrop:IsA("GuiObject") then
 			backdrop.Visible = false
+		end
+
+		if scorchImg and scorchImg:IsA("ImageLabel") then
+			self.scorchImageLabel = scorchImg
+			local okScorch, scorchEditable = pcall(function(): EditableImage
+				return AssetService:CreateEditableImage({ Size = Vector2.new(SCORCH_RES, SCORCH_RES) })
+			end)
+			if okScorch and scorchEditable then
+				self.scorchEditable = scorchEditable
+				self.scorchBuffer = buffer.create(SCORCH_BYTES)
+				scorchImg.ImageContent = Content.fromObject(scorchEditable)
+				scorchImg.Visible = true
+			else
+				scorchImg.Visible = false
+			end
+		end
+
+		if baseSigilImg and baseSigilImg:IsA("ImageLabel") then
+			self.baseSigilImageLabel = baseSigilImg
+			if sigil.TextureUri ~= "" then
+				baseSigilImg.Image = sigil.TextureUri
+				baseSigilImg.ImageColor3 = Color3.fromRGB(76, 80, 94)
+				baseSigilImg.ImageTransparency = 1
+				baseSigilImg.Visible = true
+			else
+				baseSigilImg.Visible = false
+			end
 		end
 
 		if sigilImg and sigilImg:IsA("ImageLabel") then
@@ -2106,7 +2525,18 @@ local function EnsureWallSurface(
 			if okImg and editable then
 				self.editableImage = editable
 				self.pixelBuffer = buffer.create(SIGIL_BYTES)
-				self.pixelCache = realCachesByKey[cacheKey] or GetFallbackPixelCache(cacheKey, sigil)
+				local readyCache = realCachesByKey[cacheKey]
+				if readyCache then
+					self.pixelCache = readyCache
+					self.pixelVisitStamp = table.create(readyCache.count, 0)
+					self.fullDirty = true
+				elseif sigil.TextureUri == "" then
+					local fallback = GetFallbackPixelCache(cacheKey, sigil)
+					self.pixelCache = fallback
+					self.pixelVisitStamp = table.create(fallback.count, 0)
+					self.fullDirty = true
+				end
+				self.visitEpoch = 0
 				sigilImg.ImageContent = Content.fromObject(editable)
 				sigilImg.Visible = true
 			elseif sigil.TextureUri ~= "" then
@@ -2633,8 +3063,11 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	StepWorldTrail(self)
 
 	local realCache = if self.cacheKey then realCachesByKey[self.cacheKey] else nil
-	if realCache and self.pixelCache and not self.pixelCache.isRealTexture then
+	if realCache and (not self.pixelCache or not self.pixelCache.isRealTexture) then
 		self.pixelCache = realCache
+		self.pixelVisitStamp = table.create(realCache.count, 0)
+		self.visitEpoch = 0
+		self.fullDirty = true
 		self.textureNeedsRedraw = true
 	end
 
@@ -2688,7 +3121,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		end
 		SyncWorldSpaceVfx(self)
 		UpdateMonsterPreview(self, dt, 0)
-		RenderSigilPixels(self)
+		UpdateNativeLayerEffects(self)
 		self.shakeIntensity = ComputeDesiredShake(self)
 		return
 	end
@@ -2846,9 +3279,11 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	if introActive then
 		self.introTime = math.min(INTRO_DURATION, self.introTime + dt)
 	end
-	if animating or self.textureNeedsRedraw then
+	UpdateNativeLayerEffects(self)
+	RenderScorchLayer(self, now)
+	if animating or self.textureNeedsRedraw or self.fullDirty then
 		self.textureNeedsRedraw = false
-		RenderSigilPixels(self)
+		RenderSigilPixels(self, now)
 	end
 	RefreshPercentText(self)
 	SyncWorldSpaceVfx(self)

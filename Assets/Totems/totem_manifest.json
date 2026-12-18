@@ -1,56 +1,62 @@
 {
   "DemonCrest": {
-    "sha256": "7b1814e6c2f8f288e18a5b2dc9307df0d041a94c63eaf3d1dc4be3e7bb8bf193",
-    "decalAssetId": "108137843298799",
-    "imageAssetId": "94101128242316",
-    "uri": "rbxassetid://94101128242316"
+    "sha256": "54e6deb8ec5db8745eaadcb161777265a11cea5b9118208e5ba1ca193255b396",
+    "decalAssetId": "96904445040779",
+    "imageAssetId": "120539253290003",
+    "uri": "rbxassetid://120539253290003"
   },
   "AlchemyArray": {
-    "sha256": "daf8743f7894aed7f9c8495e6e1edc28bd4f33b8a4b134e0647ed12a67f1e459",
-    "decalAssetId": "139851705686958",
-    "imageAssetId": "129560646786854",
-    "uri": "rbxassetid://129560646786854"
+    "sha256": "c26a07c97daecdc8ef335e69becb4928421f96ddd41762275fbd805be89274e3",
+    "decalAssetId": "79985780128002",
+    "imageAssetId": "85744287117799",
+    "uri": "rbxassetid://85744287117799"
   },
   "BeastSoul": {
-    "sha256": "1cf7729fa3cb3a4d665293935658f38bf70799a2043698d3ff25850913433c09",
-    "decalAssetId": "137114342272365",
-    "imageAssetId": "134673804283485",
-    "uri": "rbxassetid://134673804283485"
+    "sha256": "6aaae69bba09e95e8725a01e9dcf7aa7061d687e26d2fc30c31d4b7cd7604c4f",
+    "decalAssetId": "139296609371654",
+    "imageAssetId": "92299076532527",
+    "uri": "rbxassetid://92299076532527"
   },
   "BloodOath": {
-    "sha256": "7f042ee4a2636ab5c4483cf72ca6b3cb3c0884c86b625d75516ae84ec69b1abc",
-    "decalAssetId": "135265035760426",
-    "imageAssetId": "113656753807691",
-    "uri": "rbxassetid://113656753807691"
+    "sha256": "677960e8629aa4e30d422b439918f68703723df995640419d56b9d8c3b462eea",
+    "decalAssetId": "72827566483037",
+    "imageAssetId": "113608417244845",
+    "uri": "rbxassetid://113608417244845"
   },
   "LunarEclipse": {
-    "sha256": "01397188f3114c2cc05ac814ea70b33331188095644a1b0683ae18031dbbe4da",
-    "decalAssetId": "133697388730678",
-    "imageAssetId": "135074920569447",
-    "uri": "rbxassetid://135074920569447"
+    "sha256": "b11ef23868d74dfeb386df664022c183d2eaa2ee7184e1e7df035bcb1e769be8",
+    "decalAssetId": "92282709476880",
+    "imageAssetId": "125288878022924",
+    "uri": "rbxassetid://125288878022924"
   },
   "OtherworldlyPupil": {
-    "sha256": "837d084a583e3471675cb0e50d1f4404b1410685268e63b0422a29dfa186ce74",
-    "decalAssetId": "113110056713692",
-    "imageAssetId": "134298111262089",
-    "uri": "rbxassetid://134298111262089"
+    "sha256": "9a1f858318ce9978d6b56a68802764531afdf4315fdb0ca670a85cfc68c114be",
+    "decalAssetId": "106324740348785",
+    "imageAssetId": "83477452391723",
+    "uri": "rbxassetid://83477452391723"
   },
   "TriPhaseRitual": {
-    "sha256": "7e93c06b776b48cb097dd58670cc8c84b538cc60fc6fabf8c6f6c02e184c019c",
-    "decalAssetId": "72947749481786",
-    "imageAssetId": "130573602061630",
-    "uri": "rbxassetid://130573602061630"
+    "sha256": "77cb96755c8a703181d4c3b6523f5feda8891d521df88534813425b89d60eb90",
+    "decalAssetId": "137609205500143",
+    "imageAssetId": "130599606887093",
+    "uri": "rbxassetid://130599606887093"
   },
   "VortexCurse": {
-    "sha256": "419a027ea7d4b33a7e1c214d2abbaa55d7ee3051d9e2de7f9af68c6d7279b00c",
-    "decalAssetId": "120476637900514",
-    "imageAssetId": "118633243031706",
-    "uri": "rbxassetid://118633243031706"
+    "sha256": "0eda9c7c8b140e164595fe68d4b1e3eb786b4932be44b61bd66ec44935892b0b",
+    "decalAssetId": "125925897993192",
+    "imageAssetId": "116971841625958",
+    "uri": "rbxassetid://116971841625958"
   },
   "WatcherMark": {
-    "sha256": "4589809455a612d8055868b37d27d16b8cab6685b2f38cc113662c05c0308ac6",
-    "decalAssetId": "83021934002561",
-    "imageAssetId": "73785387327289",
-    "uri": "rbxassetid://73785387327289"
+    "sha256": "961525f162bb1329830631dbfe86160caa446dd8f80371b357a835fac2b6befa",
+    "decalAssetId": "87038986953800",
+    "imageAssetId": "108330348189988",
+    "uri": "rbxassetid://108330348189988"
+  },
+  "ContractEye": {
+    "sha256": "427e450f7efeacd6e451bf4e0b825de63d7e05b9ac7fe10e6928cee7236eae77",
+    "decalAssetId": "92287316491392",
+    "imageAssetId": "91341921325843",
+    "uri": "rbxassetid://91341921325843"
   }
 }

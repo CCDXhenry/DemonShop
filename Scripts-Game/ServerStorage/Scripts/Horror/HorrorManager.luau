@@ -586,6 +586,13 @@ function HorrorManager.new(host: Host): Manager
 			HorrorDebugService.Execute(self.debugHost, player, req.cmd, req.args or {})
 			return
 		end
+		if req.action == "RequestSnapshot" then
+			HorrorNet.FireNotify(player, {
+				kind = "HorrorSnapshot",
+				snapshot = self:BuildSnapshotFor(player),
+			})
+			return
+		end
 		if req.action == "ConfirmReviveTalisman" then
 			self.clock:HandleTalismanDecision(player, true, now)
 			return

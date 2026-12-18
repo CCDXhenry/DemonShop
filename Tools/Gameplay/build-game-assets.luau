@@ -280,7 +280,7 @@ else
   local s=Instance.new("UIStroke");s.StrokeSizingMode=Enum.StrokeSizingMode.ScaledSize;s.Thickness=.012;s.Color=Color3.fromRGB(138,80,190);s.Parent=f;return f
  end
  local guideFrame=Instance.new("Frame")
- guideFrame.Name="TutorialGuideFrame";guideFrame.AnchorPoint=Vector2.new(.5,.5);guideFrame.Position=UDim2.new(.5,0,0,128);guideFrame.Size=UDim2.fromOffset(1180,74)
+ guideFrame.Name="TutorialGuideFrame";guideFrame.AnchorPoint=Vector2.new(.5,.5);guideFrame.Position=UDim2.new(.5,0,0,204);guideFrame.Size=UDim2.fromOffset(1180,74)
  guideFrame.BackgroundTransparency=1;guideFrame.BorderSizePixel=0;guideFrame.ZIndex=22;guideFrame.Visible=false;guideFrame.Parent=root
  local guideScale=Instance.new("UIScale");guideScale.Name="GuideScale";guideScale.Parent=guideFrame
  local guideLabel=label(guideFrame,"TutorialGuideText","",0,0,1180,66,46)

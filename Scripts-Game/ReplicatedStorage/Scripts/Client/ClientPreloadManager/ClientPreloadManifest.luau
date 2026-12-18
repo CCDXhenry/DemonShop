@@ -67,8 +67,8 @@ Manifest.IgnoredUi = {
 }
 
 local function BuildCriticalCharacters(): { string }
-	local list = { "WhiteR15" }
-	local seen: { [string]: boolean } = { WhiteR15 = true }
+	local list: { string } = {}
+	local seen: { [string]: boolean } = {}
 	for _, entry in GameData.GetAllWhiteBodies() do
 		if entry.model ~= "" and not seen[entry.model] then
 			seen[entry.model] = true
@@ -119,6 +119,24 @@ Manifest.Tiers = {
 		},
 	},
 	High = {
+		-- 街道可选动作后台预热，不阻塞首屏和交互。
+		animations = {
+			Config.Assets.Animations.R15.SurpriseRise,
+			Config.Assets.Animations.R15.CowerLoop,
+			Config.Assets.Animations.R15.SitExit,
+			Config.Assets.Animations.R15.IdlePhoneCheck,
+			Config.Assets.Animations.R15.SocialWave,
+			Config.Assets.Animations.R15.LimpRun,
+			Config.Assets.Animations.R15.IdleStretch,
+			Config.Assets.Animations.R15.IdleAdjustCoat,
+			Config.Assets.Animations.R15.WitnessStepBack,
+			Config.Assets.Animations.R15.LeanWall,
+			Config.Assets.Animations.R15.SitBench,
+			Config.Assets.Animations.R15.InspectShop,
+			Config.Assets.Animations.R15.SocialChat,
+			Config.Assets.Animations.R15.InteractVending,
+			Config.Assets.Animations.R15.SitEnter,
+		},
 		effects = {
 			"ThrowAim",
 			"ExplosionEffect",
@@ -358,6 +376,12 @@ local function AddConfigAssets(bundle: Bundle): ()
 				kind = "Animation",
 				priority = Manifest.Priority.Critical,
 			})
+		end
+	end
+
+	for _, uri in Manifest.Tiers.High.animations do
+		if uri ~= "" then
+			table.insert(bundle.uris, { uri = uri, kind = "Animation", priority = Manifest.Priority.High })
 		end
 	end
 

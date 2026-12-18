@@ -909,17 +909,32 @@ local function ReadStreetInterestPoints(): { InterestPoint }
 				part.CanCollide = false
 				part.CanTouch = false
 				part.CanQuery = false
-				local look = part.CFrame.LookVector
-				local flatLook = Vector3.new(look.X, 0, look.Z)
-				local lookDir = if flatLook.Magnitude > 1e-4 then flatLook.Unit else -Vector3.zAxis
-				local pos = Scene.StreetFloor(part.Position) or part.Position
-				if Scene.IsInStreetWalkZones(pos) then
-					table.insert(points, {
-						id = part.Name,
-						position = pos,
-						lookDirection = lookDir,
-					})
+				local kind = part:GetAttribute("PoiType")
+				local behavior = Config.Npc.Behavior
+				local lo, hi = Config.Npc.Rvo.PoiDurationMin, Config.Npc.Rvo.PoiDurationMax
+				if kind == "Sit" then lo,hi = behavior.SitMinSeconds,behavior.SitMaxSeconds
+				elseif kind == "Lean" then lo,hi = behavior.LeanMinSeconds,behavior.LeanMaxSeconds
+				elseif kind == "InteractProp" then lo,hi = 3.5,6
+				elseif kind then kind,lo,hi = "Inspect",3,5.5 end
+				local min,max = part:GetAttribute("DurationMin"),part:GetAttribute("DurationMax")
+				if typeof(min)=="number" and typeof(max)=="number" and min>0 and max>=min and max<math.huge then lo,hi=min,max end
+				local function add(key: string, approach: BasePart, align: BasePart?)
+					local pos = Scene.StreetFloor(approach.Position)
+					if not pos or not Scene.IsInStreetWalkZones(pos) then return end
+					local look = (align or part).CFrame.LookVector * Vector3.new(1,0,1)
+					if look.Magnitude < 0.01 then return end
+					table.insert(points,{id=key,position=pos,lookDirection=look.Unit,kind=kind or "Inspect",
+						align=if align then align.CFrame else nil,minimum=lo,maximum=hi,
+						night=kind~="Sit" and part:GetAttribute("AllowedAtNight")~=false,prop=part:GetAttribute("PropTag")})
 				end
+				if kind=="Sit" or kind=="Lean" then
+					for _,slot in part:GetChildren() do
+						local approach,align = slot:FindFirstChild("Approach"),slot:FindFirstChild("Align")
+						if slot:IsA("Folder") and approach and approach:IsA("BasePart") and align and align:IsA("BasePart") then
+							add(part.Name.."/"..slot.Name,approach,align)
+						end
+					end
+				else add(part.Name,part,nil) end
 			end
 		end
 	end

@@ -16,6 +16,8 @@ local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
 local BulletPassiveRules = require(ReplicatedStorage.Scripts.Shared.BulletPassiveRules)
 local StreetCrowd = require(script.Parent.StreetCrowd)
 local NPC = {}
+local Life = require(script.Parent.StreetLife)
+local Rules = require(ReplicatedStorage.Scripts.Shared.StreetRules)
 local random = Random.new()
 local RootHeight = 3.2
 local WalkCadenceSpeed = 7
@@ -44,7 +46,7 @@ local function Flat(vector: Vector3): Vector3
 end
 
 local function GetStrollSpeed(item: Types.Item): number
-	return Config.Npc.Movement.StrollSpeed * (item.strollSpeedScale or 1)
+	return Config.Npc.Movement.StrollSpeed * (item.strollSpeedScale or 1) * (if Life.Night() then Config.Npc.NightMood.WalkSpeedScale else 1)
 end
 
 local function SetTunnelProtected(item: Types.Item, protected: boolean): ()
@@ -90,6 +92,12 @@ local function StopTrack(track: AnimationTrack?, fadeSeconds: number?): ()
 	if track and track.IsPlaying then track:Stop(fadeSeconds or Config.Npc.Movement.MotionFadeSeconds) end
 end
 
+local function StopRun(item: Types.Item)
+	StopTrack(item.runTrack)
+	if item.tracks then StopTrack(item.tracks.LimpRun) end
+	Life.Set(item,"LimpTrackActive",false)
+end
+
 local function SetMotion(item: Types.Item, state: string): ()
 	local stagger = item.staggerTrack
 	local staggerFade = Config.Npc.Movement.HitStaggerFade or Config.Npc.Movement.MotionFadeSeconds
@@ -104,7 +112,7 @@ local function SetMotion(item: Types.Item, state: string): ()
 	if state ~= "LookAround" then item.model:SetAttribute("StreetLookStarted", nil) end
 	if state ~= "Walking" then item.model:SetAttribute("StreetGlanceStarted", nil) end
 	if state ~= "Fleeing" then
-		StopTrack(item.runTrack)
+		StopRun(item)
 		item.runRequestedAt = nil
 	end
 	if state ~= "Walking" and state ~= "Fleeing" then StopTrack(item.walkTrack) end
@@ -120,6 +128,14 @@ local function PlayLocomotion(item: Types.Item, speed: number, running: boolean,
 	local track = item.walkTrack
 	local cadence = WalkCadenceSpeed
 	local run = item.runTrack
+	if running and item.injury == "Limping" then
+		local limp = Life.Track(item,"LimpRun")
+		if limp and limp.Length > 0 then
+			StopTrack(run)
+			run = limp
+			Life.Set(item,"LimpTrackActive",true)
+		end
+	end
 	if running and run then
 		local requestedAt = item.runRequestedAt or now
 		item.runRequestedAt = requestedAt
@@ -127,7 +143,7 @@ local function PlayLocomotion(item: Types.Item, speed: number, running: boolean,
 			run:Play(Config.Npc.Movement.MotionFadeSeconds)
 		end
 		if run.Length > 0 then
-			track, cadence = run, RunCadenceSpeed
+			track, cadence = run, if run == item.runTrack then RunCadenceSpeed else Config.Npc.Movement.FleeSpeed
 			StopTrack(item.walkTrack)
 		elseif now - requestedAt >= RunLoadGrace then
 			StopTrack(run)
@@ -152,6 +168,7 @@ end
 
 local function ClearPoi(item: Types.Item, now: number?, applyCooldown: boolean?): ()
 	if item.poiId then
+		Life.Clear(item)
 		item.lastPoiId = item.poiId
 		item.poiId = nil
 	end
@@ -168,12 +185,17 @@ function NPC.ResetCrowd(): ()
 end
 
 function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
+	Life.Clear(item)
 	if item.pushConnection then item.pushConnection:Disconnect(); item.pushConnection = nil end
 	StopTrack(item.walkTrack)
 	StopTrack(item.idleTrack)
-	StopTrack(item.runTrack)
+	StopRun(item)
 	if not keepStagger then StopTrack(item.staggerTrack, Config.Npc.Movement.HitStaggerFade or Config.Npc.Movement.MotionFadeSeconds) end
 	if item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+		if item.tracks then
+			for _,track in item.tracks do track:Destroy() end
+			item.tracks=nil
+		end
 		item.freezeUntil = nil
 		item.freezeFactor = nil
 		SetTunnelProtected(item, false)
@@ -341,6 +363,9 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }, options: Sp
 		carryWeld = nil,
 		walkTrack = nil,
 	}
+	Life.Clear(item)
+	Life.Set(item,"InjuryTier","Healthy")
+	item.temper = random:NextInteger(1,6)
 	model:SetAttribute("TunnelProtected", fromTunnel)
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	assert(humanoid)
@@ -436,6 +461,7 @@ local function CheckStuck(item: Types.Item, position: Vector3, now: number): boo
 		return false
 	end
 	if Flat(position - anchor).Magnitude >= StuckCheckDistance then
+		item.blockedCount=0
 		item.stuckAnchor = position
 		item.stuckSince = now
 		return false
@@ -477,17 +503,53 @@ local function DriveTunnelCorridor(
 	PlayLocomotion(item, math.max(actualSpeed, moveSpeed * 0.8), running, now)
 end
 
+local function hold(item:Types.Item,root:BasePart,humanoid:Humanoid):StreetCrowd.AgentGoal
+	humanoid:MoveTo(root.Position)
+	humanoid.WalkSpeed=0
+	SetMotion(item,"LookAround")
+	return {position=root.Position,velocity=Vector3.zero,target=root.Position,desiredSpeed=0,maxSpeed=0,priority=0.25,elevation=root.Position.Y-RootHeight,moving=false}
+end
+
+-- 同时验证两条平行路线；只走一段，任何一侧失去净空便解散。
+local function WalkTogether(i:Types.Item,peer:Types.Item,now:number):boolean
+	local a,b=i.model.PrimaryPart,peer.model.PrimaryPart
+	if not a or not b or not Config.Npc.Social.WalkPairEnabled or Life.Night() or random:NextNumber()>=Config.Npc.Social.WalkPairChance then return false end
+	local side=Flat(b.Position-a.Position)
+	if side.Magnitude<3.6 or side.Magnitude>4.6 then return false end
+	local forward=side.Unit:Cross(Vector3.yAxis)*12
+	local middle=(a.Position+b.Position)*0.5+forward-Vector3.yAxis*RootHeight
+	local ta=Scene.StreetRoute(a.Position,middle-side.Unit*1.9)
+	local tb=Scene.StreetRoute(b.Position,middle+side.Unit*1.9)
+	if not ta or not tb or Scene.IsInTunnelProtectedZone(ta) or Scene.IsInTunnelProtectedZone(tb) then return false end
+	i.pairPoint,peer.pairPoint=ta,tb
+	for _,actor in {i,peer} do
+		actor.pairUntil=now+6
+		actor.walkTarget=nil
+		Life.Action(actor,"WalkPair","",now)
+	end
+	return true
+end
+
 local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now: number): (StreetCrowd.AgentGoal?, boolean, boolean)
 	if item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
+		if item.pair or item.poiId or item.behavior then NPC.StopMotion(item) end
 		return nil, false, false
 	end
 	local root = item.model.PrimaryPart
 	local humanoid = item.model:FindFirstChildOfClass("Humanoid")
-	if not root or not humanoid then
+	if not root or not humanoid or not item.model.Parent then
+		NPC.StopMotion(item)
 		return nil, false, false
 	end
+	local action=item.actionTrack
+	if action then Life.Set(item,"HasStreetTrack",action.IsPlaying and action.Length>0) end
 	if item.staggerEnds then
 		if now < item.staggerEnds then return nil, false, false end
+		if item.variant=="SurpriseRise" then
+			if item.actionTrack then item.actionTrack:Stop(0.05) end
+			item.variant,item.behavior,item.actionTrack=nil,nil,nil
+			Life.Set(item,"BehaviorVariant","")
+		end
 		item.staggerEnds = nil
 		if item.pushConnection then
 			item.pushConnection:Disconnect()
@@ -503,6 +565,9 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 
 	local fleeing = item.fleeUntil ~= nil and now < item.fleeUntil
 	if not fleeing and item.fleeUntil then
+		item.alertUntil = math.max(item.alertUntil or 0,now+4)
+		Life.Clear(item)
+		if item.injury=="Limping" and item.strollStopsRemaining and random:NextNumber()<0.5 then item.strollStopsRemaining=math.min(2,item.strollStopsRemaining) end
 		item.fleeUntil, item.fleeHeading, item.walkTarget = nil, nil, nil
 		item.stuckAnchor, item.stuckSince = nil, nil
 		humanoid:MoveTo(position)
@@ -511,6 +576,8 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 
 	local panicking = not fleeing and item.panicUntil ~= nil and now < item.panicUntil
 	if not panicking and item.panicUntil then
+		item.alertUntil = math.max(item.alertUntil or 0,now+4)
+		Life.Clear(item)
 		item.panicUntil, item.panicHeading = nil, nil
 		if not fleeing and item.streetPhase ~= "Exiting" then
 			item.walkTarget = nil
@@ -521,7 +588,40 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 	end
 
 	local escaping = fleeing or panicking
-	local baseMoveSpeed = if fleeing then Config.Npc.Movement.FleeSpeed elseif panicking then (Config.Npc.Rvo.PanicSpeed or 11.0) else GetStrollSpeed(item)
+	if item.waveUntil and (now>=item.waveUntil or now>=item.nextWalk or (item.walkTarget and Flat(item.walkTarget-position).Magnitude<=WaypointRadius) or item.tunnelProtected or Life.Night()) then Life.Clear(item) end
+	local witness=item.witnessId
+	if witness then
+		local victim=items and items[witness]
+		local body=victim and victim.model.PrimaryPart
+		local watching=item.behavior=="WitnessDowned"
+		local pending=item.reaction=="Witness"
+		local close=body and Flat(body.Position-position).Magnitude<=Config.Npc.Reaction.ImmediatePanicDistance
+		if not body or not victim or victim.location~="Street" or not body.Parent or now>=(item.witnessUntil or 0) or close or item.tunnelProtected or fleeing then
+			Life.Clear(item)
+			if watching then item.nextWalk=now end
+			if pending or (watching and close and victim and victim.location=="Street") then
+				item.reaction="Panic"
+				item.panicUntil=item.panicUntil or now+Config.Npc.Rvo.PanicDurationMin
+				panicking,escaping=true,true
+			elseif watching and body then
+				SetMotion(item,"Idle")
+				local away=Flat(position-body.Position)
+				local target=Scene.StreetRoute(position,position+away.Unit*6-Vector3.yAxis*RootHeight)
+				item.walkTarget=target
+				item.nextWalk=if target then now+4 else now
+			end
+		elseif pending or watching then
+			if now>=(item.reactAt or 0) then
+				if pending and not item.behavior then Life.Action(item,"WitnessDowned","WitnessStepBack",now) end
+				Life.Set(item,"ReactionKind","Witness")
+				Life.Set(item,"LookTargetId","Item:"..witness)
+			end
+			return hold(item,root,humanoid),false,false
+		end
+	end
+	Life.Sense(item,root,items,now,escaping)
+	if not escaping and item.behavior=="IdleAction" and item.variant=="InspectShop" and now<item.nextWalk then return hold(item,root,humanoid),false,false end
+	local baseMoveSpeed = if fleeing then Config.Npc.Movement.FleeSpeed * (if item.injury == "Limping" then Config.Npc.Injury.LimpSpeedScale else 1) elseif panicking then (Config.Npc.Rvo.PanicSpeed or 11.0) else GetStrollSpeed(item)
 	local desiredMoveSpeed = ApplyFreezeSpeed(item, baseMoveSpeed, now)
 
 	if item.streetPhase == "Entering" then
@@ -643,11 +743,32 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		ClearPoi(item, now, false)
 		item.walkTarget = nil
 	elseif escaping and target and CheckStuck(item, position, now) then
+		if Config.Npc.Injury.CowerEnabled and fleeing and not item.cowered and not item.tunnelProtected and not item.freezeUntil then
+			item.blockedCount=(item.blockedCount or 0)+1
+			if (item.blockedCount or 0)>=2 and speed<0.25 then
+				for _,player in game:GetService("Players"):GetPlayers() do
+					local character=player.Character
+					local weapon=character and character:FindFirstChildOfClass("Tool")
+					local playerRoot=character and character.PrimaryPart
+					if playerRoot and (playerRoot.Position-position).Magnitude<=7 and weapon and GameData.GetWeaponLevelByModel(weapon.Name) then
+						item.cowered,item.cowerUntil=true,now+0.75
+						Life.Action(item,"Cower","CowerLoop",now)
+						break
+					end
+				end
+			end
+		end
 		item.nextWalk = now
 	end
 
 	if escaping then
 		ClearPoi(item, now, false)
+		if item.cowerUntil then
+			if now<item.cowerUntil and not item.freezeUntil then return hold(item,root,humanoid),true,false end
+			item.cowerUntil=nil
+			Life.Action(item,"None","",now)
+			item.nextWalk=now
+		end
 		SetMotion(item, "Fleeing")
 		if now >= item.nextWalk or arrived or not item.walkTarget then
 			local heading = (if fleeing then item.fleeHeading else item.panicHeading) or Flat(root.CFrame.LookVector)
@@ -687,11 +808,75 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			PlayLocomotion(item, speed, true, now)
 		else
 			StopTrack(item.walkTrack)
-			StopTrack(item.runTrack)
+			StopRun(item)
 		end
 		return nil, false, false
 	end
 
+	local peer=item.pair
+	if peer then
+		if item.behavior=="Chat" and now>=(item.pairUntil or 0) and peer.pair==item and not peer.tunnelProtected and not item.tunnelProtected then
+			WalkTogether(item,peer,now)
+		end
+		local dest,other= item.pairPoint,peer.model.PrimaryPart
+		local walking=item.behavior=="WalkPair"
+		local split=walking and (not other or not dest or not Rules.PairWalk(Config.Npc.Social.WalkPairEnabled,Life.Night(),
+			Flat(other.Position-position).Magnitude,item.tunnelProtected==true,Scene.IsInStreetWalkZones(position,-1.8))
+			or Flat(dest-position).Magnitude<1.1)
+		if split or not dest or not other or not items or items[peer.id]~=peer or peer.pair~=item or peer.location~="Street" or not peer.model.Parent
+			or Life.Night() or item.tunnelProtected or peer.tunnelProtected or now>=(item.pairUntil or 0) then
+			Life.Clear(item)
+			item.nextWalk=now
+		elseif Flat(dest-position).Magnitude>0.35 and item.behavior~="Chat" then
+			SetMotion(item,"Walking")
+			return {position=position,velocity=velocity,target=dest,desiredSpeed=desiredMoveSpeed,maxSpeed=desiredMoveSpeed,
+				priority=0.5,elevation=position.Y-RootHeight,moving=true},false,false
+		else
+			if not item.behavior and peer.pairPoint and Flat(peer.pairPoint-other.Position).Magnitude<=0.35
+				and math.abs(Flat(other.Position-position).Magnitude-4)<=0.2 then
+				local ending=now+random:NextNumber(5,8)
+				item.pairUntil,peer.pairUntil=ending,ending
+				for _,actor in {item,peer} do
+					Life.Action(actor,"Chat","SocialChat",now)
+					if actor.pairRole=="Lead" then Life.Say(actor,"Chat",now) else actor.replyAt=now+1.2 end
+				end
+			end
+			if item.replyAt and now>=item.replyAt then Life.Say(item,"ChatReply",now) item.replyAt=nil end
+			FaceDirection(item.model,root,Flat(other.Position-position))
+			return hold(item,root,humanoid),false,false
+		end
+	end
+	local night = Life.Night()
+	if night and item.variant=="IdleStretch" then item.nextWalk=now end
+	if item.poiId and night and item.poiNight==false and not item.exitAt then
+		item.nextWalk=math.min(item.nextWalk,now+(if item.alignFrom then random:NextNumber(0.3,1) else 0))
+		if not item.alignFrom then arrived=false end
+	end
+	if item.alignFrom and item.poiAlign then
+		if now>=item.nextWalk and not item.exitAt then
+			item.exitAt=now
+			item.nextWalk=now+0.4
+			Life.Action(item,item.poiKind or "Sit",if item.poiKind=="Sit" then "SitExit" else "",now)
+		end
+		local blend = if item.exitAt then 1-(now-item.exitAt)/0.4 else (now-(item.alignStart or now))/0.4
+		root.CFrame=item.alignFrom:Lerp(item.poiAlign,math.clamp(blend,0,1))
+		if blend>=1 and item.variant=="SitEnter" then Life.Action(item,"Sit","SitBench",now) end
+	end
+	if item.poiId and item.motionState~="LookAround" and (now>=item.nextWalk or (arrived and (not items or not crowd
+		or not Rules.Owns(crowd.poiOccupant[item.poiId],item.id,item.poiGeneration,item.generation)
+		or not item.walkTarget or not Scene.StreetRoute(position,item.walkTarget)
+		or not StreetCrowd.Free(item.walkTarget,item.id,items,item.poiId)
+		or (item.poiAlign and not StreetCrowd.Free(item.poiAlign.Position,item.id,items,item.poiId))))) then
+		ClearPoi(item,now,false)
+		item.walkTarget=nil
+		item.nextWalk=now
+		arrived=false
+	end
+	if Config.Npc.Social.ChainEnabled and not night and now>=item.nextWalk and item.behavior=="Inspect" and not item.chained and (item.alertUntil or 0)<=now then
+		item.chained=true
+		item.nextWalk=now+1.8
+		Life.Action(item,"IdleAction","IdleAdjustCoat",now)
+	end
 	if now >= item.nextWalk or arrived then
 		if arrived and item.poiId and item.motionState ~= "LookAround" then
 			local lookDir = item.poiLookDir
@@ -701,9 +886,16 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			if lookDir then
 				FaceDirection(item.model, root, lookDir)
 			end
-			local poiMin = Config.Npc.Rvo.PoiDurationMin or 2.5
-			local poiMax = Config.Npc.Rvo.PoiDurationMax or 4.5
+			local poiMin = item.poiMin or Config.Npc.Rvo.PoiDurationMin or 2.5
+			local poiMax = item.poiMax or Config.Npc.Rvo.PoiDurationMax or 4.5
 			item.nextWalk = now + random:NextNumber(poiMin, poiMax)
+			local kind=item.poiKind or "Inspect"
+			if item.poiAlign then
+				item.alignFrom,item.alignStart=root.CFrame,now
+				root.Anchored=true
+			end
+			Life.Action(item,kind,if kind=="Sit" then "SitEnter" elseif kind=="Lean" then "LeanWall" elseif kind=="InteractProp" then "InteractVending" else "InspectShop",now)
+			if kind=="Inspect" and random:NextNumber()<0.35 then Life.Say(item,"Inspect",now) end
 			item.model:SetAttribute("StreetLookStarted", if random:NextNumber() < 0.5 then -now else now)
 			SetMotion(item, "LookAround")
 			return {
@@ -718,23 +910,30 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			}, false, false
 		end
 
+		local wasPaused=item.motionState=="LookAround"
 		local completedStop = item.motionState == "LookAround" or arrived or (target ~= nil and item.nextWalk > 0)
 		if item.motionState == "LookAround" then
+			if item.behavior=="InteractProp" then Life.Say(item,"Inspect",now) end
 			ClearPoi(item, now, true)
+			if item.behavior then Life.Clear(item) end
 			SetMotion(item, "Idle")
 		end
 		item.walkTarget = nil
 		item.stuckAnchor, item.stuckSince = nil, nil
 
 		local nearNeighbor = NearestWalkerDist(item, position, items)
-		local canPauseHere = item.motionState ~= "LookAround"
+		local canPauseHere = not item.witnessId and not wasPaused and Life.Room(items,1)
 			and completedStop
 			and nearNeighbor > (Config.Npc.Rvo.Radius or 1.8) * 2.2
-			and random:NextNumber() < Config.Npc.Movement.LookAroundChance
+			and random:NextNumber() < (if night or (item.alertUntil or 0)>now then Config.Npc.Movement.LookAroundChance else Config.Npc.Behavior.IdleActionChance)
 			and now > 0
 		if canPauseHere then
 			humanoid:MoveTo(position)
 			item.nextWalk = now + random:NextNumber(Config.Npc.Movement.LookAroundDurationMin, Config.Npc.Movement.LookAroundDurationMax)
+			local variants={"IdlePhoneCheck","IdleStretch","IdleAdjustCoat","LookAround"}
+			local choice=if night or (item.alertUntil or 0)>now then 4 else random:NextInteger(1,4)
+			if choice<4 then item.nextWalk=now+({2.5,2,1.8})[choice] end
+			Life.Action(item,"IdleAction",variants[choice],now)
 			item.model:SetAttribute("StreetLookStarted", if random:NextNumber() < 0.5 then -now else now)
 			SetMotion(item, "LookAround")
 			return {
@@ -772,12 +971,16 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		end
 
 		local destination: Vector3? = nil
-		if crowd and items and Scene.GetStreetInterestPoints and random:NextNumber() < (Config.Npc.Rvo.PoiChance or 0.3) then
+		if not item.witnessId and (item.alertUntil or 0) <= now and Life.Room(items,1) and crowd and items and Scene.GetStreetInterestPoints and random:NextNumber() < (Config.Npc.Rvo.PoiChance or 0.3) * (if night then Config.Npc.NightMood.PoiChanceScale else 1) * (if item.temper==6 then 1.25 elseif item.temper==5 then 0.65 else 1) then
 			local poi = crowd:ReservePoi(item.id, position, item.lastPoiId, Scene.GetStreetInterestPoints(), items, now, random, Scene.StreetRoute)
 			if poi then
 				local routed = Scene.StreetRoute(position, poi.position)
 				if routed then
 					item.poiId = poi.id
+					item.generation=(item.generation or 0)+1
+					item.poiGeneration=item.generation
+					item.poiAlign,item.poiKind,item.poiNight=poi.align,poi.kind,poi.night
+					item.poiMin,item.poiMax=poi.minimum,poi.maximum
 					item.poiLookDir = poi.lookDirection
 					destination = routed
 				else
@@ -893,6 +1096,7 @@ function NPC.StepCrowd(
 		end
 		return despawnedIds
 	end
+	crowd:Schedule(items,now)
 	local goals: { [string]: StreetCrowd.AgentGoal } = {}
 	local escapingById: { [string]: boolean } = {}
 	for id, item in items do
@@ -941,7 +1145,7 @@ function NPC.StepCrowd(
 					PlayLocomotion(item, math.max(actualSpeed, steeredSpeed), true, now)
 				else
 					StopTrack(item.walkTrack)
-					StopTrack(item.runTrack)
+					StopRun(item)
 				end
 			else
 				local walking = if item.motionState == "Walking" then actualSpeed > Config.Npc.Movement.WalkExitSpeed else actualSpeed > Config.Npc.Movement.WalkEnterSpeed or steeredSpeed > Config.Npc.Movement.WalkEnterSpeed
@@ -952,7 +1156,7 @@ function NPC.StepCrowd(
 			end
 		else
 			-- LookAround 让位：平时站定不动，有行人近距离逼近时轻微侧让
-			if steeredSpeed > YieldSpeedThreshold then
+			if not item.alignFrom and steeredSpeed > YieldSpeedThreshold then
 				local stepTarget = goal.position + vel.Unit * 2.0 - Vector3.yAxis * RootHeight
 				if not Scene.IsInStreetWalkZones(stepTarget) then
 					stepTarget = Scene.ClampToStreetWalkZones(stepTarget) or goal.position
@@ -1023,10 +1227,16 @@ end
 
 function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundTravel: number?, attackerPosition: Vector3?, items: { [string]: Types.Item }?): ()
 	local wasStunned = item.hits >= Config.Npc.Street.StunHits
+	if wasStunned then return end
 	local maxHp = math.max(1, item.maxHp or GameData.GetWhiteBodyById().maxHp)
 	item.maxHp = maxHp
 	local hp = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage or GameData.GetBruteWeaponByLevel(1).damage, maxHp)
 	item.hp = hp
+	local seated = item.behavior=="Sit" and item.variant=="SitBench"
+	local surprised = Rules.Surprised(item.behavior,hp)
+	local tier: "Down" | "Healthy" | "Hurt" | "Limping" = Rules.Injury(hp,maxHp,Config.Npc.Injury.LimpHpRatio)
+	item.injury = tier
+	Life.Set(item,"InjuryTier",tier)
 	-- 保留已有击晕和表现协议的三档状态，血条读取实际 HP，击晕严格以 HP 归零为准。
 	item.hits = if hp <= 0
 		then Config.Npc.Street.StunHits
@@ -1039,13 +1249,14 @@ function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundT
 	if humanoid and root then humanoid:MoveTo(root.Position) end
 	NPC.StopMotion(item, item.hits < Config.Npc.Street.StunHits and item.motionState == "Hit")
 	if crowd and incidentPos then
-		crowd:NotifyIncident(incidentPos, item.id, items, hitNow, random)
+		if hp<=0 then item.downEpoch=(item.downEpoch or 0)+1 end
+		crowd:NotifyIncident(incidentPos, item.id, items, hitNow, random,hp<=0)
 	end
 	if item.hits >= Config.Npc.Street.StunHits then
 		item.freezeUntil = nil
 		item.freezeFactor = nil
 		SetMotion(item, "Down")
-		if not wasStunned and onStunnedCallback then
+		if onStunnedCallback then
 			onStunnedCallback(item)
 		end
 		if Physics.GroundRootEnabled and root then
@@ -1061,11 +1272,20 @@ function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundT
 		end
 	elseif humanoid and root then
 		local now = hitNow
+		item.reaction = "Direct"
+		Life.Say(item,if seated then "HitSeat" elseif tier=="Limping" then "Limp" else "Hit",now,true)
+		item.threatId = Life.Attacker(attackerPosition)
+		item.alertUntil = math.max(item.alertUntil or 0,now+12)
+		Life.Set(item,"ReactionKind","Direct")
+		if surprised then
+			Life.Action(item,"None","SurpriseRise",now)
+			if item.actionTrack then item.actionTrack.Priority=Enum.AnimationPriority.Action2 end
+		end
 		local push = if direction then Flat(direction) else Vector3.zero
 		local away = if attackerPosition then Flat(root.Position - attackerPosition) else push
 		if away.Magnitude <= 0.01 then away = if push.Magnitude > 0.01 then push else Flat(root.CFrame.LookVector) end
 		item.fleeHeading = if away.Magnitude > 0.01 then away.Unit else Vector3.xAxis
-		local staggerEnds = now + Config.Npc.Movement.HitStaggerSeconds
+		local staggerEnds = now + Config.Npc.Movement.HitStaggerSeconds + (if surprised then Config.Npc.Injury.SurpriseExtraStaggerSeconds else 0)
 		item.staggerEnds, item.nextWalk = staggerEnds, staggerEnds
 		item.fleeUntil = staggerEnds + Config.Npc.Movement.FleeDuration
 		SetMotion(item, "Hit")

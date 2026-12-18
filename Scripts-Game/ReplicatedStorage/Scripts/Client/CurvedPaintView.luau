@@ -208,56 +208,6 @@ local function EnsureOverlayAppearance(self: View, id: string, texture: Texture)
 	end)
 end
 
-local function ScalePixels(pixels: buffer, width: number, height: number, target: number): buffer
-	if target == width and target == height then
-		return pixels
-	end
-	local scaled = buffer.create(target * target * 4)
-	for y = 0, target - 1 do
-		local srcY = math.floor((y + 0.5) * height / target)
-		local row = math.clamp(srcY, 0, height - 1) * width
-		for x = 0, target - 1 do
-			local srcX = math.clamp(math.floor((x + 0.5) * width / target), 0, width - 1)
-			buffer.writeu32(scaled, (y * target + x) * 4, buffer.readu32(pixels, (row + srcX) * 4))
-		end
-	end
-	return scaled
-end
-
-local function GetBasePixels(self: View, uri: string, size: number): buffer?
-	local cached = self.baseAtlases[uri]
-	if cached then
-		return cached[size]
-	end
-	if os.clock() < (self.baseAtlasRetry[uri] or 0) then
-		return nil
-	end
-	self.baseAtlasRetry[uri] = math.huge
-	task.spawn(function()
-		local ok, source = pcall(function()
-			return AssetService:CreateEditableImageAsync(Content.fromUri(uri))
-		end)
-		if not ok or not source then
-			self.baseAtlasRetry[uri] = os.clock() + 3
-			return
-		end
-		local width, height = source.Size.X, source.Size.Y
-		local pixels = source:ReadPixelsBuffer(Vector2.zero, source.Size)
-		source:Destroy()
-		local atlas: { [number]: buffer } = {}
-		for _, target in { Config.Paint.Texture.ActiveSize, Config.Paint.Texture.ObserverSize } do
-			atlas[target] = ScalePixels(pixels, width, height, target)
-		end
-		self.baseAtlases[uri] = atlas
-		self.baseAtlasRetry[uri] = nil
-		if self.prewarmRequested then
-			PrerenderReadyGuides(self)
-		end
-	end)
-	local ready = self.baseAtlases[uri]
-	return if ready then ready[size] else nil
-end
-
 local function SampleFrontProjectionPixel(
 	rawPixels: buffer,
 	rawWidth: number,
@@ -305,6 +255,93 @@ local function SampleFrontProjectionPixel(
 		math.clamp(math.floor(g + 0.5), 0, 255),
 		math.clamp(math.floor(b + 0.5), 0, 255),
 		math.clamp(math.floor(alpha + 0.5), 0, 255)
+end
+
+local function ScalePixels(pixels: buffer, width: number, height: number, target: number): buffer
+	if target == width and target == height then
+		return pixels
+	end
+	local scaled = buffer.create(target * target * 4)
+	if width == target * 2 and height == target * 2 then
+		for y = 0, target - 1 do
+			local sy = y * 2
+			local row0 = sy * width
+			local row1 = (sy + 1) * width
+			local dstRow = y * target
+			for x = 0, target - 1 do
+				local sx = x * 2
+				local o00 = (row0 + sx) * 4
+				local o10 = o00 + 4
+				local o01 = (row1 + sx) * 4
+				local o11 = o01 + 4
+				local a00 = buffer.readu8(pixels, o00 + 3)
+				local a10 = buffer.readu8(pixels, o10 + 3)
+				local a01 = buffer.readu8(pixels, o01 + 3)
+				local a11 = buffer.readu8(pixels, o11 + 3)
+				local aSum = a00 + a10 + a01 + a11
+				local dstOff = (dstRow + x) * 4
+				if aSum <= 0 then
+					buffer.writeu32(scaled, dstOff, 0)
+				else
+					local r = (buffer.readu8(pixels, o00) * a00 + buffer.readu8(pixels, o10) * a10 + buffer.readu8(pixels, o01) * a01 + buffer.readu8(pixels, o11) * a11) / aSum
+					local g = (buffer.readu8(pixels, o00 + 1) * a00 + buffer.readu8(pixels, o10 + 1) * a10 + buffer.readu8(pixels, o01 + 1) * a01 + buffer.readu8(pixels, o11 + 1) * a11) / aSum
+					local b = (buffer.readu8(pixels, o00 + 2) * a00 + buffer.readu8(pixels, o10 + 2) * a10 + buffer.readu8(pixels, o01 + 2) * a01 + buffer.readu8(pixels, o11 + 2) * a11) / aSum
+					buffer.writeu8(scaled, dstOff, math.clamp(math.floor(r + 0.5), 0, 255))
+					buffer.writeu8(scaled, dstOff + 1, math.clamp(math.floor(g + 0.5), 0, 255))
+					buffer.writeu8(scaled, dstOff + 2, math.clamp(math.floor(b + 0.5), 0, 255))
+					buffer.writeu8(scaled, dstOff + 3, math.clamp(math.floor(aSum * 0.25 + 0.5), 0, 255))
+				end
+			end
+		end
+		return scaled
+	end
+	for y = 0, target - 1 do
+		local v = (y + 0.5) / target
+		local dstRow = y * target
+		for x = 0, target - 1 do
+			local r, g, b, a = SampleFrontProjectionPixel(pixels, width, height, (x + 0.5) / target, v)
+			local dstOff = (dstRow + x) * 4
+			buffer.writeu8(scaled, dstOff, r)
+			buffer.writeu8(scaled, dstOff + 1, g)
+			buffer.writeu8(scaled, dstOff + 2, b)
+			buffer.writeu8(scaled, dstOff + 3, a)
+		end
+	end
+	return scaled
+end
+
+local function GetBasePixels(self: View, uri: string, size: number): buffer?
+	local cached = self.baseAtlases[uri]
+	if cached then
+		return cached[size]
+	end
+	if os.clock() < (self.baseAtlasRetry[uri] or 0) then
+		return nil
+	end
+	self.baseAtlasRetry[uri] = math.huge
+	task.spawn(function()
+		local ok, source = pcall(function()
+			return AssetService:CreateEditableImageAsync(Content.fromUri(uri))
+		end)
+		if not ok or not source then
+			self.baseAtlasRetry[uri] = os.clock() + 3
+			return
+		end
+		local width, height = source.Size.X, source.Size.Y
+		local pixels = source:ReadPixelsBuffer(Vector2.zero, source.Size)
+		source:Destroy()
+		local atlas: { [number]: buffer } = {}
+		for _, target in { Config.Paint.Texture.ActiveSize, Config.Paint.Texture.ObserverSize } do
+			atlas[target] = ScalePixels(pixels, width, height, target)
+		end
+		self.baseAtlases[uri] = atlas
+		self.baseAtlasRetry[uri] = nil
+		if self.prewarmRequested then
+			PrerenderReadyGuides(self)
+		end
+	end)
+	local ready = self.baseAtlases[uri]
+	return if ready then ready[size] else nil
 end
 
 local function BuildTotemLookup(

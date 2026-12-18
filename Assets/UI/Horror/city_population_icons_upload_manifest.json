@@ -1,0 +1,80 @@
+{
+  "icon_city_population": {
+    "sha256": "01ac05c1f5c1fc3b1fdb4511c4216b359fc80c9a2ba958de0777c31801cccae4",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/1fcc7cbf-e55c-40ad-a65e-15530a3a9e12",
+    "decalAssetId": "78196976407656",
+    "imageAssetId": "87866334493590",
+    "result": {
+      "path": "operations/1fcc7cbf-e55c-40ad-a65e-15530a3a9e12",
+      "operationId": "1fcc7cbf-e55c-40ad-a65e-15530a3a9e12",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/316da250-bd56-422d-bc98-65a48a56b912"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/78196976407656",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-18T08:21:19.776Z",
+        "assetId": "78196976407656",
+        "displayName": "DemonShop_HudIcon_CityPopulation_v1",
+        "description": "Golden three-person silhouette icon for City Population HUD",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "backdrop_city_pop_glow": {
+    "sha256": "9d40b764f673b48e38f9fa67825a8d5731df5e597e42680db4e93ce998fce51c",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/3dbde9f9-c313-4c60-ba53-ae6ba6c26dfc",
+    "decalAssetId": "131613616985482",
+    "imageAssetId": "87512447181662",
+    "result": {
+      "path": "operations/3dbde9f9-c313-4c60-ba53-ae6ba6c26dfc",
+      "operationId": "3dbde9f9-c313-4c60-ba53-ae6ba6c26dfc",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/51fc7b81-2ef2-41e2-a0e7-abce9be5a869"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/131613616985482",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-18T08:21:27.523Z",
+        "assetId": "131613616985482",
+        "displayName": "DemonShop_HudBackdrop_CityPopGlow_v1",
+        "description": "Soft feathered dark elliptical backdrop for City Population HUD",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

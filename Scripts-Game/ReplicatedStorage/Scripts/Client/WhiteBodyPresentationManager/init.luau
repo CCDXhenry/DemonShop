@@ -1,5 +1,6 @@
 -- 按 ItemId 管理白膜可见性、关节控制权、工位兼容控制器与流送重绑。
 --!strict
+local Bubble = require(script.Parent.NpcSpeechBubble)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local GameConfig = require(script.Parent.Parent.Shared.GameConfig)
@@ -162,6 +163,7 @@ type BodyView = {
 	manualToss: ManualThrow.State?,
 	manualVisible: boolean?,
 	streetLookYaw: number?,
+	glanceAt: number?,
 	tunnelParts: { TunnelVisualPart }?,
 	tunnelFadeDepth: number?,
 	offsets: {[string]: CFrame}, modelSince: number, boundAt: number, impacts: Impact.State, finalVersion: number?, mode: string, requested: string, jointMap: Adapter.Map, sourceJoints: Adapter.Map, rootTarget: BasePart?,
@@ -179,6 +181,7 @@ type FaceTransition = {
 	tremorOffset: CFrame,
 }
 export type Manager = typeof(setmetatable({} :: {
+	bubbles: Bubble.State,
 	runtimeScan: number, batch: CarryMotion.Batch, views: {[string]: BodyView}, items: {[string]: Types.ItemView}, enabled: boolean, destroyed: boolean,
 	contactEnabled: boolean, impactEnabled: boolean, fallEnabled: boolean, pureModel: boolean, contacts: {[string]: Contact.State},
 	retiredAt: {[string]: number}, lastPositions: {[BasePart]: Vector3}, queries: number,
@@ -201,7 +204,7 @@ export type Manager = typeof(setmetatable({} :: {
 	resolveBrute: ((string, number) -> BasePart?)?,
 }, Manager))
 function Manager.new(tableView: TableView.Presentation, hitView: HitView.Presentation, onDisplay: (string, Model?) -> ()): Manager
-	local self: Manager = setmetatable({runtimeScan=0,batch=CarryMotion.new(), views={}, items={}, enabled=true, destroyed=false, generation=0, step=0,
+	local self: Manager = setmetatable({bubbles=Bubble.new(),runtimeScan=0,batch=CarryMotion.new(), views={}, items={}, enabled=true, destroyed=false, generation=0, step=0,
 		contacts={}, retiredAt={}, lastPositions={}, queries=0, contactEnabled=true, impactEnabled=true, fallEnabled=true, pureModel=false,
 		tableView=tableView, hitView=hitView, onDisplay=onDisplay, phases={}, flyOrigin={}, rootMissingAt={}, rootWarned={},
 		manualImpacts={}, softCageState={}, baffleConnections={}, baffleCooldowns={}, baffleBound=false, hitFaceUntil={}, faceTransitions={}, agentsFolder=nil,
@@ -515,9 +518,13 @@ local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: num
 	if item.hits >= GameConfig.Npc.Street.StunHits or source:GetAttribute("MotionState") == "Down" or item.location ~= "Street" then
 		return "Stunned"
 	end
-	if source:GetAttribute("MotionState") == "Run" then
+	if source:GetAttribute("InjuryTier") == "Limping" then return "Hit" end
+	if source:GetAttribute("MotionState") == "Fleeing" or workspace:GetAttribute("HorrorPhase")=="Night" or workspace:GetAttribute("HorrorPhase")=="DawnBlocked" or source:GetAttribute("StreetAlert") then
 		return "Panic"
 	end
+	local state=source:GetAttribute("BehaviorState")
+	if source:GetAttribute("ReactionKind")=="Witness" or state=="Inspect" or state=="InteractProp" then return "SideEye" end
+	if state=="Chat" or source:GetAttribute("BehaviorVariant")=="SocialWave" then return "Happy" end
 	return ResolveStreetNormalFaceKey(item.id, now)
 end
 
@@ -728,6 +735,7 @@ function Manager.HasManualImpactPlayed(self: Manager, id: string, started: numbe
 	return entry ~= nil and entry.played and (started == nil or entry.started == started)
 end
 function Manager.Unbind(self: Manager, id: string)
+	Bubble.Remove(self.bubbles,id)
 	local v = self.views[id]
 	if self.items[id] and not self.destroyed then self.retiredAt[id]=workspace:GetServerTimeNow() end
 	self.items[id] = nil
@@ -3190,6 +3198,7 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 			and not v.dirty and v.visualModel and v.visualModel.Parent==workspace and item.model:IsDescendantOf(workspace) then continue end
 		self:Bind(item)
 	end
+	Bubble.Step(self.bubbles,self.items,now)
 	debug.profilebegin("WhiteBody.Carry")
 	local resolveBrute = self.resolveBrute
 	if not resolveBrute then
@@ -3203,7 +3212,7 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		local view = self.views[id]
 		if view and view.carryRig and item.carrySlot then
 			local face = self.faceTransitions[id]
-			CarryMotion.Collect(self.batch,view.carryRig,item,self.step,now,dt,resolveBrute,if face then face.tremorOffset else nil)
+			CarryMotion.Collect(self.batch,view.carryRig,item,self.step,now,dt,assert(resolveBrute),if face then face.tremorOffset else nil)
 		end
 	end
 	CarryMotion.Flush(self.batch,self.step,now,dt,Input.TouchEnabled,hideCarry==true,SetPartVisibility)
@@ -3327,6 +3336,7 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		local rotations: {[string]: Vector3}?=nil
 		local shift=Vector3.zero
 		if self.impactEnabled and next(v.impacts) then rotations,shift=Impact.Step(v.impacts,now+dt,cfg,motionState=="Hit",hasStaggerAnim) end
+		if source:GetAttribute("BehaviorVariant")=="SurpriseRise" then rotations=nil shift=Vector3.zero end
 		local legacy=if self.impactEnabled then nil else function(name: string) return self.hitView:Sample(v.id,name,now) end
 		local lookStart = source:GetAttribute("StreetLookStarted")
 		local glanceStart = source:GetAttribute("StreetGlanceStarted")
@@ -3347,8 +3357,40 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 			yaw *= math.exp(-16 * dt)
 			if math.abs(yaw) < 0.001 then yaw = 0 end
 		end
+		local distance = if camPos then (root.Position-camPos).Magnitude else math.huge
+		local direct = motionState == "Fleeing" and source:GetAttribute("ReactionKind") == "Direct"
+		if not direct then v.glanceAt = nil end
+		if distance <= 50 and motionState ~= "Hit" and not rotations then
+			local key = tostring(source:GetAttribute("LookTargetId") or "")
+			local other = self.items[key:sub(6)]
+			local uid = tonumber(key:match("^Player:(%-?%d+)$"))
+			local player = if uid then Players:GetPlayerByUserId(uid) else nil
+			local target = if player then player.Character elseif other then other.model else nil
+			local head = target and target:FindFirstChild("Head")
+			local angle = 0
+			if head and head:IsA("BasePart") then
+				local point = root.CFrame:PointToObjectSpace(head.Position)
+				angle = math.atan2(-point.X,-point.Z)
+				yaw = math.clamp(angle,-math.rad(42),math.rad(42)) * (if distance <= 25 then 1 else 0.5)
+			end
+			if direct and distance <= 25 then
+				local injury = GameConfig.Npc.Injury
+				local start = v.glanceAt or now + injury.FleeGlanceIntervalMin
+				local age = now-start
+				v.glanceAt = if age > 0.55 then start + injury.FleeGlanceIntervalMin + math.random()*(injury.FleeGlanceIntervalMax-injury.FleeGlanceIntervalMin) else start
+				yaw = math.sin(math.pi*math.clamp(age/0.55,0,1))*math.rad(if angle < 0 then -75 else 75)
+			end
+		else
+			yaw = 0
+		end
+		local previous = v.streetLookYaw or 0
+		yaw = previous + (yaw-previous)*(1-math.exp(-14*dt))
+		if math.abs(yaw)<0.001 then yaw=0 end
 		v.streetLookYaw = yaw
-		Mixer.Commit(v.jointMap,v.sourceJoints,v.physicsMask,root.CFrame,self.contacts[v.id],rotations,shift,legacy,self.step,v.offsets,dt,cfg.Limits.AngularSpeed,yaw)
+		local variant=source:GetAttribute("BehaviorVariant")
+		local start=source:GetAttribute("BehaviorStartedAt")
+		local fallback=if distance<=80 and typeof(variant)=="string" and variant~="" and not source:GetAttribute("HasStreetTrack") then variant else nil
+		Mixer.Commit(v.jointMap,v.sourceJoints,v.physicsMask,root.CFrame,self.contacts[v.id],rotations,shift,legacy,self.step,v.offsets,dt,cfg.Limits.AngularSpeed,yaw, distance <= 80 and motionState=="Fleeing" and source:GetAttribute("InjuryTier")=="Limping" and not source:GetAttribute("LimpTrackActive"),fallback,if typeof(start)=="number" then now-start else 0)
 	end
 end
 function Manager.SyncPaintBatch(self: Manager, slotSpecs: { [number]: BodyPlacementMarkers.SlotSpec }?): ()
@@ -3468,6 +3510,7 @@ function Manager.Destroy(self: Manager)
 	table.clear(self.lastPositions)
 	table.clear(self.softCageState)
 	table.clear(self.baffleCooldowns)
+	Bubble.Destroy(self.bubbles)
 	table.clear(self.hitFaceUntil)
 	table.clear(self.faceTransitions)
 	table.clear(self.altarSlots)

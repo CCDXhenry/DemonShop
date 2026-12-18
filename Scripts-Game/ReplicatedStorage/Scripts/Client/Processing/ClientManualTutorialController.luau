@@ -21,7 +21,7 @@ local player = Players.LocalPlayer
 local PATH_HEIGHT_OFFSET = 0.22
 local TUTORIAL_ROUND_COMPLETED_ATTR = "ManualTutorialRoundCompleted"
 local FLOOR_RING_OFFSET = 0.06
-local GUIDE_DEFAULT_Y = 128
+local GUIDE_DEFAULT_Y = 204
 local IDLE_PULSE_INTERVAL = 2.4
 local SWEEP_SPEED = 0.75
 local RING_SPIN_SPEED = 1.1
@@ -80,6 +80,7 @@ export type StepInput = {
 	potions: Hints.Potions,
 	isPainting: boolean,
 	guiEnabled: boolean?,
+	dawnBannerBlocking: boolean?,
 }
 
 export type Controller = typeof(setmetatable(
@@ -776,7 +777,14 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	end
 
 	local windowOpen = UIManager.HasShowingWindow()
-	if input.guiEnabled == false or input.isPainting or windowOpen or self.ui:IsHorrorSuppressed() then
+	if
+		input.guiEnabled == false
+		or input.isPainting
+		or windowOpen
+		or self.ui:IsHorrorSuppressed()
+		or player:GetAttribute("CutsceneActive") == true
+		or player:GetAttribute("OpeningFadeActive") == true
+	then
 		HideGuide(self, false)
 		return
 	end
@@ -797,24 +805,37 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 		return
 	end
 
-	-- 顶部无底框大号高亮引导条与 Tween 丝滑缩放
+	-- 顶部无底框大号高亮引导条与 Tween 丝滑缩放（黎明横幅弹出期间仅隐藏顶部引导文本，保留地面 3D 指引）
 	local guideFrame, guideScale, sweepGradient = self.ui:GetTutorialGuideElements()
 	if guideFrame then
-		guideFrame.Position = UDim2.new(0.5, 0, 0, GUIDE_DEFAULT_Y)
-		local changed = self.lastTextId ~= objective.textId or self.lastStep ~= objective.step or not self.wasGuideVisible
-		if self.lastTextId ~= objective.textId or self.lastStep ~= objective.step then
-			self.lastStep = objective.step
-			self.lastTextId = objective.textId
-			self.ui:SetText("TutorialGuideText", { textId = objective.textId })
-		end
-		guideFrame.Visible = true
-		self.wasGuideVisible = true
-		if changed and guideScale then
-			PlayPopTween(self, guideScale)
-			self.nextIdlePulseAt = now + IDLE_PULSE_INTERVAL
-		elseif guideScale and now >= self.nextIdlePulseAt then
-			self.nextIdlePulseAt = now + IDLE_PULSE_INTERVAL
-			PlayIdleHeartbeatTween(self, guideScale)
+		local parent = guideFrame.Parent
+		local dawnBanner = if parent then parent:FindFirstChild("SurvivalDawnBanner") else nil
+		local dawnVisible = input.dawnBannerBlocking == true
+			or (dawnBanner ~= nil and dawnBanner:IsA("GuiObject") and dawnBanner.Visible)
+		if dawnVisible then
+			self.wasGuideVisible = false
+			CancelActiveTweens(self)
+			guideFrame.Visible = false
+			if guideScale then
+				guideScale.Scale = 1
+			end
+		else
+			guideFrame.Position = UDim2.new(0.5, 0, 0, GUIDE_DEFAULT_Y)
+			local changed = self.lastTextId ~= objective.textId or self.lastStep ~= objective.step or not self.wasGuideVisible
+			if self.lastTextId ~= objective.textId or self.lastStep ~= objective.step then
+				self.lastStep = objective.step
+				self.lastTextId = objective.textId
+				self.ui:SetText("TutorialGuideText", { textId = objective.textId })
+			end
+			guideFrame.Visible = true
+			self.wasGuideVisible = true
+			if changed and guideScale then
+				PlayPopTween(self, guideScale)
+				self.nextIdlePulseAt = now + IDLE_PULSE_INTERVAL
+			elseif guideScale and now >= self.nextIdlePulseAt then
+				self.nextIdlePulseAt = now + IDLE_PULSE_INTERVAL
+				PlayIdleHeartbeatTween(self, guideScale)
+			end
 		end
 	end
 

@@ -536,33 +536,49 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict, replace_masks: boo
         if x0 > x1 or y0 > y1:
             continue
 
-        px = np.arange(x0, x1 + 1, dtype=np.float64)[None, :] + 0.5 - ax
-        py = np.arange(y0, y1 + 1, dtype=np.float64)[:, None] + 0.5 - ay
-        u = (px * acy - py * acx) / det
-        v = (abx * py - aby * px) / det
-        inside = (u >= -0.005) & (v >= -0.005) & (u + v <= 1.005)
+        px_base = np.arange(x0, x1 + 1, dtype=np.float64)[None, :] - ax
+        py_base = np.arange(y0, y1 + 1, dtype=np.float64)[:, None] - ay
+        px_c = px_base + 0.5
+        py_c = py_base + 0.5
+        u_c = (px_c * acy - py_c * acx) / det
+        v_c = (abx * py_c - aby * px_c) / det
+        inside = (u_c >= -0.005) & (v_c >= -0.005) & (u_c + v_c <= 1.005)
         if not np.any(inside):
             continue
 
-        iu = np.clip(u[inside], 0.0, 1.0)
-        iv = np.clip(v[inside], 0.0, 1.0)
-        iw = np.clip(1.0 - iu - iv, 0.0, 1.0)
+        px_in = px_base[0, :][np.where(inside)[1]]
+        py_in = py_base[:, 0][np.where(inside)[0]]
 
         a3, b3, c3 = tri["a"], tri["b"], tri["c"]
-        rx = iw * a3[0] + iu * b3[0] + iv * c3[0]
-        ry = iw * a3[1] + iu * b3[1] + iv * c3[1]
+        sub_offsets = (0.125, 0.375, 0.625, 0.875)
+        acc_alpha = np.zeros(len(px_in), dtype=np.float64)
+        acc_premul = np.zeros((len(px_in), 3), dtype=np.float64)
 
-        fx = (rx - min_x) / (max_x - min_x) * (UV_SIZE - 1)
-        fy = (max_y - ry) / (max_y - min_y) * (UV_SIZE - 1)
+        for oy in sub_offsets:
+            spy = py_in + oy
+            for ox in sub_offsets:
+                spx = px_in + ox
+                su = np.clip((spx * acy - spy * acx) / det, 0.0, 1.0)
+                sv = np.clip((abx * spy - aby * spx) / det, 0.0, 1.0 - su)
+                sw = np.clip(1.0 - su - sv, 0.0, 1.0)
 
-        out_rgba = np.zeros((len(rx), 4), dtype=np.uint8)
-        a_vals = sample_bilinear(alpha_2d, fx, fy)
+                rx = sw * a3[0] + su * b3[0] + sv * c3[0]
+                ry = sw * a3[1] + su * b3[1] + sv * c3[1]
+                fx = (rx - min_x) / (max_x - min_x) * (UV_SIZE - 1)
+                fy = (max_y - ry) / (max_y - min_y) * (UV_SIZE - 1)
+
+                a_sub = sample_bilinear(alpha_2d, fx, fy)
+                acc_alpha += a_sub
+                for ch in range(3):
+                    acc_premul[:, ch] += sample_bilinear(premul_rgb[:, :, ch], fx, fy)
+
+        a_vals = acc_alpha / 16.0
+        out_rgba = np.zeros((len(px_in), 4), dtype=np.uint8)
         vis = a_vals > 0.5
         if np.any(vis):
             a_norm_vis = a_vals[vis] / 255.0
             for ch in range(3):
-                p_vals = sample_bilinear(premul_rgb[:, :, ch], fx[vis], fy[vis])
-                c_vals = np.clip(p_vals / a_norm_vis, 0.0, 255.0)
+                c_vals = np.clip((acc_premul[vis, ch] / 16.0) / a_norm_vis, 0.0, 255.0)
                 out_rgba[vis, ch] = np.clip(np.round(c_vals), 0, 255).astype(np.uint8)
             out_rgba[vis, 3] = np.clip(np.round(a_vals[vis]), 0, 255).astype(np.uint8)
 

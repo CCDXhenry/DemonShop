@@ -156,7 +156,8 @@ check(categoryCount == 6, 'Models contains all 6 semantic category folders')
 check(models:FindFirstChild('NeonContractDistrict') == nil and models:FindFirstChild('UnlockPad') == nil and models:FindFirstChild('Club') == nil and models:FindFirstChild('PersonalShopPreviews') == nil, 'Models excludes static district, edit-only UnlockPad, retired Club and legacy preview folder')
 
 local characters = models.Characters
-for _, name in {'WhiteR15', 'HellBrute_1', 'HellBrute_2', 'AutoClerk'} do
+check(characters:FindFirstChild('WhiteR15') == nil, 'retired WhiteR15 excluded from Characters')
+for _, name in {'WhiteR15-People', 'HellBrute_1', 'HellBrute_2', 'AutoClerk'} do
 	local rig = characters:FindFirstChild(name)
 	check(rig and rig:IsA('Model'), 'character template restores under Characters: ' .. name)
 end

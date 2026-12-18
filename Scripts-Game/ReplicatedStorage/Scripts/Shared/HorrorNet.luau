@@ -204,7 +204,7 @@ function HorrorNet.ValidateRequest(value: unknown): boolean
 			return count == #list
 		end
 		return true
-	elseif action == "ConfirmReviveTalisman" or action == "DeclineReviveTalisman" then
+	elseif action == "ConfirmReviveTalisman" or action == "DeclineReviveTalisman" or action == "RequestSnapshot" then
 		return true
 	elseif action == "SettlementVote" then
 		return typeof(r.agree) == "boolean"

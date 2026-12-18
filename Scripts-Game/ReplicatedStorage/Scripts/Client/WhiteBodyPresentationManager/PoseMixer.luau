@@ -5,7 +5,7 @@ local Spring = require(script.Parent.Spring)
 local Contact = require(script.Parent.SoftContact)
 local Mixer = {}
 local LookHeadAngle = math.rad(40)
-local LookWaistScale = 0.16
+local LookWaistScale = 15/42
 local LookHalfPeriod = 0.72
 
 function Mixer.StreetLookYaw(signedStart: number, now: number): number
@@ -33,9 +33,30 @@ function Mixer.Offset(space: CFrame, contact: Vector3, impact: Vector3, shift: V
 	end
 	return CFrame.new(space:VectorToWorldSpace(Spring.Limit(shift,0.16)))*Rotation(vector)
 end
+local function gesture(key:string,age:number): {[string]:CFrame}
+	local a=CFrame.Angles
+	local w=math.sin(age*5)
+	if key=="IdlePhoneCheck" then return {Neck=a(-.32,0,.08),RightShoulder=a(.64,-.25,.15),RightElbow=a(1.12,0,0)}
+	elseif key=="IdleStretch" then return {RightShoulder=a(.3,0,2.65),LeftShoulder=a(.3,0,-2.65),Waist=a(.12,0,.08*w)}
+	elseif key=="IdleAdjustCoat" then return {RightShoulder=a(.8,-.6,-.28),RightElbow=a(1.35+.18*w,0,0),Neck=a(-.16,0,0)}
+	elseif key=="SocialWave" then return {RightShoulder=a(.26,0,2.1+.28*w),RightElbow=a(.55,0,.38*w)}
+	elseif key=="SocialChat" then return {RightShoulder=a(.35+.18*w,0,.2),RightElbow=a(.75+.22*w,0,0),Neck=a(.09*w,0,0)}
+	elseif key=="LeanWall" then return {Waist=a(.14,0,.1),RightShoulder=a(.55,-.55,0),RightElbow=a(1.35,0,0),LeftShoulder=a(.48,.52,0),LeftElbow=a(1.32,0,0)}
+	elseif key=="InspectShop" then return {Neck=a(.095*w,0,.13),Waist=a(-.08,0,0)}
+	elseif key=="InteractVending" then return {RightShoulder=a(1.16+.16*w,0,.12),RightElbow=a(.38,0,0),Waist=a(-.12+.12*w,0,0)}
+	elseif key=="WitnessStepBack" or key=="SurpriseRise" then return {Waist=a(.24,0,0),LeftShoulder=a(.72,0,-.46),RightShoulder=a(.72,0,.46)}
+	elseif key=="CowerLoop" then return {Neck=a(-.45,0,0),Waist=a(-.45,0,0),RightShoulder=a(1.7,0,.35),LeftShoulder=a(1.7,0,-.35),RightElbow=a(1.6,0,0),LeftElbow=a(1.6,0,0)}
+	elseif key=="LimpRun" then return {Waist=a(-.17,0,-.13),RightShoulder=a(.55,-.5,0),RightElbow=a(1.15,0,0),RightKnee=a(-.25+.18*w,0,0)}
+	elseif key=="SitBench" or key=="SitEnter" or key=="SitExit" then
+		local k=if key=="SitBench" then 1 elseif key=="SitEnter" then math.min(1,age/.4) else math.max(0,1-age/.4)
+		return {LeftHip=a(1.5*k,0,0),RightHip=a(1.5*k,0,0),LeftKnee=a((-1.5+.1*w)*k,0,0),RightKnee=a((-1.5-.1*w)*k,0,0),Waist=a(-.1*k,0,0)}
+	end
+	return {}
+end
 function Mixer.Commit(joints: Adapter.Map, sources: Adapter.Map, mask: {[string]: boolean}, root: CFrame,
 	contact: Contact.State?, impacts: {[string]: Vector3}?, shift: Vector3, legacy: ((string)->CFrame?)?, step: number,
-	history: {[string]: CFrame}, dt: number, speedLimit: number, lookYaw: number?)
+	history: {[string]: CFrame}, dt: number, speedLimit: number, lookYaw: number?, limp: boolean?, variant: string?, age: number?)
+	local extra=if variant then gesture(variant,age or 0) else nil
 	for _,name in order do
 		local source,joint=sources[name],joints[name]
 		mask[name]=not Adapter.IsKinematic(source)
@@ -48,6 +69,14 @@ function Mixer.Commit(joints: Adapter.Map, sources: Adapter.Map, mask: {[string]
 			local mixed=Mixer.Offset(space,if spring then spring.Position else Vector3.zero,hit or Vector3.zero,
 				if name=="Root" then shift else Vector3.zero,joint)
 			offset=if offset then mixed*offset else mixed
+		end
+		if extra and extra[name] then offset=(offset or CFrame.identity)*extra[name] end
+		if limp then
+			local guard = if name=="RightElbow" then CFrame.Angles(1.05,0,0)
+				elseif name=="RightShoulder" then CFrame.Angles(0.5,0,-0.35)
+				elseif name=="Waist" then CFrame.Angles(-0.18,0,-0.12)
+				elseif name=="RightKnee" then CFrame.Angles(-0.26,0,0) else nil
+			if guard then offset = (offset or CFrame.identity)*guard end
 		end
 		if lookYaw and lookYaw ~= 0 and (name == "Neck" or name == "Waist") then
 			local axis = source.c0:VectorToObjectSpace(Vector3.yAxis)

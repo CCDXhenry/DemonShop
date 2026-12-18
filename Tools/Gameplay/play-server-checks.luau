@@ -31,7 +31,7 @@ local function check(condition,label) assert(condition,label);checks+=1 end
 local serial=0
 local function item(kind)
  serial+=1
- local model=(if kind=='Body' then RS.Models.Characters.WhiteR15 else RS.Models.Items.Potion):Clone()
+ local model=(if kind=='Body' then RS.Models.Characters["WhiteR15-People"] else RS.Models.Items.Potion):Clone()
  model.Parent=manager.runtime
  if kind=='Body' then Ragdoll.Setup(model) end
  local value={id='test-'..serial,kind=kind,stage=if kind=='Body' then 'Unpainted' else 'Ready',location='Carried',version=1,model=model,holder=a,hits=3,covered={},strokes={},strokePoints=0,area=0,totalArea=if kind=='Body' then Surface.Total(model) else 0,progress=0,paintSeconds=0,streetSlot=false,nextWalk=0}

@@ -1,0 +1,29 @@
+{
+  "sha256": "d377b59125554e3533f25cc7e4c07f48610080b72e01475b109e96c9381a1ba0",
+  "groupId": "33977495",
+  "operation": "operations/9001be12-4218-4568-9fbb-2afd5e151dcb",
+  "result": {
+    "path": "operations/9001be12-4218-4568-9fbb-2afd5e151dcb",
+    "operationId": "9001be12-4218-4568-9fbb-2afd5e151dcb",
+    "done": true,
+    "response": {
+      "path": "assets/140618550694236",
+      "revisionId": "1",
+      "revisionCreateTime": "2026-12-18T07:55:30.090Z",
+      "assetId": "140618550694236",
+      "displayName": "DemonShop_WhiteBody_PeopleV3_FrontUV_v2",
+      "description": "WhiteR15-People v3 15-part curved body with 1:1 front-projection UVs (aligned)",
+      "assetType": "Model",
+      "creationContext": {
+        "creator": {
+          "groupId": "33977495"
+        }
+      },
+      "moderationResult": {
+        "moderationState": "Approved"
+      },
+      "state": "Active",
+      "isPublished": true
+    }
+  }
+}

@@ -1,7 +1,7 @@
 -- 二次重构 Edit 样板：白膜曝光、笔尖反馈、克制 HUD 与分层药水；不创建或覆写脚本
 assert(game.PlaceId == 110812537538556 and not game:GetService("RunService"):IsRunning(), "Place1 Edit required")
 local rs = game:GetService("ReplicatedStorage")
-local rig = rs.Models.Characters.WhiteR15
+local rig = rs.Models.Characters["WhiteR15-People"]
 local white = if rig:GetAttribute("SurfaceVersion")==1 then Color3.fromRGB(220,220,231) else Color3.fromRGB(205,204,216)
 for _, part in rig:GetChildren() do if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then part.Color = white end end
 local colors = rig:FindFirstChildOfClass("BodyColors")

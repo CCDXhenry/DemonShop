@@ -80,6 +80,9 @@ export type Manager = typeof(setmetatable({} :: {
 	victoryFinaleRoundId: number?,
 	pendingVictoryOpenRoundId: number?,
 	victoryFinaleBound: boolean,
+	hasSnapshot: boolean,
+	openingFilmCompleted: boolean,
+	openingFilmFinishedBound: boolean,
 	pendingRoundResetCameraUntil: number,
 	onRoundReset: ((wipeState: string) -> ())?,
 	onEnterSpectate: (() -> ())?,
@@ -120,6 +123,36 @@ local function ResetCameraToLocalCharacter(character: Model?): ()
 		local desiredPos = focus - flatLook * 12 + Vector3.new(0, 4.5, 0)
 		camera.Focus = CFrame.new(focus)
 		camera.CFrame = CFrame.lookAt(desiredPos, focus)
+	end
+end
+
+local FlushPendingOpeningAnnouncements: (self: Manager) -> ()
+
+local function IsOpeningBannerDeferred(self: Manager): boolean
+	local lp = Players.LocalPlayer
+	if not lp then
+		return false
+	end
+	if lp:GetAttribute("CutsceneActive") == true or lp:GetAttribute("OpeningFadeActive") == true then
+		return true
+	end
+	if not self.openingFilmCompleted and lp:GetAttribute("OpeningActive") ~= false then
+		return true
+	end
+	return false
+end
+
+local function BindOpeningFilmFinished(self: Manager): ()
+	if self.openingFilmFinishedBound then
+		return
+	end
+	local ev = self.gui:FindFirstChild("OpeningFilmFinished")
+	if ev and ev:IsA("BindableEvent") then
+		self.openingFilmFinishedBound = true
+		self.scope:Connect(ev.Event:Connect(function(): ()
+			self.openingFilmCompleted = true
+			FlushPendingOpeningAnnouncements(self)
+		end))
 	end
 end
 
@@ -472,6 +505,9 @@ function ClientHorrorManager.new(
 		victoryFinaleRoundId = nil,
 		pendingVictoryOpenRoundId = nil,
 		victoryFinaleBound = false,
+		hasSnapshot = false,
+		openingFilmCompleted = false,
+		openingFilmFinishedBound = false,
 		pendingRoundResetCameraUntil = 0,
 		onRoundReset = onRoundReset,
 		onEnterSpectate = onEnterSpectate,
@@ -482,6 +518,19 @@ function ClientHorrorManager.new(
 		scope:Connect(localPlayer:GetAttributeChangedSignal("Perm_PERM05"):Connect(function(): ()
 			self.hasNightGoggles = localPlayer:GetAttribute("Perm_PERM05") == true
 		end))
+		for _, attrName in { "OpeningActive", "CutsceneActive", "OpeningFadeActive" } do
+			scope:Connect(localPlayer:GetAttributeChangedSignal(attrName):Connect(function(): ()
+				if attrName == "CutsceneActive" and localPlayer:GetAttribute("CutsceneActive") == true then
+					if self.hud:IsDawnBannerActive() then
+						self.hud:CancelDawnBanner()
+						if self.phase == "Day" and self.announcedDay == self.dayIndex then
+							self.announcedDay = 0
+						end
+					end
+				end
+				FlushPendingOpeningAnnouncements(self)
+			end))
+		end
 		scope:Connect(localPlayer.CharacterAdded:Connect(function(character: Model): ()
 			if os.clock() > self.pendingRoundResetCameraUntil then
 				return
@@ -604,15 +653,32 @@ function ClientHorrorManager.new(
 	scope:Connect(gui.ChildAdded:Connect(function(child: Instance): ()
 		if child.Name == "VictoryFinaleFinished" then
 			BindVictoryFinaleFinished(self)
+		elseif child.Name == "OpeningFilmFinished" then
+			BindOpeningFilmFinished(self)
 		end
 	end))
 	BindVictoryFinaleFinished(self)
+	BindOpeningFilmFinished(self)
+	HorrorNet.FireRequest({ action = "RequestSnapshot" })
 
 	return self
 end
 
 function ClientHorrorManager.IsActionBlocked(self: Manager): boolean
 	return self.wallRitual.locked or self.dead or IsRoundEndedPhase(self.phase)
+end
+
+function ClientHorrorManager.IsDawnBannerPendingOrActive(self: Manager): boolean
+	if self.hud:IsDawnBannerActive() then
+		return true
+	end
+	if IsOpeningBannerDeferred(self) or not self.hasSnapshot then
+		return true
+	end
+	if self.phase == "Day" and self.announcedDay ~= self.dayIndex and self.activeSettlement == nil and not IsRoundEndedPhase(self.phase) then
+		return true
+	end
+	return false
 end
 
 function ClientHorrorManager.GetCombatTargets(self: Manager): { BulletHitbox.TargetCandidate }
@@ -703,6 +769,7 @@ local function TryAnnounceSoulSearch(self: Manager, waitForDawnBanner: boolean):
 end
 
 local function AnnounceDay(self: Manager): ()
+	if IsOpeningBannerDeferred(self) then return end
 	if self.phase ~= "Day" or self.announcedDay == self.dayIndex then return end
 	self.announcedDay = self.dayIndex
 	local sound = Audio.Cue("DayStart", Config.Horror.Sounds.DayStart)
@@ -717,9 +784,25 @@ local function AnnounceDay(self: Manager): ()
 	end
 end
 
+FlushPendingOpeningAnnouncements = function(self: Manager): ()
+	if IsOpeningBannerDeferred(self) or self.activeSettlement ~= nil or IsRoundEndedPhase(self.phase) then
+		return
+	end
+	if not self.hasSnapshot then
+		HorrorNet.FireRequest({ action = "RequestSnapshot" })
+		return
+	end
+	if self.phase == "Day" then
+		AnnounceDay(self)
+	else
+		TryAnnounceSoulSearch(self, false)
+	end
+end
+
 function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorNotify): ()
 	local kind = notice.kind
 	if kind == "HorrorSnapshot" and notice.snapshot then
+		self.hasSnapshot = true
 		local snap = notice.snapshot
 		self.serverOffset = snap.serverNow - workspace:GetServerTimeNow()
 		self.dayIndex = snap.dayIndex
@@ -771,9 +854,12 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		else
 			CloseSettlementWindow(self)
 			AnnounceDay(self)
-			TryAnnounceSoulSearch(self, false)
+			if not IsOpeningBannerDeferred(self) then
+				TryAnnounceSoulSearch(self, false)
+			end
 		end
 	elseif kind == "DayNightState" then
+		self.hasSnapshot = true
 		local prevPhase = self.phase
 		self.audioReady = not IsRoundEndedPhase(self.phase)
 		if notice.serverNow then
@@ -813,7 +899,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			TryAnnounceSoulSearch(self, false)
 		elseif self.phase == "Day" then
 			AnnounceDay(self)
-		else
+		elseif not IsOpeningBannerDeferred(self) then
 			TryAnnounceSoulSearch(self, false)
 		end
 	elseif kind == "FogDangerUpdate" then

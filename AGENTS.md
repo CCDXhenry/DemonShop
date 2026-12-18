@@ -21,7 +21,7 @@
 静态常驻场景（`Workspace.NeonContractDistrict` 及其街道、建筑、工位、锚点与已摆放的 `AutomationLine` / `UnlockPads`）直接常驻 `Workspace`，不得放入 `ReplicatedStorage.Models`，也不在服务端启动时克隆。
 
 `ReplicatedStorage.Models`（`Folder`）仅作为**运行时动态创建/克隆模板**的唯一实例来源，根目录禁止散放模型，必须按 6 个语义子目录分类存放，业务代码统一通过 `Shared/ModelTemplates` 访问：
-- `Characters`：`WhiteR15`、`HellBrute_1`、`HellBrute_2`、`AutoClerk`
+- `Characters`：`WhiteR15-People`、`WhiteR15-Gold`、`WhiteR15-Diamond`、`HellBrute_1`、`HellBrute_2`、`AutoClerk`
 - `Weapons`：`W01_RustyPan` ~ `W06_AbyssalHammer`（可装备 `Tool` 与内嵌 `Visual` 供发放、工具栏和商店视口共用）
 - `CarryRigs`：`CarryRig_T1` ~ `CarryRig_T4`（角色背饰与商店视口共用）
 - `Items`：`Potion`
