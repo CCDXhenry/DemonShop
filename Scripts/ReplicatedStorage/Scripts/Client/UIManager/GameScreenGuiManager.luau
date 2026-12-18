@@ -64,7 +64,9 @@ export type Manager = typeof(setmetatable(
 		windowOpen: boolean,
 		brushCursor: boolean,
 		reticleActive: boolean,
+		windowCursorVisible: boolean,
 		savedMouseIcon: boolean?,
+		windowSavedMouseIcon: boolean?,
 		paintFrame: Frame?,
 		fill: Frame?,
 		tutorialGuideFrame: Frame?,
@@ -116,7 +118,9 @@ function Manager.new(): Manager
 			canThrow = false,
 			brushCursor = false,
 			reticleActive = false,
+			windowCursorVisible = false,
 			savedMouseIcon = nil,
+			windowSavedMouseIcon = nil,
 			paintFrame = nil,
 			fill = nil,
 			tutorialGuideFrame = nil,
@@ -507,16 +511,39 @@ function Manager.CanShowPaintAssist(self: Manager, screen: Vector2): boolean
 	return true
 end
 local function SyncMouseIcon(self: Manager): ()
+	if self.windowCursorVisible then
+		if self.windowSavedMouseIcon == nil then
+			self.windowSavedMouseIcon = if self.savedMouseIcon ~= nil
+				then self.savedMouseIcon
+				else UserInputService.MouseIconEnabled
+		end
+		UserInputService.MouseIconEnabled = true
+		return
+	end
 	local hide = self.brushCursor or self.reticleActive
 	if hide then
 		if self.savedMouseIcon == nil then
-			self.savedMouseIcon = UserInputService.MouseIconEnabled
+			self.savedMouseIcon = if self.windowSavedMouseIcon ~= nil
+				then self.windowSavedMouseIcon
+				else UserInputService.MouseIconEnabled
 		end
+		self.windowSavedMouseIcon = nil
 		UserInputService.MouseIconEnabled = false
 	elseif self.savedMouseIcon ~= nil then
 		UserInputService.MouseIconEnabled = self.savedMouseIcon
 		self.savedMouseIcon = nil
+		self.windowSavedMouseIcon = nil
+	elseif self.windowSavedMouseIcon ~= nil then
+		UserInputService.MouseIconEnabled = self.windowSavedMouseIcon
+		self.windowSavedMouseIcon = nil
 	end
+end
+function Manager.SetWindowCursorVisible(self: Manager, visible: boolean): ()
+	if visible == self.windowCursorVisible then
+		return
+	end
+	self.windowCursorVisible = visible
+	SyncMouseIcon(self)
 end
 function Manager.SetReticleActive(self: Manager, active: boolean): ()
 	if active == self.reticleActive then
@@ -787,6 +814,7 @@ function Manager.Destroy(self: Manager): ()
 	self.floatingToastStrokeBaseTransparency = 0
 	self:ApplyBrushCursor(false)
 	self:SetReticleActive(false)
+	self:SetWindowCursorVisible(false)
 	self:UnbindActions()
 	self.scope:Destroy()
 	self.texts:Destroy()

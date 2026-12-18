@@ -49,6 +49,7 @@ local ButtonPressTweenInfo = TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.Eas
 export type WindowConfig = {
 	frameName: string,
 	isModal: boolean,
+	unlockMouse: boolean?,
 	modalTransparency: number?,
 	modalContentRegions: {string}?,
 	containsModalPoint: ((Frame, ScreenGui, Vector2) -> boolean)?,
@@ -61,6 +62,7 @@ local WindowConfigs: { [string]: WindowConfig } = {}
 local addedWindows: { [string]: WindowBase } = {}
 local gameScreenGui: ScreenGui?
 local modalButton: ImageButton
+local mouseUnlockButton: TextButton? = nil
 local uiActions: UIActions
 
 local function SetWindowLayer(frame: Frame, layer: number): ()
@@ -102,6 +104,25 @@ local function CheckModalButtonVisible(): ()
 		modalButton.ZIndex = topModalWindow.ZIndex - 1
 		modalButton.BackgroundTransparency = modalTransparency
 	end
+end
+
+-- 弹窗期间启用不可见 Modal 控件，使第一人称下也能自动解锁鼠标并显示指针
+local function SyncMouseUnlock(): ()
+	if not initialized then
+		return
+	end
+	local shouldUnlock = false
+	for windowId: string in addedWindows do
+		local windowConfig: WindowConfig? = WindowConfigs[windowId]
+		if windowConfig and windowConfig.unlockMouse ~= false then
+			shouldUnlock = true
+			break
+		end
+	end
+	if mouseUnlockButton then
+		mouseUnlockButton.Visible = shouldUnlock
+	end
+	screenManager:SetWindowCursorVisible(shouldUnlock)
 end
 
 -- AbsolutePosition and touch Position use GUI coordinates; mouse location includes the top-bar inset.
@@ -337,6 +358,27 @@ function UIManager.Init(gameScreenGuiNew: ScreenGui): ()
 		return
 	end
 	modalButton = gameScreenGuiNew:WaitForChild("ModalButton") :: ImageButton
+	local existingUnlock = gameScreenGuiNew:FindFirstChild("MouseUnlockModal")
+	local unlockButton: TextButton
+	if existingUnlock and existingUnlock:IsA("TextButton") then
+		unlockButton = existingUnlock
+	else
+		unlockButton = Instance.new("TextButton")
+		unlockButton.Name = "MouseUnlockModal"
+		unlockButton.Parent = gameScreenGuiNew
+	end
+	unlockButton.Text = ""
+	unlockButton.AutoButtonColor = false
+	unlockButton.BackgroundTransparency = 1
+	unlockButton.BorderSizePixel = 0
+	unlockButton.Size = UDim2.fromOffset(0, 0)
+	unlockButton.Position = UDim2.fromOffset(0, 0)
+	unlockButton.Active = false
+	unlockButton.Selectable = false
+	unlockButton.Modal = true
+	unlockButton.Visible = false
+	unlockButton.ZIndex = 0
+	mouseUnlockButton = unlockButton
 	local canvas = gameScreenGuiNew:WaitForChild("WindowCanvas") :: Frame
 	local scale = canvas:WaitForChild("UIScale") :: UIScale
 	local overlay = gameScreenGuiNew:WaitForChild("OverlayCanvas") :: Frame
@@ -485,6 +527,7 @@ function UIManager.OpenWindow(windowId: string, ...: any): ()
 	SetWindowLayer(frame, 100 + #windowOrder * 100)
 	window:OnInit()
 	CheckModalButtonVisible()
+	SyncMouseUnlock()
 	ClientMsg.FireOpenWindow(windowId)
 end
 
@@ -510,6 +553,7 @@ function UIManager.CloseWindow(windowId: string): ()
 	end
 	window:OnClose()
 	CheckModalButtonVisible()
+	SyncMouseUnlock()
 	ClientMsg.FireCloseWindow(windowId)
 end
 
@@ -531,6 +575,7 @@ function UIManager.CloseAllWindow(): ()
 	table.clear(addedWindows)
 	table.clear(windowOrder)
 	CheckModalButtonVisible()
+	SyncMouseUnlock()
 	for _: number, entry: { windowId: string, window: WindowBase } in pairs(closingWindows) do
 		entry.window:OnClose()
 		ClientMsg.FireCloseWindow(entry.windowId)
@@ -580,6 +625,14 @@ end
 function UIManager.Destroy(): ()
 	screenManager:UnbindActions()
 	UIManager.CloseAllWindow()
+	if mouseUnlockButton then
+		mouseUnlockButton.Visible = false
+		if mouseUnlockButton.Parent then
+			mouseUnlockButton:Destroy()
+		end
+		mouseUnlockButton = nil
+	end
+	screenManager:SetWindowCursorVisible(false)
 	for _, effect in buttonEffects do
 		effect.cleanup()
 	end
