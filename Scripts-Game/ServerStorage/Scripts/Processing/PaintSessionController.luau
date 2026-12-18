@@ -180,7 +180,7 @@ local function FillPaintBatch(
 	if limit <= 1 and not existingBatch then return end
 	local origins: { [Types.Item]: CFrame } = {}
 	local function Place(body: Types.Item): ()
-		if arrivalStarts then origins[body] = ModelPivot(body.model) end
+		if arrivalStarts then origins[body] = if body.carrySlot then Carry.LogicalPivot(body) else ModelPivot(body.model) end
 		table.insert(batch, body)
 		local slot = #batch + 1
 		body.paintSlot = slot
@@ -415,7 +415,7 @@ function PaintSessionController.BeginPaint(
 		root.Anchored = true
 		player:SetAttribute("Painting", true)
 	end
-	local arrivalFrom = if arrivalStarts then ModelPivot(item.model) else nil
+	local arrivalFrom = if arrivalStarts then (if item.carrySlot then Carry.LogicalPivot(item) else ModelPivot(item.model)) else nil
 	Carry.Static(item, Scene.TablePose(), false)
 	BodyPlacementMarkers.ApplyToModel(item.model, Scene.TableSlot(1))
 	local frames = BodyPose.Capture(item.model)

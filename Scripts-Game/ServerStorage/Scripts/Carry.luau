@@ -108,7 +108,59 @@ local function ClearRelease(item: Types.Item): ()
 	end
 	item.releaseUntil, item.releaseCharacter = nil, nil
 end
+function Carry.LogicalTorso(item: Types.Item): CFrame
+	local slot, support = item.carrySlot, item.carrySupport
+	if slot and support then
+		return CarryLayoutRules.Torso(slot, support.CFrame, workspace:GetServerTimeNow())
+	end
+	local torso = item.model:FindFirstChild("UpperTorso")
+	return if torso and torso:IsA("BasePart") then torso.CFrame else item.model:GetPivot()
+end
+
+function Carry.LogicalPivot(item: Types.Item): CFrame
+	local pivot = item.model:GetPivot()
+	local torso = item.model:FindFirstChild("UpperTorso")
+	if item.carrySlot and torso and torso:IsA("BasePart") then
+		return Carry.LogicalTorso(item) * torso.CFrame:ToObjectSpace(pivot)
+	end
+	return pivot
+end
+
+-- 只在拾起、换架、重排、卸货时替换快照，保留上一份增量比较基线。
+function Carry.SetSlot(item: Types.Item, support: BasePart, scale: Vector3, level: number, layer: number, now: number, brute: string?, drop: Vector3?, duration: number?): boolean
+	local old = item.carrySlot
+	if old and (old.drop or (not drop and support == item.carrySupport and old.level == level and old.layer == layer)) then return false end
+	local from = Carry.LogicalTorso(item)
+	if not old then
+		BodyPlacementMarkers.RestoreModel(item.model)
+		Ragdoll.SetMode(item.model, "Static")
+		for _, part in item.model:GetDescendants() do
+			if part:IsA("BasePart") then part.CanQuery = false end
+		end
+	else
+		item.version += 1
+	end
+	item.carrySupport, item.carryLevel, item.carryLayer = support, level, layer
+	item.carrySlot = {
+		level = level, layer = layer, brute = brute, from = from, started = now, lift = not old,
+		offset = CarryLayoutRules.SlotOffset(level, layer, scale) * BuildCarryJitter(level, layer),
+		duration = duration or (if old then Stack.RestackSeconds else Config.Presentation.Carry.LiftSeconds), drop = drop,
+	}
+	return true
+end
+
 function Carry.Detach(item: Types.Item, restoreTool: boolean?): ()
+	if item.carrySlot then
+		if item.model.Parent then
+			item.model:PivotTo(Carry.LogicalPivot(item))
+			for _, part in item.model:GetDescendants() do
+				if part:IsA("BasePart") then
+					part.CanQuery = part.Name ~= "HumanoidRootPart" and part.Name ~= "FaceShell" and part:GetAttribute("Paintable") == true
+				end
+			end
+		end
+		item.carrySlot, item.carrySupport = nil, nil
+	end
 	item.fall=nil
 	item.poolToss=nil
 	item.cageState = nil
@@ -210,8 +262,11 @@ local function AttachBodyToSupport(
 	if not torso or not torso:IsA("BasePart") then
 		return false
 	end
-	BodyPlacementMarkers.RestoreModel(item.model)
 	local tNow = now or workspace:GetServerTimeNow()
+	if Config.ClientCarry.Enabled then
+		return Carry.SetSlot(item, support, scale, effectiveLevel, layer, tNow, nil)
+	end
+	BodyPlacementMarkers.RestoreModel(item.model)
 	local from = torso.CFrame
 	local jitter = BuildCarryJitter(effectiveLevel, layer)
 	item.carryJitter = jitter
@@ -256,6 +311,10 @@ local function RestackItemToSupport(
 	layer: number,
 	now: number
 ): ()
+	if item.carrySlot then
+		Carry.SetSlot(item, support, scale, effectiveLevel, layer, now, item.carrySlot.brute)
+		return
+	end
 	local target = item.carryTarget
 	local oldParent = target and target.Parent
 	local supportChanged = target == nil or oldParent ~= support
@@ -579,7 +638,7 @@ function Carry.BeginToss(item: Types.Item, target: CFrame, thrower: Player?, res
 	-- 落点由调用方给定，不读取镜头或角色朝向。飞行由抛掷客户端持有物理所有权。
 	-- 没有抛掷者时放到落点并返回 true，由调用方交回活物理状态。
 	local character = thrower and thrower.Character
-	local from = item.model:GetPivot()
+	local from = Carry.LogicalPivot(item)
 	Carry.Detach(item, restoreTool)
 	NPC.StopMotion(item)
 	if not thrower then
@@ -1189,7 +1248,7 @@ local function MatchPaintedHeading(model: Model, from: CFrame, rest: CFrame): CF
 end
 
 function Carry.BeginAltarToss(item: Types.Item, fromTable: boolean, now: number, restoreTool: boolean?): ()
-	local from = item.model:GetPivot()
+	local from = Carry.LogicalPivot(item)
 	Carry.Detach(item, restoreTool)
 	FreezePose(item, false)
 	local flightStarts = now + (if fromTable then Altar.LiftSeconds else 0)
@@ -1240,8 +1299,9 @@ function Carry.Drop(item: Types.Item, position: Vector3, restoreTool: boolean?):
 	local owner=item.holder
 	local character=owner and owner.Character
 	local primary=item.model.PrimaryPart
-	local velocity=if primary then primary.AssemblyLinearVelocity else Vector3.zero
-	local pose=item.model:GetPivot()
+	local movingPart = item.carrySupport or primary
+	local velocity=if movingPart then movingPart.AssemblyLinearVelocity else Vector3.zero
+	local pose=Carry.LogicalPivot(item)
 	Carry.Detach(item, restoreTool)
 	local ignored: {Instance}={item.model}
 	if character then table.insert(ignored,character) end
@@ -1292,6 +1352,23 @@ function Carry.Update(item: Types.Item, now: number): boolean
 			end
 		end
 		if overlapping then item.releaseUntil=now+.15 else ClearRelease(item) end
+	end
+	if item.carrySlot then
+		local holder = item.holder
+		if holder then
+			local character = holder.Character
+			local support = item.carrySupport
+			if not character or not support or not support:IsDescendantOf(character) then
+				local replacement, scale, level = nil, Vector3.one, 1
+				if character then replacement, scale, level = ResolveCarrySupport(character, item.carryLevel or 1) end
+				if replacement then
+					return Carry.SetSlot(item, replacement, scale, level, item.carryLayer or 0, now, nil)
+				end
+				Carry.Drop(item, Carry.LogicalTorso(item).Position)
+				return true
+			end
+		end
+		return false
 	end
 	local target=item.carryTarget
 	local torso=item.model:FindFirstChild("UpperTorso")

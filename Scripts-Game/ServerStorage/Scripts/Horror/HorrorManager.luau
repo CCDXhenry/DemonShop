@@ -422,9 +422,6 @@ function HorrorManager.new(host: Host): Manager
 			self.fog:SyncStatesToViewer(player)
 		end,
 		hasReviveTalisman = function(player: Player): (boolean, number)
-			if not ServerGameInfo.HasPermanentItem(player, Config.PermanentItemId.StarterGearBox) then
-				return false, 0
-			end
 			local info = ServerGameInfo.GetPlayerInfo(player)
 			local stock = if info and info.permanentData then info.permanentData.reviveTalismanStock else 0
 			return stock > 0, stock

@@ -392,7 +392,7 @@ local function HasValidBatchItem(ctx: Context, player: Player, batch: DepositBat
 end
 
 local function ResolveCarryLaunchFrom(ctx: Context, player: Player, chosen: Types.Item): CFrame
-	local from = ModelPivot(chosen.model)
+	local from = if chosen.carrySlot then Carry.LogicalPivot(chosen) else ModelPivot(chosen.model)
 	local root = ctx.root(player)
 	if root and (from.Position - root.Position).Magnitude > 12 then
 		return root.CFrame * CFrame.new(0, 1.5, 0)
@@ -757,7 +757,7 @@ function CarryThrowController.ReleasePlayer(ctx: Context, player: Player): ()
 	else
 		for index, item in stack do
 			local primary = item.model.PrimaryPart
-			local base = if primary then primary.Position else origin
+			local base = if item.carrySlot then Carry.LogicalPivot(item).Position elseif primary then primary.Position else origin
 			Carry.Drop(item, base + right * (index - 1) * Physics.CarryReleaseSpacing, index == #stack)
 		end
 	end

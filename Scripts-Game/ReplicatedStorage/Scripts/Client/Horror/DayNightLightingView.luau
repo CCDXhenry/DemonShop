@@ -105,6 +105,12 @@ local SUMMONING_CHAMBER_FOG = {
 	DistantMistPrewarmCount = 10, -- 中心核心雾重新开启时的预发射数量
 	WingMistPrewarmCount = 9, -- 左右侧翼迷雾重新开启时的预发射数量
 	MistFadeWriteThreshold = 0.05, -- 透明度变化超过该步长才重建 NumberSequence，减少逐帧属性刷新开销
+	LookBackDirection = Vector3.new(-1, 0, 0), -- 回望加工区/出口方向的水平单位向量（地下室西侧 -X）
+	LookBackDotStart = 0.05, -- 相机水平视线与回望方向点积开始放宽雾效的起始阈值
+	LookBackDotFull = 0.72, -- 相机水平视线与回望方向点积达到最大回望透视的阈值
+	LookBackFullFogStart = 18, -- 核心区回头看向加工区时的起雾距离（studs）
+	LookBackFullFogEnd = 80, -- 核心区回头看向加工区时的最大能见度（studs，可看清 42~70 studs 加工区灯火与轮廓）
+	LookBackFogColor = Color3.fromRGB(48, 28, 72), -- 核心区回头看向加工区时微提亮的柔和暗紫雾色
 }
 
 local function PointInBox(part: BasePart, pos: Vector3): boolean
@@ -199,10 +205,28 @@ local function SampleSummoningChamberFogOverlay(self: View): SummonFogOverlay?
 	local span = math.max(0.01, SUMMONING_CHAMBER_FOG.OuterRadius - SUMMONING_CHAMBER_FOG.InnerRadius)
 	local t = math.clamp((SUMMONING_CHAMBER_FOG.OuterRadius - dist) / span, 0, 1)
 	local w = t * t * (3 - 2 * t)
+
+	local lookBackWeight = 0
+	local camera = workspace.CurrentCamera
+	if camera then
+		local look = camera.CFrame.LookVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		if flatLook.Magnitude > 0.001 then
+			local dot = flatLook.Unit:Dot(SUMMONING_CHAMBER_FOG.LookBackDirection)
+			local dotSpan = math.max(0.01, SUMMONING_CHAMBER_FOG.LookBackDotFull - SUMMONING_CHAMBER_FOG.LookBackDotStart)
+			local b = math.clamp((dot - SUMMONING_CHAMBER_FOG.LookBackDotStart) / dotSpan, 0, 1)
+			lookBackWeight = b * b * (3 - 2 * b)
+		end
+	end
+
+	local coreStart = SUMMONING_CHAMBER_FOG.FullFogStart + (SUMMONING_CHAMBER_FOG.LookBackFullFogStart - SUMMONING_CHAMBER_FOG.FullFogStart) * lookBackWeight
+	local coreEnd = SUMMONING_CHAMBER_FOG.FullFogEnd + (SUMMONING_CHAMBER_FOG.LookBackFullFogEnd - SUMMONING_CHAMBER_FOG.FullFogEnd) * lookBackWeight
+	local coreColor = SUMMONING_CHAMBER_FOG.FogColor:Lerp(SUMMONING_CHAMBER_FOG.LookBackFogColor, lookBackWeight)
+
 	return {
-		fogStart = SUMMONING_CHAMBER_FOG.FarFogStart + (SUMMONING_CHAMBER_FOG.FullFogStart - SUMMONING_CHAMBER_FOG.FarFogStart) * w,
-		fogEnd = SUMMONING_CHAMBER_FOG.FarFogEnd + (SUMMONING_CHAMBER_FOG.FullFogEnd - SUMMONING_CHAMBER_FOG.FarFogEnd) * w,
-		fogColor = SUMMONING_CHAMBER_FOG.FogColor,
+		fogStart = SUMMONING_CHAMBER_FOG.FarFogStart + (coreStart - SUMMONING_CHAMBER_FOG.FarFogStart) * w,
+		fogEnd = SUMMONING_CHAMBER_FOG.FarFogEnd + (coreEnd - SUMMONING_CHAMBER_FOG.FarFogEnd) * w,
+		fogColor = SUMMONING_CHAMBER_FOG.FogColor:Lerp(coreColor, w),
 	}
 end
 

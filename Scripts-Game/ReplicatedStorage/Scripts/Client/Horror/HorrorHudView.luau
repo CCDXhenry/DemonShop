@@ -61,11 +61,24 @@ export type View = typeof(setmetatable({} :: {
 	wipeSubText: TextLabel?,
 	talismanBackdrop: GuiObject?,
 	talismanModal: Frame?,
+	talismanCardScale: UIScale?,
+	talismanEmblem: ImageLabel?,
+	talismanGlow: Frame?,
 	talismanStockText: TextLabel?,
+	talismanDescText: TextLabel?,
+	talismanBarFill: Frame?,
 	talismanCountdownText: TextLabel?,
+	talismanCountdownScale: UIScale?,
 	talismanConfirmBtn: ImageButton?,
+	talismanConfirmLabel: TextLabel?,
 	talismanDeclineBtn: ImageButton?,
+	talismanDeclineLabel: TextLabel?,
 	talismanConns: { RBXScriptConnection },
+	talismanShowing: boolean,
+	talismanAnimTime: number,
+	talismanActionSent: boolean,
+	talismanLastStock: number?,
+	talismanLastCountdownStr: string?,
 	dawnBanner: Frame?,
 	dawnBackdrop: Frame?,
 	dawnBackdropBaseAlpha: number,
@@ -364,10 +377,23 @@ function HorrorHudView.new(gui: ScreenGui): View
 
 	local talismanModal = if horrorCanvas then horrorCanvas:FindFirstChild("ReviveTalismanModal") else nil
 	local talismanCard = if talismanModal then talismanModal:FindFirstChild("ModalCard") else nil
+	local talismanCardScaleInst = if talismanCard then talismanCard:FindFirstChild("CardScale") else nil
+	local talismanCardScale = if talismanCardScaleInst and talismanCardScaleInst:IsA("UIScale") then talismanCardScaleInst else nil
+	local talismanEmblemInst = if talismanCard then talismanCard:FindFirstChild("TalismanEmblem") else nil
+	local talismanEmblem = if talismanEmblemInst and talismanEmblemInst:IsA("ImageLabel") then talismanEmblemInst else nil
+	local talismanGlowInst = if talismanCard then talismanCard:FindFirstChild("EmblemGlow") else nil
+	local talismanGlow = if talismanGlowInst and talismanGlowInst:IsA("Frame") then talismanGlowInst else nil
 	local talismanStockText = FindDescendantOfType(talismanCard, "StockText", "TextLabel") :: TextLabel?
+	local talismanDescText = FindDescendantOfType(talismanCard, "DescText", "TextLabel") :: TextLabel?
+	local talismanBarFillInst = FindDescendantOfType(talismanCard, "CountdownBarFill", "Frame")
+	local talismanBarFill = if talismanBarFillInst and talismanBarFillInst:IsA("Frame") then talismanBarFillInst else nil
 	local talismanCountdownText = FindDescendantOfType(talismanCard, "CountdownText", "TextLabel") :: TextLabel?
+	local talismanCountdownScaleInst = if talismanCountdownText then talismanCountdownText:FindFirstChild("CountdownScale") else nil
+	local talismanCountdownScale = if talismanCountdownScaleInst and talismanCountdownScaleInst:IsA("UIScale") then talismanCountdownScaleInst else nil
 	local talismanConfirmBtn = if talismanCard then talismanCard:FindFirstChild("ConfirmButton") else nil
+	local talismanConfirmLabel = FindDescendantOfType(talismanConfirmBtn, "ConfirmLabel", "TextLabel") :: TextLabel?
 	local talismanDeclineBtn = if talismanCard then talismanCard:FindFirstChild("DeclineButton") else nil
+	local talismanDeclineLabel = FindDescendantOfType(talismanDeclineBtn, "DeclineLabel", "TextLabel") :: TextLabel?
 
 	local dawnBannerInst = if center then center:FindFirstChild("SurvivalDawnBanner") else nil
 	local dawnBanner = if dawnBannerInst and dawnBannerInst:IsA("Frame") then dawnBannerInst else nil
@@ -467,11 +493,24 @@ function HorrorHudView.new(gui: ScreenGui): View
 		wipeSubText = wipeSubText,
 		talismanBackdrop = if talismanBackdrop and talismanBackdrop:IsA("GuiObject") then talismanBackdrop else nil,
 		talismanModal = if talismanModal and talismanModal:IsA("Frame") then talismanModal else nil,
+		talismanCardScale = talismanCardScale,
+		talismanEmblem = talismanEmblem,
+		talismanGlow = talismanGlow,
 		talismanStockText = talismanStockText,
+		talismanDescText = talismanDescText,
+		talismanBarFill = talismanBarFill,
 		talismanCountdownText = talismanCountdownText,
+		talismanCountdownScale = talismanCountdownScale,
 		talismanConfirmBtn = if talismanConfirmBtn and talismanConfirmBtn:IsA("ImageButton") then talismanConfirmBtn else nil,
+		talismanConfirmLabel = talismanConfirmLabel,
 		talismanDeclineBtn = if talismanDeclineBtn and talismanDeclineBtn:IsA("ImageButton") then talismanDeclineBtn else nil,
+		talismanDeclineLabel = talismanDeclineLabel,
 		talismanConns = {},
+		talismanShowing = false,
+		talismanAnimTime = 0,
+		talismanActionSent = false,
+		talismanLastStock = nil,
+		talismanLastCountdownStr = nil,
 		dawnBanner = dawnBanner,
 		dawnBackdrop = dawnBackdrop,
 		dawnBackdropBaseAlpha = dawnBackdropBaseAlpha,
@@ -830,37 +869,157 @@ function HorrorHudView.SetWipeOverlay(self: View, visible: boolean): ()
 	end
 end
 
+local function ResetTalismanModalState(self: View): ()
+	self.talismanShowing = false
+	self.talismanAnimTime = 0
+	self.talismanActionSent = false
+	self.talismanLastStock = nil
+	self.talismanLastCountdownStr = nil
+	if self.talismanCardScale then
+		self.talismanCardScale.Scale = 1
+	end
+	if self.talismanEmblem then
+		self.talismanEmblem.Position = UDim2.fromOffset(380, 8)
+	end
+	if self.talismanGlow then
+		self.talismanGlow.Position = UDim2.fromOffset(380, 8)
+	end
+	if self.talismanCountdownScale then
+		self.talismanCountdownScale.Scale = 1
+	end
+	if self.talismanBackdrop then
+		self.talismanBackdrop.Visible = false
+	end
+	if self.talismanModal then
+		self.talismanModal.Visible = false
+	end
+end
+
 function HorrorHudView.SetTalismanCallbacks(self: View, onConfirm: () -> (), onDecline: () -> ()): ()
 	for _, conn in self.talismanConns do
 		conn:Disconnect()
 	end
 	table.clear(self.talismanConns)
 	if self.talismanConfirmBtn then
-		table.insert(self.talismanConns, self.talismanConfirmBtn.Activated:Connect(onConfirm))
+		table.insert(self.talismanConns, self.talismanConfirmBtn.Activated:Connect(function(): ()
+			if self.talismanActionSent then
+				return
+			end
+			self.talismanActionSent = true
+			ResetTalismanModalState(self)
+			onConfirm()
+		end))
 	end
 	if self.talismanDeclineBtn then
-		table.insert(self.talismanConns, self.talismanDeclineBtn.Activated:Connect(onDecline))
+		table.insert(self.talismanConns, self.talismanDeclineBtn.Activated:Connect(function(): ()
+			if self.talismanActionSent then
+				return
+			end
+			self.talismanActionSent = true
+			ResetTalismanModalState(self)
+			onDecline()
+		end))
 	end
 end
 
-function HorrorHudView.UpdateTalismanModal(self: View, pendingEndsAt: number?, stock: number, now: number, phase: HorrorTypes.PhaseKind): boolean
-	local show = pendingEndsAt ~= nil and now < pendingEndsAt and phase ~= "WipeResetting" and phase ~= "Settling"
-	if self.talismanBackdrop then
-		self.talismanBackdrop.Visible = show
+function HorrorHudView.UpdateTalismanModal(self: View, pendingEndsAt: number?, stock: number, now: number, phase: HorrorTypes.PhaseKind, dt: number?): boolean
+	local show = pendingEndsAt ~= nil
+		and now < pendingEndsAt
+		and phase ~= "WipeResetting"
+		and phase ~= "Settling"
+		and not self.talismanActionSent
+	if not show then
+		if self.talismanShowing or (self.talismanModal ~= nil and self.talismanModal.Visible) then
+			ResetTalismanModalState(self)
+		end
+		self.talismanActionSent = false
+		return false
 	end
-	if self.talismanModal then
-		self.talismanModal.Visible = show
-		if show and pendingEndsAt then
-			local left = math.max(1, math.ceil(pendingEndsAt - now))
-			if self.talismanCountdownText then
-				self.talismanCountdownText.Text = string.format("%ds", left)
-			end
-			if self.talismanStockText then
-				self.texts:Bind(self.talismanStockText, { textId = "PermShopTalismanStock", args = { tostring(stock) } })
-			end
+
+	if not self.talismanShowing then
+		self.talismanShowing = true
+		self.talismanAnimTime = 0
+		self.talismanLastStock = nil
+		self.talismanLastCountdownStr = nil
+		if self.talismanDescText then
+			local invulnSec = math.max(1, math.floor(Config.PermanentTuning.TalismanInvulnSeconds))
+			self.texts:Bind(self.talismanDescText, { textId = "ReviveTalismanDesc", args = { tostring(invulnSec) } })
+		end
+		if self.talismanConfirmLabel then
+			self.texts:Bind(self.talismanConfirmLabel, { textId = "ReviveTalismanConfirm" })
+		end
+		if self.talismanDeclineLabel then
+			self.texts:Bind(self.talismanDeclineLabel, { textId = "ReviveTalismanDecline" })
 		end
 	end
-	return show
+
+	self.talismanAnimTime += math.max(0, dt or 0)
+	local t = self.talismanAnimTime
+
+	if self.talismanBackdrop then
+		self.talismanBackdrop.Visible = true
+	end
+	if self.talismanModal then
+		self.talismanModal.Visible = true
+	end
+
+	if self.talismanCardScale then
+		if t < 0.24 then
+			local p = math.clamp(t / 0.24, 0, 1)
+			local s = 1.70158
+			local u = p - 1
+			local back = 1 + (s + 1) * u * u * u + s * u * u
+			self.talismanCardScale.Scale = 0.78 + 0.22 * back
+		else
+			self.talismanCardScale.Scale = 1
+		end
+	end
+
+	local bobY = 8 + math.sin(t * 2.8) * 5
+	if self.talismanEmblem then
+		self.talismanEmblem.Position = UDim2.fromOffset(380, bobY)
+	end
+	if self.talismanGlow then
+		self.talismanGlow.Position = UDim2.fromOffset(380, bobY)
+		self.talismanGlow.BackgroundTransparency = 0.80 + 0.08 * math.sin(t * 3.4)
+	end
+
+	if pendingEndsAt then
+		local total = math.max(0.1, Config.PermanentTuning.TalismanConfirmSeconds)
+		local rem = math.max(0, pendingEndsAt - now)
+		local ratio = math.clamp(rem / total, 0, 1)
+		local urgent = rem <= 2.0
+		local normalBarCol = Color3.fromRGB(255, 198, 72)
+		local urgentBarCol = Color3.fromRGB(255, 68, 92)
+		local urgentAlpha = if urgent then math.clamp((2.0 - rem) / 0.45, 0, 1) else 0
+		if self.talismanBarFill then
+			self.talismanBarFill.Size = UDim2.fromScale(ratio, 1)
+			self.talismanBarFill.BackgroundColor3 = normalBarCol:Lerp(urgentBarCol, urgentAlpha)
+		end
+
+		local left = math.max(1, math.ceil(rem))
+		local countdownStr = string.format("%ds", left)
+		if self.talismanCountdownText then
+			if self.talismanLastCountdownStr ~= countdownStr then
+				self.talismanLastCountdownStr = countdownStr
+				self.talismanCountdownText.Text = countdownStr
+				TextFitting.FitTextLabel(self.talismanCountdownText)
+			end
+			local normalTxtCol = Color3.fromRGB(255, 214, 92)
+			local urgentTxtCol = Color3.fromRGB(255, 92, 112)
+			self.talismanCountdownText.TextColor3 = normalTxtCol:Lerp(urgentTxtCol, urgentAlpha)
+		end
+		if self.talismanCountdownScale then
+			self.talismanCountdownScale.Scale = if urgent then 1 + 0.14 * math.abs(math.sin(t * 7.5)) else 1
+		end
+	end
+
+	if self.talismanStockText and self.talismanLastStock ~= stock then
+		self.talismanLastStock = stock
+		self.texts:Bind(self.talismanStockText, { textId = "PermShopTalismanStock", args = { tostring(stock) } })
+	end
+
+	return true
 end
 
 function HorrorHudView.ClearTransientAlerts(self: View): ()
@@ -897,12 +1056,7 @@ function HorrorHudView.ClearTransientAlerts(self: View): ()
 	if self.respawnOverlay then
 		self.respawnOverlay.Visible = false
 	end
-	if self.talismanBackdrop then
-		self.talismanBackdrop.Visible = false
-	end
-	if self.talismanModal then
-		self.talismanModal.Visible = false
-	end
+	ResetTalismanModalState(self)
 end
 
 function HorrorHudView.Update(
@@ -1152,12 +1306,7 @@ function HorrorHudView.Destroy(self: View): ()
 	if self.wipeOverlay then
 		self.wipeOverlay.Visible = false
 	end
-	if self.talismanBackdrop then
-		self.talismanBackdrop.Visible = false
-	end
-	if self.talismanModal then
-		self.talismanModal.Visible = false
-	end
+	ResetTalismanModalState(self)
 	for _, conn in self.talismanConns do
 		conn:Disconnect()
 	end

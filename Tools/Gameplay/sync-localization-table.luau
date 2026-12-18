@@ -69,6 +69,13 @@ local entries: { Entry } = {
 		Values = {["ar"] = "جرعة {1}", ["de"] = "TRANK {1}", ["es"] = "POCIÓN {1}", ["fr"] = "POTION {1}", ["id"] = "RAMUAN {1}", ["it"] = "POZIONE {1}", ["ja"] = "ポーション {1}", ["ko"] = "포션 {1}", ["pl"] = "MIKSTURA {1}", ["pt"] = "POÇÃO {1}", ["ru"] = "ЗЕЛЬЕ {1}", ["th"] = "ยา {1}", ["tr"] = "İKSİR {1}", ["vi"] = "THUỐC {1}", ["zh-cn"] = "药水 {1}", ["zh-hans"] = "药水 {1}", ["zh-hant"] = "藥水 {1}", ["zh-tw"] = "藥水 {1}"},
 	},
 	{
+		Key = "Toolbar.ReviveTalisman",
+		Source = "Talisman x{1}",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "تعويذة x{1}", ["de"] = "Talisman x{1}", ["es"] = "Talismán x{1}", ["fr"] = "Talisman x{1}", ["id"] = "Jimat x{1}", ["it"] = "Talismano x{1}", ["ja"] = "身代わり護符 x{1}", ["ko"] = "부활 부적 x{1}", ["pl"] = "Talizman x{1}", ["pt"] = "Talismã x{1}", ["ru"] = "Талисман x{1}", ["th"] = "เครื่องราง x{1}", ["tr"] = "Tılsım x{1}", ["vi"] = "Bùa x{1}", ["zh-cn"] = "替身护符 x{1}", ["zh-hans"] = "替身护符 x{1}", ["zh-hant"] = "替身護符 x{1}", ["zh-tw"] = "替身護符 x{1}"},
+	},
+	{
 		Key = "Hud.CityPopulation",
 		Source = "City Population: {1}/{2}",
 		Context = "",
@@ -424,6 +431,27 @@ local entries: { Entry } = {
 		Context = "",
 		Example = "",
 		Values = {["ar"] = "إعادة الظهور في القبو: {1}ث", ["de"] = "WIEDEREINSTIEG IM KELLER: {1}s", ["es"] = "REAPARECIENDO EN EL SÓTANO: {1}s", ["fr"] = "RÉAPPARITION AU SOUS-SOL : {1}s", ["id"] = "BANGKIT DI BASEMENT: {1}d", ["it"] = "RINASCITA NEL SEMINTERRATO: {1}s", ["ja"] = "地下室で復活：{1}秒", ["ko"] = "지하실에서 부활: {1}초", ["pl"] = "ODRODZENIE W PIWNICY: {1}s", ["pt"] = "RENASCENDO NO PORÃO: {1}s", ["ru"] = "ВОЗРОЖДЕНИЕ В ПОДВАЛЕ: {1}с", ["th"] = "เกิดใหม่ในชั้นใต้ดิน: {1}วิ", ["tr"] = "BODRUMDA DOĞUŞ: {1}sn", ["vi"] = "HỒI SINH TẠI HẦM: {1}s", ["zh-cn"] = "即将于地下室复活：{1}秒", ["zh-hans"] = "即将于地下室复活：{1}秒", ["zh-hant"] = "即將於地下室復活：{1}秒", ["zh-tw"] = "即將於地下室復活：{1}秒"},
+	},
+	{
+		Key = "Horror.ReviveTalismanDesc",
+		Source = "Revive on the spot with {1}s invulnerability",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "إحياء فوري في مكانك مع {1}ث من الحصانة", ["de"] = "Sofort vor Ort wiederbeleben mit {1}s Unverwundbarkeit", ["es"] = "Revive en el acto con {1}s de invulnerabilidad", ["fr"] = "Ressuscitez sur place avec {1}s d'invulnérabilité", ["id"] = "Bangkit di tempat dengan kebal {1}d", ["it"] = "Rinasci sul posto con {1}s di invulnerabilità", ["ja"] = "その場で満タン復活＋{1}秒の無敵を獲得", ["ko"] = "제자리에서 즉시 부활하며 {1}초 무적 획득", ["pl"] = "Odródź się na miejscu z {1}s nietykalności", ["pt"] = "Reviva no local com {1}s de invulnerabilidade", ["ru"] = "Возродитесь на месте с неуязвимостью на {1}с", ["th"] = "ฟื้นคืนชีพทันทีพร้อมอมตะ {1} วิ", ["tr"] = "Yerinde canlan ve {1}sn dokunulmazlık kazan", ["vi"] = "Hồi sinh tại chỗ với {1}g bất tử", ["zh-cn"] = "原地满血复活并获得 {1} 秒无敌", ["zh-hans"] = "原地满血复活并获得 {1} 秒无敌", ["zh-hant"] = "原地滿血復活並獲得 {1} 秒無敵", ["zh-tw"] = "原地滿血復活並獲得 {1} 秒無敵"},
+	},
+	{
+		Key = "Horror.ReviveTalismanConfirm",
+		Source = "REVIVE NOW",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "إحياء الآن", ["de"] = "JETZT BELEBEN", ["es"] = "REVIVIR AHORA", ["fr"] = "RESSUSCITER", ["id"] = "BANGKIT SEKARANG", ["it"] = "RINASCI ORA", ["ja"] = "今すぐ復活", ["ko"] = "즉시 부활", ["pl"] = "ODRODŹ TERAZ", ["pt"] = "REVIVER AGORA", ["ru"] = "ВОЗРОДИТЬСЯ", ["th"] = "ฟื้นคืนชีพทันที", ["tr"] = "ŞİMDİ CANLAN", ["vi"] = "HỒI SINH NGAY", ["zh-cn"] = "立即复活", ["zh-hans"] = "立即复活", ["zh-hant"] = "立即復活", ["zh-tw"] = "立即復活"},
+	},
+	{
+		Key = "Horror.ReviveTalismanDecline",
+		Source = "GIVE UP",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "تخلي", ["de"] = "AUFGEBEN", ["es"] = "RENDIRSE", ["fr"] = "ABANDONNER", ["id"] = "MENYERAH", ["it"] = "RINUNCIA", ["ja"] = "諦める", ["ko"] = "포기", ["pl"] = "PODDAJ SIĘ", ["pt"] = "DESISTIR", ["ru"] = "ОТКАЗАТЬСЯ", ["th"] = "ยอมแพ้", ["tr"] = "VAZGEÇ", ["vi"] = "BỎ QUA", ["zh-cn"] = "放弃", ["zh-hans"] = "放弃", ["zh-hant"] = "放棄", ["zh-tw"] = "放棄"},
 	},
 	{
 		Key = "Horror.WipeBanner",

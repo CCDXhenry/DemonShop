@@ -977,6 +977,7 @@ local UI_ASSETS = {
 	icon_diamond_filled = "rbxassetid://80525792931371",
 	icon_diamond_active = "rbxassetid://91788390936292",
 	icon_diamond_empty = "rbxassetid://127952685784861",
+	icon_revive_talisman = "rbxassetid://79775456444361",
 }
 
 local function AddTextStroke(label: TextLabel, thickness: number?, color: Color3?): UIStroke
@@ -1061,12 +1062,16 @@ ReplaceChild(screenGui, "TalismanBackdrop", function(): Instance
 	local f = Instance.new("Frame")
 	f.Position = UDim2.fromScale(0, 0)
 	f.Size = UDim2.fromScale(1, 1)
-	f.BackgroundColor3 = Color3.fromRGB(10, 6, 16)
-	f.BackgroundTransparency = 0.38
+	f.BackgroundColor3 = Color3.fromRGB(12, 6, 18)
+	f.BackgroundTransparency = 0.35
 	f.BorderSizePixel = 0
 	f.ZIndex = 955
 	f.Active = true
 	f.Visible = false
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new(Color3.fromRGB(26, 10, 32), Color3.fromRGB(8, 4, 14))
+	grad.Rotation = 90
+	grad.Parent = f
 	return f
 end)
 
@@ -1262,6 +1267,228 @@ ReplaceChild(screenGui, "HorrorOverlayCanvas", function(): Instance
 	specRespawn.Text = "RESPAWN: 10s"
 	specRespawn.ZIndex = 987
 	specRespawn.Parent = specBar
+
+	local talismanModal = Instance.new("Frame")
+	talismanModal.Name = "ReviveTalismanModal"
+	talismanModal.Position = UDim2.fromScale(0, 0)
+	talismanModal.Size = UDim2.fromScale(1, 1)
+	talismanModal.BackgroundTransparency = 1
+	talismanModal.ZIndex = 988
+	talismanModal.Visible = false
+	talismanModal.Parent = canvas
+
+	local tCard = Instance.new("ImageLabel")
+	tCard.Name = "ModalCard"
+	tCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	tCard.Position = UDim2.fromOffset(960, 560)
+	tCard.Size = UDim2.fromOffset(760, 480)
+	tCard.BackgroundTransparency = 1
+	tCard.Image = UI_ASSETS.frame_evilshop_1
+	tCard.ScaleType = Enum.ScaleType.Stretch
+	tCard.ZIndex = 989
+	tCard.Parent = talismanModal
+
+	local tCardScale = Instance.new("UIScale")
+	tCardScale.Name = "CardScale"
+	tCardScale.Scale = 1
+	tCardScale.Parent = tCard
+
+	local tGlow = Instance.new("Frame")
+	tGlow.Name = "EmblemGlow"
+	tGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+	tGlow.Position = UDim2.fromOffset(380, 8)
+	tGlow.Size = UDim2.fromOffset(196, 196)
+	tGlow.BackgroundColor3 = Color3.fromRGB(255, 190, 72)
+	tGlow.BackgroundTransparency = 0.84
+	tGlow.BorderSizePixel = 0
+	tGlow.ZIndex = 990
+	tGlow.Parent = tCard
+	local tGlowCorner = Instance.new("UICorner")
+	tGlowCorner.CornerRadius = UDim.new(1, 0)
+	tGlowCorner.Parent = tGlow
+	AddContainerStroke(tGlow, 0.022, Color3.fromRGB(255, 218, 120)).Transparency = 0.58
+
+	local tEmblem = Instance.new("ImageLabel")
+	tEmblem.Name = "TalismanEmblem"
+	tEmblem.AnchorPoint = Vector2.new(0.5, 0.5)
+	tEmblem.Position = UDim2.fromOffset(380, 8)
+	tEmblem.Size = UDim2.fromOffset(210, 210)
+	tEmblem.BackgroundTransparency = 1
+	tEmblem.Image = UI_ASSETS.icon_revive_talisman
+	tEmblem.ScaleType = Enum.ScaleType.Fit
+	tEmblem.ZIndex = 992
+	tEmblem.Parent = tCard
+
+	local tTitle = MakeSingleLineLabel("TitleText", 48, UDim2.fromOffset(660, 58), UDim2.fromOffset(380, 114), Color3.fromRGB(255, 226, 120))
+	tTitle.AnchorPoint = Vector2.new(0.5, 0)
+	tTitle.AutoLocalize = true
+	tTitle.Text = "REVIVE TALISMAN"
+	tTitle.ZIndex = 992
+	tTitle.Parent = tCard
+
+	local tStockBadge = Instance.new("ImageLabel")
+	tStockBadge.Name = "StockBadge"
+	tStockBadge.AnchorPoint = Vector2.new(0.5, 0)
+	tStockBadge.Position = UDim2.fromOffset(380, 178)
+	tStockBadge.Size = UDim2.fromOffset(440, 48)
+	tStockBadge.BackgroundTransparency = 1
+	tStockBadge.Image = UI_ASSETS.frame_evilshop_3
+	tStockBadge.ScaleType = Enum.ScaleType.Slice
+	tStockBadge.SliceCenter = Rect.new(24, 24, 64, 64)
+	tStockBadge.ZIndex = 990
+	tStockBadge.Parent = tCard
+
+	local tStockText = MakeSingleLineLabel("StockText", 26, UDim2.new(1, -28, 1, -8), UDim2.fromScale(0.5, 0.5), Color3.fromRGB(255, 212, 112))
+	tStockText.AnchorPoint = Vector2.new(0.5, 0.5)
+	tStockText.AutoLocalize = false
+	tStockText.Text = "REVIVE TALISMAN STOCK: 2"
+	tStockText.ZIndex = 992
+	tStockText.Parent = tStockBadge
+
+	local tDescText = MakeSingleLineLabel("DescText", 24, UDim2.fromOffset(660, 42), UDim2.fromOffset(380, 236), Color3.fromRGB(246, 236, 255), Enum.Font.BuilderSansBold)
+	tDescText.AnchorPoint = Vector2.new(0.5, 0)
+	tDescText.AutoLocalize = false
+	tDescText.Text = "Revive on the spot with 5s invulnerability"
+	tDescText.ZIndex = 992
+	tDescText.Parent = tCard
+
+	local tCdGroup = Instance.new("Frame")
+	tCdGroup.Name = "CountdownGroup"
+	tCdGroup.AnchorPoint = Vector2.new(0.5, 0)
+	tCdGroup.Position = UDim2.fromOffset(380, 278)
+	tCdGroup.Size = UDim2.fromOffset(620, 62)
+	tCdGroup.BackgroundTransparency = 1
+	tCdGroup.ZIndex = 991
+	tCdGroup.Parent = tCard
+
+	local tBarBg = Instance.new("Frame")
+	tBarBg.Name = "CountdownBarBg"
+	tBarBg.AnchorPoint = Vector2.new(0, 0.5)
+	tBarBg.Position = UDim2.fromOffset(0, 31)
+	tBarBg.Size = UDim2.fromOffset(512, 26)
+	tBarBg.BackgroundColor3 = Color3.fromRGB(18, 12, 28)
+	tBarBg.BorderSizePixel = 0
+	tBarBg.ClipsDescendants = true
+	tBarBg.ZIndex = 991
+	tBarBg.Parent = tCdGroup
+	local tBarBgCorner = Instance.new("UICorner")
+	tBarBgCorner.CornerRadius = UDim.new(1, 0)
+	tBarBgCorner.Parent = tBarBg
+	AddContainerStroke(tBarBg, 0.025, Color3.fromRGB(165, 130, 195)).Transparency = 0.35
+
+	local tBarFill = Instance.new("Frame")
+	tBarFill.Name = "CountdownBarFill"
+	tBarFill.Size = UDim2.fromScale(1, 1)
+	tBarFill.BackgroundColor3 = Color3.fromRGB(255, 198, 72)
+	tBarFill.BorderSizePixel = 0
+	tBarFill.ZIndex = 992
+	tBarFill.Parent = tBarBg
+	local tBarFillCorner = Instance.new("UICorner")
+	tBarFillCorner.CornerRadius = UDim.new(1, 0)
+	tBarFillCorner.Parent = tBarFill
+	local tBarFillGrad = Instance.new("UIGradient")
+	tBarFillGrad.Color = ColorSequence.new(Color3.fromRGB(255, 240, 190), Color3.fromRGB(255, 200, 120))
+	tBarFillGrad.Rotation = 90
+	tBarFillGrad.Parent = tBarFill
+
+	local tCdText = MakeSingleLineLabel("CountdownText", 36, UDim2.fromOffset(108, 52), UDim2.fromOffset(620, 31), Color3.fromRGB(255, 214, 92))
+	tCdText.AnchorPoint = Vector2.new(1, 0.5)
+	tCdText.TextXAlignment = Enum.TextXAlignment.Center
+	tCdText.AutoLocalize = false
+	tCdText.Text = "6s"
+	tCdText.ZIndex = 992
+	tCdText.Parent = tCdGroup
+	local tCdScale = Instance.new("UIScale")
+	tCdScale.Name = "CountdownScale"
+	tCdScale.Scale = 1
+	tCdScale.Parent = tCdText
+
+	local tConfirmBtn = Instance.new("ImageButton")
+	tConfirmBtn.Name = "ConfirmButton"
+	tConfirmBtn.AnchorPoint = Vector2.new(0, 1)
+	tConfirmBtn.Position = UDim2.fromOffset(72, 422)
+	tConfirmBtn.Size = UDim2.fromOffset(356, 82)
+	tConfirmBtn.BackgroundTransparency = 1
+	tConfirmBtn.Image = ""
+	tConfirmBtn.AutoButtonColor = false
+	tConfirmBtn.ZIndex = 991
+	tConfirmBtn:SetAttribute("HasInteractionEffect", true)
+	tConfirmBtn.Parent = tCard
+
+	local tConfirmVisual = Instance.new("Frame")
+	tConfirmVisual.Name = "VisualFrame"
+	tConfirmVisual.AnchorPoint = Vector2.new(0.5, 0.5)
+	tConfirmVisual.Position = UDim2.fromScale(0.5, 0.5)
+	tConfirmVisual.Size = UDim2.fromScale(1, 1)
+	tConfirmVisual.BackgroundColor3 = Color3.fromRGB(255, 186, 60)
+	tConfirmVisual.BorderSizePixel = 0
+	tConfirmVisual.ZIndex = 991
+	tConfirmVisual.Parent = tConfirmBtn
+	local tcScale = Instance.new("UIScale")
+	tcScale.Scale = 1
+	tcScale.Parent = tConfirmVisual
+	local tcCorner = Instance.new("UICorner")
+	tcCorner.CornerRadius = UDim.new(0, 16)
+	tcCorner.Parent = tConfirmVisual
+	AddContainerStroke(tConfirmVisual, 0.025, Color3.fromRGB(255, 236, 160)).Transparency = 0.05
+	local tcGrad = Instance.new("UIGradient")
+	tcGrad.Color = ColorSequence.new(Color3.fromRGB(255, 214, 92), Color3.fromRGB(235, 126, 36))
+	tcGrad.Rotation = 90
+	tcGrad.Parent = tConfirmVisual
+
+	local tConfirmIcon = Instance.new("ImageLabel")
+	tConfirmIcon.Name = "ConfirmIcon"
+	tConfirmIcon.AnchorPoint = Vector2.new(0, 0.5)
+	tConfirmIcon.Position = UDim2.fromOffset(24, 41)
+	tConfirmIcon.Size = UDim2.fromOffset(48, 48)
+	tConfirmIcon.BackgroundTransparency = 1
+	tConfirmIcon.Image = UI_ASSETS.icon_revive_talisman
+	tConfirmIcon.ScaleType = Enum.ScaleType.Fit
+	tConfirmIcon.ZIndex = 992
+	tConfirmIcon.Parent = tConfirmVisual
+
+	local tConfirmLabel = MakeSingleLineLabel("ConfirmLabel", 32, UDim2.fromOffset(252, 52), UDim2.fromOffset(80, 41), Color3.fromRGB(255, 250, 235))
+	tConfirmLabel.AnchorPoint = Vector2.new(0, 0.5)
+	tConfirmLabel.AutoLocalize = false
+	tConfirmLabel.Text = "REVIVE NOW"
+	tConfirmLabel.ZIndex = 992
+	tConfirmLabel.Parent = tConfirmVisual
+
+	local tDeclineBtn = Instance.new("ImageButton")
+	tDeclineBtn.Name = "DeclineButton"
+	tDeclineBtn.AnchorPoint = Vector2.new(1, 1)
+	tDeclineBtn.Position = UDim2.fromOffset(688, 422)
+	tDeclineBtn.Size = UDim2.fromOffset(226, 82)
+	tDeclineBtn.BackgroundTransparency = 1
+	tDeclineBtn.Image = ""
+	tDeclineBtn.AutoButtonColor = false
+	tDeclineBtn.ZIndex = 991
+	tDeclineBtn:SetAttribute("HasInteractionEffect", true)
+	tDeclineBtn.Parent = tCard
+
+	local tDeclineVisual = Instance.new("Frame")
+	tDeclineVisual.Name = "VisualFrame"
+	tDeclineVisual.AnchorPoint = Vector2.new(0.5, 0.5)
+	tDeclineVisual.Position = UDim2.fromScale(0.5, 0.5)
+	tDeclineVisual.Size = UDim2.fromScale(1, 1)
+	tDeclineVisual.BackgroundColor3 = Color3.fromRGB(58, 44, 78)
+	tDeclineVisual.BorderSizePixel = 0
+	tDeclineVisual.ZIndex = 991
+	tDeclineVisual.Parent = tDeclineBtn
+	local tdScale = Instance.new("UIScale")
+	tdScale.Scale = 1
+	tdScale.Parent = tDeclineVisual
+	local tdCorner = Instance.new("UICorner")
+	tdCorner.CornerRadius = UDim.new(0, 16)
+	tdCorner.Parent = tDeclineVisual
+	AddContainerStroke(tDeclineVisual, 0.025, Color3.fromRGB(132, 110, 162)).Transparency = 0.35
+
+	local tDeclineLabel = MakeSingleLineLabel("DeclineLabel", 28, UDim2.new(1, -24, 0, 48), UDim2.fromScale(0.5, 0.5), Color3.fromRGB(218, 208, 232))
+	tDeclineLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	tDeclineLabel.AutoLocalize = false
+	tDeclineLabel.Text = "GIVE UP"
+	tDeclineLabel.ZIndex = 992
+	tDeclineLabel.Parent = tDeclineVisual
 
 	return canvas
 end)

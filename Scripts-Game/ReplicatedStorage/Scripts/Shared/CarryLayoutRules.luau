@@ -141,4 +141,19 @@ function CarryLayoutRules.JitterOffset(
 		* CFrame.Angles(math.rad(r4 * 16), math.rad(r5 * 28), math.rad(r6 * 16))
 end
 
+-- 支撑点以胸腔为基准。过渡按服务器时间求值，迟到快照直接追到当前进度。
+function CarryLayoutRules.Torso(slot: {offset: CFrame, from: CFrame, started: number, duration: number, drop: Vector3?, lift: boolean}, support: CFrame, now: number): CFrame
+	local target = support * slot.offset
+	local t = math.clamp((now - slot.started) / math.max(slot.duration, 0.001), 0, 1)
+	local drop = slot.drop
+	if drop then
+		target = CFrame.new(drop) * CFrame.Angles(math.pi / 2, 0, 0)
+	elseif t >= 1 then
+		return target
+	end
+	local alpha = t*t*(3-2*t)
+	local arc = if drop then 1.1 elseif slot.lift then 1 else 0
+	return slot.from:Lerp(target, alpha) + Vector3.yAxis * (4*alpha*(1-alpha)*arc)
+end
+
 return CarryLayoutRules

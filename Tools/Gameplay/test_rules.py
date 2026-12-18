@@ -117,6 +117,21 @@ bullet_hitbox_src = (shared / "BulletHitbox.luau").read_text(encoding="utf-8")
     + bullet_hitbox_src[bullet_hitbox_src.index("local BulletHitbox ="):],
     encoding="utf-8",
 )
+# 搬运预算和交接使用生产实现，替代 Studio 服务与场景对象。
+carry_dir = ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/WhiteBodyPresentationManager"
+motion = (carry_dir/"CarryMotion.luau").read_text(encoding="utf-8")
+spring = (carry_dir/"Spring.luau").read_text(encoding="utf-8")
+(OUT/"CarrySpring.luau").write_text("local Vector3=require('@lune/roblox').Vector3\n"+spring,encoding="utf-8")
+carry = (ROOT/"Scripts-Game/ServerStorage/Scripts/Carry.luau").read_text(encoding="utf-8")
+agents = (ROOT/"Scripts-Game/ServerStorage/Scripts/AutomationAgents.luau").read_text(encoding="utf-8")
+carry_test = (ROOT/"Tools/Gameplay/test_client_carry.luau").read_text(encoding="utf-8")
+(OUT/"test_client_carry.luau").write_text(
+    carry_test.replace("-- INSERT MOTION",motion[motion.index("local Motion = {}"):motion.index("return Motion")])
+    .replace("-- INSERT VALIDATE",agents[agents.index("local function ValidateCarryingIds"):agents.index("local function SyncBruteWeaponIdle")])
+    .replace("-- INSERT CARRY",carry[carry.index("function Carry.LogicalTorso"):carry.index("function Carry.Static")]),
+    encoding="utf-8")
+subprocess.run(["lune","run",str(OUT/"test_client_carry.luau")],cwd=ROOT,check=True)
+
 upgrade_test = ROOT / "Tools/Gameplay/test_personal_upgrades.luau"
 melee_hitbox = shared / "MeleeHitbox.luau"
 (OUT / melee_hitbox.name).write_text(

@@ -8,6 +8,7 @@ local CageGeometry = require(script.Parent.Parent.Shared.CageGeometry)
 local HitRules = require(script.Parent.Parent.Shared.HitFeedbackRules)
 local Rotation = require(script.Parent.Parent.Shared.PaintRotation)
 local BodyPlacementMarkers = require(script.Parent.Parent.Shared.BodyPlacementMarkers)
+local CarryMotion = require(script.CarryMotion)
 local CarryLayoutRules = require(script.Parent.Parent.Shared.CarryLayoutRules)
 local Types = require(script.Parent.Parent.Shared.GameTypes)
 local Adapter = require(script.JointAdapter)
@@ -156,7 +157,7 @@ type BodyView = {
 	fall: Fall.State?, history: Fall.History?, sampleDt: number?,
 	handoff: AuthorityHandoff?,
 	altarToss: LocalAltarToss?,
-	bruteCarry: LocalBruteCarry?,
+	bruteCarry: LocalBruteCarry?, carryRig: CarryMotion.Rig?,
 	cage: LocalCageView?,
 	manualToss: ManualThrow.State?,
 	manualVisible: boolean?,
@@ -178,7 +179,7 @@ type FaceTransition = {
 	tremorOffset: CFrame,
 }
 export type Manager = typeof(setmetatable({} :: {
-	views: {[string]: BodyView}, items: {[string]: Types.ItemView}, enabled: boolean, destroyed: boolean,
+	runtimeScan: number, batch: CarryMotion.Batch, views: {[string]: BodyView}, items: {[string]: Types.ItemView}, enabled: boolean, destroyed: boolean,
 	contactEnabled: boolean, impactEnabled: boolean, fallEnabled: boolean, pureModel: boolean, contacts: {[string]: Contact.State},
 	retiredAt: {[string]: number}, lastPositions: {[BasePart]: Vector3}, queries: number,
 	generation: number, step: number, tableView: TableView.Presentation, hitView: HitView.Presentation,
@@ -197,13 +198,14 @@ export type Manager = typeof(setmetatable({} :: {
 	onAltarSplash: ((Vector3, number) -> ())?,
 	altarSlots: { [number]: string },
 	altarVisualStates: { [string]: { brightness: number, transparency: number } },
+	resolveBrute: ((string, number) -> BasePart?)?,
 }, Manager))
 function Manager.new(tableView: TableView.Presentation, hitView: HitView.Presentation, onDisplay: (string, Model?) -> ()): Manager
-	local self: Manager = setmetatable({views={}, items={}, enabled=true, destroyed=false, generation=0, step=0,
+	local self: Manager = setmetatable({runtimeScan=0,batch=CarryMotion.new(), views={}, items={}, enabled=true, destroyed=false, generation=0, step=0,
 		contacts={}, retiredAt={}, lastPositions={}, queries=0, contactEnabled=true, impactEnabled=true, fallEnabled=true, pureModel=false,
 		tableView=tableView, hitView=hitView, onDisplay=onDisplay, phases={}, flyOrigin={}, rootMissingAt={}, rootWarned={},
 		manualImpacts={}, softCageState={}, baffleConnections={}, baffleCooldowns={}, baffleBound=false, hitFaceUntil={}, faceTransitions={}, agentsFolder=nil,
-		altarMouth=nil, altarSea=nil, onAltarSplash=nil, altarSlots={}, altarVisualStates={}}, Manager)
+		altarMouth=nil, altarSea=nil, onAltarSplash=nil, altarSlots={}, altarVisualStates={}, resolveBrute=nil}, Manager)
 	hitView.managed = function(id, source)
 		local v = self.views[id]
 		return v ~= nil and v.mode == "Street" and v.authorityModel == source
@@ -223,7 +225,23 @@ end
 function Manager.GetAuthorityModel(self: Manager, id: string): Model?
 	local item = self.items[id]
 	local model = item and item.model
-	return if model and model:IsDescendantOf(workspace) then model else nil
+	if model and model:IsDescendantOf(workspace) then return model end
+	-- Remote 中尚未复制的实例引用会是 nil，按权威目录恢复，不能误取本地克隆。
+	if item and item.carrySlot and os.clock() >= self.runtimeScan then
+		self.runtimeScan = os.clock()+0.2
+		local runtime = workspace:FindFirstChild("GameRuntime")
+		if runtime then
+			for _, candidate in runtime:GetChildren() do
+				if candidate:IsA("Model") and candidate.Name=="WhiteNPC" then
+					local key = candidate:GetAttribute("ItemId")
+					local pending = if typeof(key)=="string" then self.items[key] else nil
+					if pending and pending.carrySlot then pending.model=candidate end
+				end
+			end
+		end
+		if item.model and item.model:IsDescendantOf(workspace) then return item.model end
+	end
+	return nil
 end
 function Manager.GetVisualModel(self: Manager, id: string): Model?
 	local v = self.views[id]
@@ -626,7 +644,7 @@ local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number):
 	state.tremorOffset = tremorOffset
 	if visual and self.tableView.model == visual then
 		self.tableView:SetFaceShellOffset(tremorOffset)
-	elseif state.tremorStartedAt ~= nil then
+	elseif state.tremorStartedAt ~= nil and not item.carrySlot then
 		SyncFaceShell(source, tremorOffset)
 		if visual then
 			SyncFaceShell(visual, tremorOffset)
@@ -651,6 +669,7 @@ local function Release(self: Manager, v: BodyView)
 		end
 	end
 	v.handoff = nil
+	v.carryRig = nil
 	v.altarToss = nil
 	if v.bruteCarry then
 		if v.bruteCarry.anchor then
@@ -739,6 +758,8 @@ local function LocalRootPosition(): Vector3?
 end
 
 local function Mode(item: Types.ItemView, source: Model, enabled: boolean): string
+	-- 以服务端同一版本的槽位和载体为准，忽略迟到的物理属性。
+	if item.carrySlot and (item.location=="Carried" or item.location=="BruteCarried") then return "ClientCarry" end
 	if item.toss and not item.toss.kinematic then
 		return "Authority"
 	end
@@ -808,7 +829,7 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 	local forManual = v.requested == "ManualToss"
 	local forBruteCarry = v.requested == "BruteCarried"
 	local forCage = v.requested == "Cage"
-	local freezePose = forTable or forArrival or forAltar or forManual or forBruteCarry or forCage
+	local freezePose = forTable or forArrival or forAltar or forManual or forBruteCarry or forCage or v.requested=="ClientCarry"
 	Sanitize(clone,clone,freezePose,forTable or forBruteCarry)
 	v.jointMap = Adapter.Map(clone)
 	v.rootTarget = source.PrimaryPart
@@ -849,6 +870,7 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 			local copy = clone:FindFirstChild(node.Name, true)
 			assert(copy and copy:IsA("BasePart"), "missing visual part "..node.Name)
 			local modifier = node.LocalTransparencyModifier
+			if v.requested=="ClientCarry" then modifier=1 end
 			if forAltar then
 				if not overlayOnly and copy:GetAttribute("PrototypeMesh") ~= true and copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" and copy.Transparency >= 0.99 then
 					copy.Transparency = 0
@@ -869,6 +891,10 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 		ApplyTunnelPresentation(v, root.Position.X)
 	end
 	clone.Parent = workspace
+	if v.requested=="ClientCarry" then
+		local face = self.faceTransitions[v.id]
+		if face then ApplyFaceState(clone,face,workspace:GetServerTimeNow()) end
+	end
 	for part in v.hidden do SetPartVisibility(part, 1) end
 	v.mode = v.requested
 	return true
@@ -2608,6 +2634,10 @@ function Manager.Bind(self: Manager, item: Types.ItemView, receivedPose: Types.B
 				BeginFall(self,view,item.fall,true)
 			elseif mode == "Altar" then
 				BeginAltarToss(self, view, item, false)
+			elseif mode == "ClientCarry" then
+				local rig = CarryMotion.Build(assert(view.visualModel),view.jointMap,generation)
+				rig.visible = false
+				view.carryRig = rig
 			elseif mode == "BruteCarried" then
 				BeginBruteCarry(self, view, item, capturedLiftFrom)
 			elseif mode == "Cage" then
@@ -3148,13 +3178,36 @@ local function DriveManualToss(self: Manager, item: Types.ItemView, now: number)
 	end
 	TryLocalCagePreContain(model, toss.started)
 end
-function Manager.Step(self: Manager, now: number, seconds: number, painting: boolean?)
+function Manager.Step(self: Manager, now: number, seconds: number, painting: boolean?, hideCarry: boolean?)
 	if self.destroyed then return end
 	self.step += 1
 	local dt=seconds
 	for id,at in self.retiredAt do if now-at>GameConfig.Combat.HitFeedback.PredictionLifetime then self.retiredAt[id]=nil end end
 	SyncAltarSlots(self)
-	for _,item in self.items do self:Bind(item) end
+	for id,item in self.items do
+		local v = self.views[id]
+		if v and v.carryRig and item.carrySlot and v.appliedVersion==item.version and v.authorityModel==item.model
+			and not v.dirty and v.visualModel and v.visualModel.Parent==workspace and item.model:IsDescendantOf(workspace) then continue end
+		self:Bind(item)
+	end
+	debug.profilebegin("WhiteBody.Carry")
+	local resolveBrute = self.resolveBrute
+	if not resolveBrute then
+		resolveBrute = function(id: string, level: number): BasePart?
+			local support, _, effective = ResolveClientBruteSupport(self, id, level)
+			return if effective == level then support else nil
+		end
+		self.resolveBrute = resolveBrute
+	end
+	for id,item in self.items do
+		local view = self.views[id]
+		if view and view.carryRig and item.carrySlot then
+			local face = self.faceTransitions[id]
+			CarryMotion.Collect(self.batch,view.carryRig,item,self.step,now,dt,resolveBrute,if face then face.tremorOffset else nil)
+		end
+	end
+	CarryMotion.Flush(self.batch,self.step,now,dt,Input.TouchEnabled,hideCarry==true,SetPartVisibility)
+	debug.profileend()
 	if self.enabled and self.contactEnabled then UpdateContact(self,dt) end
 	local cfg=Tuning.GetEffectiveConfig()
 	local available=math.floor(if Input.TouchEnabled then cfg.Fall.MobileBodies else cfg.Fall.DesktopBodies)-(if painting or self.tableView.dynamic then 1 else 0)
@@ -3162,6 +3215,12 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 	for _,item in self.items do
 		DrivePoolToss(item, now)
 		DriveManualToss(self, item, now)
+		local face = self.faceTransitions[item.id]
+		if item.carrySlot and face and not face.previousTexture and not face.tremorStartedAt then
+			local untilTime = self.hitFaceUntil[item.id]
+			if not untilTime or untilTime > now then continue end
+			self.hitFaceUntil[item.id] = nil
+		end
 		UpdateItemFace(self, item, now)
 	end
 	BindLocalBaffles(self)
@@ -3364,7 +3423,7 @@ function Manager.GetDebugStats(self: Manager)
 			elseif v.physicsMask[name] then owner="Physics" end
 			joints[name] = {owner=owner, submissions=submissions}
 		end
-		local controllers=(if streetController or v.handoff or v.manualToss or cageController then 1 else 0)+(if tableController then 1 else 0)+(if altarController then 1 else 0)+(if authorityController then 1 else 0)
+		local controllers=(if streetController or v.carryRig or v.handoff or v.manualToss or cageController then 1 else 0)+(if tableController then 1 else 0)+(if altarController then 1 else 0)+(if authorityController then 1 else 0)
 		local contact=self.contacts[id]
 		local touches,springs,pulses,predictions={},{},{},{}
 		for sequence,p in v.predictionTokens do predictions[sequence]={due=p.due,played=p.played,resolved=p.resolved} end
@@ -3380,7 +3439,7 @@ function Manager.GetDebugStats(self: Manager)
 			version=v.appliedVersion, joints=joints, connections=#v.cleanup, diagnostic=v.diagnostic}
 	end
 	local _,revision=Tuning.GetEffectiveConfig()
-	return {queries=self.queries,revision=revision,contactEnabled=self.contactEnabled,impactEnabled=self.impactEnabled,pureModel=self.pureModel,
+	return {carry=table.clone(self.batch.stats),queries=self.queries,revision=revision,contactEnabled=self.contactEnabled,impactEnabled=self.impactEnabled,pureModel=self.pureModel,
 		views=views, runServiceConnections=connections, step=self.step}
 end
 -- Studio 插件与游戏使用独立 require 缓存，以客户端本地函数访问实际运行实例。
@@ -3404,6 +3463,8 @@ end
 function Manager.Destroy(self: Manager)
 	if self.destroyed then return end
 	self.destroyed = true
+	self.resolveBrute = nil
+	self.batch = CarryMotion.new()
 	table.clear(self.lastPositions)
 	table.clear(self.softCageState)
 	table.clear(self.baffleCooldowns)

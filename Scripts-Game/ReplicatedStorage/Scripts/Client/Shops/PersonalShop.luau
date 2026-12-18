@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local GuiService = game:GetService("GuiService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local Shared = ReplicatedStorage.Scripts.Shared
@@ -31,6 +32,10 @@ local WindowId = "PersonalShop"
 local BILLBOARD_ACCENT = Color3.fromRGB(255, 206, 86)
 local BILLBOARD_TITLE_GRADIENT = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(255, 224, 128))
 local BILLBOARD_TOP_MARGIN = 1.2
+local WEAPON_GUIDE_CYCLE = 1.3 -- 单拍弹性脉冲+扫光+光环周期（秒）
+local WEAPON_GUIDE_SCALE_AMPLITUDE = 0.08 -- 单拍弹起最大缩放增幅
+local WEAPON_GUIDE_HALO_COLOR = Color3.fromRGB(255, 218, 72) -- 外扩光环亮金色
+local WEAPON_GUIDE_SWEEP_COLOR = Color3.fromRGB(255, 250, 224) -- 表面高光扫光暖白色
 local AbilityCategories: {GameData.UpgradeCategory} = {"moveSpeed", "runeBatch", "sellBonus"}
 local ToolCategories: {GameData.UpgradeCategory} = {"weapon", "carryTool"}
 type BrushSpec = {
@@ -206,6 +211,239 @@ local function HasUnseenAffordable(
 	return false
 end
 
+type WeaponBuyGuide = {
+	SetActive: (active: boolean) -> (),
+	Destroy: () -> (),
+}
+
+local function CreateWeaponBuyGuide(buyButton: ImageButton, windowScope: Lifecycle.Lifecycle): WeaponBuyGuide
+	local visual = UIManager.GetButtonVisual(buyButton)
+	-- 挂在按钮根节点下，避免干扰 VisualFrame 内 UIManager 悬停/按下 UIScale
+	local pulseScale = Instance.new("UIScale")
+	pulseScale.Name = "WeaponGuidePulseScale"
+	pulseScale.Scale = 1
+	pulseScale.Parent = buyButton
+	windowScope:Own(pulseScale)
+
+	local halo = Instance.new("Frame")
+	halo.Name = "WeaponGuideHalo"
+	halo.AnchorPoint = Vector2.new(0.5, 0.5)
+	halo.Position = UDim2.fromScale(0.5, 0.5)
+	halo.Size = UDim2.fromScale(1, 1)
+	halo.BackgroundTransparency = 1
+	halo.Interactable = false
+	halo.Visible = false
+	halo.ZIndex = math.max(1, visual.ZIndex - 1)
+	halo.Parent = visual
+	windowScope:Own(halo)
+
+	local haloCorner = Instance.new("UICorner")
+	haloCorner.CornerRadius = UDim.new(0.5, 0)
+	haloCorner.Parent = halo
+
+	local haloStroke = Instance.new("UIStroke")
+	haloStroke.Color = WEAPON_GUIDE_HALO_COLOR
+	haloStroke.Thickness = 5
+	haloStroke.Transparency = 1
+	haloStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	haloStroke.Parent = halo
+
+	-- 胶囊圆角 Frame 配合 UIGradient 扫光，避免 ClipsDescendants 忽略圆角导致四角穿帮
+	local sweepFrame = Instance.new("Frame")
+	sweepFrame.Name = "WeaponGuideSweep"
+	sweepFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+	sweepFrame.Position = UDim2.fromScale(0.5, 0.5)
+	sweepFrame.Size = UDim2.new(1, -6, 1, -10)
+	sweepFrame.BackgroundColor3 = WEAPON_GUIDE_SWEEP_COLOR
+	sweepFrame.BackgroundTransparency = 0.25
+	sweepFrame.BorderSizePixel = 0
+	sweepFrame.Interactable = false
+	sweepFrame.Visible = false
+	sweepFrame.ZIndex = visual.ZIndex + 1
+	sweepFrame.Parent = visual
+	windowScope:Own(sweepFrame)
+
+	local sweepCorner = Instance.new("UICorner")
+	sweepCorner.CornerRadius = UDim.new(0.5, 0)
+	sweepCorner.Parent = sweepFrame
+
+	local sweepGradient = Instance.new("UIGradient")
+	sweepGradient.Rotation = 25
+	sweepGradient.Offset = Vector2.new(-1.05, 0)
+	sweepGradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.36, 1),
+		NumberSequenceKeypoint.new(0.46, 0.15),
+		NumberSequenceKeypoint.new(0.5, 0),
+		NumberSequenceKeypoint.new(0.54, 0.15),
+		NumberSequenceKeypoint.new(0.64, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	sweepGradient.Parent = sweepFrame
+
+	local guideScope = Lifecycle.new()
+	local active = false
+	local destroyed = false
+	local elapsed = 0
+	local isHovered = false
+	local isPressed = false
+	local renderConnection: RBXScriptConnection? = nil
+	local pressStateConnection: RBXScriptConnection? = nil
+
+	local function SyncLayer(): ()
+		halo.ZIndex = math.max(1, visual.ZIndex - 1)
+		sweepFrame.ZIndex = visual.ZIndex + 1
+	end
+
+	local function DisconnectRender(): ()
+		if renderConnection then
+			renderConnection:Disconnect()
+			renderConnection = nil
+		end
+	end
+
+	local function ClearPressState(): ()
+		if pressStateConnection then
+			pressStateConnection:Disconnect()
+			pressStateConnection = nil
+		end
+		isPressed = false
+	end
+
+	local function ResetVisuals(): ()
+		pulseScale.Scale = 1
+		halo.Size = UDim2.fromScale(1, 1)
+		haloStroke.Transparency = 1
+		halo.Visible = false
+		sweepFrame.Visible = false
+		sweepGradient.Offset = Vector2.new(-1.05, 0)
+	end
+
+	guideScope:Connect(visual:GetPropertyChangedSignal("ZIndex"):Connect(SyncLayer))
+	guideScope:Connect(buyButton.MouseEnter:Connect(function(): ()
+		isHovered = true
+	end))
+	guideScope:Connect(buyButton.MouseLeave:Connect(function(): ()
+		isHovered = false
+	end))
+	guideScope:Connect(buyButton.InputBegan:Connect(function(input: InputObject): ()
+		local inputType = input.UserInputType
+		if inputType ~= Enum.UserInputType.MouseButton1 and inputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		if input.UserInputState ~= Enum.UserInputState.Begin then
+			return
+		end
+		ClearPressState()
+		isPressed = true
+		pressStateConnection = input:GetPropertyChangedSignal("UserInputState"):Connect(function(): ()
+			local state = input.UserInputState
+			if state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+				ClearPressState()
+			end
+		end)
+	end))
+	guideScope:Connect(buyButton.InputEnded:Connect(function(input: InputObject): ()
+		local inputType = input.UserInputType
+		if inputType == Enum.UserInputType.MouseButton1 or inputType == Enum.UserInputType.Touch then
+			ClearPressState()
+		end
+	end))
+
+	local function StepAnimation(dt: number): ()
+		if not active or destroyed then
+			return
+		end
+		elapsed = (elapsed + dt) % WEAPON_GUIDE_CYCLE
+		local phase = elapsed / WEAPON_GUIDE_CYCLE
+
+		if isHovered or isPressed then
+			pulseScale.Scale = 1
+		elseif phase < 0.14 then
+			local t = phase / 0.14
+			pulseScale.Scale = 1 + WEAPON_GUIDE_SCALE_AMPLITUDE * math.sin(t * math.pi * 0.5)
+		elseif phase < 0.30 then
+			local t = (phase - 0.14) / 0.16
+			local s = t * t * (3 - 2 * t)
+			pulseScale.Scale = 1 + WEAPON_GUIDE_SCALE_AMPLITUDE - (WEAPON_GUIDE_SCALE_AMPLITUDE + 0.015) * s
+		elseif phase < 0.44 then
+			local t = (phase - 0.30) / 0.14
+			local s = t * t * (3 - 2 * t)
+			pulseScale.Scale = 1 - 0.015 * (1 - s)
+		else
+			pulseScale.Scale = 1
+		end
+
+		if phase < 0.62 then
+			local t = phase / 0.62
+			local eased = 1 - (1 - t) ^ 2.2
+			halo.Size = UDim2.fromScale(1 + 0.15 * eased, 1 + 0.46 * eased)
+			if t < 0.25 then
+				haloStroke.Transparency = 0.08
+			else
+				local fade = (t - 0.25) / 0.75
+				haloStroke.Transparency = 0.08 + 0.92 * (fade ^ 1.3)
+			end
+		else
+			haloStroke.Transparency = 1
+		end
+
+		if phase < 0.48 then
+			local t = phase / 0.48
+			sweepFrame.Visible = true
+			sweepGradient.Offset = Vector2.new(-1.05 + 2.1 * t, 0)
+		else
+			sweepFrame.Visible = false
+		end
+	end
+
+	local function SetActive(nextActive: boolean): ()
+		if destroyed then
+			return
+		end
+		if nextActive then
+			if active then
+				return
+			end
+			active = true
+			elapsed = 0
+			SyncLayer()
+			halo.Visible = true
+			sweepFrame.Visible = true
+			StepAnimation(0)
+			DisconnectRender()
+			renderConnection = RunService.RenderStepped:Connect(StepAnimation)
+		else
+			if not active then
+				return
+			end
+			active = false
+			DisconnectRender()
+			ResetVisuals()
+		end
+	end
+
+	local function Destroy(): ()
+		if destroyed then
+			return
+		end
+		destroyed = true
+		active = false
+		DisconnectRender()
+		ClearPressState()
+		guideScope:Destroy()
+		ResetVisuals()
+		pulseScale:Destroy()
+		halo:Destroy()
+		sweepFrame:Destroy()
+	end
+
+	return {
+		SetActive = SetActive,
+		Destroy = Destroy,
+	}
+end
+
 function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.Lifecycle): () -> ()
 	local hud = UIManager.CreateFrame("PersonalHudFrame", gui:FindFirstChild("CenterFrame") :: Frame)
 	scope:Own(hud)
@@ -363,6 +601,9 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 				end
 			end))
 		end
+		local weaponCard = cards["weapon"]
+		local weaponBuyButton = weaponCard:FindFirstChild("BuyButton") :: ImageButton
+		local weaponBuyGuide = CreateWeaponBuyGuide(weaponBuyButton, window.scope)
 		for _, spec in BrushSpecs do
 			local card = brushPage:FindFirstChild(spec.skinId) :: ImageLabel
 			brushCards[spec.skinId] = card
@@ -466,6 +707,10 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 					})
 				end
 			end
+			local shouldGuideWeapon = currentTab == toolPage
+				and (levels["weapon"] or 1) <= 1
+				and Rules.IsAffordable(levels, "weapon", coins)
+			weaponBuyGuide.SetActive(shouldGuideWeapon)
 		end
 
 		window.scope:Connect(abilityTab.Activated:Connect(function(): () currentTab = abilityPage; RefreshWindow() end))
@@ -479,6 +724,7 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 		end))
 		window.onClosed = function(): ()
 			refreshWindow = nil
+			weaponBuyGuide.Destroy()
 			windowText:Destroy()
 		end
 		refreshWindow = RefreshWindow

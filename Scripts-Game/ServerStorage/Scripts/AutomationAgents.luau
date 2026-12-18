@@ -597,7 +597,7 @@ end
 local REFERENCE_TORSO_SIZE = Vector3.new(2, 1.6, 1)
 
 local function ResolveBruteCarrySupport(agent: BruteAgent): (BasePart?, Vector3, number)
-	if agent.carryLevel >= 2 and agent.carryRig and agent.carryRig.PrimaryPart then
+	if agent.carryLevel >= 2 and agent.carryRig and agent.carryRig.Parent and agent.carryRig.PrimaryPart then
 		return agent.carryRig.PrimaryPart, Vector3.one, agent.carryLevel
 	end
 	local torso = agent.model:FindFirstChild("UpperTorso") or agent.model:FindFirstChild("Torso")
@@ -622,6 +622,7 @@ local function BruteCarrySlotPose(agent: BruteAgent, slotIndex: number): CFrame
 end
 
 local function SyncCarriedBodyPoses(host: Host, agent: BruteAgent): ()
+	if Physics.ClientCarry.Enabled then return end
 	for index, itemId in agent.carryingIds do
 		if itemId ~= agent.liftingId then
 			local item = host.items[itemId]
@@ -863,23 +864,27 @@ local function BrutePickupBody(state: State, agent: BruteAgent, item: Types.Item
 	local from = item.model:GetPivot()
 	Carry.Detach(item, false)
 	NPC.StopMotion(item)
-	for _, part in item.model:GetDescendants() do
-		if part:IsA("BasePart") then
-			part.Anchored = true
-			part.CanCollide = false
-			part.CanTouch = false
-			part.CanQuery = false
-			part.AssemblyLinearVelocity = Vector3.zero
-			part.AssemblyAngularVelocity = Vector3.zero
+	local support, scale, effectiveLevel = ResolveBruteCarrySupport(agent)
+	local layer = #agent.carryingIds
+	if Physics.ClientCarry.Enabled then
+		Carry.SetSlot(item, assert(support), scale, effectiveLevel, layer, now, agent.id)
+	else
+		for _, part in item.model:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+				part.CanCollide = false
+				part.CanTouch = false
+				part.CanQuery = false
+				part.AssemblyLinearVelocity = Vector3.zero
+				part.AssemblyAngularVelocity = Vector3.zero
+			end
 		end
 	end
-	local _, _, effectiveLevel = ResolveBruteCarrySupport(agent)
-	local layer = #agent.carryingIds
 	item.location = "BruteCarried"
 	item.motionState = "Carried"
 	item.streetSlot = false
 	item.version += 1
-	item.model:SetAttribute("PhysicsMode", "Carried")
+	if not item.carrySlot then item.model:SetAttribute("PhysicsMode", "Carried") end
 	item.model:SetAttribute("MotionState", "Carried")
 	item.model:SetAttribute("BruteCarrier", agent.id)
 	item.model:SetAttribute("BruteCarryLevel", effectiveLevel)
@@ -926,7 +931,8 @@ local function BruteDepositAllBodies(host: Host, state: State, agent: BruteAgent
 			agent.targetId = nil
 		end
 		local item = host.items[itemId]
-		if item and item.model.Parent ~= nil then
+		if item and item.location == "BruteCarried" and item.model.Parent ~= nil then
+			if item.carrySlot then Carry.Detach(item, false) end
 			AutomationAgents.ClearBruteCarryAttributes(item.model)
 			item.model:SetAttribute("PhysicsMode", nil)
 			item.model:SetAttribute("MotionState", "Static")
@@ -1425,11 +1431,20 @@ local function FireBruteWeapon(
 	end
 end
 
-local function ValidateCarryingIds(host: Host, state: State, agent: BruteAgent): ()
+local function ValidateCarryingIds(host: Host, state: State, agent: BruteAgent): boolean
+	local changed = false
 	local kept: { string } = {}
 	for _, itemId in agent.carryingIds do
 		local item = host.items[itemId]
 		if item and item.location == "BruteCarried" and item.model.Parent ~= nil and item.model.PrimaryPart then
+			local slot = item.carrySlot
+			if slot and not slot.drop and (slot.layer ~= #kept or not item.carrySupport or not item.carrySupport.Parent) then
+				local support, scale, level = ResolveBruteCarrySupport(agent)
+				if support and Carry.SetSlot(item, support, scale, level, #kept, workspace:GetServerTimeNow(), agent.id) then
+					item.model:SetAttribute("BruteCarryLayer", #kept)
+					changed = true
+				end
+			end
 			table.insert(kept, itemId)
 		else
 			if state.targetLocks[itemId] == agent.id then
@@ -1442,6 +1457,7 @@ local function ValidateCarryingIds(host: Host, state: State, agent: BruteAgent):
 		end
 	end
 	agent.carryingIds = kept
+	return changed
 end
 
 local function SyncBruteWeaponIdle(agent: BruteAgent, _wantMotion: string): ()
@@ -1470,7 +1486,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 		local alpha = math.clamp(1 - remaining / duration, 0, 1)
 		for index, itemId in agent.carryingIds do
 			local item = host.items[itemId]
-			if item and item.model.Parent ~= nil then
+			if item and not item.carrySlot and item.model.Parent ~= nil then
 				local startPos = agent.dropStartPoses[itemId] or BruteCarrySlotPose(agent, index).Position
 				local pos = startPos:Lerp(topPos, alpha) + Vector3.yAxis * math.sin(alpha * math.pi) * 1.1
 				SetModelPose(item.model, CFrame.new(pos) * CFrame.Angles(math.pi / 2, 0, 0))
@@ -1486,7 +1502,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 		end
 	elseif agent.state == "LiftBody" or agent.state == "CarryToChute" then
 		agent.isShootingTarget = false
-		ValidateCarryingIds(host, state, agent)
+		if ValidateCarryingIds(host, state, agent) then changed = true end
 		if #agent.carryingIds == 0 then
 			agent.targetId = nil
 			agent.liftingId = nil
@@ -1508,8 +1524,10 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 				liftBend = if progress < BruteReachFraction then SmoothStep(progress / BruteReachFraction) else 1 - blend
 				if progress >= BruteReachFraction then
 					wantMotion = if agent.carryLevel <= 1 then "Lift" else "Idle"
-					local pose = lift.from:Lerp(BruteCarrySlotPose(agent, slotIndex), blend)
-					SetModelPose(liftingItem.model, pose + Vector3.yAxis * (4 * BruteLiftArc * blend * (1 - blend)))
+					if not liftingItem.carrySlot then
+						local pose = lift.from:Lerp(BruteCarrySlotPose(agent, slotIndex), blend)
+						SetModelPose(liftingItem.model, pose + Vector3.yAxis * (4 * BruteLiftArc * blend * (1 - blend)))
+					end
 				end
 				if progress >= 1 then
 					agent.lift = nil
@@ -1535,7 +1553,13 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 				for index, itemId in agent.carryingIds do
 					local carried = host.items[itemId]
 					if carried and carried.model.Parent ~= nil then
-						agent.dropStartPoses[itemId] = carried.model:GetPivot().Position
+						if carried.carrySlot then
+							local support, scale, level = ResolveBruteCarrySupport(agent)
+							Carry.SetSlot(carried, assert(support), scale, level, index - 1, now, agent.id, dropTop, dropEnds - now)
+							changed = true
+						else
+							agent.dropStartPoses[itemId] = carried.model:GetPivot().Position
+						end
 						carried.model:SetAttribute("BruteDropStarted", now)
 						carried.model:SetAttribute("BruteDropEnds", dropEnds)
 						carried.model:SetAttribute("BruteDropTarget", dropTop)
@@ -1586,7 +1610,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 	end
 
 	if agent.state == "SeekTarget" then
-		ValidateCarryingIds(host, state, agent)
+		if ValidateCarryingIds(host, state, agent) then changed = true end
 		local targetItem = if agent.targetId then host.items[agent.targetId] else nil
 		if not IsTargetClaimable(host, state, agent.id, targetItem) then
 			agent.isShootingTarget = false
@@ -1900,6 +1924,10 @@ function AutomationAgents.SyncBruteUpgrades(state: State, variant: number, weapo
 			if item and item.model.Parent ~= nil then
 				item.model:SetAttribute("BruteCarryLevel", effectiveLevel)
 				item.model:SetAttribute("BruteCarryLayer", index - 1)
+				if item.carrySlot then
+					local support, scale = ResolveBruteCarrySupport(agent)
+					Carry.SetSlot(item, assert(support), scale, effectiveLevel, index-1, workspace:GetServerTimeNow(), agent.id)
+				end
 			end
 		end
 		SyncCarriedBodyPoses(state.host, agent)
@@ -1922,6 +1950,7 @@ function AutomationAgents.Destroy(state: State): ()
 		for _, itemId in brute.carryingIds do
 			local item = state.host.items[itemId]
 			if item and item.model.Parent ~= nil then
+				if item.carrySlot then Carry.Drop(item, brute.floorPos, false) end
 				AutomationAgents.ClearBruteCarryAttributes(item.model)
 			end
 		end

@@ -125,6 +125,19 @@ local Config = {
 	TableObserverResponse = 18,
 	-- 锚点以玩家 UpperTorso 局部坐标表达；身体 UpperTorso 对齐该点（左肩 -X）。
 	ShoulderOffset = Vector3.new(-0.65, 0.85, 0.65),
+	-- 白模搬运客户端表现与六个载体共享的预算。
+	ClientCarry = table.freeze({
+		Enabled = true, -- 服务端每局加载一次，关闭后新局恢复玩家约束和打手旧表现。
+		MobileFine = 8, -- 触屏全载体共用的独立弹簧具数上限。
+		MobileShared = 24, -- 触屏共享晃动具数上限，不含精细档。
+		DesktopFine = 16, -- 桌面全载体独立弹簧具数上限。
+		DesktopShared = 48, -- 桌面共享晃动具数上限，不含精细档。
+		Near = 42, -- 允许精细档的相机距离，单位 stud。
+		Far = 95, -- 允许共享档的相机距离，单位 stud。
+		Margin = 6, -- 已入档载体退出距离的回差，单位 stud。
+		Promotions = 1, -- 每帧最多新增的精细档白模数。
+		Stride = 4, -- 低频档分摊的帧数，最小为一。
+	}),
 	-- 肩位及入肩路径的距离均为未缩放的 studs。
 	CarryStack = table.freeze({
 		SecondGap = 1.15, ThirdGap = 0.95, NextGap = 0.72, GapDecay = 0.84,

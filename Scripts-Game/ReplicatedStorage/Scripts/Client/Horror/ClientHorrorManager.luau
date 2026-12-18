@@ -1207,7 +1207,7 @@ end
 
 function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	local serverNow = workspace:GetServerTimeNow() + self.serverOffset
-	local talismanVisible = self.hud:UpdateTalismanModal(self.talismanPendingEndsAt, self.talismanStock, serverNow, self.phase)
+	local talismanVisible = self.hud:UpdateTalismanModal(self.talismanPendingEndsAt, self.talismanStock, serverNow, self.phase, dt)
 	local displayFogState, isSpectatingTarget, targetName = ResolveEffectiveFogState(self)
 	local targetTension = ComputeTargetHorrorTension(self, isSpectatingTarget)
 	UpdateHorrorHeartbeatAudio(self, dt, targetTension)

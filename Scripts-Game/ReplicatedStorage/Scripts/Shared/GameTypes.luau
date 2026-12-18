@@ -119,6 +119,10 @@ export type AltarTossView = {
 }
 export type CarryTransition = { kind: "Lift" | "Restack", from: CFrame, started: number, ends: number }
 export type PaintArrival = { from: CFrame, target: CFrame, started: number, ends: number }
+export type CarrySlot = {
+	level: number, layer: number, brute: string?, offset: CFrame, from: CFrame, started: number, duration: number,
+	drop: Vector3?, lift: boolean,
+}
 export type Item = {
 	fall: GroundFall?,
 	id: string,
@@ -193,6 +197,7 @@ export type Item = {
 	carryErrorSince: number?,
 	carryBaseOffset: CFrame?,
 	carryTransition: CarryTransition?,
+	carrySlot: CarrySlot?, carrySupport: BasePart?,
 	carryLayer: number?,
 	carryLevel: number?,
 	carryVelocity: Vector3?,
@@ -218,7 +223,7 @@ export type Item = {
 	altarHeld: boolean?,
 }
 export type ItemView =
-	{ id: string, kind: string, stage: string, location: string, version: number, model: Model, quality: number?, hits: number, hp: number?, maxHp: number?, progress: number, holder: number?, carryOrder: number?, paintSlot: number?, paintArrival: PaintArrival?, visualCount: number?, paintFlipped: boolean?, totemId: string?, fall: GroundFall?, flyEnds: number?, convertEnds: number?, toss: PoolToss?, cageState: CageStateView?, altarToss: AltarTossView?, altarTossStarted: number? }
+	{ id: string, kind: string, stage: string, location: string, version: number, model: Model, quality: number?, hits: number, hp: number?, maxHp: number?, progress: number, holder: number?, carrySlot: CarrySlot?, carryOrder: number?, paintSlot: number?, paintArrival: PaintArrival?, visualCount: number?, paintFlipped: boolean?, totemId: string?, fall: GroundFall?, flyEnds: number?, convertEnds: number?, toss: PoolToss?, cageState: CageStateView?, altarToss: AltarTossView?, altarTossStarted: number? }
 export type PotionShelfStock = { [string]: { count: number, pose: CFrame } }
 
 export type CustomerPhase = "Ready" | "Trading" | "Leaving" | "Waiting" | "Entering"

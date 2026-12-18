@@ -441,6 +441,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 			progress = item.progress,
 			holder = if item.holder then item.holder.UserId else nil,
 			carryOrder = item.carryOrder,
+			carrySlot = item.carrySlot,
 			paintSlot = item.paintSlot,
 			paintArrival = item.paintArrival,
 			visualCount = if item.visualState then item.visualState.count else 0,
@@ -1149,7 +1150,7 @@ function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?)
 	local candidates: { Types.Item } = {}
 	for _, item in self.items do
 		if item.kind ~= "Body" or item.model.Parent == nil then continue end
-		local position = (MutationFlightPose(item, now) or ModelPivot(item.model)).Position
+		local position = (MutationFlightPose(item, now) or (if item.carrySlot then Carry.LogicalPivot(item) else ModelPivot(item.model))).Position
 		local inBasement = HorrorZoneService.IsBasementLayer(HorrorZoneService.ClassifyPosition(position))
 		-- 排除正在手动绘画中的主白膜与批量陪画白膜，以及献祭/已变异/非地下室白膜。
 		if HorrorRules.IsBodyEligibleForMutation({
@@ -1178,7 +1179,7 @@ function Manager.ReserveMutatingBody(self: Manager, allowFallbackBody: boolean?)
 	local preStage = if item.stage ~= "" and item.stage ~= "Mutating" then item.stage else "Unpainted"
 	self.mutatingPreStages[id] = preStage
 	local flightPose = MutationFlightPose(item, now)
-	local position = (flightPose or ModelPivot(item.model)).Position
+	local position = (flightPose or (if item.carrySlot then Carry.LogicalPivot(item) else ModelPivot(item.model))).Position
 	local poolIndex, chuteIndex = table.find(self.pool, id), table.find(self.chuteVisible, id)
 	local cage = item.cageState and item.cageState.cage
 	local sourceCage: ("Pool" | "Chute")? = nil
@@ -1439,6 +1440,7 @@ function Manager.ResetSession(self: Manager): ()
 	self.nextSpawn = workspace:GetServerTimeNow() + 0.5
 	for player, record in self.players do
 		self:SyncPersonal(player, record)
+		self:SyncReviveTalismanTool(player)
 	end
 	self:Changed()
 end
@@ -1446,6 +1448,63 @@ end
 function Manager.ReleasePlayer(self: Manager, player: Player): ()
 	CarryThrowController.ReleasePlayer(CarryCtx(self), player)
 end
+function Manager.SyncReviveTalismanTool(self: Manager, player: Player): ()
+	local record = self.players[player]
+	if not record or record.closing or not self.data.IsActive(player) then
+		return
+	end
+	local stock = 0
+	local info = Info.GetPlayerInfo(player)
+	if info and info.permanentData and typeof(info.permanentData.reviveTalismanStock) == "number" then
+		stock = math.max(0, math.floor(info.permanentData.reviveTalismanStock))
+	else
+		local rawAttr = player:GetAttribute("Perm_ReviveStock")
+		if typeof(rawAttr) == "number" then
+			stock = math.max(0, math.floor(rawAttr))
+		end
+	end
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local character = player.Character
+	local existing: Tool? = nil
+	local containers: { Instance } = {}
+	if character then
+		table.insert(containers, character)
+	end
+	if backpack then
+		table.insert(containers, backpack)
+	end
+	for _, container in containers do
+		for _, child in container:GetChildren() do
+			if child:IsA("Tool") and child.Name == "ReviveTalisman" then
+				if stock <= 0 or existing ~= nil then
+					child:Destroy()
+				else
+					existing = child
+				end
+			end
+		end
+	end
+	if stock <= 0 then
+		return
+	end
+	if existing then
+		existing:SetAttribute("StackCount", stock)
+		existing:SetAttribute("OwnerUserId", player.UserId)
+		return
+	end
+	if not backpack then
+		return
+	end
+	local template = ModelTemplates.FindItem("ReviveTalisman")
+	if not template then
+		return
+	end
+	local clone = template:Clone()
+	clone:SetAttribute("StackCount", stock)
+	clone:SetAttribute("OwnerUserId", player.UserId)
+	clone.Parent = backpack
+end
+
 function Manager.GiveWeapon(self: Manager, player: Player, level: number, equipOnClient: boolean?): ()
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -1536,6 +1595,7 @@ function Manager.OnCharacter(self: Manager, player: Player, character: Model): (
 		animator.Parent = humanoid
 	end
 	self:GiveWeapon(player, record.levels.weapon, true)
+	self:SyncReviveTalismanTool(player)
 	characterScope:Connect(humanoid.Died:Connect(function(): ()
 		self:ReleasePlayer(player)
 		if self.horror then
@@ -1594,6 +1654,9 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	end))
 	record.scope:Connect(player.CharacterAdded:Connect(function(character: Model): ()
 		self:OnCharacter(player, character)
+	end))
+	record.scope:Connect(player:GetAttributeChangedSignal("Perm_ReviveStock"):Connect(function(): ()
+		self:SyncReviveTalismanTool(player)
 	end))
 	if player.Character then
 		record.scope:Spawn(function(): ()
@@ -1849,7 +1912,7 @@ function Manager.Update(self: Manager): ()
 			if cageChanged then
 				changed = true
 			end
-		elseif item.location ~= "Altar" and not AutomationController.IsAutomationLocation(item.location) and primary and primary.Position.Y < -40 then
+		elseif item.location ~= "Altar" and not AutomationController.IsAutomationLocation(item.location) and primary and (if item.carrySupport then item.carrySupport.Position else primary.Position).Y < -40 then
 			carrier = item.holder
 			if carrier then
 				self:EndPaint(carrier)

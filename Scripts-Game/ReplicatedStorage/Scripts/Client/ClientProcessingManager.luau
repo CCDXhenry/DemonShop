@@ -454,7 +454,7 @@ local function SyncHiddenCarriedItems(self: Client): ()
 		return
 	end
 	for id, item in self.items do
-		if item.location == "Carried" and item.model and item.model.Parent then
+		if item.location == "Carried" and not item.carrySlot and item.model and item.model.Parent then
 			HideCarriedItem(self, id, item.model)
 		end
 	end
@@ -1067,7 +1067,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		local now=workspace:GetServerTimeNow()
 		self.hitView:Apply(now)
 		ReleaseNoLongerCarriedItems(self)
-		self.bodies:Step(now,dt,self.paintId~=nil)
+		self.bodies:Step(now,dt,self.paintId~=nil,ShouldHideCarriedItems(self))
 		SyncHiddenCarriedItems(self)
 		self:UpdateAltar(now)
 		if self.presentation.model then

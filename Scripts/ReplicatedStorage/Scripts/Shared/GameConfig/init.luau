@@ -431,6 +431,7 @@ GameConfig.Assets = {
 	},
 	Icons = {
 		Potion = "rbxassetid://129169793779408", -- 工具栏晶石槽图标（纯白灰阶可染色灵魂晶石图标）
+		ReviveTalisman = "rbxassetid://79775456444361", -- 工具栏与复活弹窗共用的替身护符专属图标
 	},
 }
 

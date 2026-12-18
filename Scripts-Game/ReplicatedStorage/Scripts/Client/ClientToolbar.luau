@@ -80,6 +80,11 @@ local function ApplyToolName(texts: ProcessingTextTool.Controller, button: Image
 				args = { nameSource, NumberExtension.FormatBigNumberAA(StackCount(tool)) },
 				argSources = { [1] = nameSource },
 			})
+		elseif tool.Name == "ReviveTalisman" then
+			texts:Bind(nameLabel, {
+				textId = "ToolbarReviveTalisman",
+				args = { NumberExtension.FormatBigNumberAA(StackCount(tool)) },
+			})
 		else
 			texts:BindSource(nameLabel, WeaponSource(tool))
 		end
@@ -94,6 +99,7 @@ local function ToolbarOrderOf(tool: Tool): number
 end
 local function CollectTools(): { Tool }
 	local weapon: Tool? = nil
+	local talisman: Tool? = nil
 	local potions: { Tool } = {}
 	local seen: { [Tool]: boolean } = {}
 	local function Take(container: Instance?): ()
@@ -105,6 +111,10 @@ local function CollectTools(): { Tool }
 				seen[child] = true
 				if child.Name == "Potion" then
 					table.insert(potions, child)
+				elseif child.Name == "ReviveTalisman" then
+					if not talisman then
+						talisman = child
+					end
 				elseif PersonalRules.WeaponLevel(child.Name) then
 					weapon = child
 				end
@@ -115,6 +125,7 @@ local function CollectTools(): { Tool }
 	Take(player.Character)
 	local list: { Tool } = {}
 	if weapon then table.insert(list, weapon) end
+	if talisman and #list < SlotLimit then table.insert(list, talisman) end
 	table.sort(potions, function(a: Tool, b: Tool): boolean
 		local qa = PotionQualityOf(a)
 		local qb = PotionQualityOf(b)
@@ -159,10 +170,14 @@ end
 local function SetToolIcon(button: ImageButton, tool: Tool): ()
 	local icon = UIManager.GetButtonVisual(button):WaitForChild("IconImage") :: ImageLabel
 	local level = PersonalRules.WeaponLevel(tool.Name)
-	icon.Image = if tool.Name == "Potion" then Config.Assets.Icons.Potion elseif level then GameData.GetWeaponByLevel(level).icon else ""
 	if tool.Name == "Potion" then
+		icon.Image = Config.Assets.Icons.Potion
 		icon.ImageColor3 = GameData.GetPotionCrystalColor(PotionQualityOf(tool))
+	elseif tool.Name == "ReviveTalisman" then
+		icon.Image = Config.Assets.Icons.ReviveTalisman
+		icon.ImageColor3 = Color3.new(1, 1, 1)
 	else
+		icon.Image = if level then GameData.GetWeaponByLevel(level).icon else ""
 		icon.ImageColor3 = Color3.new(1, 1, 1)
 	end
 end
@@ -318,7 +333,8 @@ function Toolbar.Refresh(self: Controller): ()
 		assert(current)
 		current.button.LayoutOrder = index
 		current.button.Visible = true
-		local key = current.button:FindFirstChild("KeyCodeText")
+		local key = UIManager.GetButtonVisual(current.button):FindFirstChild("KeyCodeText")
+			or current.button:FindFirstChild("KeyCodeText")
 		local keyText = tostring(index)
 		if key and key:IsA("TextLabel") then
 			key.AutoLocalize = false

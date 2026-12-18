@@ -210,12 +210,15 @@ do
 		if brute1.state == 'LiftBody' and liftStart and liftFeet then
 			check(brute1.floorPos == liftFeet, 'Brute stays planted until the body reaches its shoulder')
 			if brute1.model.WorldPivot.Position.Y < liftFeet.Y + Config.Automation.AgentRootHeight - 0.05 then observedBend = true end
-			local liftHeight = npc1.model.WorldPivot.Position.Y - liftStart.Y
+			if npc1.carrySlot then
+				check(npc1.model.WorldPivot.Position == liftStart, 'logical lift leaves authority stationary')
+			end
+			local liftHeight = B.Carry.LogicalPivot(npc1).Position.Y - liftStart.Y
 			if liftHeight > 0.05 then observedIntermediateLift = true end
 		end
 		if brute1.state == 'CarryToChute' then
 			if not observedShoulderHandoff then
-				check(brute1.floorPos == liftFeet and npc1.model.WorldPivot.Position.Y > (liftStart :: Vector3).Y, 'first carry frame has already completed the lift')
+				check(brute1.floorPos == liftFeet and B.Carry.LogicalPivot(npc1).Position.Y > (liftStart :: Vector3).Y, 'first carry frame has already completed the lift')
 				observedShoulderHandoff = true
 			end
 			local p = brute1.floorPos

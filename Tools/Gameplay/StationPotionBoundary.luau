@@ -773,6 +773,22 @@ B.Door = {
 }
 
 B.Carry = {
+	LogicalPivot = function(item)
+		if not item.carrySlot then return item.model.WorldPivot end
+		return require('./CarryLayoutRules').Torso(item.carrySlot, item.carrySupport.CFrame, B.now)
+	end,
+	SetSlot = function(item, support, scale, level, layer, now, brute, drop, duration)
+		local from = B.Carry.LogicalPivot(item)
+		if item.carrySlot then item.version += 1 end
+		item.carrySupport = support
+		item.carrySlot = {
+			offset = require('./CarryLayoutRules').SlotOffset(level, layer, scale),
+			level = level, layer = layer, brute = brute, from = from, started = now,
+			duration = duration or require('./PhysicsConfig').Presentation.Carry.LiftSeconds,
+			lift = item.carrySlot == nil, drop = drop,
+		}
+		return true
+	end,
 	Contain = function(item, cage)
 		B.Ragdoll.SetCageContained(item.model, cage)
 	end,
@@ -805,6 +821,10 @@ B.Carry = {
 		item.model:SetAttribute('PhysicsMode', 'Loose')
 	end,
 	Detach = function(item)
+		if item.carrySlot then
+			B.PivotTo(item.model, B.Carry.LogicalPivot(item))
+			item.carrySlot, item.carrySupport = nil, nil
+		end
 		item.holder = nil
 		item.carryTarget = nil
 		item.carryTransition = nil
