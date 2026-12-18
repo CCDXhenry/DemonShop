@@ -28,11 +28,11 @@ leftUpperLeg.Name, leftUpperLeg.Size = 'LeftUpperLeg', Data.Parts.LeftUpperLeg.s
 leftUpperLeg:SetAttribute('Paintable', true)
 leftUpperLeg:SetAttribute('SurfaceVersion', Curve.Version)
 leftUpperLeg.Parent = model
-local leftFoot = Roblox.Instance.new('Part')
-leftFoot.Name, leftFoot.Size = 'LeftFoot', Data.Parts.LeftFoot.size
-leftFoot:SetAttribute('Paintable', true)
-leftFoot:SetAttribute('SurfaceVersion', Curve.Version)
-leftFoot.Parent = model
+local head = Roblox.Instance.new('Part')
+head.Name, head.Size = 'Head', Data.Parts.Head.size
+head:SetAttribute('Paintable', true)
+head:SetAttribute('SurfaceVersion', Curve.Version)
+head.Parent = model
 
 local bodyId = '1314d4e7-f70a-4f54-a2d9-d0e1612bf7ec'
 local session = '7d1516b7-104c-4ab3-91ba-a17d51bb7bd4'
@@ -91,8 +91,8 @@ check(#nextBatch == 1, 'new session click generates one Dot')
 check(Rules.Apply(state, nextBatch, secondSession) ~= nil, 'new painting session can append to existing body')
 check(Rules.Apply(state, nextBatch, session) == nil, 'foreign session remains rejected')
 
--- 验证画在远离图腾的位置（LeftFoot 脚面）时不产生新 Dot 上传、不触发特效
-local outsideHit = Curve.ProjectLocal(leftFoot, Roblox.Vector3.new(0, 0, leftFoot.Size.Z * 0.5))
+-- 验证画在远离图腾的位置（Head 正面）时不产生新 Dot 上传、不触发特效
+local outsideHit = Curve.ProjectLocal(head, Roblox.Vector3.new(0, 0, head.Size.Z * 0.5))
 local offCount = view:DrawLocal(bodyId, secondSession, 2, { outsideHit })
 check(offCount == 0 and next(view:Drain(bodyId)) == nil, 'stroking outside totem produces zero Dot segments')
 

@@ -108,7 +108,7 @@ for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules"
     (OUT/(name+".luau")).write_text(text,encoding="utf-8")
 (OUT/"test_throw_arc.luau").write_text((ROOT/"Tools/Gameplay/test_throw_arc.luau").read_text(encoding="utf-8"),encoding="utf-8")
 upgrade_rules = shared / "PersonalUpgradeRules.luau"
-(OUT / upgrade_rules.name).write_text("local R=require('@lune/roblox')\nlocal Vector2,Vector3=R.Vector2,R.Vector3\n" + upgrade_rules.read_text(encoding="utf-8").replace("require(script.Parent.GameConfig)", "require('./GameConfig')").replace("require(script.Parent.GameData)", "require('./GameData')"), encoding="utf-8")
+(OUT / upgrade_rules.name).write_text("local R=require('@lune/roblox')\nlocal Vector2,Vector3=R.Vector2,R.Vector3\n" + upgrade_rules.read_text(encoding="utf-8").replace("require(script.Parent.GameConfig)", "require('./GameConfig')").replace("require(script.Parent.GameData)", "require('./GameData')").replace("require(script.Parent.PlayerProfileRules)", "require('./PlayerProfileRules')"), encoding="utf-8")
 brute_upgrade_rules = shared / "BruteUpgradeRules.luau"
 (OUT / brute_upgrade_rules.name).write_text(brute_upgrade_rules.read_text(encoding="utf-8").replace("require(script.Parent.GameConfig)", "require('./GameConfig')").replace("require(script.Parent.GameData)", "require('./GameData')"), encoding="utf-8")
 bullet_hitbox_src = (shared / "BulletHitbox.luau").read_text(encoding="utf-8")
@@ -316,7 +316,7 @@ text=text[:start]+"local Mock=require('./Mock')\nlocal HttpService=Mock.HttpServ
 text=(server/"Painting.luau").read_text(encoding="utf-8")
 start=text.index('local ReplicatedStorage =')
 end=text.index('local Painting =')
-text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame=roblox.Vector2,roblox.Vector3,roblox.CFrame\nlocal Enum=roblox.Enum\nlocal RaycastParams={new=function() return {} end}\nlocal workspace=require('./PaintingWorld')\nlocal Config=require('./GameConfig')\nlocal Types=require('./GameTypes')\nlocal Surface=require('./PaintSurface')\nlocal Curve=require('./CurvedSurface')\nlocal Rotation=require('./PaintRotation')\nlocal BodyPose=require('./PaintBodyPose')\nlocal TotemConfig=require('./RuneTotemConfig')\nlocal MaskData=require('./RuneTotemMaskData')\n"+text[end:]
+text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame=roblox.Vector2,roblox.Vector3,roblox.CFrame\nlocal Enum=roblox.Enum\nlocal RaycastParams={new=function() return {} end}\nlocal workspace=require('./PaintingWorld')\nlocal Config=require('./GameConfig')\nlocal ProfileRules=require('./PlayerProfileRules')\nlocal Types=require('./GameTypes')\nlocal Surface=require('./PaintSurface')\nlocal Curve=require('./CurvedSurface')\nlocal Rotation=require('./PaintRotation')\nlocal BodyPose=require('./PaintBodyPose')\nlocal TotemConfig=require('./RuneTotemConfig')\nlocal MaskData=require('./RuneTotemMaskData')\n"+text[end:]
 (OUT/"Painting.luau").write_text(text,encoding="utf-8")
 for name in ("PaintingWorld","test_painting","test_paint_rotation"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")

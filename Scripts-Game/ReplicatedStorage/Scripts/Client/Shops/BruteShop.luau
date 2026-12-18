@@ -102,10 +102,39 @@ local function Coins(): number
 	return player:GetAttribute("Coins") :: number? or 0
 end
 
-local function CanBuyAny(levels: BruteRules.BruteLevels, coins: number): boolean
+local function MarkVariantSeen(levels: BruteRules.BruteLevels, coins: number, seenLevels: { [string]: number }): ()
 	for _, category in ToolCategories do
 		if BruteRules.IsAffordable(levels, category, coins) then
-			return true
+			local nextLevel = (levels[category] or 1) + 1
+			if (seenLevels[category] or 0) < nextLevel then
+				seenLevels[category] = nextLevel
+			end
+		end
+	end
+end
+
+local function HasUnseenAffordable(levels: BruteRules.BruteLevels, coins: number, seenLevels: { [string]: number }): boolean
+	for _, category in ToolCategories do
+		if BruteRules.IsAffordable(levels, category, coins) then
+			local nextLevel = (levels[category] or 1) + 1
+			if (seenLevels[category] or 0) < nextLevel then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function HasAnyLevelDrop(prevState: BruteRules.BruteUpgradeState, nextState: BruteRules.BruteUpgradeState): boolean
+	for variant = 1, 2 do
+		local prevLevels = prevState[variant]
+		local nextLevels = nextState[variant]
+		if prevLevels and nextLevels then
+			for _, category in ToolCategories do
+				if (nextLevels[category] or 1) < (prevLevels[category] or 1) then
+					return true
+				end
+			end
 		end
 	end
 	return false
@@ -114,9 +143,15 @@ end
 function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: ((textId: GameTexts.TextId) -> ())?): () -> ()
 	local bruteUpgrades = BruteRules.New()
 	local unlockedFacilities: { [number]: boolean } = {}
+	local seenAffordable: { [number]: { [string]: number } } = { [1] = {}, [2] = {} }
 	local ready = false
 	local refreshWindow: (() -> ())? = nil
 	local shopBillboard: BillboardGui? = nil
+
+	local function ClearSeenAffordable(): ()
+		table.clear(seenAffordable[1])
+		table.clear(seenAffordable[2])
+	end
 
 	local function IsVariantUnlocked(variant: number): boolean
 		local facilityId = if variant == 1 then GameData.FacilityId.Brute1 else GameData.FacilityId.Brute2
@@ -260,9 +295,26 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 			end
 			local buy = card:FindFirstChild("BuyButton") :: ImageButton
 			window.scope:Connect(buy.Activated:Connect(function(): ()
+				if player:GetAttribute("Painting") == true then
+					return
+				end
+				if not IsVariantUnlocked(selectedVariant) then
+					UIManager.ShowFloatingToast({ textId = "BruteShopUnlockFirst" })
+					return
+				end
 				local levels = bruteUpgrades[selectedVariant]
-				if player:GetAttribute("Painting") ~= true and IsVariantUnlocked(selectedVariant) and levels and BruteRules.IsAffordable(levels, category, Coins()) then
-					Net.RequestBruteUpgrade(selectedVariant, category, (levels[category] or 1) + 1)
+				if not levels then
+					return
+				end
+				local nextLevel = (levels[category] or 1) + 1
+				local cost = BruteRules.GetPurchaseCost(levels, category, nextLevel)
+				if not cost then
+					return
+				end
+				if BruteRules.IsAffordable(levels, category, Coins()) then
+					Net.RequestBruteUpgrade(selectedVariant, category, nextLevel)
+				else
+					UIManager.ShowFloatingToast({ textId = "ShopNotEnoughCash" })
 				end
 			end))
 		end
@@ -271,8 +323,11 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 			local coins = Coins()
 			UIManager.SetButtonImage(brute1Tab, if selectedVariant == 1 then activeImage else inactiveImage)
 			UIManager.SetButtonImage(brute2Tab, if selectedVariant == 2 then activeImage else inactiveImage)
-			brute1Alert.Visible = selectedVariant ~= 1 and IsVariantUnlocked(1) and CanBuyAny(bruteUpgrades[1], coins)
-			brute2Alert.Visible = selectedVariant ~= 2 and IsVariantUnlocked(2) and CanBuyAny(bruteUpgrades[2], coins)
+			if IsVariantUnlocked(selectedVariant) and bruteUpgrades[selectedVariant] then
+				MarkVariantSeen(bruteUpgrades[selectedVariant], coins, seenAffordable[selectedVariant])
+			end
+			brute1Alert.Visible = selectedVariant ~= 1 and IsVariantUnlocked(1) and HasUnseenAffordable(bruteUpgrades[1], coins, seenAffordable[1])
+			brute2Alert.Visible = selectedVariant ~= 2 and IsVariantUnlocked(2) and HasUnseenAffordable(bruteUpgrades[2], coins, seenAffordable[2])
 
 			local unlocked = IsVariantUnlocked(selectedVariant)
 			local levels = bruteUpgrades[selectedVariant]
@@ -280,10 +335,11 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 				local level = levels[category] or 1
 				local cost = BruteRules.GetPurchaseCost(levels, category, level + 1)
 				local affordable = unlocked and BruteRules.IsAffordable(levels, category, coins)
+				local canClick = (not unlocked) or (cost ~= nil)
 				local buy = card:FindFirstChild("BuyButton") :: ImageButton
-				buy.Active = affordable
-				buy.Interactable = affordable
-				buy.Selectable = affordable
+				buy.Active = canClick
+				buy.Interactable = canClick
+				buy.Selectable = canClick
 				local imageAttribute = if not unlocked then "LockedImage" elseif not cost then "MaxImage" elseif affordable then "AvailableImage" else "LockedImage"
 				UIManager.SetButtonImage(buy, buy:GetAttribute(imageAttribute) :: string)
 				local content = UIManager.GetButtonVisual(buy):FindFirstChild("ContentFrame") :: Frame
@@ -355,6 +411,23 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 
 	local function OnNotice(notice: Types.Notice): ()
 		if (notice.kind == "State" or notice.kind == "Delta") and notice.snapshot then
+			local shouldResetSeen = false
+			if ready then
+				if notice.snapshot.unlockedFacilities then
+					for _, facilityId in { GameData.FacilityId.Brute1, GameData.FacilityId.Brute2 } do
+						if unlockedFacilities[facilityId] == true and notice.snapshot.unlockedFacilities[facilityId] ~= true then
+							shouldResetSeen = true
+							break
+						end
+					end
+				end
+				if not shouldResetSeen and notice.snapshot.bruteUpgrades and HasAnyLevelDrop(bruteUpgrades, notice.snapshot.bruteUpgrades) then
+					shouldResetSeen = true
+				end
+			end
+			if shouldResetSeen then
+				ClearSeenAffordable()
+			end
 			if notice.snapshot.unlockedFacilities then
 				unlockedFacilities = notice.snapshot.unlockedFacilities
 			end
@@ -364,6 +437,9 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 			ready = true
 			Refresh()
 		elseif notice.kind == "BruteUpgrades" and notice.bruteUpgrades then
+			if ready and HasAnyLevelDrop(bruteUpgrades, notice.bruteUpgrades) then
+				ClearSeenAffordable()
+			end
 			bruteUpgrades = BruteRules.CloneState(notice.bruteUpgrades)
 			ready = true
 			Refresh()

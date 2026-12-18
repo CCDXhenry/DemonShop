@@ -67,7 +67,7 @@ export type PermanentUpgradeKey = string
 -- 局外三项永久升级等级（0～5 非负整数）
 export type PermanentUpgradeLevels = {
 	startingCoins: number, -- 初始资金加成等级（0～5，每级 +10 DC）
-	brushSpeed: number, -- 笔刷速度加成等级（0～5，每级 +5% 法阵擦除速度）
+	brushSpeed: number, -- 笔刷速度加成等级（0～5，每级 +5% 白膜画符与夜间法阵擦除速度，与笔刷倍率乘法叠加）
 	bonusDamage: number, -- 额外攻击伤害加成等级（0～5，每级 +3% 直接攻击伤害）
 }
 
@@ -550,6 +550,7 @@ GameConfig.Npc = {
 	Street = {
 		MaximumBodies = 60, -- 同服身体总量保护，避免反复丢弃后无限堆积
 		Population = 18, -- 街道闲逛或晕倒的目标总数，具
+		CityPopulationMax = 10000, -- 城市初始人口总数（仅作一楼 HUD 氛围计数，每击晕一名街道白膜减少 1，最低为 0，每局重置回满）
 		SpawnInterval = 1.4, -- 捕获或离场后从通道补充的间隔，秒
 		InitialStreetCount = 7, -- 开局或重置时直接预铺在街道上行走的白膜数量，其余名额从东西两侧通道陆续走出
 		StrollStopsMin = 1, -- 白膜进街后触发离场前至少完成的闲逛或橱窗驻足次数
@@ -725,16 +726,17 @@ GameConfig.Paint = {
 		-- 图腾 ID 与烘焙位图的键一致；启用开关只影响新批次随机抽取。
 		Totems = { -- 画符图腾目录及手动模式的选择规则
 			randomEnabled = true, -- 手动画符首次开画从启用的图腾随机抽取；关闭时使用默认图腾
-			defaultId = "DemonEye_01", -- 固定模式、自动化产线及缺省图腾 ID
+			defaultId = "DemonCrest", -- 固定模式、自动化产线及缺省图腾 ID
 			entries = { -- 全部可按 ID 查询的图腾，条目 ID 必须唯一（默认 threshold=0.9 / partMin=0.85）
-				MakeRuneTotemEntry("DemonEye_01", "rbxassetid://137255835821584", Color3.fromRGB(198, 107, 255)),
-				MakeRuneTotemEntry("AstralAbyss", "rbxassetid://132132377004794", Color3.fromRGB(167, 110, 255)),
-				MakeRuneTotemEntry("BloodMoon", "rbxassetid://105450924002088", Color3.fromRGB(255, 66, 88)),
-				MakeRuneTotemEntry("BoneStitch", "rbxassetid://110697970030403", Color3.fromRGB(255, 81, 153)),
-				MakeRuneTotemEntry("FrostRift", "rbxassetid://73483244092907", Color3.fromRGB(70, 185, 255)),
-				MakeRuneTotemEntry("GoldenCovenant", "rbxassetid://127344542601361", Color3.fromRGB(255, 179, 64)),
-				MakeRuneTotemEntry("IndigoPuppet", "rbxassetid://74665638705809", Color3.fromRGB(105, 96, 255)),
-				MakeRuneTotemEntry("VenomHex", "rbxassetid://82098213806973", Color3.fromRGB(104, 233, 74)),
+				MakeRuneTotemEntry("DemonCrest", "rbxassetid://94101128242316", Color3.fromRGB(158, 34, 255)), -- 恶魔纹章（默认紫色主图腾）
+				MakeRuneTotemEntry("AlchemyArray", "rbxassetid://129560646786854", Color3.fromRGB(245, 152, 12)), -- 炼金法阵（金橙）
+				MakeRuneTotemEntry("BeastSoul", "rbxassetid://134673804283485", Color3.fromRGB(178, 40, 255)), -- 兽魂印记（紫罗兰）
+				MakeRuneTotemEntry("BloodOath", "rbxassetid://113656753807691", Color3.fromRGB(250, 22, 110)), -- 血誓契约（玫红）
+				MakeRuneTotemEntry("LunarEclipse", "rbxassetid://135074920569447", Color3.fromRGB(15, 184, 255)), -- 月蚀圣痕（冰蓝）
+				MakeRuneTotemEntry("OtherworldlyPupil", "rbxassetid://134298111262089", Color3.fromRGB(250, 158, 14)), -- 异界魔瞳（琥珀金）
+				MakeRuneTotemEntry("TriPhaseRitual", "rbxassetid://130573602061630", Color3.fromRGB(156, 46, 255)), -- 三相仪式（深紫）
+				MakeRuneTotemEntry("VortexCurse", "rbxassetid://118633243031706", Color3.fromRGB(18, 152, 255)), -- 涡流咒印（湛蓝）
+				MakeRuneTotemEntry("WatcherMark", "rbxassetid://73785387327289", Color3.fromRGB(255, 51, 16)), -- 凝视印记（赤橙）
 			} :: { RuneTotemEntry },
 		},
 	},
@@ -1399,6 +1401,11 @@ export type PermanentBrushSkinConfig = {
 	id: string, -- 皮肤唯一编码（"Default" | "BloodMoon" | "MasterAbyss"）
 	effectModelName: string, -- ReplicatedStorage.Models.Effects 下的 3D 悬浮画笔模板名
 	accentColor: Color3, -- 装备库卡片高亮颜色
+	paintRadiusScale: number, -- 白膜画符笔迹半径倍率（乘以 Paint.Brush.Radius，并同步缩放白膜 3D 笔刷模型，默认 1.0）
+	paintSpeedScale: number, -- 白膜画符落笔最大移动速度倍率（乘以 Paint.Brush.DrawMaxSpeedPixels，默认 1.0）
+	ritualRadiusScale: number, -- 夜间法阵擦除判定半径倍率（乘以 Horror.WallRitual.BrushRadiusUV，并同步缩放法阵 3D 笔刷模型，默认 1.0）
+	ritualSpeedScale: number, -- 夜间法阵擦除最大移动速度倍率（乘以 Horror.WallRitual.EraseSpeedScale，默认 1.0）
+	batchBonus: number, -- 手动画符台额外并发连画白膜槽位加成（整数，单位：具，受 MasterBrushMaxSlots 上限约束，默认 0）
 }
 
 -- 永久道具整型主键语义常量（与《永久道具表.xlsx》id 列一一对应）
@@ -1538,16 +1545,31 @@ GameConfig.PermanentBrushSkins = {
 		id = "Default", -- 基础默认符文刷
 		effectModelName = "PaintBrush", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush
 		accentColor = Color3.fromRGB(165, 130, 235),
+		paintRadiusScale = 1.0, -- 默认笔刷白膜画符半径倍率（1.0 = 0.18 studs）
+		paintSpeedScale = 1.0, -- 默认笔刷白膜画符速度倍率（1.0 = 550 px/s）
+		ritualRadiusScale = 1.0, -- 默认笔刷夜间法阵擦除半径倍率（1.0 = 0.042 UV）
+		ritualSpeedScale = 1.0, -- 默认笔刷夜间法阵擦除速度倍率（1.0）
+		batchBonus = 0, -- 默认笔刷无额外画符槽位加成
 	},
 	BloodMoon = {
 		id = "BloodMoon", -- 血月猩红符文刷（StarterGearBox id=1 解锁）
 		effectModelName = "PaintBrush_BloodMoon", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_BloodMoon
 		accentColor = Color3.fromRGB(255, 72, 92),
+		paintRadiusScale = 1.0, -- 血月笔刷白膜画符半径倍率（1.0 = 0.18 studs）
+		paintSpeedScale = 1.0, -- 血月笔刷白膜画符速度倍率（1.0 = 550 px/s）
+		ritualRadiusScale = 1.0, -- 血月笔刷夜间法阵擦除半径倍率（1.0 = 0.042 UV）
+		ritualSpeedScale = 1.0, -- 血月笔刷夜间法阵擦除速度倍率（1.0）
+		batchBonus = 0, -- 血月笔刷无额外画符槽位加成
 	},
 	MasterAbyss = {
 		id = "MasterAbyss", -- 大师级深渊符文刷（MasterRuneBrush id=3 解锁）
 		effectModelName = "PaintBrush_MasterAbyss", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_MasterAbyss
 		accentColor = Color3.fromRGB(255, 185, 65),
+		paintRadiusScale = 1.0, -- 深渊笔刷白膜画符半径倍率（1.0 = 0.18 studs）
+		paintSpeedScale = 1.0, -- 深渊笔刷白膜画符速度倍率（1.0 = 550 px/s）
+		ritualRadiusScale = 1.35, -- 深渊笔刷夜间法阵擦除半径倍率（+35%）
+		ritualSpeedScale = 1.30, -- 深渊笔刷夜间法阵擦除速度倍率（+30%）
+		batchBonus = 1, -- 深渊笔刷手动画符台额外并发连画白膜槽位加成（+1 具）
 	},
 } :: { [string]: PermanentBrushSkinConfig }
 
@@ -1563,11 +1585,11 @@ GameConfig.PermanentTuning = {
 	TalismanConfirmSeconds = 6.0, -- 死亡后弹出替身护符复活确认窗并暂缓团灭的限时，秒
 	TalismanInvulnSeconds = 5.0, -- 替身护符原地复活后的无敌时长，秒
 	GoldPouchSaleMultiplier = 2.0, -- PERM-02 聚宝黄金钱袋出售金币独立乘区倍率
-	MasterBrushBatchBonus = 1, -- PERM-03 手动画符台每次连画额外人数加成，人
+	MasterBrushBatchBonus = 1, -- 兼容保留字段（三把笔刷的独立槽位加成已收归 PermanentBrushSkins.batchBonus）
 	MasterBrushMaxSlots = 6, -- 手动画符台支持的最大并发白膜槽位数，具
-	MasterBrushRitualRadiusScale = 1.35, -- PERM-03 夜间法阵擦除判定半径倍率（+35%）
-	MasterBrushRitualSpeedScale = 1.30, -- PERM-03 夜间法阵擦除移动速度上限倍率（+30%）
-	MasterBrushRitualMaxDotsPerPacket = 32, -- 持有 PERM-03 时单次擦除包允许上报的最大采样点数
+	MasterBrushRitualRadiusScale = 1.35, -- 兼容保留字段（三把笔刷的独立法阵半径倍率已收归 PermanentBrushSkins.ritualRadiusScale）
+	MasterBrushRitualSpeedScale = 1.30, -- 兼容保留字段（三把笔刷的独立法阵速度倍率已收归 PermanentBrushSkins.ritualSpeedScale）
+	MasterBrushRitualMaxDotsPerPacket = 32, -- 持有加速类笔刷时单次擦除包基础允许上报的最大采样点数
 	MagnetExtraRadiusStuds = 8, -- PERM-04 磁吸拾取在基础 Range 上额外增加的半径，studs（总 16）
 	MagnetScanInterval = 0.15, -- 服务端自动范围磁吸扫描周期，秒
 	MagnetMaxPullPerTick = 2, -- 单个玩家单次扫描最多同时吸入的白膜数，防单帧波动
@@ -1644,7 +1666,7 @@ export type SettlementDiamondTierConfig = {
 -- 升级项目合法键名常量表
 GameConfig.PermanentUpgradeKey = table.freeze({
 	StartingCoins = "startingCoins", -- 初始资金（每局开局与重开额外发放 DC）
-	BrushSpeed = "brushSpeed", -- 笔刷速度（加快墙壁召唤法阵擦除速度）
+	BrushSpeed = "brushSpeed", -- 笔刷速度（同步加快白膜画符与墙壁召唤法阵擦除速度）
 	BonusDamage = "bonusDamage", -- 额外攻击伤害（放大玩家自身近战与枪械直接伤害）
 })
 

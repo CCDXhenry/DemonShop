@@ -284,7 +284,7 @@ upload:Update({}, 1.1, 1, true, nil, true)
 check(#Net.requests == 1 and Net.requests[1].action == 'EndPaint', 'readiness releases final EndPaint')
 
 -- 关闭指定图腾的底稿和落笔高亮仍保留有效区着色。
-local muted = TotemConfig.Get('VenomHex')
+local muted = TotemConfig.Get('WatcherMark')
 muted.effects.guide.enabled = false
 muted.effects.strokeFlash.enabled = false
 local mutedView = View.new()
@@ -311,7 +311,7 @@ do
 	local headModel = B.Model({ head })
 	local headView = View.new()
 	B.headOnlyMask = true
-	headView:SetTotem('head', 'IndigoPuppet')
+	headView:SetTotem('head', 'VortexCurse')
 	headView:SetAlwaysVisible('head', true)
 	headView:Bind('head', headModel, {})
 	headView:Update('head')
@@ -324,7 +324,7 @@ do
 	local rest = Curve.ToModelRest('Head', Curve.Point(head, sample))
 	check(headView:SetAssistPart('head', 'Head', true), 'unfinished head rune has a visible highlight')
 	check(texture.assistHighlight ~= nil and texture.assistHighlight.gapColor == R.Color3.fromRGB(255, 196, 24),
-		'IndigoPuppet auto-selects high-contrast warm gold gap color')
+		'VortexCurse auto-selects high-contrast warm gold gap color')
 	check(headView:ApplyDot('head', rest.X, rest.Y, Config.Paint.Brush.AssistTraceRadius, false) > 0,
 		'painting the Head activates its totem pixels')
 	headView:SetAssistPart('head', nil, false)

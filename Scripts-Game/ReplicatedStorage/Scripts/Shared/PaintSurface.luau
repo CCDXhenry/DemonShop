@@ -140,8 +140,9 @@ function Surface.FlatProgress(frontArea: number, backArea: number, frontTotal: n
 	end
 	return math.min(1, flipAt + math.clamp(backArea / backTarget, 0, 1) * (1 - flipAt))
 end
-function Surface.Stamp(part: BasePart, sample: Types.Sample, covered: { [string]: boolean }, flatSide: number?): ({ string }, number)
-	if Curve.IsPart(part) then return Curve.Stamp(part,sample,covered,Config.Paint.Brush.Radius,flatSide) end
+function Surface.Stamp(part: BasePart, sample: Types.Sample, covered: { [string]: boolean }, flatSide: number?, brushRadiusOverride: number?): ({ string }, number)
+	local brushRadius = brushRadiusOverride or Config.Paint.Brush.Radius
+	if Curve.IsPart(part) then return Curve.Stamp(part,sample,covered,brushRadius,flatSide) end
 	local cells: { string } = {}
 	if not Surface.IsBody(part) or not Surface.Allowed(part, sample.face) then
 		return cells, 0
@@ -155,13 +156,13 @@ function Surface.Stamp(part: BasePart, sample: Types.Sample, covered: { [string]
 	local d, grid = Surface.Dimensions(part.Size, sample.face), Config.Paint.Brush.Grid
 	local area = 0
 	-- 旧平面模板仍使用 8×8 遮罩，每个粗格再细分，窄笔在粗格交界也能落墨。
-	local subdivisions = math.max(1,math.ceil(math.max(d.X,d.Y)/(grid*Config.Paint.Brush.Radius)))
+	local subdivisions = math.max(1,math.ceil(math.max(d.X,d.Y)/(grid*brushRadius)))
 	local resolution = grid*subdivisions
-	local radius = Vector2.new(Config.Paint.Brush.Radius/d.X,Config.Paint.Brush.Radius/d.Y)
+	local radius = Vector2.new(brushRadius/d.X,brushRadius/d.Y)
 	for x=math.max(0,math.floor((sample.u-radius.X)*resolution)),math.min(resolution-1,math.floor((sample.u+radius.X)*resolution)) do
 		for y=math.max(0,math.floor((sample.v-radius.Y)*resolution)),math.min(resolution-1,math.floor((sample.v+radius.Y)*resolution)) do
 			local dx,dy = ((x+.5)/resolution-sample.u)*d.X, ((y+.5)/resolution-sample.v)*d.Y
-			if dx*dx+dy*dy<=Config.Paint.Brush.Radius^2 and Surface.CellAllowed(part,sample.face,math.floor(x/subdivisions),math.floor(y/subdivisions)) then
+			if dx*dx+dy*dy<=brushRadius^2 and Surface.CellAllowed(part,sample.face,math.floor(x/subdivisions),math.floor(y/subdivisions)) then
 				local key = string.format("%s:%d:%d:%d",part.Name,sample.face,x,y)
 				if not covered[key] then
 					covered[key]=true

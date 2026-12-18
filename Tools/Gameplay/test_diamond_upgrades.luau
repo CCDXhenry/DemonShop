@@ -72,11 +72,27 @@ assert(dShop.diamonds == 0 and dShop.upgrades.brushSpeed == 5, "Maxed brushSpeed
 local okMax, errMax = ProfileRules.ApplyPermanentUpgradePurchase(dShop, "brushSpeed", 5, "req-brush-6")
 assert(okMax == false and errMax == "MaxLevel", "Buying past Lv.5 must fail with MaxLevel")
 
--- 6. 局内效果计算
+-- 6. 局内效果计算（按装备笔刷皮肤 + 局外升级乘法叠加）
 assertClose(ProfileRules.ComputeWallRitualSpeedMultiplier(false, 0), 1.00, "No brush, Lv.0")
 assertClose(ProfileRules.ComputeWallRitualSpeedMultiplier(false, 5), 1.25, "No brush, Lv.5")
 assertClose(ProfileRules.ComputeWallRitualSpeedMultiplier(true, 0), 1.30, "MasterBrush, Lv.0")
-assertClose(ProfileRules.ComputeWallRitualSpeedMultiplier(true, 5), 1.55, "MasterBrush, Lv.5")
+assertClose(ProfileRules.ComputeWallRitualSpeedMultiplier(true, 5), 1.625, "MasterBrush, Lv.5 multiplicative")
+
+assertClose(ProfileRules.ComputeWallRitualSpeedMultiplier("Default", 0), 1.00, "Default ritual speed Lv.0")
+assertClose(ProfileRules.ComputeWallRitualSpeedMultiplier("BloodMoon", 5), 1.25, "BloodMoon ritual speed Lv.5")
+assertClose(ProfileRules.ComputeWallRitualSpeedMultiplier("MasterAbyss", 5), 1.625, "MasterAbyss ritual speed Lv.5")
+assertClose(ProfileRules.ComputePaintSpeedMultiplier("Default", 0), 1.00, "Default paint speed Lv.0")
+assertClose(ProfileRules.ComputePaintSpeedMultiplier("BloodMoon", 5), 1.25, "BloodMoon paint speed Lv.5")
+assertClose(ProfileRules.ComputePaintSpeedMultiplier("MasterAbyss", 5), 1.25, "MasterAbyss paint speed Lv.5")
+assertClose(ProfileRules.ComputePaintRadius("Default"), Config.Paint.Brush.Radius, "Default paint radius")
+assertClose(ProfileRules.ComputePaintRadius("BloodMoon"), Config.Paint.Brush.Radius, "BloodMoon paint radius")
+assertClose(ProfileRules.ComputePaintRadius("MasterAbyss"), Config.Paint.Brush.Radius, "MasterAbyss paint radius")
+assertClose(ProfileRules.ComputeWallRitualRadiusScale("Default"), 1.00, "Default ritual radius scale")
+assertClose(ProfileRules.ComputeWallRitualRadiusScale("BloodMoon"), 1.00, "BloodMoon ritual radius scale")
+assertClose(ProfileRules.ComputeWallRitualRadiusScale("MasterAbyss"), 1.35, "MasterAbyss ritual radius scale")
+assert(ProfileRules.GetBrushBatchBonus("Default") == 0, "Default batch bonus")
+assert(ProfileRules.GetBrushBatchBonus("BloodMoon") == 0, "BloodMoon batch bonus")
+assert(ProfileRules.GetBrushBatchBonus("MasterAbyss") == 1, "MasterAbyss batch bonus")
 
 assert(ProfileRules.ApplyBonusAttackDamage(100, 0) == 100, "Lv.0 bonus damage")
 assert(ProfileRules.ApplyBonusAttackDamage(100, 1) == 103, "Lv.1 bonus damage")

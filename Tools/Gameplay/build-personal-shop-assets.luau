@@ -77,6 +77,9 @@ local function BuildTemplates(parent: Instance): ()
 	end
 
 	local function asset(key: string): string
+		if string.sub(key, 1, 13) == "rbxassetid://" then
+			return key
+		end
 		return assert(assets[key], "Missing shop image: " .. key)
 	end
 
@@ -144,29 +147,34 @@ local function BuildTemplates(parent: Instance): ()
 	local close = imageButton(panel, "CloseButton", 1261, -14, 94, 94, "btn_close", 8)
 	SetHitMask(close, "btn_close")
 
-	local _, abilities = imageButton(panel, "AbilitiesButton", 351, 90, 336, 98, "btn_green_1_336", 7)
-	local _, tools = imageButton(panel, "ToolsButton", 701, 90, 336, 98, "btn_graypurple_1_336", 7)
+	local _, abilities = imageButton(panel, "AbilitiesButton", 176, 90, 336, 98, "btn_graypurple_1_336", 7)
+	local _, tools = imageButton(panel, "ToolsButton", 526, 90, 336, 98, "btn_green_1_336", 7)
+	local _, brushes = imageButton(panel, "BrushesButton", 876, 90, 336, 98, "btn_graypurple_1_336", 7)
 	label(abilities, "TitleText", 7, 0, 322, 98, 56, "ABILITY UPGRADES", nil, 8)
 	label(tools, "TitleText", 7, 0, 322, 98, 56, "TOOL EVOLUTION", nil, 8)
-	for _, tab in { abilities, tools } do
+	label(brushes, "TitleText", 7, 0, 322, 98, 56, "BRUSHES", nil, 8)
+	for _, tab in { abilities, tools, brushes } do
 		image(tab, "AlertFrame", 279, -7, 41, 44, "btn_tip", 9, Enum.ScaleType.Fit).Visible = false
 	end
 	panel:SetAttribute("ActiveTabImage", asset("btn_green_1_336"))
 	panel:SetAttribute("InactiveTabImage", asset("btn_graypurple_1_336"))
 
 	local abilitiesFrame = frame(panel, "AbilitiesFrame", 109, 205, 1170, 498, nil, 3)
+	abilitiesFrame.Visible = false
 	local toolsFrame = frame(panel, "ToolsFrame", 141, 205, 1106, 498, nil, 3)
-	toolsFrame.Visible = false
+	local brushesFrame = frame(panel, "BrushesFrame", 109, 205, 1170, 498, nil, 3)
+	brushesFrame.Visible = false
 
 	local compareSlice = Rect.new(24, 24, 64, 64)
-	local function card(root: Frame, key: string, x: number, name: string, iconKey: string, isTool: boolean): ()
+	local function card(root: Frame, key: string, x: number, name: string, iconKey: string, isTool: boolean, isBrush: boolean?): ()
 		local width = if isTool then 538 else 378
 		local tile = image(root, key, x, 0, width, 498, if isTool then "frame_evilshop_2" else "frame_evilshop_4", 4)
 		label(tile, "TitleText", 12, 14, width - 24, 78, 56, name)
 		local iconWidth, iconHeight = if isTool then 230 else 220, if isTool then 190 else 182
 		image(tile, "IconImage", (width - iconWidth) / 2, if isTool then 82 else 90, iconWidth, iconHeight, iconKey, 5, Enum.ScaleType.Fit)
-		if isTool then
+		if isTool or isBrush then
 			local equipped = image(tile, "EquippedFrame", width - 136, 72, 136, 55, "icon_frame_evilshop", 7)
+			equipped.Visible = if isBrush then key == "Default" else true
 			label(equipped, "TitleText", 6, 0, 125, 55, 28, "EQUIPPED", Color3.new(0, 0, 0), 8)
 		end
 
@@ -178,6 +186,10 @@ local function BuildTemplates(parent: Instance): ()
 			primary.Size = UDim2.fromOffset(compareWidth - 16, 48)
 			local nextText = label(compare, "SecondaryText", 8, 42, compareWidth - 16, 48, 36, "")
 			nextText.TextColor3 = gold
+		elseif isBrush then
+			label(compare, "PrimaryText", 8, 4, compareWidth - 16, 38, 28, "")
+			local secondary = label(compare, "SecondaryText", 8, 42, compareWidth - 16, 38, 24, "")
+			secondary.TextColor3 = gold
 		else
 			label(compare, "PrimaryText", 8, 0, compareWidth - 16, 84, 44, "")
 		end
@@ -198,6 +210,7 @@ local function BuildTemplates(parent: Instance): ()
 		layout.Parent = content
 		local money = image(content, "MoneyIcon", 0, 0, 54, 45, "icon_money_s", 9, Enum.ScaleType.Fit)
 		money.LayoutOrder = 1
+		money.Visible = not isBrush
 		local price = label(content, "TitleText", 0, 0, 0, 72, 56, "", nil, 10)
 		price.LayoutOrder = 2
 		price.AutomaticSize = Enum.AutomaticSize.X
@@ -212,6 +225,9 @@ local function BuildTemplates(parent: Instance): ()
 	card(abilitiesFrame, "sellBonus", 792, "SALE BONUS", "icon_money_1", false)
 	card(toolsFrame, "weapon", 0, "RUSTY PAN", "icon_pan", true)
 	card(toolsFrame, "carryTool", 568, "BARE SHOULDER", "icon_power", true)
+	card(brushesFrame, "Default", 0, "STANDARD RUNE BRUSH", "icon_paint", false, true)
+	card(brushesFrame, "BloodMoon", 396, "BLOOD MOON BRUSH", "rbxassetid://88813927619308", false, true)
+	card(brushesFrame, "MasterAbyss", 792, "MASTER ABYSS BRUSH", "rbxassetid://123970560332014", false, true)
 
 	local hud = canvas("PersonalHudFrame")
 	local stamina = frame(hud, "StaminaFrame", 960, 868, 320, 37, ink, 3)

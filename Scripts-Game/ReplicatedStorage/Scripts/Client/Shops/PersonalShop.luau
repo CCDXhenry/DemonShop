@@ -7,12 +7,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local Shared = ReplicatedStorage.Scripts.Shared
+local Config = require(Shared.GameConfig)
 local GameData = require(Shared.GameData)
 local GameTexts = require(Shared.GameTexts)
 local Types = require(Shared.GameTypes)
 local Net = require(Shared.ProcessingNet)
+local NetMsg = require(Shared.NetMsg)
 local Lifecycle = require(Shared.LifecycleTool)
 local Rules = require(Shared.PersonalUpgradeRules)
+local ClientGameInfo = require(script.Parent.Parent.ClientGameInfo)
+local ClientMsg = require(script.Parent.Parent.ClientMsg)
 local UIManager = require(script.Parent.Parent.UIManager)
 local ModalImageHitTest = require(script.Parent.Parent.UIManager.ModalImageHitTest)
 local WindowBase = require(script.Parent.Parent.UIManager.WindowBase)
@@ -29,6 +33,48 @@ local BILLBOARD_TITLE_GRADIENT = ColorSequence.new(Color3.new(1, 1, 1), Color3.f
 local BILLBOARD_TOP_MARGIN = 1.2
 local AbilityCategories: {GameData.UpgradeCategory} = {"moveSpeed", "runeBatch", "sellBonus"}
 local ToolCategories: {GameData.UpgradeCategory} = {"weapon", "carryTool"}
+type BrushSpec = {
+	skinId: string,
+	itemId: number?,
+	titleId: GameTexts.TextId,
+	primaryDescId: GameTexts.TextId,
+	secondaryDescId: GameTexts.TextId,
+	icon: string,
+}
+local BrushSpecs: {BrushSpec} = {
+	{
+		skinId = "Default",
+		itemId = nil,
+		titleId = "PermBrushName_Default",
+		primaryDescId = "ShopBrushDescDefault1",
+		secondaryDescId = "ShopBrushDescDefault2",
+		icon = "rbxassetid://130230249760145",
+	},
+	{
+		skinId = "BloodMoon",
+		itemId = Config.PermanentItemId.StarterGearBox,
+		titleId = "PermBrushName_BloodMoon",
+		primaryDescId = "ShopBrushDescBloodMoon1",
+		secondaryDescId = "ShopBrushDescBloodMoon2",
+		icon = "rbxassetid://88813927619308",
+	},
+	{
+		skinId = "MasterAbyss",
+		itemId = Config.PermanentItemId.MasterRuneBrush,
+		titleId = "PermBrushName_MasterAbyss",
+		primaryDescId = "ShopBrushDescMasterAbyss1",
+		secondaryDescId = "ShopBrushDescMasterAbyss2",
+		icon = "rbxassetid://123970560332014",
+	},
+}
+local function ResolveBrushState(spec: BrushSpec): (boolean, boolean)
+	local perm = ClientGameInfo.GetPermanentData()
+	local unlocked = spec.skinId == "Default"
+		or table.find(perm.unlockedBrushSkins, spec.skinId) ~= nil
+		or (spec.itemId ~= nil and ClientGameInfo.HasPermanentItem(spec.itemId))
+	local equipped = perm.loadoutSettings.equippedBrushSkin == spec.skinId
+	return unlocked, equipped
+end
 local Titles: {[string]: GameTexts.TextId} = {
 	moveSpeed = "ShopMove", runeBatch = "ShopRunes", sellBonus = "ShopSales",
 }
@@ -127,9 +173,35 @@ local function Coins(): number
 	return player:GetAttribute("Coins") :: number? or 0
 end
 
-local function CanBuyAny(levels: Rules.Levels, categories: {GameData.UpgradeCategory}, coins: number): boolean
+local function MarkTabSeen(
+	levels: Rules.Levels,
+	categories: {GameData.UpgradeCategory},
+	coins: number,
+	seenLevels: {[string]: number}
+): ()
 	for _, category in categories do
-		if Rules.IsAffordable(levels, category, coins) then return true end
+		if Rules.IsAffordable(levels, category, coins) then
+			local nextLevel = (levels[category] or 0) + 1
+			if (seenLevels[category] or 0) < nextLevel then
+				seenLevels[category] = nextLevel
+			end
+		end
+	end
+end
+
+local function HasUnseenAffordable(
+	levels: Rules.Levels,
+	categories: {GameData.UpgradeCategory},
+	coins: number,
+	seenLevels: {[string]: number}
+): boolean
+	for _, category in categories do
+		if Rules.IsAffordable(levels, category, coins) then
+			local nextLevel = (levels[category] or 0) + 1
+			if (seenLevels[category] or 0) < nextLevel then
+				return true
+			end
+		end
 	end
 	return false
 end
@@ -146,6 +218,7 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	Bind(text, hud:FindFirstChild("StaminaFrame") :: Frame, "TitleText", "ShopStamina")
 	local stopSprint = Sprint.Init(hud, sprintButton, modal, scope)
 	local levels = Rules.New()
+	local seenAffordable: {[string]: number} = {}
 	local ready = false
 	local refreshWindow: (() -> ())? = nil
 
@@ -244,21 +317,27 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 		local windowText = Text.new()
 		local abilityPage = panel:FindFirstChild("AbilitiesFrame") :: Frame
 		local toolPage = panel:FindFirstChild("ToolsFrame") :: Frame
+		local brushPage = panel:FindFirstChild("BrushesFrame") :: Frame
 		local abilityTab = panel:FindFirstChild("AbilitiesButton") :: ImageButton
 		local toolTab = panel:FindFirstChild("ToolsButton") :: ImageButton
+		local brushTab = panel:FindFirstChild("BrushesButton") :: ImageButton
 		local abilityVisual = UIManager.GetButtonVisual(abilityTab)
 		local abilityAlert = abilityVisual:FindFirstChild("AlertFrame") :: ImageLabel
 		local toolVisual = UIManager.GetButtonVisual(toolTab)
 		local toolAlert = toolVisual:FindFirstChild("AlertFrame") :: ImageLabel
+		local brushVisual = UIManager.GetButtonVisual(brushTab)
+		local brushAlert = brushVisual:FindFirstChild("AlertFrame") :: ImageLabel?
 		local close = panel:FindFirstChild("CloseButton") :: ImageButton
 		local activeImage = panel:GetAttribute("ActiveTabImage") :: string
 		local inactiveImage = panel:GetAttribute("InactiveTabImage") :: string
 
-		local currentTab = abilityPage
+		local currentTab = toolPage
 		local cards: {[string]: ImageLabel} = {}
+		local brushCards: {[string]: ImageLabel} = {}
 		Bind(windowText, panel:FindFirstChild("HeaderFrame") :: ImageLabel, "TitleText", "ShopTitle")
 		Bind(windowText, abilityVisual, "TitleText", "ShopAbilities")
 		Bind(windowText, toolVisual, "TitleText", "ShopTools")
+		Bind(windowText, brushVisual, "TitleText", "ShopBrushes")
 		for _, category in GameData.GetPersonalUpgradeOrder() do
 			local page = if category == "weapon" or category == "carryTool" then toolPage else abilityPage
 			local card = page:FindFirstChild(category) :: ImageLabel
@@ -269,8 +348,48 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 			if ribbon then Bind(windowText, ribbon, "TitleText", "ShopEquipped") end
 			local buy = card:FindFirstChild("BuyButton") :: ImageButton
 			window.scope:Connect(buy.Activated:Connect(function(): ()
-				if player:GetAttribute("Painting") ~= true and Rules.IsAffordable(levels, category, Coins()) then
-					Net.RequestPersonalUpgrade(category, levels[category] + 1)
+				if player:GetAttribute("Painting") == true then
+					return
+				end
+				local nextLevel = (levels[category] or 0) + 1
+				local cost = Rules.GetPurchaseCost(levels, category, nextLevel)
+				if not cost then
+					return
+				end
+				if Rules.IsAffordable(levels, category, Coins()) then
+					Net.RequestPersonalUpgrade(category, nextLevel)
+				else
+					UIManager.ShowFloatingToast({ textId = "ShopNotEnoughCash" })
+				end
+			end))
+		end
+		for _, spec in BrushSpecs do
+			local card = brushPage:FindFirstChild(spec.skinId) :: ImageLabel
+			brushCards[spec.skinId] = card
+			Bind(windowText, card, "TitleText", spec.titleId)
+			local icon = card:FindFirstChild("IconImage") :: ImageLabel
+			icon.Image = spec.icon
+			local ribbon = card:FindFirstChild("EquippedFrame")
+			if ribbon then Bind(windowText, ribbon, "TitleText", "ShopEquipped") end
+			local compare = card:FindFirstChild("CompareFrame") :: ImageLabel
+			Bind(windowText, compare, "PrimaryText", spec.primaryDescId)
+			Bind(windowText, compare, "SecondaryText", spec.secondaryDescId)
+			local buy = card:FindFirstChild("BuyButton") :: ImageButton
+			window.scope:Connect(buy.Activated:Connect(function(): ()
+				if player:GetAttribute("Painting") == true then
+					return
+				end
+				local unlocked, equipped = ResolveBrushState(spec)
+				if equipped then
+					return
+				end
+				if unlocked then
+					NetMsg.FireRequestUpdatePermanentLoadout("equippedBrushSkin", spec.skinId)
+				elseif spec.itemId ~= nil then
+					local cfg = Config.PermanentItems[spec.itemId]
+					if cfg and cfg.productId > 0 then
+						NetMsg.FireRequestPrepareGiftPurchase(player.UserId, cfg.id)
+					end
 				end
 			end))
 		end
@@ -279,18 +398,27 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 			local coins = Coins()
 			abilityPage.Visible = currentTab == abilityPage
 			toolPage.Visible = currentTab == toolPage
+			brushPage.Visible = currentTab == brushPage
 			UIManager.SetButtonImage(abilityTab, if abilityPage.Visible then activeImage else inactiveImage)
 			UIManager.SetButtonImage(toolTab, if toolPage.Visible then activeImage else inactiveImage)
-			abilityAlert.Visible = not abilityPage.Visible and CanBuyAny(levels, AbilityCategories, coins)
-			toolAlert.Visible = not toolPage.Visible and CanBuyAny(levels, ToolCategories, coins)
+			UIManager.SetButtonImage(brushTab, if brushPage.Visible then activeImage else inactiveImage)
+			if currentTab == abilityPage then
+				MarkTabSeen(levels, AbilityCategories, coins, seenAffordable)
+			elseif currentTab == toolPage then
+				MarkTabSeen(levels, ToolCategories, coins, seenAffordable)
+			end
+			abilityAlert.Visible = not abilityPage.Visible and HasUnseenAffordable(levels, AbilityCategories, coins, seenAffordable)
+			toolAlert.Visible = not toolPage.Visible and HasUnseenAffordable(levels, ToolCategories, coins, seenAffordable)
+			if brushAlert then brushAlert.Visible = false end
 			for category, card in cards do
 				local level = levels[category]
 				local cost = Rules.GetPurchaseCost(levels, category, level + 1)
 				local affordable = Rules.IsAffordable(levels, category, coins)
+				local canClick = cost ~= nil
 				local buy = card:FindFirstChild("BuyButton") :: ImageButton
-				buy.Active = affordable
-				buy.Interactable = affordable
-				buy.Selectable = affordable
+				buy.Active = canClick
+				buy.Interactable = canClick
+				buy.Selectable = canClick
 				local imageAttribute = if not cost then "MaxImage" elseif affordable then "AvailableImage" else "LockedImage"
 				UIManager.SetButtonImage(buy, buy:GetAttribute(imageAttribute) :: string)
 				local content = UIManager.GetButtonVisual(buy):FindFirstChild("ContentFrame") :: Frame
@@ -303,10 +431,46 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 				end
 				RefreshComparison(windowText, card, category, level, if cost then level + 1 else nil)
 			end
+			for _, spec in BrushSpecs do
+				local card = brushCards[spec.skinId]
+				local unlocked, equipped = ResolveBrushState(spec)
+				local ribbon = card:FindFirstChild("EquippedFrame") :: ImageLabel?
+				if ribbon then ribbon.Visible = equipped end
+				local buy = card:FindFirstChild("BuyButton") :: ImageButton
+				local content = UIManager.GetButtonVisual(buy):FindFirstChild("ContentFrame") :: Frame
+				local moneyIcon = content:FindFirstChild("MoneyIcon") :: ImageLabel
+				moneyIcon.Visible = false
+				local priceLabel = content:FindFirstChild("TitleText") :: TextLabel
+				if equipped then
+					buy.Active = false
+					buy.Interactable = false
+					buy.Selectable = false
+					UIManager.SetButtonImage(buy, buy:GetAttribute("MaxImage") :: string)
+					windowText:Bind(priceLabel, { textId = "ShopEquipped" })
+				elseif unlocked then
+					buy.Active = true
+					buy.Interactable = true
+					buy.Selectable = true
+					UIManager.SetButtonImage(buy, buy:GetAttribute("AvailableImage") :: string)
+					windowText:Bind(priceLabel, { textId = "PermShopEquipAction" })
+				else
+					local cfg = if spec.itemId then Config.PermanentItems[spec.itemId] else nil
+					local canBuy = cfg ~= nil and cfg.productId > 0
+					buy.Active = canBuy
+					buy.Interactable = canBuy
+					buy.Selectable = canBuy
+					UIManager.SetButtonImage(buy, buy:GetAttribute(if canBuy then "AvailableImage" else "LockedImage") :: string)
+					windowText:Bind(priceLabel, {
+						textId = "PermShopPriceTag",
+						args = { tostring(if cfg then cfg.priceRobux else 0) },
+					})
+				end
+			end
 		end
 
 		window.scope:Connect(abilityTab.Activated:Connect(function(): () currentTab = abilityPage; RefreshWindow() end))
 		window.scope:Connect(toolTab.Activated:Connect(function(): () currentTab = toolPage; RefreshWindow() end))
+		window.scope:Connect(brushTab.Activated:Connect(function(): () currentTab = brushPage; RefreshWindow() end))
 		window.scope:Connect(close.Activated:Connect(function(input: InputObject): ()
 			local point = UIManager.GetModalPointerPosition(input)
 			if not point or ModalImageHitTest.ContainsImage(close, point) or not ModalImageHitTest.ContainsShop(frame, gui, point) then
@@ -341,6 +505,19 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	end
 	local function OnNotice(notice: Types.Notice): ()
 		if notice.kind == "PersonalUpgrades" and notice.personalLevels then
+			if ready then
+				-- 重开新局重置时全项不会有等级上升，借此清空单局已读记录
+				local hasUpgrade = false
+				for category, newLevel in notice.personalLevels do
+					if newLevel > (levels[category] or 0) then
+						hasUpgrade = true
+						break
+					end
+				end
+				if not hasUpgrade then
+					table.clear(seenAffordable)
+				end
+			end
 			levels = notice.personalLevels
 			ready = true
 			Refresh()
@@ -350,6 +527,7 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	scope:Connect(ProximityPromptService.PromptTriggered:Connect(OnShopPrompt))
 	scope:Connect(player:GetAttributeChangedSignal("Coins"):Connect(Refresh))
 	scope:Connect(player:GetAttributeChangedSignal("Painting"):Connect(Refresh))
+	scope:Connect(ClientMsg.ConnectLocalPermanentDataChanged(Refresh))
 	scope:Connect(Net.ConnectNotify(OnNotice))
 	Refresh()
 

@@ -3,10 +3,12 @@
 local Players = game:GetService("Players")
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
+local ProfileRules = require(Shared:WaitForChild("PlayerProfileRules"))
 local GameData = require(Shared:WaitForChild("GameData"))
 local ModelTemplates = require(Shared.ModelTemplates)
 local Types = require(Shared:WaitForChild("GameTypes"))
@@ -63,20 +65,15 @@ export type HudFrameState = {
 	windowOpen: boolean,
 }
 
-local function ResolveBrushTemplateByUserId(userId: number?): string
+local function ResolveBrushConfigByUserId(userId: number?): Config.PermanentBrushSkinConfig
+	local skinId: unknown = nil
 	if typeof(userId) == "number" then
 		local targetPlayer = Players:GetPlayerByUserId(userId)
 		if targetPlayer then
-			local skinId = targetPlayer:GetAttribute("Perm_BrushSkin")
-			if typeof(skinId) == "string" then
-				local cfg = Config.PermanentBrushSkins[skinId]
-				if cfg then
-					return cfg.effectModelName
-				end
-			end
+			skinId = targetPlayer:GetAttribute("Perm_BrushSkin")
 		end
 	end
-	return "PaintBrush"
+	return ProfileRules.GetBrushSkinConfig(skinId)
 end
 
 export type HudState = {
@@ -127,6 +124,138 @@ export type HudState = {
 
 local ClientHudAndNoticeController = {}
 local player = Players.LocalPlayer
+
+local DEFAULT_CARRY_COLOR = Color3.fromRGB(255, 255, 255)
+local FULL_CARRY_COLOR = Color3.fromRGB(255, 214, 77)
+local DEFAULT_CARRY_PUNCH_SCALE = 1.14
+local DEFAULT_CARRY_PUNCH_UP_SECONDS = 0.08
+local DEFAULT_CARRY_PUNCH_DOWN_SECONDS = 0.16
+
+local lastCarryFrame: GuiObject? = nil
+local lastCarryCount: number? = nil
+local lastCarryCapacity: number? = nil
+local lastCarryIcon: string? = nil
+local carryPunchTween: Tween? = nil
+local carryPunchToken = 0
+
+local function StopCarryPunch(uiScale: UIScale?): ()
+	carryPunchToken += 1
+	local activeTween = carryPunchTween
+	if activeTween then
+		carryPunchTween = nil
+		activeTween:Cancel()
+	end
+	if uiScale then
+		uiScale.Scale = 1
+	end
+end
+
+local function PlayCarryPunch(frame: GuiObject): ()
+	local uiScale = frame:FindFirstChildOfClass("UIScale")
+	if not uiScale then
+		return
+	end
+	StopCarryPunch(uiScale)
+	local token = carryPunchToken
+	local rawScale = frame:GetAttribute("PunchScale")
+	local punchScale = if typeof(rawScale) == "number" and rawScale > 0 then rawScale else DEFAULT_CARRY_PUNCH_SCALE
+	local rawUp = frame:GetAttribute("PunchUpSeconds")
+	local upSeconds = if typeof(rawUp) == "number" and rawUp > 0 then rawUp else DEFAULT_CARRY_PUNCH_UP_SECONDS
+	local rawDown = frame:GetAttribute("PunchDownSeconds")
+	local downSeconds = if typeof(rawDown) == "number" and rawDown > 0 then rawDown else DEFAULT_CARRY_PUNCH_DOWN_SECONDS
+
+	local upTween = TweenService:Create(
+		uiScale,
+		TweenInfo.new(upSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Scale = punchScale }
+	)
+	carryPunchTween = upTween
+	upTween.Completed:Connect(function(playbackState: Enum.PlaybackState): ()
+		if carryPunchToken ~= token or playbackState ~= Enum.PlaybackState.Completed or not uiScale.Parent then
+			return
+		end
+		local downTween = TweenService:Create(
+			uiScale,
+			TweenInfo.new(downSeconds, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		)
+		carryPunchTween = downTween
+		downTween.Completed:Connect(function(downState: Enum.PlaybackState): ()
+			if carryPunchToken == token and downState == Enum.PlaybackState.Completed then
+				carryPunchTween = nil
+			end
+		end)
+		downTween:Play()
+	end)
+	upTween:Play()
+end
+
+local function ResolveCarryColor(frame: GuiObject, attrName: string, fallback: Color3): Color3
+	local attr = frame:GetAttribute(attrName)
+	if typeof(attr) == "Color3" then
+		return attr
+	end
+	return fallback
+end
+
+local function RefreshCarryHud(state: HudState, carriedCount: number): ()
+	local root = state.ui.root
+	local carryNode = if root then root:FindFirstChild("CarryFrame") else nil
+	if not carryNode or not carryNode:IsA("GuiObject") then
+		if lastCarryFrame ~= nil then
+			StopCarryPunch(nil)
+			lastCarryFrame = nil
+			lastCarryCount = nil
+			lastCarryCapacity = nil
+			lastCarryIcon = nil
+		end
+		return
+	end
+	local carryFrame: GuiObject = carryNode
+	if lastCarryFrame ~= carryFrame then
+		StopCarryPunch(carryFrame:FindFirstChildOfClass("UIScale"))
+		lastCarryFrame = carryFrame
+		lastCarryCount = nil
+		lastCarryCapacity = nil
+		lastCarryIcon = nil
+	end
+
+	carryFrame.Visible = (state.paintId == nil) and not state.ui:IsHorrorSuppressed()
+
+	local character = player.Character
+	local rawLevel = if character then character:GetAttribute("Upgrade_carryTool") else nil
+	local carryLevel = if typeof(rawLevel) == "number" and rawLevel >= 1 then math.floor(rawLevel) else 1
+	local tier = PersonalRules.GetCarryTier(carryLevel)
+	local attrCapacity = player:GetAttribute("CarryCapacity")
+	local capacity = if typeof(attrCapacity) == "number" and attrCapacity >= 1
+		then math.floor(attrCapacity)
+		else tier.capacity
+
+	local iconNode = carryFrame:FindFirstChild("CarryIcon")
+	if iconNode and iconNode:IsA("ImageLabel") and tier.icon ~= "" and tier.icon ~= lastCarryIcon then
+		iconNode.Image = tier.icon
+		lastCarryIcon = tier.icon
+	end
+
+	local countNode = carryFrame:FindFirstChild("CarryCountText")
+	local shadowNode = carryFrame:FindFirstChild("ShadowText")
+	if countNode and countNode:IsA("TextLabel") then
+		if carriedCount ~= lastCarryCount or capacity ~= lastCarryCapacity then
+			local formatted = string.format("%d/%d", carriedCount, capacity)
+			countNode.Text = formatted
+			UIManager.FitTextWithShadow(countNode, shadowNode)
+			local isFull = carriedCount >= capacity
+			countNode.TextColor3 = if isFull
+				then ResolveCarryColor(carryFrame, "FullColor", FULL_CARRY_COLOR)
+				else ResolveCarryColor(carryFrame, "DefaultColor", DEFAULT_CARRY_COLOR)
+			if lastCarryCount ~= nil then
+				PlayCarryPunch(carryFrame)
+			end
+			lastCarryCount = carriedCount
+			lastCarryCapacity = capacity
+		end
+	end
+end
 
 local function StackCount(tool: Instance): number
 	local count = tool:GetAttribute("StackCount")
@@ -403,7 +532,9 @@ function ClientHudAndNoticeController.HandleNotice(
 		end
 		if state.remoteBrush3D then
 			if notice.brushVisible then
-				state.remoteBrush3D:SetTemplateName(ResolveBrushTemplateByUserId(notice.actor))
+				local brushCfg = ResolveBrushConfigByUserId(notice.actor)
+				state.remoteBrush3D:SetTemplateName(brushCfg.effectModelName)
+				state.remoteBrush3D:SetScaleMultiplier(brushCfg.paintRadiusScale)
 				local item = if notice.id then state.items[notice.id] else nil
 				local totemId = notice.totemId or (if item then item.totemId else nil)
 				state.remoteBrush3D:SetStyle(TotemConfig.Get(totemId).brush)
@@ -520,6 +651,13 @@ function ClientHudAndNoticeController.HandleNotice(
 			callbacks.exitView(if notice.altarToss then notice.altarToss.landEnds else nil)
 		end
 	elseif notice.kind == "Message" and (notice.textId or notice.text) then
+		if notice.textId == "ShopNotEnoughCash" or (notice.textId == "BruteShopUnlockFirst" and UIManager.HasShowingWindow()) then
+			UIManager.ShowFloatingToast({
+				textId = notice.textId :: GameTexts.TextId,
+				args = notice.textArgs,
+			})
+			return
+		end
 		callbacks.notice(notice)
 		state.messageEnds = os.clock() + 3
 		if notice.textId == "CoinsAwarded" then
@@ -623,6 +761,7 @@ function ClientHudAndNoticeController.RefreshCombatAndActionHud(state: HudState,
 		touch = UserInputService.TouchEnabled,
 	})
 	state.ui:Refresh({ painting = state.paintId ~= nil, hasTarget = false, windowOpen = windowOpen, canAttack = canAttack, canAutoShoot = canAttack and not isMelee, canThrow = canThrow })
+	RefreshCarryHud(state, #carried)
 	return {
 		carried = carried,
 		held = held,

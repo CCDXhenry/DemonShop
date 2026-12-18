@@ -20,7 +20,7 @@ return {
 	[3] = {
 		["desc_t"] = "Adds a second Brute to double ragdoll supply",
 		["padName"] = "A02_Brute2",
-		["cost"] = 500,
+		["cost"] = 2500,
 		["id"] = 3,
 		["prerequisite"] = 2,
 		["name_t"] = "HELL BRUTE #2",
@@ -38,7 +38,7 @@ return {
 	[5] = {
 		["desc_t"] = "Auto-turns runed ragdolls into Soul Stones",
 		["padName"] = "A04_AutoSmelter",
-		["cost"] = 900,
+		["cost"] = 3200,
 		["id"] = 5,
 		["prerequisite"] = 4,
 		["name_t"] = "AUTO SMELTER",
@@ -47,7 +47,7 @@ return {
 	[6] = {
 		["desc_t"] = "Auto-sells Soul Stones for Cash",
 		["padName"] = "A05_AutoClerk",
-		["cost"] = 1800,
+		["cost"] = 9000,
 		["id"] = 6,
 		["prerequisite"] = 5,
 		["name_t"] = "AUTO CLERK",

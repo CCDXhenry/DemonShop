@@ -82,6 +82,15 @@ export type View = typeof(setmetatable({} :: {
 	dawnDuration: number,
 	dawnDayIndex: number,
 	dawnComplete: boolean,
+	cityPopFrame: GuiObject?,
+	cityPopScale: UIScale?,
+	cityPopText: TextLabel?,
+	cityPopStroke: UIStroke?,
+	cityPopStrokeBaseTrans: number,
+	cityPopAlpha: number,
+	cityPopFlash: number,
+	lastCityPop: number?,
+	lastCityPopMax: number?,
 	alertEndsAt: number,
 	alertTextId: GameTexts.TextId?,
 	lastBannerPaintState: boolean?,
@@ -415,6 +424,17 @@ function HorrorHudView.new(gui: ScreenGui): View
 		texts:Bind(wipeSubText, { textId = "HorrorWipeResetting" })
 	end
 
+	local cityPopInst = if center then center:FindFirstChild("CityPopulationFrame") else nil
+	local cityPopFrame = if cityPopInst and cityPopInst:IsA("GuiObject") then cityPopInst else nil
+	local cityPopScaleInst = if cityPopFrame then cityPopFrame:FindFirstChild("PopScale") else nil
+	local cityPopScale = if cityPopScaleInst and cityPopScaleInst:IsA("UIScale") then cityPopScaleInst else nil
+	local cityPopText = FindDescendantOfType(cityPopFrame, "PopulationText", "TextLabel") :: TextLabel?
+	local cityPopStroke = if cityPopText then cityPopText:FindFirstChildOfClass("UIStroke") else nil
+	local cityPopStrokeBaseTrans = if cityPopStroke then cityPopStroke.Transparency else 0.08
+	if cityPopFrame then
+		cityPopFrame.Visible = false
+	end
+
 	return setmetatable({
 		gui = gui,
 		texts = texts,
@@ -468,6 +488,15 @@ function HorrorHudView.new(gui: ScreenGui): View
 		dawnDuration = 4,
 		dawnDayIndex = 1,
 		dawnComplete = false,
+		cityPopFrame = cityPopFrame,
+		cityPopScale = cityPopScale,
+		cityPopText = cityPopText,
+		cityPopStroke = cityPopStroke,
+		cityPopStrokeBaseTrans = cityPopStrokeBaseTrans,
+		cityPopAlpha = 0,
+		cityPopFlash = 0,
+		lastCityPop = nil,
+		lastCityPopMax = nil,
 		alertEndsAt = 0,
 		alertTextId = nil,
 		lastBannerPaintState = nil,
@@ -527,6 +556,107 @@ local function ResetDawnBanner(self: View): ()
 	end
 	if self.dawnBanner then
 		self.dawnBanner.Visible = false
+	end
+end
+
+local function ResolveColorAttribute(inst: Instance?, attrName: string, fallback: Color3): Color3
+	if inst then
+		local value = inst:GetAttribute(attrName)
+		if typeof(value) == "Color3" then
+			return value
+		end
+	end
+	return fallback
+end
+
+local function ResetCityPopulation(self: View): ()
+	self.cityPopAlpha = 0
+	self.cityPopFlash = 0
+	if self.cityPopScale then
+		self.cityPopScale.Scale = 1
+	end
+	if self.cityPopFrame then
+		self.cityPopFrame.Visible = false
+	end
+	if self.cityPopText then
+		self.cityPopText.TextTransparency = 1
+		self.cityPopText.TextColor3 = ResolveColorAttribute(self.cityPopFrame, "NormalTextColor", Color3.fromRGB(255, 250, 240))
+	end
+	if self.cityPopStroke then
+		self.cityPopStroke.Transparency = 1
+	end
+end
+
+local function UpdateCityPopulation(
+	self: View,
+	dt: number,
+	phase: HorrorTypes.PhaseKind,
+	isFirstFloor: boolean?,
+	cityPopulation: number?,
+	cityPopulationMax: number?
+): ()
+	local frame = self.cityPopFrame
+	if not frame then
+		return
+	end
+	if cityPopulation ~= nil and cityPopulationMax ~= nil then
+		local maxVal = math.max(1, math.floor(cityPopulationMax))
+		local current = math.clamp(math.floor(cityPopulation), 0, maxVal)
+		if self.lastCityPop ~= nil and current < self.lastCityPop then
+			self.cityPopFlash = 1
+		end
+		if self.lastCityPop ~= current or self.lastCityPopMax ~= maxVal then
+			self.lastCityPop = current
+			self.lastCityPopMax = maxVal
+			if self.cityPopText then
+				self.texts:Bind(self.cityPopText, {
+					textId = "CityPopulation",
+					args = { tostring(current), tostring(maxVal) },
+				})
+			end
+		end
+	end
+
+	local paintOpen = self.paintFrame ~= nil and self.paintFrame.Visible
+	local alertOpen = self.alertBanner ~= nil and self.alertBanner.Visible
+	local dawnOpen = self.dawnActive or (self.dawnBanner ~= nil and self.dawnBanner.Visible)
+	local roundEnded = phase == "WipeResetting" or phase == "Settling"
+	local shouldShow = isFirstFloor == true
+		and not paintOpen
+		and not alertOpen
+		and not dawnOpen
+		and not roundEnded
+		and self.lastCityPop ~= nil
+
+	local targetAlpha = if shouldShow then 1 else 0
+	local fadeSeconds = if shouldShow then 0.22 else 0.18
+	local step = math.max(0, dt) / fadeSeconds
+	if self.cityPopAlpha < targetAlpha then
+		self.cityPopAlpha = math.min(targetAlpha, self.cityPopAlpha + step)
+	elseif self.cityPopAlpha > targetAlpha then
+		self.cityPopAlpha = math.max(targetAlpha, self.cityPopAlpha - step)
+	end
+
+	local alpha = self.cityPopAlpha
+	frame.Visible = alpha > 0.01
+	if self.cityPopText then
+		self.cityPopText.TextTransparency = 1 - alpha
+	end
+	if self.cityPopStroke then
+		self.cityPopStroke.Transparency = 1 - (1 - self.cityPopStrokeBaseTrans) * alpha
+	end
+
+	if self.cityPopFlash > 0 then
+		self.cityPopFlash = math.max(0, self.cityPopFlash - math.max(0, dt) / 0.35)
+	end
+	local flash = self.cityPopFlash
+	if self.cityPopScale then
+		self.cityPopScale.Scale = if flash > 0 then 1 + 0.09 * math.sin(flash * math.pi) else 1
+	end
+	local normalTextColor = ResolveColorAttribute(frame, "NormalTextColor", Color3.fromRGB(255, 250, 240))
+	local flashTextColor = ResolveColorAttribute(frame, "DecreaseFlashColor", Color3.fromRGB(255, 118, 128))
+	if self.cityPopText then
+		self.cityPopText.TextColor3 = if flash > 0 then normalTextColor:Lerp(flashTextColor, flash) else normalTextColor
 	end
 end
 
@@ -739,6 +869,7 @@ function HorrorHudView.ClearTransientAlerts(self: View): ()
 	self.fogRedIntensity = 0
 	self.fogPulsePhase = 0
 	ResetDawnBanner(self)
+	ResetCityPopulation(self)
 	if self.alertBanner then
 		self.alertBanner.Visible = false
 	end
@@ -788,7 +919,10 @@ function HorrorHudView.Update(
 	suppressRespawnOverlay: boolean?,
 	ritualPressure: number?,
 	horrorTension: number?,
-	basementEvent: HorrorTypes.BasementEventHudState?
+	basementEvent: HorrorTypes.BasementEventHudState?,
+	isFirstFloor: boolean?,
+	cityPopulation: number?,
+	cityPopulationMax: number?
 ): ()
 	self.pulsePhase += dt * 4.5
 	local remaining = math.max(0, phaseEndsAt - now)
@@ -920,6 +1054,7 @@ function HorrorHudView.Update(
 	end
 
 	StepDawnSurvivalBanner(self, dt)
+	UpdateCityPopulation(self, dt, phase, isFirstFloor, cityPopulation, cityPopulationMax)
 
 	if self.fogBackdrop then
 		local cfg = Config.Horror.FogHunt
@@ -989,6 +1124,7 @@ function HorrorHudView.Destroy(self: View): ()
 	self.fogRedIntensity = 0
 	self.fogPulsePhase = 0
 	ResetDawnBanner(self)
+	ResetCityPopulation(self)
 	if self.alertBanner then
 		self.alertBanner.Visible = false
 	end

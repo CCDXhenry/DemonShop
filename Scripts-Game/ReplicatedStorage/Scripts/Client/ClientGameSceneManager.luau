@@ -14,6 +14,7 @@ local Processing = require(script.Parent.ClientProcessingManager)
 local Toolbar = require(script.Parent.ClientToolbar)
 local QuickCommandView = require(script.Parent.QuickCommandView)
 local PlayerHealthBarView = require(script.Parent.PlayerHealthBarView)
+local PassiveBuffHudView = require(script.Parent.PassiveBuffHudView)
 local UIManager = require(script.Parent.UIManager)
 local PermanentDisplayStandController = require(script.Parent.UIManager.PermanentDisplayStandController)
 local SettlementWindow = require(script.Parent.Horror.SettlementWindow)
@@ -29,6 +30,7 @@ export type Manager = typeof(setmetatable(
 		toolbar: Toolbar.Controller?,
 		quickCommand: QuickCommandView.View,
 		healthBars: PlayerHealthBarView.View?,
+		passiveBuffs: PassiveBuffHudView.View?,
 		displayStands: PermanentDisplayStandController.Controller?,
 		quickCommandAllowed: boolean,
 		stopOpening: (() -> ())?,
@@ -44,6 +46,7 @@ function Manager.new(): Manager
 		toolbar = nil,
 		quickCommand = QuickCommandView.new(),
 		healthBars = nil,
+		passiveBuffs = nil,
 		displayStands = nil,
 		quickCommandAllowed = false,
 		stopOpening = nil,
@@ -96,19 +99,27 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 	processing:Init(gui, self.quickCommand)
 	local healthBars = PlayerHealthBarView.new()
 	self.healthBars = healthBars
+	local passiveBuffs = PassiveBuffHudView.new()
+	self.passiveBuffs = passiveBuffs
+	passiveBuffs:Init(gui)
 	local displayStands = PermanentDisplayStandController.new()
 	self.displayStands = displayStands
 	displayStands:Init()
 	self.scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
-		local activeBars = self.healthBars
-		if not activeBars then
-			return
-		end
 		local activeProcessing = self.processing
 		local isLocalPainting = activeProcessing ~= nil and activeProcessing.paintId ~= nil
 		local isWallRitualActive = activeProcessing ~= nil
 			and activeProcessing.horror ~= nil
 			and activeProcessing.horror.wallRitual.locked
+		local activePassiveBuffs = self.passiveBuffs
+		if activePassiveBuffs then
+			local isHorrorSuppressed = activeProcessing ~= nil and activeProcessing.ui:IsHorrorSuppressed()
+			activePassiveBuffs:SetSuppressed(isLocalPainting or isHorrorSuppressed)
+		end
+		local activeBars = self.healthBars
+		if not activeBars then
+			return
+		end
 		activeBars:Update(dt, isLocalPainting or isWallRitualActive)
 	end))
 
@@ -165,6 +176,10 @@ function Manager.Destroy(self: Manager): ()
 	if self.healthBars then
 		self.healthBars:Destroy()
 		self.healthBars = nil
+	end
+	if self.passiveBuffs then
+		self.passiveBuffs:Destroy()
+		self.passiveBuffs = nil
 	end
 	if self.displayStands then
 		self.displayStands:Destroy()

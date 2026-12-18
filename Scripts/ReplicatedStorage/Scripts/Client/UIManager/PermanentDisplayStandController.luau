@@ -408,7 +408,13 @@ function Controller.Init(self: Controller): ()
 									end
 								end
 							end
-							clone:ScaleTo(clone:GetScale() * 1.25)
+							local rawStandScale = child:GetAttribute("DisplayScale")
+							local rawModelScale = tpl:GetAttribute("DisplayScale")
+							local displayScale = if type(rawStandScale) == "number" and rawStandScale > 0
+								then rawStandScale
+								elseif type(rawModelScale) == "number" and rawModelScale > 0 then rawModelScale
+								else 1
+							clone:ScaleTo(clone:GetScale() * 1.25 * displayScale)
 							local bounds = clone:GetBoundingBox()
 							local pivot = clone:GetPivot()
 							local centered = CFrame.new(bounds.Position) * pivot.Rotation

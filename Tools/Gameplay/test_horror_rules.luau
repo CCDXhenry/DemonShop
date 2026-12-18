@@ -478,6 +478,10 @@ do
 	alertBanner.Name = "HorrorAlertBanner"
 	alertBanner.Visible = false
 	alertBanner.Parent = center
+
+	local alertText = Instance.new("TextLabel")
+	alertText.Name = "AlertText"
+	alertText.Parent = alertBanner
 	local alertText = Instance.new("TextLabel")
 	alertText.Name = "AlertText"
 	alertText.Parent = alertBanner
@@ -895,6 +899,10 @@ do
 	alertBanner.Name = "HorrorAlertBanner"
 	alertBanner.Visible = false
 	alertBanner.Parent = center
+
+	local alertText = Instance.new("TextLabel")
+	alertText.Name = "AlertText"
+	alertText.Parent = alertBanner
 	local alertText = Instance.new("TextLabel")
 	alertText.Name = "AlertText"
 	alertText.Parent = alertBanner
@@ -1125,6 +1133,101 @@ do
 		hasParent = true,
 		inBasementLayer = false,
 	}, activeIds), "Body outside basement layer must be excluded")
+end
+
+-- 城市剩余人口 HUD：一楼显示、地下室/楼梯隐藏、弹窗/画符避让及扣减动效
+do
+	local roblox = require("@lune/roblox")
+	local Instance, Color3 = roblox.Instance, roblox.Color3
+	local HudMod = require("./HorrorHudView")
+	local gui = Instance.new("ScreenGui")
+	local center = Instance.new("Frame")
+	center.Name = "CenterFrame"
+	center.Parent = gui
+
+	local paintFrame = Instance.new("Frame")
+	paintFrame.Name = "PaintFrame"
+	paintFrame.Visible = false
+	paintFrame.Parent = center
+
+	local alertBanner = Instance.new("ImageLabel")
+	alertBanner.Name = "HorrorAlertBanner"
+	alertBanner.Visible = false
+	alertBanner.Parent = center
+
+	local alertText = Instance.new("TextLabel")
+	alertText.Name = "AlertText"
+	alertText.Parent = alertBanner
+
+	local dawnBanner = Instance.new("Frame")
+	dawnBanner.Name = "SurvivalDawnBanner"
+	dawnBanner.Visible = false
+	dawnBanner.Parent = center
+
+	local cityPopFrame = Instance.new("Frame")
+	cityPopFrame.Name = "CityPopulationFrame"
+	cityPopFrame.BackgroundTransparency = 1
+	cityPopFrame.Visible = false
+	cityPopFrame:SetAttribute("NormalTextColor", Color3.fromRGB(255, 250, 240))
+	cityPopFrame:SetAttribute("DecreaseFlashColor", Color3.fromRGB(255, 118, 128))
+	cityPopFrame.Parent = center
+
+	local popScale = Instance.new("UIScale")
+	popScale.Name = "PopScale"
+	popScale.Scale = 1
+	popScale.Parent = cityPopFrame
+
+	local popText = Instance.new("TextLabel")
+	popText.Name = "PopulationText"
+	popText.Parent = cityPopFrame
+
+	local popStroke = Instance.new("UIStroke")
+	popStroke.Transparency = 0.08
+	popStroke.Parent = popText
+
+	local hud = HudMod.View.new(gui)
+	local boundPopTextId: string? = nil
+	local boundPopArgs: { string }? = nil
+	hud.texts.Bind = function(_, label: any, desc: { textId: string, args: { string }? })
+		if label == popText then
+			boundPopTextId = desc.textId
+			boundPopArgs = desc.args
+		end
+	end
+	local safeFog = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }
+
+	-- 地下室不显示
+	hud:Update(0.5, 100, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, false, 10000, 10000)
+	assert(cityPopFrame.Visible == false, "CityPopulationFrame must stay hidden in basement/stair")
+	assert(boundPopTextId == "CityPopulation" and boundPopArgs and boundPopArgs[1] == "10000" and boundPopArgs[2] == "10000", "CityPopulation text must bind initial args")
+
+	-- 上一楼淡入常驻显示
+	hud:Update(0.5, 101, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 10000, 10000)
+	assert(cityPopFrame.Visible == true and popText.TextTransparency < 0.05, "CityPopulationFrame must fade in on first floor")
+
+	-- 人口减少触发扣减弹跳与高亮
+	hud:Update(0.05, 102, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 9999, 10000)
+	assert(boundPopArgs and boundPopArgs[1] == "9999" and boundPopArgs[2] == "10000", "CityPopulation text must update to 9999/10000")
+	assert(popScale.Scale > 1, "PopScale must bounce on population decrease")
+
+	-- 顶部警报与画符面板出现时自动避让隐藏
+	hud:ShowAlert("HorrorFogWarn", Color3.fromRGB(255, 195, 85), 5.0)
+	hud:Update(0.5, 103, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 9999, 10000)
+	assert(cityPopFrame.Visible == false, "CityPopulationFrame must hide while alertBanner is visible")
+	hud:ClearTransientAlerts()
+	hud:Update(0.5, 103.5, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 9999, 10000)
+	assert(cityPopFrame.Visible == true, "CityPopulationFrame must show again after alert clears")
+
+	paintFrame.Visible = true
+	hud:Update(0.5, 104, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 9999, 10000)
+	assert(cityPopFrame.Visible == false, "CityPopulationFrame must hide while paintFrame is visible")
+	paintFrame.Visible = false
+
+	-- 回到一楼恢复，回到地下室淡出
+	hud:Update(0.5, 105, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, true, 5665, 10000)
+	assert(cityPopFrame.Visible == true and boundPopArgs and boundPopArgs[1] == "5665", "CityPopulationFrame must resume on first floor")
+	hud:Update(0.5, 106, 1, "Day", 520, {}, safeFog, false, nil, false, 0, 0, nil, false, 5665, 10000)
+	assert(cityPopFrame.Visible == false, "CityPopulationFrame must hide when returning to basement/stair")
 end
 
 print("PASS: Horror rules unit suite")

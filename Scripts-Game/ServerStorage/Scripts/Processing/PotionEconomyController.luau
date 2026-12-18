@@ -692,12 +692,16 @@ function PotionEconomyController.TryPersonalUpgrade(ctx: Context, player: Player
 			return
 		end
 	end
-	if category and level and cost and spend and spend(player, cost) then
-		levels[category] = level
-		if category == "weapon" then ctx.giveWeapon(player, level) end
-		if category == "carryTool" then
-			PotionEconomyController.SyncPersonal(ctx, player, levels, true)
-			return
+	if category and level and cost and spend then
+		if spend(player, cost) then
+			levels[category] = level
+			if category == "weapon" then ctx.giveWeapon(player, level) end
+			if category == "carryTool" then
+				PotionEconomyController.SyncPersonal(ctx, player, levels, true)
+				return
+			end
+		else
+			Net.FireNotify(player, { kind = "Message", textId = "ShopNotEnoughCash" })
 		end
 	end
 	ctx.syncPersonal(player)
@@ -710,6 +714,7 @@ function PotionEconomyController.TryBruteUpgrade(ctx: Context, player: Player, r
 	end
 	local facilityId = if variant == 1 then FacilityId.Brute1 else FacilityId.Brute2
 	if not ctx.isFacilityUnlocked(facilityId) then
+		Net.FireNotify(player, { kind = "Message", textId = "BruteShopUnlockFirst" })
 		Net.FireNotify(player, { kind = "BruteUpgrades", bruteUpgrades = BruteRules.CloneState(ctx.bruteUpgrades) })
 		return
 	end
@@ -730,6 +735,9 @@ function PotionEconomyController.TryBruteUpgrade(ctx: Context, player: Player, r
 		Net.Broadcast({ kind = "BruteUpgrades", bruteUpgrades = BruteRules.CloneState(ctx.bruteUpgrades) })
 		ctx.changed()
 	else
+		if category and level and cost then
+			Net.FireNotify(player, { kind = "Message", textId = "ShopNotEnoughCash" })
+		end
 		Net.FireNotify(player, { kind = "BruteUpgrades", bruteUpgrades = BruteRules.CloneState(ctx.bruteUpgrades) })
 	end
 end

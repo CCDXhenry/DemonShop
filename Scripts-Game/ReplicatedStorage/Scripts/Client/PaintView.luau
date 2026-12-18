@@ -835,7 +835,7 @@ function View.Apply(self: View, id: string, segments: { Types.VisualSegment }): 
 	end
 end
 
-function View.DrawLocal(self: View, id: string, session: string, gesture: number, samples: { Types.Sample }, flatSide: number?): (number, Vector3?)
+function View.DrawLocal(self: View, id: string, session: string, gesture: number, samples: { Types.Sample }, flatSide: number?, brushRadiusOverride: number?): (number, Vector3?)
 	local model = self.models[id]
 	if not model then
 		return 0, nil
@@ -851,7 +851,7 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 		local totemId = self.totemIds[id] or TotemConfig.GetDefaultId()
 		curved:SetTotem(id, totemId)
 		local mask = MaskData.Get(totemId)
-		local brushRadius = Config.Paint.Brush.Radius
+		local brushRadius = brushRadiusOverride or Config.Paint.Brush.Radius
 		local stepLen = math.max(0.04, brushRadius * 0.45)
 		local minSendDist = math.max(0.03, brushRadius * 0.40)
 		local maxGap = brushRadius * 4.5

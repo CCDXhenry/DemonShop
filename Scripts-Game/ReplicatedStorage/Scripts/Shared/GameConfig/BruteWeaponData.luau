@@ -25,7 +25,7 @@ return {
 	},
 	[2] = {
 		["passiveLightning"] = 0,
-		["cost"] = 20,
+		["cost"] = 400,
 		["range"] = 16,
 		["passiveIonCannon"] = 0,
 		["passivePierce"] = 0,
@@ -49,7 +49,7 @@ return {
 	},
 	[3] = {
 		["passiveLightning"] = 0,
-		["cost"] = 90,
+		["cost"] = 900,
 		["range"] = 12,
 		["passiveIonCannon"] = 0,
 		["passivePierce"] = 0,
@@ -73,7 +73,7 @@ return {
 	},
 	[4] = {
 		["passiveLightning"] = 0,
-		["cost"] = 500,
+		["cost"] = 2300,
 		["range"] = 22,
 		["passiveIonCannon"] = 0,
 		["passivePierce"] = 0,
@@ -97,7 +97,7 @@ return {
 	},
 	[5] = {
 		["passiveLightning"] = 0,
-		["cost"] = 3000,
+		["cost"] = 7000,
 		["range"] = 30,
 		["passiveIonCannon"] = 0,
 		["passivePierce"] = 0,

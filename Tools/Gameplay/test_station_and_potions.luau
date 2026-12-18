@@ -403,18 +403,18 @@ for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = false end
 movePlayer(rootA, stationPositions.Table + Vector3.new(0, 0, 5.5))
 check(not manager:Table(playerA) and manager.pool[1] == rawBody.id and manager.tableId == nil,
 	'an empty totem pool refuses a fresh body without removing it from the pool')
-Totems.Get('VenomHex').enabled = true
-check(Totems.PickRandom().id == 'VenomHex', 'single enabled totem is selected and disabled entries stay addressable')
+Totems.Get('WatcherMark').enabled = true
+check(Totems.PickRandom().id == 'WatcherMark', 'single enabled totem is selected and disabled entries stay addressable')
 for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = true end
 B.Random.NextInteger = function(_, first, last)
-	check(first == 1 and last == 8, 'manual table draws from all eight totems')
+	check(first == 1 and last == 9, 'manual table draws from all nine totems')
 	return last
 end
 table.clear(B.broadcasts)
 movePlayer(rootA, stationPositions.Table + Vector3.new(0, 0, 5.5))
 sendRequest(playerA, { action = 'Interact', target = 'Table', version = manager.stationVersions.Table })
 check(manager.tableId == rawBody.id and rawBody.location == 'Table' and #B.broadcasts == 1, 'Table within 6 studs fetches body from pool and begins paint')
-check(rawBody.totemId == 'VenomHex', 'manual table uses the selected totem')
+check(rawBody.totemId == 'WatcherMark', 'manual table uses the selected totem')
 manager:EndPaint(playerA)
 B.Random.NextInteger = function() error('disabled or resumed painting must not draw again') end
 
@@ -427,7 +427,7 @@ do
 	manager.players[playerA].levels.runeBatch = 5
 	for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = false end
 	check(manager:Table(playerA), 'batch resumes the center while carrying a body when the random pool is empty')
-	check(rawBody.totemId == 'VenomHex', 'resuming a body preserves its disabled totem')
+	check(rawBody.totemId == 'WatcherMark', 'resuming a body preserves its disabled totem')
 	for _, totem in Config.Paint.Rune.Totems.entries do totem.enabled = true end
 	Config.Paint.Rune.Totems.randomEnabled = false
 	check(manager.tableId == rawBody.id and carried.paintSlot == 2 and pooled.paintSlot == 3, 'batch fills from carry before pool')
@@ -453,7 +453,7 @@ do
 	manager:EndPaint(playerA)
 	check(manager.tableId == nil and rawBody.location == 'Altar' and carried.location == 'Altar' and pooled.location == 'Altar', 'completion launches every body to the altar')
 	check(carried.progress == 1 and pooled.visualState == rawBody.visualState and manager:PoolCount() == 0, 'finish retains center ink on every body')
-	check(carried.totemId == 'VenomHex' and pooled.totemId == 'VenomHex', 'all completed batch bodies retain the same totem')
+	check(carried.totemId == 'WatcherMark' and pooled.totemId == 'WatcherMark', 'all completed batch bodies retain the same totem')
 	check(rawBody.altarToss.started < carried.altarToss.started and carried.altarToss.started < pooled.altarToss.started,
 		'batch staggers individual launches and landings')
 	manager.players[playerA].levels.runeBatch = 1
@@ -473,7 +473,7 @@ do
 	local follower = assert(eggManager:SpawnPoolBody())
 	table.insert(eggManager.pool, nextCenter.id)
 	table.insert(eggManager.pool, follower.id)
-	center.totemId = 'VenomHex'
+	center.totemId = 'WatcherMark'
 	check(eggManager:BeginPaint(playerA, center), 'starts the batch before mutation')
 	center.progress = 0.55
 	local previousSession = eggManager.paint.token
@@ -510,7 +510,7 @@ do
 	local originalJumpPower, originalJumpHeight = human.JumpPower, human.JumpHeight
 	manager.players[playerA].levels.runeBatch = 3
 	check(manager:Table(playerA) and manager.tableId == first.id, 'initial action begins painting the first batch')
-	check(first.totemId == 'DemonEye_01', 'disabled randomization uses the default on a new body')
+	check(first.totemId == 'DemonCrest', 'disabled randomization uses the default on a new body')
 	local nextCenter = makeBodyItem('continue-center', 'Unpainted', 'Pool')
 	local nextFollower = makeBodyItem('continue-follower', 'Unpainted', 'Pool')
 	local spare = makeBodyItem('continue-carried', 'Unpainted', 'Carried')

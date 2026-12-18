@@ -1280,6 +1280,12 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 		self.monstersView:SyncEggBar(self.activeEgg)
 	end
 	local basementEvent = BuildBasementEventHudState(self)
+	local isFirstFloor = obsPos ~= nil and not inBasementOrStair
+	local rawPop = workspace:GetAttribute("CityPopulation")
+	local rawPopMax = workspace:GetAttribute("CityPopulationMax")
+	local defaultPopMax = math.max(1, math.floor(Config.Npc.Street.CityPopulationMax or 10000))
+	local cityPop = if typeof(rawPop) == "number" then rawPop else defaultPopMax
+	local cityPopMax = if typeof(rawPopMax) == "number" then rawPopMax else defaultPopMax
 	self.hud:Update(
 		dt,
 		serverNow,
@@ -1293,7 +1299,10 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 		isSpectatingTarget or talismanVisible,
 		self.wallRitual:GetLockedPressure(),
 		targetTension,
-		basementEvent
+		basementEvent,
+		isFirstFloor,
+		cityPop,
+		cityPopMax
 	)
 	local respawnRem = if self.respawnEndsAt ~= nil then math.max(0, self.respawnEndsAt - serverNow) else nil
 	self.spectatorView:Update(isSpectatingTarget, targetName, respawnRem)

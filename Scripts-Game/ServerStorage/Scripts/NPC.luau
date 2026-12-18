@@ -33,6 +33,11 @@ local TunnelArriveRadius = 1.2
 
 local crowd: StreetCrowd.Crowd? = if StreetCrowd then StreetCrowd.new() else nil
 local lastTunnelSpawnZ: { [Scene.TunnelSide]: number } = {}
+local onStunnedCallback: ((Types.Item) -> ())? = nil
+
+function NPC.SetOnStunned(callback: ((Types.Item) -> ())?): ()
+	onStunnedCallback = callback
+end
 
 local function Flat(vector: Vector3): Vector3
 	return Vector3.new(vector.X, 0, vector.Z)
@@ -1017,6 +1022,7 @@ local function Push(item: Types.Item, root: BasePart, direction: Vector3)
 end
 
 function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundTravel: number?, attackerPosition: Vector3?, items: { [string]: Types.Item }?): ()
+	local wasStunned = item.hits >= Config.Npc.Street.StunHits
 	local maxHp = math.max(1, item.maxHp or GameData.GetWhiteBodyById().maxHp)
 	item.maxHp = maxHp
 	local hp = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage or GameData.GetBruteWeaponByLevel(1).damage, maxHp)
@@ -1039,6 +1045,9 @@ function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundT
 		item.freezeUntil = nil
 		item.freezeFactor = nil
 		SetMotion(item, "Down")
+		if not wasStunned and onStunnedCallback then
+			onStunnedCallback(item)
+		end
 		if Physics.GroundRootEnabled and root then
 			local axis = direction or root.CFrame.LookVector
 			Ground.Place(item, axis, root.AssemblyLinearVelocity + axis * Config.Npc.Street.StunImpulseSpeed, groundTravel)

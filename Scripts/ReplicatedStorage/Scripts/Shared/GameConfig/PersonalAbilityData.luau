@@ -12,7 +12,7 @@ return {
 	},
 	[2] = {
 		["sprint"] = 26,
-		["cost"] = 10,
+		["cost"] = 80,
 		["id"] = 2,
 		["runeBatch"] = 0,
 		["category"] = "moveSpeed",
@@ -23,7 +23,7 @@ return {
 	},
 	[3] = {
 		["sprint"] = 30,
-		["cost"] = 40,
+		["cost"] = 100,
 		["id"] = 3,
 		["runeBatch"] = 0,
 		["category"] = "moveSpeed",
@@ -34,7 +34,7 @@ return {
 	},
 	[4] = {
 		["sprint"] = 34,
-		["cost"] = 120,
+		["cost"] = 150,
 		["id"] = 4,
 		["runeBatch"] = 0,
 		["category"] = "moveSpeed",
@@ -122,7 +122,7 @@ return {
 	},
 	[12] = {
 		["sprint"] = 0,
-		["cost"] = 30,
+		["cost"] = 100,
 		["id"] = 12,
 		["runeBatch"] = 0,
 		["category"] = "sellBonus",
@@ -133,7 +133,7 @@ return {
 	},
 	[13] = {
 		["sprint"] = 0,
-		["cost"] = 120,
+		["cost"] = 200,
 		["id"] = 13,
 		["runeBatch"] = 0,
 		["category"] = "sellBonus",

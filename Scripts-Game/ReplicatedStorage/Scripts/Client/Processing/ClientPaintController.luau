@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
+local ProfileRules = require(Shared:WaitForChild("PlayerProfileRules"))
 local Types = require(Shared:WaitForChild("GameTypes"))
 local GameTexts = require(Shared.GameTexts)
 local Sound = require(Shared:WaitForChild("GameSoundTool"))
@@ -43,17 +44,15 @@ export type Callbacks = {
 	requestPaintEnd: () -> (),
 }
 
-local function ResolveBrushTemplateByPlayer(targetPlayer: Player?): string
-	if targetPlayer then
-		local skinId = targetPlayer:GetAttribute("Perm_BrushSkin")
-		if typeof(skinId) == "string" then
-			local cfg = Config.PermanentBrushSkins[skinId]
-			if cfg then
-				return cfg.effectModelName
-			end
-		end
-	end
-	return "PaintBrush"
+local function ResolveLocalBrushStats(): (Config.PermanentBrushSkinConfig, number, number)
+	local localPlayer = Players.LocalPlayer
+	local skinId = if localPlayer then localPlayer:GetAttribute("Perm_BrushSkin") else nil
+	local rawLevel = if localPlayer then localPlayer:GetAttribute("Upgrade_BrushSpeed") else nil
+	local brushSpeedLevel = if typeof(rawLevel) == "number" then rawLevel else 0
+	local cfg = ProfileRules.GetBrushSkinConfig(skinId)
+	local radius = ProfileRules.ComputePaintRadius(skinId)
+	local speedMult = ProfileRules.ComputePaintSpeedMultiplier(skinId, brushSpeedLevel)
+	return cfg, radius, speedMult
 end
 
 export type PaintState = {
@@ -410,16 +409,18 @@ local function FilterNewCoverageSamples(
 	geometry: Rotation.Geometry?,
 	displayedOrientation: CFrame?,
 	cameraOrigin: Vector3?,
-	flatSide: number?
+	flatSide: number?,
+	brushRadiusOverride: number?
 ): ({ Types.Sample }, number)
 	if typeof(model) ~= "Instance" then
 		return samples, 0
 	end
+	local brushRadius = brushRadiusOverride or Config.Paint.Brush.Radius
+	local assistTraceRadius = brushRadius * 1.8
 	if model:GetAttribute("SurfaceVersion") == Curve.Version then
 		local totemCovered: { [number]: boolean } = state.localTotemCovered or {}
 		state.localTotemCovered = totemCovered
 		local mask = MaskData.Get(state.paintTotemId)
-		local brushRadius = Config.Paint.Brush.Radius
 		local maxGap = brushRadius * 3
 		local prevX: number? = nil
 		local prevY: number? = nil
@@ -460,7 +461,7 @@ local function FilterNewCoverageSamples(
 			local nearAssist = false
 			local assists = state.paintAssist and state.paintAssist.samples
 			if added == 0 and assists then
-				local radiusSq = Config.Paint.Brush.AssistTraceRadius ^ 2
+				local radiusSq = assistTraceRadius ^ 2
 				for _, assist in assists do
 					if assist.part == sample.part then
 						local offset = Curve.Point(part, assist) - localPoint
@@ -534,7 +535,7 @@ local function FilterNewCoverageSamples(
 			ink = table.clone(sample)
 			ink.u, ink.v = Curve.InkCenter(sample.u, sample.v)
 		end
-		local _, added = Surface.Stamp(part, ink, covered, flatSide)
+		local _, added = Surface.Stamp(part, ink, covered, flatSide, brushRadius)
 		local sampleDistance: number? = nil
 		if previous and not previous.packedInk and not sample.packedInk and previous.part == sample.part and previous.face == sample.face then
 			if curved then
@@ -542,11 +543,11 @@ local function FilterNewCoverageSamples(
 				local finish = Curve.Point(part, sample)
 				local distance = (finish - start).Magnitude
 				sampleDistance = distance
-				if distance < Config.Paint.Brush.Radius * 3 then
-					local steps = math.ceil(distance / (Config.Paint.Brush.Radius * 0.5))
+				if distance < brushRadius * 3 then
+					local steps = math.ceil(distance / (brushRadius * 0.5))
 					for index = 1, steps - 1 do
 						local intermediate = Curve.ProjectLocal(part, start:Lerp(finish, index / steps))
-						local _, segArea = Surface.Stamp(part, intermediate, covered, flatSide)
+						local _, segArea = Surface.Stamp(part, intermediate, covered, flatSide, brushRadius)
 						added += segArea
 					end
 				end
@@ -554,8 +555,8 @@ local function FilterNewCoverageSamples(
 				local dimensions = Surface.Dimensions(part.Size, sample.face)
 				local distance = Vector2.new((sample.u - previous.u) * dimensions.X, (sample.v - previous.v) * dimensions.Y).Magnitude
 				sampleDistance = distance
-				if distance < Config.Paint.Brush.Radius * 3 then
-					local steps = math.ceil(distance / (Config.Paint.Brush.Radius * 0.5))
+				if distance < brushRadius * 3 then
+					local steps = math.ceil(distance / (brushRadius * 0.5))
 					for index = 1, steps - 1 do
 						local alpha = index / steps
 						local _, segArea = Surface.Stamp(part, {
@@ -563,7 +564,7 @@ local function FilterNewCoverageSamples(
 							face = sample.face,
 							u = previous.u + (sample.u - previous.u) * alpha,
 							v = previous.v + (sample.v - previous.v) * alpha,
-						}, covered, flatSide)
+						}, covered, flatSide, brushRadius)
 						added += segArea
 					end
 				end
@@ -572,7 +573,7 @@ local function FilterNewCoverageSamples(
 		if added > 0 then
 			totalAdded += added
 			if previous and not sample.breakBefore and previous.part == sample.part and previous.face == sample.face and previous ~= lastQueued then
-				local skipAnchor = not Config.Paint.Flip.RotationEnabled and sampleDistance ~= nil and sampleDistance < Config.Paint.Brush.Radius * 1.25
+				local skipAnchor = not Config.Paint.Flip.RotationEnabled and sampleDistance ~= nil and sampleDistance < brushRadius * 1.25
 				if not skipAnchor then
 					local anchor = table.clone(previous)
 					anchor.breakBefore = true
@@ -595,20 +596,20 @@ local function PlayStrokeEffect(state: PaintState, effect: Config.RuneTotemEffec
 	end
 end
 
-local function MakeUncoveredRuneProbe(state: PaintState, env: Env, camera: Camera): ((Vector2) -> boolean)?
+local function MakeUncoveredRuneProbe(state: PaintState, env: Env, camera: Camera, brushRadiusOverride: number?): ((Vector2) -> boolean)?
 	local id = state.paintId
 	local display = state.presentation
 	local model, geometry = display.model, display.geometry
 	if not id or not model or not geometry or state.bodies:GetPaintModel(id) ~= model then
 		return nil
 	end
+	local brushRadius = brushRadiusOverride or Config.Paint.Brush.Radius
 	local basePose = env.tablePose()
 	local orientation = display.orientation
-	local resolver = PaintBrush.Resolver(model, camera, basePose, geometry, orientation)
+	local resolver = PaintBrush.Resolver(model, camera, basePose, geometry, orientation, brushRadius)
 	if typeof(model) == "Instance" and model:GetAttribute("SurfaceVersion") == Curve.Version then
 		local mask = MaskData.Get(state.paintTotemId)
 		local covered = state.localTotemCovered
-		local brushRadius = Config.Paint.Brush.Radius
 		return function(screenPoint: Vector2): boolean
 			local hit = resolver.cast(orientation, screenPoint)
 			if not hit then
@@ -649,7 +650,7 @@ local function MakeUncoveredRuneProbe(state: PaintState, env: Env, camera: Camer
 		if not hit then
 			return false
 		end
-		return PaintBrush.HasUncoveredSample(model, hit.sample, flatSide, covered)
+		return PaintBrush.HasUncoveredSample(model, hit.sample, flatSide, covered, brushRadius)
 	end
 end
 
@@ -871,7 +872,9 @@ function ClientPaintController.EnterView(
 	state.paintReadyAt = readyAt
 	state.paintTotemId = totemId or (if item then item.totemId else nil) or TotemConfig.GetDefaultId()
 	if state.brush3D then
-		state.brush3D:SetTemplateName(ResolveBrushTemplateByPlayer(Players.LocalPlayer))
+		local brushCfg = ResolveLocalBrushStats()
+		state.brush3D:SetTemplateName(brushCfg.effectModelName)
+		state.brush3D:SetScaleMultiplier(brushCfg.paintRadiusScale)
 		state.brush3D:SetStyle(TotemConfig.Get(state.paintTotemId).brush)
 	end
 	state.completeRitualEnds = nil
@@ -997,16 +1000,17 @@ function ClientPaintController.SamplePaint(state: PaintState, env: Env, now: num
 	if previous and previous.orientation == display.orientation and (previous.pointer - activePointer).Magnitude < 1e-4 then
 		return previous.tip
 	end
-	local resolver = PaintBrush.Resolver(model, camera, basePose, geometry, display.orientation)
-	local samples, frame = PaintBrush.SamplePath(previous, activePointer, display.orientation, geometry.radius, resolver, camera.ViewportSize, rotationAxis)
+	local _, brushRadius = ResolveLocalBrushStats()
+	local resolver = PaintBrush.Resolver(model, camera, basePose, geometry, display.orientation, brushRadius)
+	local samples, frame = PaintBrush.SamplePath(previous, activePointer, display.orientation, geometry.radius, resolver, camera.ViewportSize, rotationAxis, brushRadius)
 	state.brushFrame = frame
 	if #samples > 0 then
 		local flatSide: number? = if Config.Paint.Flip.RotationEnabled then nil else Curve.FlatSide(model, false)
-		local newlyCore: number = (state.view :: any):DrawLocal(id, session, state.visualGesture, samples, flatSide) or 0
+		local newlyCore: number = (state.view :: any):DrawLocal(id, session, state.visualGesture, samples, flatSide, brushRadius) or 0
 		local cameraFrame = camera.CFrame
 		local cameraOrigin: Vector3? = if typeof(cameraFrame) == "CFrame" then cameraFrame.Position else nil
 		local isCurved = typeof(model) == "Instance" and model:GetAttribute("SurfaceVersion") == Curve.Version
-		local queued, addedValue = FilterNewCoverageSamples(state, model, samples, basePose, geometry, display.orientation, cameraOrigin, flatSide)
+		local queued, addedValue = FilterNewCoverageSamples(state, model, samples, basePose, geometry, display.orientation, cameraOrigin, flatSide, brushRadius)
 		local totem = TotemConfig.Get(state.paintTotemId)
 		local effects = totem.effects
 		if isCurved then
@@ -1088,8 +1092,9 @@ function ClientPaintController.Paint(state: PaintState, cb: Callbacks, env: Env,
 		state.lastDrawStepAt = now
 		local camera = workspace.CurrentCamera
 		local viewport = if camera then camera.ViewportSize else Vector2.new(1920, 1080)
-		local probe = if camera then MakeUncoveredRuneProbe(state, env, camera) else nil
-		state.drawPointer = PaintBrush.StepPointer(state.drawPointer, state.pointer, stepDt, viewport, probe)
+		local _, brushRadius, paintSpeedMult = ResolveLocalBrushStats()
+		local probe = if camera then MakeUncoveredRuneProbe(state, env, camera, brushRadius) else nil
+		state.drawPointer = PaintBrush.StepPointer(state.drawPointer, state.pointer, stepDt, viewport, probe, paintSpeedMult)
 	end
 	local tip = if state.drawing and not flipping then cb.samplePaint(now) else state.pointer
 	local moved = Rotation.Distance(state.sentOrientation, state.orientation) > 0.001
@@ -1170,7 +1175,9 @@ function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks,
 			and not state.visualClosing
 			and (not state.paintReadyAt or workspace:GetServerTimeNow() >= state.paintReadyAt)
 		if state.brush3D and pointerFor3D and camera and readyToShow then
-			state.brush3D:SetTemplateName(ResolveBrushTemplateByPlayer(Players.LocalPlayer))
+			local brushCfg = ResolveLocalBrushStats()
+			state.brush3D:SetTemplateName(brushCfg.effectModelName)
+			state.brush3D:SetScaleMultiplier(brushCfg.paintRadiusScale)
 			local tipWorld, surfaceNormal = ResolveBrushAttachment(state, env, pointerFor3D)
 			local pressed = state.drawing and not state.presentation:IsFlipping()
 			local camFrame = camera.CFrame

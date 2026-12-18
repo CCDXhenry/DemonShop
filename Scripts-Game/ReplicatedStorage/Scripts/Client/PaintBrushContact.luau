@@ -65,8 +65,10 @@ function Brush.HasUncoveredSample(
 	model: Model,
 	sample: Types.Sample,
 	flatSide: number?,
-	covered: { [string]: boolean }?
+	covered: { [string]: boolean }?,
+	brushRadiusOverride: number?
 ): boolean
+	local brushRadius = brushRadiusOverride or Config.Paint.Brush.Radius
 	local part = model:FindFirstChild(sample.part)
 	if not part or not part:IsA("BasePart") or not Surface.IsBody(part) or not Surface.IsPaintSample(part, sample) then
 		return false
@@ -78,7 +80,7 @@ function Brush.HasUncoveredSample(
 		local geometryPart = Curve.Geometry(part)
 		local center = Curve.Point(part, sample)
 		local normal = geometryPart.triangles[sample.triangle :: number].normal
-		for _, index in Curve.Candidates(part, center, Config.Paint.Brush.Radius) do
+		for _, index in Curve.Candidates(part, center, brushRadius) do
 			local tri = geometryPart.triangles[index]
 			if not tri.allowed or tri.normal:Dot(normal) < 0.2 then
 				continue
@@ -88,7 +90,7 @@ function Brush.HasUncoveredSample(
 			end
 			for cell, weights in CURVED_CELL_WEIGHTS do
 				local point = tri.a + (tri.b - tri.a) * weights.X + (tri.c - tri.a) * weights.Y
-				if (point - center).Magnitude <= Config.Paint.Brush.Radius then
+				if (point - center).Magnitude <= brushRadius then
 					local key = part.Name .. ":" .. tostring(index) .. ":" .. tostring(cell)
 					if not covered[key] then
 						return true
@@ -108,13 +110,13 @@ function Brush.HasUncoveredSample(
 		end
 	end
 	local d, grid = Surface.Dimensions(part.Size, sample.face), Config.Paint.Brush.Grid
-	local subdivisions = math.max(1, math.ceil(math.max(d.X, d.Y) / (grid * Config.Paint.Brush.Radius)))
+	local subdivisions = math.max(1, math.ceil(math.max(d.X, d.Y) / (grid * brushRadius)))
 	local resolution = grid * subdivisions
-	local radius = Vector2.new(Config.Paint.Brush.Radius / d.X, Config.Paint.Brush.Radius / d.Y)
+	local radius = Vector2.new(brushRadius / d.X, brushRadius / d.Y)
 	for x = math.max(0, math.floor((sample.u - radius.X) * resolution)), math.min(resolution - 1, math.floor((sample.u + radius.X) * resolution)) do
 		for y = math.max(0, math.floor((sample.v - radius.Y) * resolution)), math.min(resolution - 1, math.floor((sample.v + radius.Y) * resolution)) do
 			local dx, dy = ((x + 0.5) / resolution - sample.u) * d.X, ((y + 0.5) / resolution - sample.v) * d.Y
-			if dx * dx + dy * dy <= Config.Paint.Brush.Radius ^ 2 and Surface.CellAllowed(part, sample.face, math.floor(x / subdivisions), math.floor(y / subdivisions)) then
+			if dx * dx + dy * dy <= brushRadius ^ 2 and Surface.CellAllowed(part, sample.face, math.floor(x / subdivisions), math.floor(y / subdivisions)) then
 				local key = string.format("%s:%d:%d:%d", part.Name, sample.face, x, y)
 				if not covered[key] then
 					return true
@@ -131,7 +133,8 @@ function Brush.StepPointer(
 	target: Vector2,
 	dt: number,
 	viewport: Vector2,
-	hasUncoveredAt: ((Vector2) -> boolean)?
+	hasUncoveredAt: ((Vector2) -> boolean)?,
+	speedMultiplier: number?
 ): Vector2
 	if not current or Config.Paint.Brush.DrawMaxSpeedPixels <= 0 then
 		return target
@@ -146,7 +149,7 @@ function Brush.StepPointer(
 		return current
 	end
 	local shortSide = math.max(1, math.min(viewport.X, viewport.Y))
-	local maxSpeed = Config.Paint.Brush.DrawMaxSpeedPixels * shortSide / 1080
+	local maxSpeed = Config.Paint.Brush.DrawMaxSpeedPixels * math.max(0.05, speedMultiplier or 1) * shortSide / 1080
 	local function StepSlow(from: Vector2, stepDt: number): Vector2
 		local remDelta = target - from
 		local remDist = remDelta.Magnitude
@@ -262,8 +265,10 @@ function Brush.Resolver(
 	camera: Camera,
 	base: CFrame,
 	geometry: Rotation.Geometry,
-	orientation: CFrame
+	orientation: CFrame,
+	brushRadiusOverride: number?
 ): Resolver
+	local brushRadius = brushRadiusOverride or Config.Paint.Brush.Radius
 	local displayed = Rotation.Pose(base, geometry, orientation)
 	local pivotWorld = base:PointToWorldSpace(geometry.center)
 	local radii = Rotation.EllipsoidRadii(geometry)
@@ -361,7 +366,7 @@ function Brush.Resolver(
 				brushAzimuthStart,
 				brushAzimuthEnd,
 				deltaAngle,
-				Config.Paint.Brush.Radius * 0.5
+				brushRadius * 0.5
 			)
 			if not cameraPos or #sliced == 0 then
 				return sliced
@@ -463,10 +468,11 @@ function Brush.SamplePath(
 	radius: number,
 	resolver: Resolver,
 	viewport: Vector2,
-	rotationAxis: Vector3?
+	rotationAxis: Vector3?,
+	brushRadiusOverride: number?
 ): ({ Types.Sample }, Frame)
 	local samples: { Types.Sample } = {}
-	local stepLength = Config.Paint.Brush.Radius * 0.5
+	local stepLength = (brushRadiusOverride or Config.Paint.Brush.Radius) * 0.5
 	local shortSide = math.max(1, math.min(viewport.X, viewport.Y))
 	local samplePixels = math.max(1, Config.Paint.Network.VisualSamplePixels * shortSide / 1080)
 

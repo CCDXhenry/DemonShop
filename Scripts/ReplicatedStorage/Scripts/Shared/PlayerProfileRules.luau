@@ -428,10 +428,48 @@ function Rules.ApplyPermanentUpgradePurchase(
 	return true, nil, 0
 end
 
-function Rules.ComputeWallRitualSpeedMultiplier(hasMasterBrush: boolean, brushSpeedLevel: number): number
-	local masterBonus = if hasMasterBrush then (Config.PermanentTuning.MasterBrushRitualSpeedScale - 1) else 0
+local function ResolveBrushSkinId(brushSkinOrMaster: unknown): string
+	if typeof(brushSkinOrMaster) == "string" and Config.PermanentBrushSkins[brushSkinOrMaster] ~= nil then
+		return brushSkinOrMaster
+	end
+	if brushSkinOrMaster == true then
+		return "MasterAbyss"
+	end
+	return "Default"
+end
+
+function Rules.GetBrushSkinConfig(brushSkinOrMaster: unknown): Config.PermanentBrushSkinConfig
+	local skinId = ResolveBrushSkinId(brushSkinOrMaster)
+	return Config.PermanentBrushSkins[skinId] or Config.PermanentBrushSkins.Default
+end
+
+function Rules.ComputePaintRadius(brushSkinOrMaster: unknown): number
+	local cfg = Rules.GetBrushSkinConfig(brushSkinOrMaster)
+	return math.max(0.01, Config.Paint.Brush.Radius * cfg.paintRadiusScale)
+end
+
+function Rules.ComputePaintSpeedMultiplier(brushSkinOrMaster: unknown, brushSpeedLevel: number): number
+	local cfg = Rules.GetBrushSkinConfig(brushSkinOrMaster)
+	local baseScale = math.max(0.05, cfg.paintSpeedScale)
 	local upgradeBonus = Rules.GetPermanentUpgradeEffect(Config.PermanentUpgradeKey.BrushSpeed, brushSpeedLevel)
-	return 1.0 + masterBonus + upgradeBonus
+	return baseScale * (1 + upgradeBonus)
+end
+
+function Rules.ComputeWallRitualRadiusScale(brushSkinOrMaster: unknown): number
+	local cfg = Rules.GetBrushSkinConfig(brushSkinOrMaster)
+	return math.max(0.05, cfg.ritualRadiusScale)
+end
+
+function Rules.ComputeWallRitualSpeedMultiplier(brushSkinOrMaster: unknown, brushSpeedLevel: number): number
+	local cfg = Rules.GetBrushSkinConfig(brushSkinOrMaster)
+	local baseScale = math.max(0.05, cfg.ritualSpeedScale)
+	local upgradeBonus = Rules.GetPermanentUpgradeEffect(Config.PermanentUpgradeKey.BrushSpeed, brushSpeedLevel)
+	return baseScale * (1 + upgradeBonus)
+end
+
+function Rules.GetBrushBatchBonus(brushSkinOrMaster: unknown): number
+	local cfg = Rules.GetBrushSkinConfig(brushSkinOrMaster)
+	return math.max(0, math.floor(cfg.batchBonus))
 end
 
 function Rules.ApplyBonusAttackDamage(baseDamage: number, bonusDamageLevel: number): number

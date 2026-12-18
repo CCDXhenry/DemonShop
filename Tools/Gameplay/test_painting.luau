@@ -386,39 +386,45 @@ end
 do
 	local MaskData = require('./RuneTotemMaskData')
 	local previousDefaultId = Config.Paint.Rune.Totems.defaultId
-	Config.Paint.Rune.Totems.defaultId = 'IndigoPuppet'
-	check(TotemConfig.Get(nil).id == 'IndigoPuppet' and MaskData.Get(nil).id == 'IndigoPuppet',
+	Config.Paint.Rune.Totems.defaultId = 'VortexCurse'
+	check(TotemConfig.Get(nil).id == 'VortexCurse' and MaskData.Get(nil).id == 'VortexCurse',
 		'totem and baked mask use the same configured default')
 	Config.Paint.Rune.Totems.defaultId = previousDefaultId
-	local totem = TotemConfig.Get('IndigoPuppet')
-	local mask = MaskData.Get(totem.id)
-	local head, covered, count = nil, {}, 0
-	for _, part in mask.partCells do
-		if part.id == 'Head' then
-			head = part
-		else
-			for _, index in part.cells do
-				covered[index] = true
-				count += 1
-			end
+	local totem = TotemConfig.Get('VortexCurse')
+	local baseMask = MaskData.Get(totem.id)
+	local headCells = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }
+	local partCellsWithHead = {}
+	for _, part in baseMask.partCells do
+		table.insert(partCellsWithHead, part)
+	end
+	local head = { id = 'Head', count = #headCells, cells = headCells }
+	table.insert(partCellsWithHead, head)
+	local headMask = table.clone(baseMask)
+	headMask.totalCells = baseMask.totalCells + #headCells
+	headMask.partCells = partCellsWithHead
+
+	local covered, count = {}, 0
+	for _, part in baseMask.partCells do
+		for _, index in part.cells do
+			covered[index] = true
+			count += 1
 		end
 	end
-	check(head ~= nil and head.count > 0, 'Indigo Puppet tracks actual head rune coverage separately')
-	assert(head)
+	check(head.count > 0, 'synthetic Head fixture tracks head rune coverage separately')
 	local required = math.ceil(head.count * totem.partMinCoverage)
 	for i = 1, required - 1 do
 		covered[head.cells[i]] = true
 		count += 1
 	end
 	local threshold = totem.completeThreshold
-	check(count >= math.floor(mask.totalCells * threshold), 'head cutoff fixture already satisfies the overall threshold')
-	check(MaskData.ComputeProgress(count, mask.totalCells, threshold, mask, covered, totem.partMinCoverage) == 0.99,
+	check(count >= math.floor(headMask.totalCells * threshold), 'head cutoff fixture already satisfies the overall threshold')
+	check(MaskData.ComputeProgress(count, headMask.totalCells, threshold, headMask, covered, totem.partMinCoverage) == 0.99,
 		'a head one cell short of the per-part threshold blocks completion')
 	covered[head.cells[required]] = true
-	check(MaskData.ComputeProgress(count + 1, mask.totalCells, threshold, mask, covered, totem.partMinCoverage) == 1,
+	check(MaskData.ComputeProgress(count + 1, headMask.totalCells, threshold, headMask, covered, totem.partMinCoverage) == 1,
 		'meeting the head threshold completes when the other parts and total are covered')
 	for _, part in MaskData.Get(Config.Paint.Rune.Totems.defaultId).partCells do
-		assert(part.id ~= 'Head', 'Demon Eye has no head rune and requires no head coverage')
+		assert(part.id ~= 'Head', 'DemonCrest has no head rune and requires no head coverage')
 	end
 end
 -- 实机缩放/重叠白膜肢体与 35° 俯拍视角：总覆盖达标但阻挡部位只剩遮挡或边缘格时，UpdateAssist 仍必须给出可见提示点并支持补画/一笔收尾。
@@ -462,9 +468,9 @@ do
 	local liveSide = Curve.FlatSide(liveModel, false)
 	local liveFront = if liveSide == 1 then 1 else -1
 
-	-- 1) GoldenCovenant：除 LeftLowerLeg 外全部涂满，LeftLowerLeg 也把所有非遮挡格涂满（只剩被 LeftUpperLeg 遮挡的格）
-	local gcCfg = TotemConfig.Get('GoldenCovenant')
-	local gcMask = MaskData.Get('GoldenCovenant')
+	-- 1) AlchemyArray：除 LeftLowerLeg 外全部涂满，LeftLowerLeg 也把所有非遮挡格涂满（只剩被 LeftUpperLeg 遮挡的格）
+	local gcCfg = TotemConfig.Get('AlchemyArray')
+	local gcMask = MaskData.Get('AlchemyArray')
 	local gcCovered, gcCount = {}, 0
 	for _, entry in gcMask.partCells do
 		if entry.id ~= 'LeftLowerLeg' then
@@ -497,13 +503,13 @@ do
 	end
 	local gcSession = { token = 'gc-live', sequence = 0, last = 0, orientation = C.identity, bodyMesh = liveBodyMesh, bodyMeshModel = liveModel }
 	local gcItem = {
-		model = liveModel, covered = {}, totemId = 'GoldenCovenant',
+		model = liveModel, covered = {}, totemId = 'AlchemyArray',
 		totemCovered = gcCovered, totemCoveredCount = gcCount,
 		area = 0, totalArea = 100, paintSeconds = 0, progress = 0.99,
 		strokes = {}, strokePoints = 0, poseBody = livePose,
 	}
 	check(MaskData.ComputeProgress(gcCount, gcMask.totalCells, gcCfg.completeThreshold, gcMask, gcCovered, gcCfg.partMinCoverage) == 0.99,
-		'GoldenCovenant fixture reaches 99% blocked only by occluded LeftLowerLeg cells')
+		'AlchemyArray fixture reaches 99% blocked only by occluded LeftLowerLeg cells')
 
 	-- 先验证低于阈值时清空旧提示，且空提示不会被 assistCount 缓存住
 	gcSession.assistSamples, gcSession.assistCount, gcSession.assistSweep = { hitInside }, 0, false

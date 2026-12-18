@@ -156,6 +156,8 @@ export type Manager = typeof(setmetatable(
 		nextToolbarOrder: number,
 		roundStartedAt: number,
 		roundProducedSoulStones: number,
+		cityPopulationMax: number,
+		cityPopulation: number,
 		returnToLobbyHandler: ((player: Player) -> ())?,
 		_cageCtx: StorageCageController.Context?,
 		_automationCtx: AutomationController.Context?,
@@ -179,6 +181,13 @@ end
 local function PopOverflow(queue: { number }): number
 	return table.remove(queue, 1) or 1
 end
+local function ResolveCityPopulationMax(): number
+	return math.max(1, math.floor(Config.Npc.Street.CityPopulationMax or 10000))
+end
+local function SyncCityPopulationAttributes(self: Manager): ()
+	workspace:SetAttribute("CityPopulation", self.cityPopulation)
+	workspace:SetAttribute("CityPopulationMax", self.cityPopulationMax)
+end
 function Manager.new(data: PlayerData?): Manager
 	local playerData: PlayerData = data or {
 		IsActive = Info.IsActive,
@@ -192,6 +201,7 @@ function Manager.new(data: PlayerData?): Manager
 	}
 	local runtime = Instance.new("Folder")
 	runtime.Name = "GameRuntime"
+	local initialCityPopMax = ResolveCityPopulationMax()
 	local instance = setmetatable({
 		initialized = false,
 		data = playerData,
@@ -270,6 +280,8 @@ function Manager.new(data: PlayerData?): Manager
 		nextToolbarOrder = 0,
 		roundStartedAt = 0,
 		roundProducedSoulStones = 0,
+		cityPopulationMax = initialCityPopMax,
+		cityPopulation = initialCityPopMax,
 		returnToLobbyHandler = nil,
 		_cageCtx = nil :: StorageCageController.Context?,
 		_automationCtx = nil :: AutomationController.Context?,
@@ -1402,6 +1414,9 @@ function Manager.ResetSession(self: Manager): ()
 	self.autoSmelterVirtualQuality = nil
 	self.roundStartedAt = workspace:GetServerTimeNow()
 	self.roundProducedSoulStones = 0
+	self.cityPopulationMax = ResolveCityPopulationMax()
+	self.cityPopulation = self.cityPopulationMax
+	SyncCityPopulationAttributes(self)
 	self.tableId = nil
 	self.altarId = nil
 	self.altarEnds = 0
@@ -1955,6 +1970,16 @@ function Manager.Init(self: Manager): ()
 	CollisionGroups.Init()
 	self:BindThrowBarriers()
 	self:InitFacilityWorldState()
+	SyncCityPopulationAttributes(self)
+	NPC.SetOnStunned(function(_item: Types.Item): ()
+		if self.closing then
+			return
+		end
+		if self.cityPopulation > 0 then
+			self.cityPopulation -= 1
+			SyncCityPopulationAttributes(self)
+		end
+	end)
 	self.runtime.Parent = workspace
 	self.scope:Own(self.runtime)
 	if Physics.GroundRootEnabled then Ground.Init() end
@@ -2146,6 +2171,7 @@ function Manager.Destroy(self: Manager): ()
 		return
 	end
 	self.initialized = false
+	NPC.SetOnStunned(nil)
 	QuickCommandService.UnregisterHandler("carrybody")
 	QuickCommandService.UnregisterHandler("spawnbody")
 	QuickCommandService.UnregisterHandler("customer")
@@ -2456,7 +2482,7 @@ PaintCtx = function(self: Manager): PaintSessionController.Context
 		end,
 		getPlayerRuneBatchLimit = function(player: Player): number
 			local record = self.players[player]
-			return if record then PersonalRules.GetEffectiveRuneBatch(record.levels.runeBatch, player:GetAttribute("Perm_PERM03") == true) else 1
+			return if record then PersonalRules.GetEffectiveRuneBatch(record.levels.runeBatch, player:GetAttribute("Perm_BrushSkin") :: any) else 1
 		end,
 		getPlayerMoveSpeedLevel = function(player: Player): number
 			local record = self.players[player]

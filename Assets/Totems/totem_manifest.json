@@ -1,50 +1,56 @@
 {
-  "DemonEye_01": {
-    "sha256": "7efdfa84dda8729c638fafa7ff1f4c841d566271ab605e82d576fe345dc5df06",
-    "decalAssetId": "77155932138254",
-    "imageAssetId": "137255835821584",
-    "uri": "rbxassetid://137255835821584"
+  "DemonCrest": {
+    "sha256": "7b1814e6c2f8f288e18a5b2dc9307df0d041a94c63eaf3d1dc4be3e7bb8bf193",
+    "decalAssetId": "108137843298799",
+    "imageAssetId": "94101128242316",
+    "uri": "rbxassetid://94101128242316"
   },
-  "AstralAbyss": {
-    "sha256": "9a3be10f6ee46fba01164c7160dd759e33b70dc48355e0e2d011698e8b20849c",
-    "decalAssetId": "74824942489068",
-    "imageAssetId": "132132377004794",
-    "uri": "rbxassetid://132132377004794"
+  "AlchemyArray": {
+    "sha256": "daf8743f7894aed7f9c8495e6e1edc28bd4f33b8a4b134e0647ed12a67f1e459",
+    "decalAssetId": "139851705686958",
+    "imageAssetId": "129560646786854",
+    "uri": "rbxassetid://129560646786854"
   },
-  "BloodMoon": {
-    "sha256": "c34ea51388a799ccb2c6da479ea1036b51e642d1bf488e3052056b5edae135fd",
-    "decalAssetId": "135987495180419",
-    "imageAssetId": "105450924002088",
-    "uri": "rbxassetid://105450924002088"
+  "BeastSoul": {
+    "sha256": "1cf7729fa3cb3a4d665293935658f38bf70799a2043698d3ff25850913433c09",
+    "decalAssetId": "137114342272365",
+    "imageAssetId": "134673804283485",
+    "uri": "rbxassetid://134673804283485"
   },
-  "BoneStitch": {
-    "sha256": "4f705e19ec9dc087c6cfb1cd55e603c472497697dcca0bc7eaef5c0bc0e8c33e",
-    "decalAssetId": "97520590098224",
-    "imageAssetId": "110697970030403",
-    "uri": "rbxassetid://110697970030403"
+  "BloodOath": {
+    "sha256": "7f042ee4a2636ab5c4483cf72ca6b3cb3c0884c86b625d75516ae84ec69b1abc",
+    "decalAssetId": "135265035760426",
+    "imageAssetId": "113656753807691",
+    "uri": "rbxassetid://113656753807691"
   },
-  "FrostRift": {
-    "sha256": "5b5da470c29aac93d599d45e0f151b50bd34c5f916d1557a6774414a8d963072",
-    "decalAssetId": "105938186042561",
-    "imageAssetId": "73483244092907",
-    "uri": "rbxassetid://73483244092907"
+  "LunarEclipse": {
+    "sha256": "01397188f3114c2cc05ac814ea70b33331188095644a1b0683ae18031dbbe4da",
+    "decalAssetId": "133697388730678",
+    "imageAssetId": "135074920569447",
+    "uri": "rbxassetid://135074920569447"
   },
-  "GoldenCovenant": {
-    "sha256": "da80c72790f034ac2566330d72e1e2d6a75bb3b64681776cc88c4f854d937406",
-    "decalAssetId": "91233872613910",
-    "imageAssetId": "127344542601361",
-    "uri": "rbxassetid://127344542601361"
+  "OtherworldlyPupil": {
+    "sha256": "837d084a583e3471675cb0e50d1f4404b1410685268e63b0422a29dfa186ce74",
+    "decalAssetId": "113110056713692",
+    "imageAssetId": "134298111262089",
+    "uri": "rbxassetid://134298111262089"
   },
-  "IndigoPuppet": {
-    "sha256": "70f1edc20eae4f69a9eea9f95a65d14b88e7fe21a718738bed8a994c99e5587b",
-    "decalAssetId": "96495914658455",
-    "imageAssetId": "74665638705809",
-    "uri": "rbxassetid://74665638705809"
+  "TriPhaseRitual": {
+    "sha256": "7e93c06b776b48cb097dd58670cc8c84b538cc60fc6fabf8c6f6c02e184c019c",
+    "decalAssetId": "72947749481786",
+    "imageAssetId": "130573602061630",
+    "uri": "rbxassetid://130573602061630"
   },
-  "VenomHex": {
-    "sha256": "b7c38b330c9c8c07b9deb867ab2549e1165b8f3f24101e69f7a2d4b3007d7a0f",
-    "decalAssetId": "81063261692868",
-    "imageAssetId": "82098213806973",
-    "uri": "rbxassetid://82098213806973"
+  "VortexCurse": {
+    "sha256": "419a027ea7d4b33a7e1c214d2abbaa55d7ee3051d9e2de7f9af68c6d7279b00c",
+    "decalAssetId": "120476637900514",
+    "imageAssetId": "118633243031706",
+    "uri": "rbxassetid://118633243031706"
+  },
+  "WatcherMark": {
+    "sha256": "4589809455a612d8055868b37d27d16b8cab6685b2f38cc113662c05c0308ac6",
+    "decalAssetId": "83021934002561",
+    "imageAssetId": "73785387327289",
+    "uri": "rbxassetid://73785387327289"
   }
 }

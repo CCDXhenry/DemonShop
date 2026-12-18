@@ -76,6 +76,10 @@ export type Manager = typeof(setmetatable(
 		noticeBasePosition: UDim2?,
 		noticeShakeToken: number,
 		noticeShakeTween: Tween?,
+		floatingToastBasePosition: UDim2?,
+		floatingToastStrokeBaseTransparency: number,
+		floatingToastToken: number,
+		floatingToastTweens: { Tween },
 	},
 	Manager
 ))
@@ -124,10 +128,21 @@ function Manager.new(): Manager
 			noticeBasePosition = nil,
 			noticeShakeToken = 0,
 			noticeShakeTween = nil,
+			floatingToastBasePosition = nil,
+			floatingToastStrokeBaseTransparency = 0,
+			floatingToastToken = 0,
+			floatingToastTweens = {},
 		},
 		Manager
 	)
 end
+local FLOATING_TOAST_SHAKE_OFFSETS = { 10, -8, 5, 0 }
+local FLOATING_TOAST_SHAKE_STEP_SECONDS = 0.045
+local DEFAULT_FLOATING_TOAST_DISTANCE = 72
+local DEFAULT_FLOATING_TOAST_FLOAT_SECONDS = 1.2
+local DEFAULT_FLOATING_TOAST_HOLD_SECONDS = 0.55
+local DEFAULT_FLOATING_TOAST_FADE_SECONDS = 0.65
+
 local function StopNoticeShake(self: Manager, label: TextLabel?): ()
 	self.noticeShakeToken += 1
 	local activeTween = self.noticeShakeTween
@@ -247,6 +262,141 @@ function Manager.ShowNotice(self: Manager, notice: Types.Notice): ()
 		self.texts:Notice(label, notice.textId, notice.textArgs, notice.text)
 		ApplyNoticePresentation(self, label, resolvedTextId)
 	end
+end
+local function StopFloatingToast(self: Manager, label: TextLabel?): ()
+	self.floatingToastToken += 1
+	for _, tween in self.floatingToastTweens do
+		tween:Cancel()
+	end
+	table.clear(self.floatingToastTweens)
+	if label then
+		local basePos = self.floatingToastBasePosition
+		if typeof(basePos) == "UDim2" then
+			label.Position = basePos
+		end
+		label.TextTransparency = 0
+		local stroke = label:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Transparency = self.floatingToastStrokeBaseTransparency
+		end
+	end
+end
+local function ReadToastNumberAttr(label: TextLabel, name: string, fallback: number, minValue: number): number
+	local raw = label:GetAttribute(name)
+	if typeof(raw) == "number" and raw == raw and raw >= minValue then
+		return raw
+	end
+	return fallback
+end
+function Manager.ShowFloatingToast(self: Manager, description: GameTexts.Description): ()
+	local label = self.labels.FloatingToastText
+	if not label then
+		return
+	end
+	StopFloatingToast(self, label)
+	local basePos = self.floatingToastBasePosition
+	if typeof(basePos) ~= "UDim2" then
+		local currentPos = label.Position
+		if typeof(currentPos) ~= "UDim2" then
+			return
+		end
+		basePos = currentPos
+		self.floatingToastBasePosition = currentPos
+	end
+	local resolvedBase = basePos :: UDim2
+	local stroke = label:FindFirstChildOfClass("UIStroke")
+	self.texts:Bind(label, description)
+	local tone = GameTexts.GetNoticeTone(description.textId)
+	label.TextColor3 = ResolveNoticeColor(label, tone)
+	label.TextTransparency = 0
+	if stroke then
+		stroke.Transparency = self.floatingToastStrokeBaseTransparency
+	end
+	label.Visible = true
+
+	local token = self.floatingToastToken
+	local floatDistance = ReadToastNumberAttr(label, "FloatDistance", DEFAULT_FLOATING_TOAST_DISTANCE, 0)
+	local floatSeconds = ReadToastNumberAttr(label, "FloatSeconds", DEFAULT_FLOATING_TOAST_FLOAT_SECONDS, 0.25)
+	local holdSeconds = ReadToastNumberAttr(label, "HoldSeconds", DEFAULT_FLOATING_TOAST_HOLD_SECONDS, 0)
+	local fadeSeconds = ReadToastNumberAttr(label, "FadeSeconds", DEFAULT_FLOATING_TOAST_FADE_SECONDS, 0.05)
+
+	local stepCount = #FLOATING_TOAST_SHAKE_OFFSETS
+	local shakeTotal = stepCount * FLOATING_TOAST_SHAKE_STEP_SECONDS
+	local shakeTweenInfo = TweenInfo.new(FLOATING_TOAST_SHAKE_STEP_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+	local function PlayFloatPhase(): ()
+		if self.floatingToastToken ~= token or not label.Parent then
+			return
+		end
+		local remainingFloat = math.max(0.1, floatSeconds - shakeTotal)
+		local targetPos = UDim2.new(
+			resolvedBase.X.Scale,
+			resolvedBase.X.Offset,
+			resolvedBase.Y.Scale,
+			resolvedBase.Y.Offset - floatDistance
+		)
+		local floatTween = TweenService:Create(
+			label,
+			TweenInfo.new(remainingFloat, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Position = targetPos }
+		)
+		table.insert(self.floatingToastTweens, floatTween)
+		floatTween:Play()
+	end
+
+	local function RunShakeStep(stepIndex: number): ()
+		if self.floatingToastToken ~= token or not label.Parent then
+			return
+		end
+		local dx = FLOATING_TOAST_SHAKE_OFFSETS[stepIndex]
+		if dx == nil then
+			PlayFloatPhase()
+			return
+		end
+		local dy = -floatDistance * 0.25 * (stepIndex / stepCount)
+		local targetPos = UDim2.new(
+			resolvedBase.X.Scale,
+			resolvedBase.X.Offset + dx,
+			resolvedBase.Y.Scale,
+			resolvedBase.Y.Offset + dy
+		)
+		local tween = TweenService:Create(label, shakeTweenInfo, { Position = targetPos })
+		table.insert(self.floatingToastTweens, tween)
+		tween.Completed:Connect(function(playbackState: Enum.PlaybackState): ()
+			if self.floatingToastToken ~= token or playbackState ~= Enum.PlaybackState.Completed then
+				return
+			end
+			if stepIndex >= stepCount then
+				PlayFloatPhase()
+			else
+				RunShakeStep(stepIndex + 1)
+			end
+		end)
+		tween:Play()
+	end
+	RunShakeStep(1)
+
+	task.delay(holdSeconds, function(): ()
+		if self.floatingToastToken ~= token or not label.Parent then
+			return
+		end
+		local fadeInfo = TweenInfo.new(fadeSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local textFade = TweenService:Create(label, fadeInfo, { TextTransparency = 1 })
+		table.insert(self.floatingToastTweens, textFade)
+		if stroke then
+			local strokeFade = TweenService:Create(stroke, fadeInfo, { Transparency = 1 })
+			table.insert(self.floatingToastTweens, strokeFade)
+			strokeFade:Play()
+		end
+		textFade.Completed:Connect(function(playbackState: Enum.PlaybackState): ()
+			if self.floatingToastToken ~= token or playbackState ~= Enum.PlaybackState.Completed then
+				return
+			end
+			label.Visible = false
+			StopFloatingToast(self, label)
+		end)
+		textFade:Play()
+	end)
 end
 function Manager.RefreshTouchVisibility(self: Manager): ()
 	local isTouch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
@@ -556,6 +706,16 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	else
 		self.noticeBasePosition = nil
 	end
+	local floatingToastLabel = self.labels.FloatingToastText
+	if floatingToastLabel then
+		self.floatingToastBasePosition = if typeof(floatingToastLabel.Position) == "UDim2" then floatingToastLabel.Position else nil
+		local stroke = floatingToastLabel:FindFirstChildOfClass("UIStroke")
+		self.floatingToastStrokeBaseTransparency = if stroke then stroke.Transparency else 0
+		floatingToastLabel.Visible = false
+	else
+		self.floatingToastBasePosition = nil
+		self.floatingToastStrokeBaseTransparency = 0
+	end
 	if self.autoShootButton then
 		local visual = self.autoShootButton:FindFirstChild("VisualFrame") or self.autoShootButton
 		local actionText = visual:FindFirstChild("ActionText")
@@ -622,6 +782,9 @@ end
 function Manager.Destroy(self: Manager): ()
 	StopNoticeShake(self, self.labels.NoticeText)
 	self.noticeBasePosition = nil
+	StopFloatingToast(self, self.labels.FloatingToastText)
+	self.floatingToastBasePosition = nil
+	self.floatingToastStrokeBaseTransparency = 0
 	self:ApplyBrushCursor(false)
 	self:SetReticleActive(false)
 	self:UnbindActions()

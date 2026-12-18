@@ -12,7 +12,7 @@ return {
 	[2] = {
 		["icon"] = "rbxassetid://130502777759310",
 		["capacity"] = 3,
-		["cost"] = 20,
+		["cost"] = 30,
 		["model"] = "CarryRig_T1",
 		["id"] = 2,
 		["level"] = 2,
@@ -22,7 +22,7 @@ return {
 	[3] = {
 		["icon"] = "rbxassetid://78182374965638",
 		["capacity"] = 8,
-		["cost"] = 90,
+		["cost"] = 150,
 		["model"] = "CarryRig_T2",
 		["id"] = 3,
 		["level"] = 3,
@@ -32,7 +32,7 @@ return {
 	[4] = {
 		["icon"] = "rbxassetid://97316640221708",
 		["capacity"] = 14,
-		["cost"] = 360,
+		["cost"] = 900,
 		["model"] = "CarryRig_T3",
 		["id"] = 4,
 		["level"] = 4,
@@ -42,7 +42,7 @@ return {
 	[5] = {
 		["icon"] = "rbxassetid://125567727329894",
 		["capacity"] = 20,
-		["cost"] = 1200,
+		["cost"] = 5000,
 		["model"] = "CarryRig_T4",
 		["id"] = 5,
 		["level"] = 5,

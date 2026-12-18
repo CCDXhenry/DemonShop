@@ -59,11 +59,11 @@ session.finishing, session.readyAt = false, B.now + 1
 B.now += Config.Paint.Network.BatchInterval
 send(1004)
 check(#B.broadcasts == 2 and session.sequence == 1002, 'a body inbound from the pool cannot be painted before arrival')
-item.totemId = 'VenomHex'
+item.totemId = 'WatcherMark'
 B.now += 1
-manager:OnRequest(player, {action = 'PaintBrush', session = session.token, brushVisible = true, brushPressed = false, totemId = 'BloodMoon'})
+manager:OnRequest(player, {action = 'PaintBrush', session = session.token, brushVisible = true, brushPressed = false, totemId = 'BloodOath'})
 local brushNotice = B.broadcasts[#B.broadcasts]
-check(brushNotice.kind == 'PaintBrush' and brushNotice.totemId == 'VenomHex',
+check(brushNotice.kind == 'PaintBrush' and brushNotice.totemId == 'WatcherMark',
 	'brush broadcasts carry the server-assigned totem instead of a client-supplied ID')
 Config.Paint.Flip.RotationEnabled = false
 print('PASS: '..checks..' production paint request assertions (clock/scene/network boundaries mocked)')

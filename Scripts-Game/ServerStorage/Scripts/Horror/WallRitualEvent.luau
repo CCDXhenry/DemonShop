@@ -386,13 +386,15 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 		session.lastSequence = seq
 		session.lastEraseAt = now
 		if req.eraseDots then
-			local hasMasterBrush = player:GetAttribute("Perm_PERM03") == true
+			local skinId = player:GetAttribute("Perm_BrushSkin")
+			local brushCfg = ProfileRules.GetBrushSkinConfig(skinId)
 			local rawBrushLv = player:GetAttribute("Upgrade_BrushSpeed")
 			local brushSpeedLevel = if type(rawBrushLv) == "number" then rawBrushLv else 0
-			local speedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(hasMasterBrush, brushSpeedLevel)
-			local baseMaxDots = if hasMasterBrush then Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket else 24
+			local speedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(skinId, brushSpeedLevel)
+			local baseMaxDots = if brushCfg.ritualSpeedScale > 1 then Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket else 24
 			local maxDots = math.clamp(math.max(baseMaxDots, math.ceil(24 * speedMult)), 24, 48)
-			local radiusScale: number? = if hasMasterBrush then Config.PermanentTuning.MasterBrushRitualRadiusScale else nil
+			local ritualRadiusScale = ProfileRules.ComputeWallRitualRadiusScale(skinId)
+			local radiusScale: number? = if math.abs(ritualRadiusScale - 1) > 1e-4 then ritualRadiusScale else nil
 			local accepted = 0
 			for _, dot in req.eraseDots do
 				if typeof(dot.u) == "number" and typeof(dot.v) == "number"

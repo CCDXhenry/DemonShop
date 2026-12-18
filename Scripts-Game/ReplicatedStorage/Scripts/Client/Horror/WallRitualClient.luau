@@ -230,16 +230,21 @@ local function GetBaseBrushRadiusUV(self: View): number
 	return Config.Horror.WallRitual.BrushRadiusUV
 end
 
-local function HasMasterBrushByUser(uid: number?): boolean
-	if typeof(uid) ~= "number" then
-		return false
+local function ResolveBrushSkinIdByUser(uid: number?): string
+	if typeof(uid) == "number" then
+		local target = Players:GetPlayerByUserId(uid)
+		if target then
+			local skinId = target:GetAttribute("Perm_BrushSkin")
+			if typeof(skinId) == "string" and Config.PermanentBrushSkins[skinId] ~= nil then
+				return skinId
+			end
+		end
 	end
-	local target = Players:GetPlayerByUserId(uid)
-	return target ~= nil and target:GetAttribute("Perm_PERM03") == true
+	return "Default"
 end
 
-local function HasLocalMasterBrush(): boolean
-	return Players.LocalPlayer ~= nil and HasMasterBrushByUser(Players.LocalPlayer.UserId)
+local function ResolveBrushConfigByUser(uid: number?): Config.PermanentBrushSkinConfig
+	return ProfileRules.GetBrushSkinConfig(ResolveBrushSkinIdByUser(uid))
 end
 
 local function GetLocalBrushSpeedLevel(): number
@@ -252,27 +257,13 @@ local function GetLocalBrushSpeedLevel(): number
 end
 
 local function ResolveBrushTemplateByUser(uid: number?): string
-	if typeof(uid) == "number" then
-		local target = Players:GetPlayerByUserId(uid)
-		if target then
-			local skinId = target:GetAttribute("Perm_BrushSkin")
-			if typeof(skinId) == "string" then
-				local cfg = Config.PermanentBrushSkins[skinId]
-				if cfg then
-					return cfg.effectModelName
-				end
-			end
-		end
-	end
-	return "PaintBrush"
+	return ResolveBrushConfigByUser(uid).effectModelName
 end
 
 local function GetBrushRadiusUV(self: View): number
 	local baseRadius = GetBaseBrushRadiusUV(self)
-	if HasLocalMasterBrush() then
-		return baseRadius * Config.PermanentTuning.MasterBrushRitualRadiusScale
-	end
-	return baseRadius
+	local localUid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
+	return baseRadius * ProfileRules.ComputeWallRitualRadiusScale(ResolveBrushSkinIdByUser(localUid))
 end
 
 local function GetGroundVisualScale(self: View): number
@@ -285,10 +276,7 @@ end
 
 local function GetBrushVisualScaleForUser(self: View, uid: number?): number
 	local base = GetGroundVisualScale(self)
-	if HasMasterBrushByUser(uid) then
-		return base * Config.PermanentTuning.MasterBrushRitualRadiusScale
-	end
-	return base
+	return base * ProfileRules.ComputeWallRitualRadiusScale(ResolveBrushSkinIdByUser(uid))
 end
 
 local function FindWallModel(wallId: string): Model?
@@ -2771,9 +2759,11 @@ function WallRitualClient.Update(self: View, dt: number): ()
 				return false
 			end
 			local prevDrawPt = self.drawPointer or screenPt
-			local brushSpeedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(HasLocalMasterBrush(), GetLocalBrushSpeedLevel())
+			local localUid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
+			local localSkinId = ResolveBrushSkinIdByUser(localUid)
+			local brushSpeedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(localSkinId, GetLocalBrushSpeedLevel())
 			local speedScale = math.max(0.05, Config.Horror.WallRitual.EraseSpeedScale) * brushSpeedMult
-			local nextDrawPt = PaintBrushContact.StepPointer(prevDrawPt, screenPt, dt * speedScale, viewport, hasLitAt)
+			local nextDrawPt = PaintBrushContact.StepPointer(prevDrawPt, screenPt, dt, viewport, hasLitAt, speedScale)
 			self.drawPointer = nextDrawPt
 			activeScreenPt = nextDrawPt
 
@@ -2826,8 +2816,11 @@ function WallRitualClient.Update(self: View, dt: number): ()
 
 		if now - self.lastEraseSentAt >= Config.Horror.WallRitual.EraseBatchInterval and #self.pendingEraseDots > 0 then
 			self.lastEraseSentAt = now
-			local brushSpeedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(HasLocalMasterBrush(), GetLocalBrushSpeedLevel())
-			local baseBatch = if HasLocalMasterBrush() then Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket else 24
+			local localUid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
+			local localSkinId = ResolveBrushSkinIdByUser(localUid)
+			local brushCfg = ResolveBrushConfigByUser(localUid)
+			local brushSpeedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(localSkinId, GetLocalBrushSpeedLevel())
+			local baseBatch = if brushCfg.ritualSpeedScale > 1 then Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket else 24
 			local maxBatch = math.clamp(math.max(baseBatch, math.ceil(24 * brushSpeedMult)), 24, 48)
 			local count = math.min(#self.pendingEraseDots, maxBatch)
 			local batch: { HorrorTypes.WallRitualEraseDot } = table.move(self.pendingEraseDots, 1, count, 1, {})

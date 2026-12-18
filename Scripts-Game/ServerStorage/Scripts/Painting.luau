@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
+local ProfileRules = require(Shared.PlayerProfileRules)
 local Types = require(Shared.GameTypes)
 local Surface = require(Shared.PaintSurface)
 local Curve = require(Shared.CurvedSurface)
@@ -43,8 +44,17 @@ local AssistProbeOffsets = {
 	{ 0.10, 0.10 },
 }
 
-local function IsNearAssist(model: Model, part: BasePart, point: Vector3, sample: Types.Sample): boolean
-	local radiusSq = Config.Paint.Brush.AssistTraceRadius ^ 2
+local function GetSessionBrushRadius(session: Session): number
+	local player = session.player
+	if typeof(player) == "Instance" or (type(player) == "table" and type((player :: any).GetAttribute) == "function") then
+		local skinId = (player :: any):GetAttribute("Perm_BrushSkin")
+		return ProfileRules.ComputePaintRadius(skinId)
+	end
+	return Config.Paint.Brush.Radius
+end
+
+local function IsNearAssist(model: Model, part: BasePart, point: Vector3, sample: Types.Sample, assistTraceRadius: number?): boolean
+	local radiusSq = (assistTraceRadius or Config.Paint.Brush.AssistTraceRadius) ^ 2
 	if part.Name == sample.part then
 		local delta = point - Curve.Point(part, sample)
 		return delta.X * delta.X + delta.Y * delta.Y <= radiusSq
@@ -69,8 +79,8 @@ local function CellRestCenter(mask: MaskData.TotemMask, cell: number): (number, 
 	return x, y
 end
 
-local function IsAssistSpaced(selected: { Vector2 }, center: Vector2): boolean
-	local minSpacing = Config.Paint.Brush.Radius * 1.5
+local function IsAssistSpaced(selected: { Vector2 }, center: Vector2, brushRadius: number?): boolean
+	local minSpacing = (brushRadius or Config.Paint.Brush.Radius) * 1.5
 	for _, used in selected do
 		if (used - center).Magnitude < minSpacing then
 			return false
@@ -131,6 +141,7 @@ function Painting.UpdateAssist(session: Session, item: Types.Item, origin: Vecto
 	end
 	table.sort(ranked, function(a, b) return a.ratio < b.ratio end)
 
+	local brushRadius = GetSessionBrushRadius(session)
 	-- Tier 1：优先从阻挡部位自身正面无遮挡的未覆盖格选点，保持原有提示定位。
 	for _, entry in ranked do
 		local part = item.model:FindFirstChild(entry.id)
@@ -143,7 +154,7 @@ function Painting.UpdateAssist(session: Session, item: Types.Item, origin: Vecto
 			if covered[cell] then continue end
 			local x, y = CellRestCenter(mask, cell)
 			local center = Vector2.new(x, y)
-			if not IsAssistSpaced(selected, center) then continue end
+			if not IsAssistSpaced(selected, center, brushRadius) then continue end
 			local start = Vector3.new(x - offset.X, y - offset.Y, front * radius)
 			local sample = Curve.Intersect(part, start, -front * Vector3.zAxis, radius * 2)
 			local triangle = sample and sample.triangle and geometry.triangles[sample.triangle]
@@ -162,7 +173,7 @@ function Painting.UpdateAssist(session: Session, item: Types.Item, origin: Vecto
 	if #samples > 0 then return end
 
 	-- Tier 2/3：仅剩被前景肢体遮挡或边缘超出包围盒的格时，在笔刷半径内多探针查找可落笔覆盖该格的可见正面落点。
-	local brushRadiusSq = Config.Paint.Brush.Radius ^ 2
+	local brushRadiusSq = brushRadius ^ 2
 	for _, entry in ranked do
 		local part = item.model:FindFirstChild(entry.id)
 		if not part or not part:IsA("BasePart") or not Curve.IsPart(part) then continue end
@@ -173,7 +184,7 @@ function Painting.UpdateAssist(session: Session, item: Types.Item, origin: Vecto
 			if covered[cell] then continue end
 			local x, y = CellRestCenter(mask, cell)
 			local center = Vector2.new(x, y)
-			if not IsAssistSpaced(selected, center) then continue end
+			if not IsAssistSpaced(selected, center, brushRadius) then continue end
 			for _, probe in AssistProbeOffsets do
 				local px, py = x + probe[1], y + probe[2]
 				local localStart = Vector3.new(px - offset.X, py - offset.Y, front * radius)
@@ -332,6 +343,8 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 		item.totemCoveredCount = item.totemCoveredCount or 0
 	end
 
+	local brushRadius = GetSessionBrushRadius(session)
+	local assistTraceRadius = brushRadius * 1.8
 	local accepted: { Types.Sample } = {}
 	local previous: Types.Sample? = nil
 	local previousRest: Vector3? = nil
@@ -419,11 +432,11 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 
 		if useTotem and curved then
 			local restPoint = Curve.ToModelRest(sample.part, localPoint)
-			if sweepTarget and IsNearAssist(item.model, part, localPoint, sweepTarget) then sweepHit = true end
+			if sweepTarget and IsNearAssist(item.model, part, localPoint, sweepTarget, assistTraceRadius) then sweepHit = true end
 			local covered = item.totemCovered :: { [number]: boolean }
-			local addedCells = MaskData.StampCircle(totemMask, restPoint.X, restPoint.Y, Config.Paint.Brush.Radius, covered)
-			if previousRest and not sample.packedInk and (restPoint - previousRest).Magnitude < Config.Paint.Brush.Radius * 3 then
-				addedCells += MaskData.StampSegment(totemMask, previousRest.X, previousRest.Y, restPoint.X, restPoint.Y, Config.Paint.Brush.Radius, covered)
+			local addedCells = MaskData.StampCircle(totemMask, restPoint.X, restPoint.Y, brushRadius, covered)
+			if previousRest and not sample.packedInk and (restPoint - previousRest).Magnitude < brushRadius * 3 then
+				addedCells += MaskData.StampSegment(totemMask, previousRest.X, previousRest.Y, restPoint.X, restPoint.Y, brushRadius, covered)
 			end
 			item.totemCoveredCount = (item.totemCoveredCount or 0) + addedCells
 			previousRest = restPoint
@@ -433,26 +446,26 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 				ink = table.clone(sample)
 				ink.u, ink.v = Curve.InkCenter(sample.u, sample.v)
 			end
-			local _, area = Surface.Stamp(part, ink, item.covered, sampleSide)
+			local _, area = Surface.Stamp(part, ink, item.covered, sampleSide, brushRadius)
 			local addedTotal = area
 			if previous and not previous.packedInk and not sample.packedInk and previous.part == sample.part and previous.face == sample.face then
 				if curved then
 					local start = Curve.Point(part, previous)
 					local finish = Curve.Point(part, sample)
 					local distance = (finish - start).Magnitude
-					if distance < Config.Paint.Brush.Radius * 3 then
-						local steps = math.ceil(distance / (Config.Paint.Brush.Radius * 0.5))
+					if distance < brushRadius * 3 then
+						local steps = math.ceil(distance / (brushRadius * 0.5))
 						for index = 1, steps - 1 do
 							local intermediate = Curve.ProjectLocal(part, start:Lerp(finish, index / steps))
-							local _, added = Surface.Stamp(part, intermediate, item.covered, sampleSide)
+							local _, added = Surface.Stamp(part, intermediate, item.covered, sampleSide, brushRadius)
 							addedTotal += added
 						end
 					end
 				else
 					local dimensions = Surface.Dimensions(part.Size, sample.face)
 					local distance = Vector2.new((sample.u - previous.u) * dimensions.X, (sample.v - previous.v) * dimensions.Y).Magnitude
-					if distance < Config.Paint.Brush.Radius * 3 then
-						local steps = math.ceil(distance / (Config.Paint.Brush.Radius * 0.5))
+					if distance < brushRadius * 3 then
+						local steps = math.ceil(distance / (brushRadius * 0.5))
 						for index = 1, steps - 1 do
 							local alpha = index / steps
 							local _, addedArea = Surface.Stamp(part, {
@@ -460,7 +473,7 @@ function Painting.Apply(session: Session, item: Types.Item, request: Types.Reque
 								face = sample.face,
 								u = previous.u + (sample.u - previous.u) * alpha,
 								v = previous.v + (sample.v - previous.v) * alpha,
-							}, item.covered, sampleSide)
+							}, item.covered, sampleSide, brushRadius)
 							addedTotal += addedArea
 						end
 					end

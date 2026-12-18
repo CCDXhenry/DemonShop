@@ -18,10 +18,10 @@ import requests
 from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter
 
 ROOT = Path(__file__).resolve().parents[2]
-BODY_DATA_PATH = ROOT / "Scripts/ReplicatedStorage/Scripts/Shared/BodySurfaceData.luau"
+BODY_DATA_PATH = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Shared/BodySurfaceData.luau"
 TOTEM_DIR = ROOT / "Assets/Totems"
 MANIFEST_PATH = TOTEM_DIR / "totem_manifest.json"
-MASK_DATA_LUAU_PATH = ROOT / "Scripts/ReplicatedStorage/Scripts/Shared/RuneTotemMaskData.luau"
+MASK_DATA_LUAU_PATH = ROOT / "Scripts-Game/ReplicatedStorage/Scripts/Shared/RuneTotemMaskData.luau"
 
 UV_SIZE = 1024
 GRID_SIZE = 96
@@ -471,7 +471,7 @@ def generate_default_totem(bounds: dict, out_path: Path) -> Tuple[Path, Path]:
     return out_path, fill_path
 
 
-def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Path]:
+def bake_totem(totem_path: Path, totem_id: str, bounds: dict, replace_masks: bool = False) -> Tuple[Path, Path]:
     img = Image.open(totem_path).convert("RGBA")
     if img.size != (UV_SIZE, UV_SIZE):
         img = img.resize((UV_SIZE, UV_SIZE), Image.Resampling.LANCZOS)
@@ -481,12 +481,12 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
     alpha_2d = rgba[:, :, 3].copy()
     alpha_2d[alpha_2d < 4.0] = 0.0
 
-    # Clip 2D channels to printable front body silhouette (including the head; excluding hands and feet)
+    # Clip 2D channels to printable front body silhouette (including head, hands and feet)
     grid_masks_1024 = rasterize_front_masks(
         bounds,
         UV_SIZE,
         FRONT_NORMAL_MIN_Z_GRID,
-        exclude_parts=EXCLUDED_TOTEM_PARTS,
+        exclude_parts=None,
     )
     body_front_1024 = np.zeros((UV_SIZE, UV_SIZE), dtype=bool)
     for m in grid_masks_1024.values():
@@ -556,16 +556,15 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
         fy = (max_y - ry) / (max_y - min_y) * (UV_SIZE - 1)
 
         out_rgba = np.zeros((len(rx), 4), dtype=np.uint8)
-        if tri["part"] not in EXCLUDED_TOTEM_PARTS:
-            a_vals = sample_bilinear(alpha_2d, fx, fy)
-            vis = a_vals > 0.5
-            if np.any(vis):
-                a_norm_vis = a_vals[vis] / 255.0
-                for ch in range(3):
-                    p_vals = sample_bilinear(premul_rgb[:, :, ch], fx[vis], fy[vis])
-                    c_vals = np.clip(p_vals / a_norm_vis, 0.0, 255.0)
-                    out_rgba[vis, ch] = np.clip(np.round(c_vals), 0, 255).astype(np.uint8)
-                out_rgba[vis, 3] = np.clip(np.round(a_vals[vis]), 0, 255).astype(np.uint8)
+        a_vals = sample_bilinear(alpha_2d, fx, fy)
+        vis = a_vals > 0.5
+        if np.any(vis):
+            a_norm_vis = a_vals[vis] / 255.0
+            for ch in range(3):
+                p_vals = sample_bilinear(premul_rgb[:, :, ch], fx[vis], fy[vis])
+                c_vals = np.clip(p_vals / a_norm_vis, 0.0, 255.0)
+                out_rgba[vis, ch] = np.clip(np.round(c_vals), 0, 255).astype(np.uint8)
+            out_rgba[vis, 3] = np.clip(np.round(a_vals[vis]), 0, 255).astype(np.uint8)
 
         sub_rgba = uv_rgba[y0 : y1 + 1, x0 : x1 + 1]
         sub_w = written[y0 : y1 + 1, x0 : x1 + 1]
@@ -596,7 +595,10 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
     Image.fromarray(uv_rgba, mode="RGBA").save(uv_mask_path)
 
     # Save visual preview (left = unactivated dark purple tint fill guide, right = activated source RGBA blend)
-    template_img = Image.open(TOTEM_DIR / "_BodyFrontTemplate.png").convert("RGBA")
+    template_path = TOTEM_DIR / "_BodyFrontTemplate.png"
+    if not template_path.exists():
+        export_template(bounds, template_path)
+    template_img = Image.open(template_path).convert("RGBA")
     tmpl_arr = np.array(template_img, dtype=np.float64)
 
     guide_arr = tmpl_arr.copy()
@@ -631,12 +633,13 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
             packed[idx // 8] |= 1 << (idx % 8)
     b64 = base64.b64encode(bytes(packed)).decode("ascii")
 
-    # Assign every valid cell to a painted R15 part for per-part completion checks
+    # Assign every valid cell to a painted R15 part (including hands/feet first so they don't bleed into arms/legs),
+    # then drop EXCLUDED_TOTEM_PARTS from partCells so hands/feet are not mandatory per-part blockers.
     part_masks_96 = rasterize_front_masks(
         bounds,
         GRID_SIZE,
         FRONT_NORMAL_MIN_Z_GRID,
-        exclude_parts=EXCLUDED_TOTEM_PARTS,
+        exclude_parts=None,
     )
     part_dists_96 = {
         pname: distance_transform_edt(~pmask) for pname, pmask in part_masks_96.items()
@@ -653,8 +656,10 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
                         break
                 if matched is None and part_dists_96:
                     matched = min(part_dists_96.keys(), key=lambda p: float(part_dists_96[p][gy, gx]))
-                if matched is not None:
+                if matched is not None and matched not in EXCLUDED_TOTEM_PARTS:
                     part_cells[matched].append(idx)
+
+    total_cells = sum(len(cells) for pname, cells in part_cells.items() if pname not in EXCLUDED_TOTEM_PARTS)
 
     emit_mask_data_luau(
         totem_id=totem_id,
@@ -663,6 +668,7 @@ def bake_totem(totem_path: Path, totem_id: str, bounds: dict) -> Tuple[Path, Pat
         b64=b64,
         part_cells=part_cells,
         out_path=MASK_DATA_LUAU_PATH,
+        replace_masks=replace_masks,
     )
     print(f"Baked UV mask -> {uv_mask_path} (totalCells={total_cells}, preview={preview_path})")
     return uv_mask_path, preview_path
@@ -675,9 +681,12 @@ def emit_mask_data_luau(
     b64: str,
     part_cells: Dict[str, List[int]],
     out_path: Path,
+    replace_masks: bool = False,
 ) -> None:
     part_lines: List[str] = []
     for pname in sorted(part_cells.keys()):
+        if pname in EXCLUDED_TOTEM_PARTS:
+            continue
         cells = part_cells[pname]
         if not cells:
             continue
@@ -686,15 +695,13 @@ def emit_mask_data_luau(
     part_block = "\n".join(part_lines)
 
     entries = {}
-    if out_path.exists():
-        existing = out_path.read_text(encoding="utf-8")
-        table = existing.split("local MASKS:", 1)[1].split("\n}\n", 1)[0]
+    existing_text = out_path.read_text(encoding="utf-8") if out_path.exists() else ""
+    if existing_text and not replace_masks:
+        table = existing_text.split("local MASKS:", 1)[1].split("\n}\n", 1)[0]
         entries.update(
             (match.group(1), match.group(0))
             for match in re.finditer(r'^\t\["([^"]+)"\] = \{.*?^\t\},', table, re.MULTILINE | re.DOTALL)
         )
-        if not entries:
-            raise ValueError(f"No existing mask entries found in {out_path}")
     entries[totem_id] = f'''	["{totem_id}"] = {{
 		id = "{totem_id}",
 		gridSize = GRID_SIZE,
@@ -712,6 +719,21 @@ def emit_mask_data_luau(
 		}},
 	}},'''
     mask_block = "\n".join(entries.values())
+
+    if existing_text and "local MASKS:" in existing_text:
+        masks_pattern = re.compile(
+            r"(local MASKS:\s*\{\s*\[string\]:\s*TotemMask\s*\}\s*=\s*\{\n)(.*?)(\n\}\n)",
+            re.DOTALL,
+        )
+        new_content, count = masks_pattern.subn(
+            lambda m: f"{m.group(1)}{mask_block}{m.group(3)}",
+            existing_text,
+            count=1,
+        )
+        if count == 1:
+            out_path.write_text(new_content, encoding="utf-8")
+            print(f"Updated Luau mask data in-place -> {out_path}")
+            return
 
     content = f'''-- 预制符文图腾服务端 96×96 权威校验位图与纯规则查表模块（由 bake_rune_totem.py 离线生成）
 --!strict
@@ -1028,6 +1050,7 @@ def main() -> None:
     parser.add_argument("--generate-default", action="store_true")
     parser.add_argument("--bake", type=str, default="")
     parser.add_argument("--id", type=str, default="DemonEye_01")
+    parser.add_argument("--replace-masks", action="store_true", help="Clear existing MASKS entries before writing")
     parser.add_argument("--upload", action="store_true")
     parser.add_argument("--api-key-env", type=str, default="SIXCUBE_ROBLOX_OPENCLOUD_KEY")
     args = parser.parse_args()
@@ -1044,7 +1067,7 @@ def main() -> None:
     if bake_target:
         if not bake_target.is_absolute():
             bake_target = ROOT / bake_target
-        uv_path, _ = bake_totem(bake_target, args.id, bounds)
+        uv_path, _ = bake_totem(bake_target, args.id, bounds, replace_masks=args.replace_masks)
         if args.upload:
             upload_uv_mask(uv_path, args.id, args.api_key_env)
     elif args.upload:

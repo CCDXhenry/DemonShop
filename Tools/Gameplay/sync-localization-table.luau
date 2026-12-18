@@ -69,6 +69,13 @@ local entries: { Entry } = {
 		Values = {["ar"] = "جرعة {1}", ["de"] = "TRANK {1}", ["es"] = "POCIÓN {1}", ["fr"] = "POTION {1}", ["id"] = "RAMUAN {1}", ["it"] = "POZIONE {1}", ["ja"] = "ポーション {1}", ["ko"] = "포션 {1}", ["pl"] = "MIKSTURA {1}", ["pt"] = "POÇÃO {1}", ["ru"] = "ЗЕЛЬЕ {1}", ["th"] = "ยา {1}", ["tr"] = "İKSİR {1}", ["vi"] = "THUỐC {1}", ["zh-cn"] = "药水 {1}", ["zh-hans"] = "药水 {1}", ["zh-hant"] = "藥水 {1}", ["zh-tw"] = "藥水 {1}"},
 	},
 	{
+		Key = "Hud.CityPopulation",
+		Source = "City Population: {1}/{2}",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "عدد سكان المدينة: {1}/{2}", ["de"] = "Stadtbevölkerung: {1}/{2}", ["es"] = "Población de la ciudad: {1}/{2}", ["fr"] = "Population de la ville : {1}/{2}", ["id"] = "Populasi Kota: {1}/{2}", ["it"] = "Popolazione della città: {1}/{2}", ["ja"] = "都市人口：{1}/{2}", ["ko"] = "도시 인구: {1}/{2}", ["pl"] = "Populacja miasta: {1}/{2}", ["pt"] = "População da cidade: {1}/{2}", ["ru"] = "Население города: {1}/{2}", ["th"] = "ประชากรในเมือง: {1}/{2}", ["tr"] = "Şehir Nüfusu: {1}/{2}", ["vi"] = "Dân số thành phố: {1}/{2}", ["zh-cn"] = "城市人口：{1}/{2}", ["zh-hans"] = "城市人口：{1}/{2}", ["zh-hant"] = "城市人口：{1}/{2}", ["zh-tw"] = "城市人口：{1}/{2}"},
+	},
+	{
 		Key = "Processing.HitCount",
 		Source = "HIT {1} / {2}",
 		Context = "",

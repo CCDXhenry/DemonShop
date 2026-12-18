@@ -700,13 +700,13 @@ end
 -- 每套图腾独立控制完成闪烁和音效，补全与完成演出仍执行。
 do
 	local Totems = require('./RuneTotemConfig')
-	local effects = Totems.Get('VenomHex').effects
+	local effects = Totems.Get('WatcherMark').effects
 	local previousFlash, previousSound = effects.completionFlash, effects.completionSound
 	effects.completionFlash = { enabled = false, intensity = 1, seconds = 0.35 }
 	effects.completionSound = { enabled = false, name = 'PaintComplete' }
 
 	local quiet = client()
-	quiet.paintTotemId = 'VenomHex'
+	quiet.paintTotemId = 'WatcherMark'
 	table.clear(B.playedSounds)
 	quiet:OnNotice({ kind = 'FinishPaint', session = 'session', id = 'body' })
 	check(quiet.view.activated.body == false and quiet.completeFlash == nil and #B.playedSounds == 0,
@@ -717,7 +717,7 @@ do
 	effects.completionFlash = { enabled = true, intensity = 0.4, seconds = 0.8 }
 	effects.completionSound = { enabled = true, name = 'PaintStroke' }
 	local custom = client()
-	custom.paintTotemId = 'VenomHex'
+	custom.paintTotemId = 'WatcherMark'
 	custom:OnNotice({ kind = 'FinishPaint', session = 'session', id = 'body' })
 	check(custom.completeFlash and custom.completeFlash.intensity == 0.4 and custom.completeFlash.duration == 0.8,
 		'completion uses the assigned totem flash duration and strength')
@@ -736,8 +736,8 @@ do
 	B.workspace.CurrentCamera = {}
 	local arrival = B.time + 0.8
 	continuing.brush3D = { SetTemplateName = function() end, SetStyle = function(brush, style) brush.style = style end }
-	continuing:OnNotice({kind = 'BeginPaint', id = 'next', session = 'next-session', readyAt = arrival, paintBatch = {'follower'}, totemId = 'BloodMoon'})
-	local selected = require('./RuneTotemConfig').Get('BloodMoon')
+	continuing:OnNotice({kind = 'BeginPaint', id = 'next', session = 'next-session', readyAt = arrival, paintBatch = {'follower'}, totemId = 'BloodOath'})
+	local selected = require('./RuneTotemConfig').Get('BloodOath')
 	check(continuing.brush3D.style ~= nil and continuing.brush3D.style == selected.brush,
 		'continuation binds the brush style for the newly assigned totem')
 	check(continuing.paintId == 'next' and continuing.session == 'next-session' and continuing.paintReadyAt == arrival
@@ -764,12 +764,12 @@ do
 		SetTemplateName = function() end,
 		SetStyle = function(_, style) styleApplied = style end,
 		SetRemoteState = function(_, _, _, _, visible, glow)
-			check(visible and glow and styleApplied ~= nil and styleApplied == require('./RuneTotemConfig').Get('FrostRift').brush,
+			check(visible and glow and styleApplied ~= nil and styleApplied == require('./RuneTotemConfig').Get('LunarEclipse').brush,
 				'observer applies the notice totem style before rendering its pulse')
 		end,
 	}
 	observer:OnNotice({ kind = 'PaintBrush', actor = 2, id = 'streaming-body',
-		totemId = 'FrostRift', brushVisible = true, brushGlow = true })
+		totemId = 'LunarEclipse', brushVisible = true, brushGlow = true })
 end
 
 -- 绘画提示随旋转开关切换 PaintingFlat / Painting；带跟随退出先清 PaintHintText 且延后恢复玩家显隐。
@@ -841,7 +841,7 @@ end
 -- 落笔绘画限速与平滑追随：仅接触/途经未绘制符文时限速，已画区与空白区按自由速率平滑追随，松手不拉瞬移线且悬停回到真实光标。
 do
 	local MaskData = require('./RuneTotemMaskData')
-	local mask = MaskData.Get('DemonEye_01')
+	local mask = MaskData.Get('DemonCrest')
 	local firstIdx = mask.partCells[1].cells[1]
 	local gx = firstIdx % mask.gridSize
 	local gy = math.floor(firstIdx / mask.gridSize)

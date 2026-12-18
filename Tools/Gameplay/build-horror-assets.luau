@@ -1475,6 +1475,39 @@ ReplaceChild(centerFrame, "DayNightTopFrame", function(): Instance
 	return f
 end)
 
+ReplaceChild(centerFrame, "CityPopulationFrame", function(): Instance
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0.5, 0)
+	f.Position = UDim2.fromOffset(960, 28)
+	f.Size = UDim2.fromOffset(640, 68)
+	f.BackgroundTransparency = 1
+	f.BorderSizePixel = 0
+	f.ZIndex = 20
+	f.Visible = false
+	f:SetAttribute("NormalTextColor", Color3.fromRGB(255, 250, 240))
+	f:SetAttribute("DecreaseFlashColor", Color3.fromRGB(255, 118, 128))
+
+	local popScale = Instance.new("UIScale")
+	popScale.Name = "PopScale"
+	popScale.Scale = 1
+	popScale.Parent = f
+
+	local popLabel = MakeSingleLineLabel("PopulationText", 44, UDim2.fromOffset(640, 64), UDim2.fromOffset(0, 2), Color3.fromRGB(255, 250, 240))
+	popLabel.TextXAlignment = Enum.TextXAlignment.Center
+	popLabel.AutoLocalize = false
+	popLabel.ZIndex = 22
+	popLabel.Text = "City Population: 10000/10000"
+	local stroke = popLabel:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Thickness = 0.08
+		stroke.Transparency = 0.08
+		stroke.Color = Color3.fromRGB(16, 12, 24)
+	end
+	popLabel.Parent = f
+
+	return f
+end)
+
 ReplaceChild(centerFrame, "HorrorAlertBanner", function(): Instance
 	local f = Instance.new("ImageLabel")
 	f.AnchorPoint = Vector2.new(0.5, 0)

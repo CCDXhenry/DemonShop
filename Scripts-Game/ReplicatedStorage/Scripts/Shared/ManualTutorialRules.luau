@@ -5,8 +5,8 @@ local GameTexts = require(script.Parent.GameTexts)
 local ManualTutorialRules = {}
 
 export type StepId = number
-export type ActionName = "StunNpc" | "PickUpBody" | "BeginPaint" | "FinishPaint" | "CollectPotion" | "SubmitPotion"
-export type TargetKind = "NearestStreetNpc" | "NearestStunnedBody" | "Pool" | "Table" | "Altar" | "Shelf" | "Sigil"
+export type ActionName = "StunNpc" | "PickUpBody" | "BeginPaint" | "FinishPaint" | "CollectPotion" | "SubmitPotion" | "OpenPersonalShop"
+export type TargetKind = "NearestStreetNpc" | "NearestStunnedBody" | "Pool" | "Table" | "Altar" | "Shelf" | "Sigil" | "PersonalShop"
 
 export type ResolveInput = {
 	hasStreetNpc: boolean,
@@ -33,6 +33,7 @@ ManualTutorialRules.Step = {
 	FinishPaint = 4,
 	CollectPotion = 5,
 	SubmitPotion = 6,
+	OpenPersonalShop = 7,
 }
 
 function ManualTutorialRules.AdvanceStep(currentStep: StepId, action: ActionName): StepId
@@ -48,6 +49,8 @@ function ManualTutorialRules.AdvanceStep(currentStep: StepId, action: ActionName
 	elseif currentStep == Step.CollectPotion and action == "CollectPotion" then
 		return Step.SubmitPotion
 	elseif currentStep == Step.SubmitPotion and action == "SubmitPotion" then
+		return Step.OpenPersonalShop
+	elseif currentStep == Step.OpenPersonalShop and action == "OpenPersonalShop" then
 		return Step.Completed
 	end
 	return currentStep
@@ -88,7 +91,7 @@ end
 
 function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput): Objective?
 	local Step = ManualTutorialRules.Step
-	if step <= Step.Completed or step > Step.SubmitPotion then
+	if step <= Step.Completed or step > Step.OpenPersonalShop then
 		return nil
 	end
 	if step == Step.StunNpc then
@@ -137,8 +140,7 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 		}
 	elseif step == Step.CollectPotion then
 		return ResolveSupplyFallback(step, input)
-	else
-		-- Step.SubmitPotion
+	elseif step == Step.SubmitPotion then
 		if input.playerPotionCount > 0 then
 			return {
 				step = step,
@@ -147,6 +149,13 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 			}
 		end
 		return ResolveSupplyFallback(step, input)
+	else
+		-- Step.OpenPersonalShop
+		return {
+			step = step,
+			textId = "TutorialStep7OpenPersonalShop",
+			targetKind = "PersonalShop",
+		}
 	end
 end
 

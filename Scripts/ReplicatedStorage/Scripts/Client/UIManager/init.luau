@@ -13,6 +13,7 @@ local buttonEffects: { [GuiObject]: { beginPress: (InputObject) -> (), cleanup: 
 local uiTemplatesFolder: Folder = replicatedStorage:FindFirstChild("UI") :: Folder
 local scripts = replicatedStorage:WaitForChild("Scripts")
 local clientScripts = scripts:WaitForChild("Client")
+local GameTexts = require(scripts:WaitForChild("Shared"):WaitForChild("GameTexts"))
 local ClientMsg = require(clientScripts:FindFirstChild("ClientMsg"))
 
 local WindowBase = require(script:FindFirstChild("WindowBase"))
@@ -559,6 +560,9 @@ end
 
 function UIManager.GetGameScreenGuiManager(): GameScreenGuiManager.Manager
 	return screenManager
+end
+function UIManager.ShowFloatingToast(description: GameTexts.Description): ()
+	screenManager:ShowFloatingToast(description)
 end
 function UIManager.GetTargetGuiManager(): TargetGuiManager.Manager
 	return targetManager

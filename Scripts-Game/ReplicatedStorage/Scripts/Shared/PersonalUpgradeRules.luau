@@ -2,6 +2,7 @@
 --!strict
 local Config = require(script.Parent.GameConfig)
 local GameData = require(script.Parent.GameData)
+local ProfileRules = require(script.Parent.PlayerProfileRules)
 
 local Rules = {}
 export type Levels = { [string]: number }
@@ -39,10 +40,11 @@ function Rules.GetRuneBatch(level: number): number
 	return GameData.GetRuneBatchTier(level).runeBatch
 end
 
-function Rules.GetEffectiveRuneBatch(level: number, hasMasterBrush: boolean?): number
+function Rules.GetEffectiveRuneBatch(level: number, brushSkinOrMaster: (string | boolean)?): number
 	local base = Rules.GetRuneBatch(level)
-	if hasMasterBrush then
-		return math.min(Config.PermanentTuning.MasterBrushMaxSlots, base + Config.PermanentTuning.MasterBrushBatchBonus)
+	local bonus = ProfileRules.GetBrushBatchBonus(brushSkinOrMaster)
+	if bonus > 0 then
+		return math.min(Config.PermanentTuning.MasterBrushMaxSlots, base + bonus)
 	end
 	return base
 end

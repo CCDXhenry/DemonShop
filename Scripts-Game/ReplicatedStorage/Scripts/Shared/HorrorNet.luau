@@ -121,7 +121,7 @@ function HorrorNet.ValidateRequest(value: unknown): boolean
 		end
 		if typeof(r.eraseDots) == "table" then
 			local dots = r.eraseDots :: { unknown }
-			local maxDots = math.max(24, Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket)
+			local maxDots = math.max(48, Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket)
 			if #dots < 1 or #dots > maxDots then
 				return false
 			end

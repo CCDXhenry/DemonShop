@@ -1,4 +1,4 @@
--- 客户端纯驱动新手引导控制器：管理本地 6 步线性流程、Tween 流光顶部大字引导、横躺贴地双层流光路线与目标脚下霓虹光环
+-- 客户端纯驱动新手引导控制器：管理本地 7 步线性流程、Tween 流光顶部大字引导、横躺贴地双层流光路线与目标脚下霓虹光环
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -765,6 +765,8 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 		self:OnAction("BeginPaint")
 	elseif self.currentStep == ManualTutorialRules.Step.CollectPotion and input.potions.stored > self.lastPotionCount then
 		self:OnAction("CollectPotion")
+	elseif self.currentStep == ManualTutorialRules.Step.OpenPersonalShop and UIManager.IsWindowShowing("PersonalShop") then
+		self:OnAction("OpenPersonalShop")
 	end
 	self.lastPotionCount = input.potions.stored
 
@@ -827,6 +829,17 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 		targetWorldPos = nearestStreetPos
 	elseif objective.targetKind == "NearestStunnedBody" then
 		targetWorldPos = nearestStunnedPos
+	elseif objective.targetKind == "PersonalShop" then
+		local baseStationPos = input.positions[objective.targetKind]
+		if not baseStationPos then
+			local district = workspace:FindFirstChild("NeonContractDistrict")
+			local shopModel = if district then district:FindFirstChild("PersonalShop") else nil
+			local anchor = if shopModel then shopModel:FindFirstChild("InteractionAnchor") else nil
+			if anchor and anchor:IsA("BasePart") then
+				baseStationPos = anchor.Position
+			end
+		end
+		targetWorldPos = baseStationPos
 	else
 		local baseStationPos = input.positions[objective.targetKind]
 		if baseStationPos then
