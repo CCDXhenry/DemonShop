@@ -406,7 +406,7 @@ local function ApplyHitToItem(
 	local hitPos = TargetPosition(item) or attackerPos
 	local flatDirection = FlatDirection(direction)
 	local pushDir = if applyKnockback then flatDirection else nil
-	NPC.Hit(item, pushDir, damage, nil, attackerPos, self.host.items)
+	NPC.Hit(item, pushDir, damage, nil, attackerPos, self.host.items, "Gun", if actorUserId > 0 then actorUserId else nil)
 	Net.Broadcast({
 		kind = "Hit",
 		actor = actorUserId,

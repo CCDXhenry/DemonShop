@@ -46,7 +46,11 @@ local function Flat(vector: Vector3): Vector3
 end
 
 local function GetStrollSpeed(item: Types.Item): number
-	return Config.Npc.Movement.StrollSpeed * (item.strollSpeedScale or 1) * (if Life.Night() then Config.Npc.NightMood.WalkSpeedScale else 1)
+	local nightScale = if Life.Night() then Config.Npc.NightMood.WalkSpeedScale else 1
+	if Config.Npc.Gait and Config.Npc.Gait.Enabled then
+		return Rules.GaitSpeed(item.gait or "Walk", item.gaitPercentile or 0.5) * nightScale
+	end
+	return Config.Npc.Movement.StrollSpeed * (item.strollSpeedScale or 1) * nightScale
 end
 
 local function SetTunnelProtected(item: Types.Item, protected: boolean): ()
@@ -115,7 +119,10 @@ local function SetMotion(item: Types.Item, state: string): ()
 		StopRun(item)
 		item.runRequestedAt = nil
 	end
-	if state ~= "Walking" and state ~= "Fleeing" then StopTrack(item.walkTrack) end
+	if state ~= "Walking" and state ~= "Fleeing" then
+		StopTrack(item.walkTrack)
+		StopTrack(item.gaitTrack)
+	end
 	local idle = item.idleTrack
 	if state == "Idle" or state == "LookAround" then
 		if idle and not idle.IsPlaying then idle:Play(Config.Npc.Movement.MotionFadeSeconds) end
@@ -125,8 +132,34 @@ local function SetMotion(item: Types.Item, state: string): ()
 end
 
 local function PlayLocomotion(item: Types.Item, speed: number, running: boolean, now: number): ()
+	local gaitCfg = Config.Npc.Gait
+	local fadeSeconds = if gaitCfg then gaitCfg.CrossFadeSeconds else Config.Npc.Movement.MotionFadeSeconds
 	local track = item.walkTrack
 	local cadence = WalkCadenceSpeed
+	local usingGait = false
+	if not running and gaitCfg and gaitCfg.Enabled then
+		local gaitKey = item.gait or "Walk"
+		if gaitKey ~= "Walk" then
+			local candidate = Life.Track(item, gaitKey)
+			if candidate and candidate.Length > 0 then
+				if item.gaitTrack and item.gaitTrack ~= candidate then
+					StopTrack(item.gaitTrack, fadeSeconds)
+				end
+				StopTrack(item.walkTrack, fadeSeconds)
+				item.gaitTrack = candidate
+				item.gaitTrackKey = gaitKey
+				track = candidate
+				cadence = Rules.GetGaitSpec(gaitKey).cadence
+				usingGait = true
+			else
+				StopTrack(item.gaitTrack, fadeSeconds)
+			end
+		else
+			StopTrack(item.gaitTrack, fadeSeconds)
+		end
+	else
+		StopTrack(item.gaitTrack, fadeSeconds)
+	end
 	local run = item.runTrack
 	if running and item.injury == "Limping" then
 		local limp = Life.Track(item,"LimpRun")
@@ -145,13 +178,27 @@ local function PlayLocomotion(item: Types.Item, speed: number, running: boolean,
 		if run.Length > 0 then
 			track, cadence = run, if run == item.runTrack then RunCadenceSpeed else Config.Npc.Movement.FleeSpeed
 			StopTrack(item.walkTrack)
+			usingGait = false
 		elseif now - requestedAt >= RunLoadGrace then
 			StopTrack(run)
 		end
 	end
 	if track then
-		local rate = math.clamp(speed / cadence, 0.15, if track == item.walkTrack and running then 2.5 else 1.2)
-		if track.IsPlaying then track:AdjustSpeed(rate) else track:Play(Config.Npc.Movement.MotionFadeSeconds, 1, rate) end
+		local minRate = if usingGait and gaitCfg then gaitCfg.MinPlaybackRate else 0.15
+		local maxRate = if track == item.walkTrack and running
+			then 2.5
+			elseif usingGait and gaitCfg then gaitCfg.MaxPlaybackRate
+			else 1.2
+		local rate = math.clamp(speed / math.max(cadence, 0.5), minRate, maxRate)
+		if track.IsPlaying then
+			track:AdjustSpeed(rate)
+		else
+			track:Play(if usingGait then fadeSeconds else Config.Npc.Movement.MotionFadeSeconds, 1, rate)
+			if usingGait and item.gaitPhase and track.Length > 0 then
+				track.TimePosition = math.clamp(item.gaitPhase, 0, 0.99) * track.Length
+				item.gaitPhase = nil
+			end
+		end
 	end
 end
 
@@ -188,6 +235,7 @@ function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
 	Life.Clear(item)
 	if item.pushConnection then item.pushConnection:Disconnect(); item.pushConnection = nil end
 	StopTrack(item.walkTrack)
+	StopTrack(item.gaitTrack)
 	StopTrack(item.idleTrack)
 	StopRun(item)
 	if not keepStagger then StopTrack(item.staggerTrack, Config.Npc.Movement.HitStaggerFade or Config.Npc.Movement.MotionFadeSeconds) end
@@ -365,7 +413,26 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }, options: Sp
 	}
 	Life.Clear(item)
 	Life.Set(item,"InjuryTier","Healthy")
-	item.temper = random:NextInteger(1,6)
+	local nowSpawn = workspace:GetServerTimeNow()
+	local temper = random:NextInteger(1,6)
+	item.temper = temper
+	local expr = Rules.PickExpressiveness(random:NextNumber())
+	local purpose = Rules.PickTripPurpose(random:NextNumber())
+	local gait = Rules.PickGaitForTemper(temper, random:NextNumber(), purpose)
+	local gaitPct = random:NextNumber()
+	local tripMax = if Config.Npc.Trip then Config.Npc.Trip.MaxDurationSeconds else 55
+	item.expressiveness = expr
+	item.tripPurpose = purpose
+	item.gaitPercentile = gaitPct
+	item.gaitPhase = random:NextNumber()
+	item.tripDeadline = nowSpawn + tripMax
+	item.tripRetries = 0
+	item.visitedPois = {}
+	item.gait = gait
+	Life.Set(item, "StreetTemper", temper)
+	Life.Set(item, "GaitKey", gait)
+	Life.Set(item, "Expressiveness", expr)
+	Life.Set(item, "TripPurpose", purpose)
 	model:SetAttribute("TunnelProtected", fromTunnel)
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	assert(humanoid)
@@ -740,6 +807,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 	local arrived = target ~= nil and Flat(target - position).Magnitude <= arriveRadius
 	if not arrived and target and not escaping and item.motionState ~= "LookAround" and CheckStuck(item, position, now) then
 		arrived = true
+		item.tripRetries = (item.tripRetries or 0) + 1
 		ClearPoi(item, now, false)
 		item.walkTarget = nil
 	elseif escaping and target and CheckStuck(item, position, now) then
@@ -808,6 +876,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			PlayLocomotion(item, speed, true, now)
 		else
 			StopTrack(item.walkTrack)
+			StopTrack(item.gaitTrack)
 			StopRun(item)
 		end
 		return nil, false, false
@@ -914,9 +983,23 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		local completedStop = item.motionState == "LookAround" or arrived or (target ~= nil and item.nextWalk > 0)
 		if item.motionState == "LookAround" then
 			if item.behavior=="InteractProp" then Life.Say(item,"Inspect",now) end
+			if item.poiId then
+				local visited = item.visitedPois or {}
+				item.visitedPois = visited
+				if not table.find(visited, item.poiId) then
+					table.insert(visited, item.poiId)
+				end
+			end
 			ClearPoi(item, now, true)
 			if item.behavior then Life.Clear(item) end
 			SetMotion(item, "Idle")
+		end
+		if completedStop and Config.Npc.Gait and Config.Npc.Gait.Enabled then
+			local nextGait = Rules.PickGaitForTemper(item.temper or 1, random:NextNumber(), item.tripPurpose)
+			if nextGait ~= item.gait then
+				item.gait = nextGait
+				Life.Set(item, "GaitKey", nextGait)
+			end
 		end
 		item.walkTarget = nil
 		item.stuckAnchor, item.stuckSince = nil, nil
@@ -930,9 +1013,9 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		if canPauseHere then
 			humanoid:MoveTo(position)
 			item.nextWalk = now + random:NextNumber(Config.Npc.Movement.LookAroundDurationMin, Config.Npc.Movement.LookAroundDurationMax)
-			local variants={"IdlePhoneCheck","IdleStretch","IdleAdjustCoat","LookAround"}
-			local choice=if night or (item.alertUntil or 0)>now then 4 else random:NextInteger(1,4)
-			if choice<4 then item.nextWalk=now+({2.5,2,1.8})[choice] end
+			local variants={"IdleStretch","IdleAdjustCoat","LookAround"}
+			local choice=if night or (item.alertUntil or 0)>now then 3 else random:NextInteger(1,3)
+			if choice<3 then item.nextWalk=now+({2,1.8})[choice] end
 			Life.Action(item,"IdleAction",variants[choice],now)
 			item.model:SetAttribute("StreetLookStarted", if random:NextNumber() < 0.5 then -now else now)
 			SetMotion(item, "LookAround")
@@ -951,7 +1034,10 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		if completedStop and item.strollStopsRemaining ~= nil then
 			item.strollStopsRemaining = math.max(0, item.strollStopsRemaining - 1)
 		end
-		if (item.strollStopsRemaining or 1) <= 0 and Scene.HasStreetTunnels() then
+		local maxTripRetries = if Config.Npc.Trip then Config.Npc.Trip.MaxRetries else 3
+		local abandonTrip = Config.Npc.Trip and Config.Npc.Trip.Enabled
+			and Rules.ShouldAbandonTrip(now, item.tripDeadline, item.tripRetries or 0, maxTripRetries)
+		if ((item.strollStopsRemaining or 1) <= 0 or abandonTrip) and Scene.HasStreetTunnels() then
 			local exitSide: Scene.TunnelSide = if item.exitTunnel then item.exitTunnel else Scene.NearestTunnelSide(position)
 			BeginExiting(item, position, exitSide, now)
 			local exitGoal = item.tunnelApproachTarget
@@ -991,7 +1077,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 
 		if not destination then
 			if crowd and items then
-				destination = crowd:ChooseStrollTarget(item.id, position, items, random, Scene.StreetPoint, Scene.StreetRoute)
+				destination = crowd:ChooseStrollTarget(item.id, position, items, random, Scene.StreetPoint, Scene.StreetRoute, now)
 			else
 				for _ = 1, 8 do
 					local sample = Scene.StreetPoint(random)
@@ -1020,6 +1106,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 				MoveTo(item, humanoid, destination)
 			end
 		else
+			item.tripRetries = (item.tripRetries or 0) + 1
 			humanoid:MoveTo(position)
 			item.nextWalk = now + random:NextNumber(1.5, 3.0)
 		end
@@ -1145,6 +1232,7 @@ function NPC.StepCrowd(
 					PlayLocomotion(item, math.max(actualSpeed, steeredSpeed), true, now)
 				else
 					StopTrack(item.walkTrack)
+					StopTrack(item.gaitTrack)
 					StopRun(item)
 				end
 			else
@@ -1225,7 +1313,16 @@ local function Push(item: Types.Item, root: BasePart, direction: Vector3)
 	end)
 end
 
-function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundTravel: number?, attackerPosition: Vector3?, items: { [string]: Types.Item }?): ()
+function NPC.Hit(
+	item: Types.Item,
+	direction: Vector3?,
+	damage: number?,
+	groundTravel: number?,
+	attackerPosition: Vector3?,
+	items: { [string]: Types.Item }?,
+	sourceKind: string?,
+	attackerUserId: number?
+): ()
 	local wasStunned = item.hits >= Config.Npc.Street.StunHits
 	if wasStunned then return end
 	local maxHp = math.max(1, item.maxHp or GameData.GetWhiteBodyById().maxHp)
@@ -1274,7 +1371,13 @@ function NPC.Hit(item: Types.Item, direction: Vector3?, damage: number?, groundT
 		local now = hitNow
 		item.reaction = "Direct"
 		Life.Say(item,if seated then "HitSeat" elseif tier=="Limping" then "Limp" else "Hit",now,true)
-		item.threatId = Life.Attacker(attackerPosition)
+		if attackerUserId and attackerUserId > 0 then
+			item.threatId = "Player:" .. attackerUserId
+		elseif sourceKind ~= "Automation" then
+			item.threatId = Life.Attacker(attackerPosition)
+		else
+			item.threatId = nil
+		end
 		item.alertUntil = math.max(item.alertUntil or 0,now+12)
 		Life.Set(item,"ReactionKind","Direct")
 		if surprised then

@@ -15,6 +15,7 @@ local Types = require(Shared:WaitForChild("GameTypes"))
 
 local UIManager = require(script.Parent.Parent.UIManager)
 local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
+local PersonalShop = require(script.Parent.Parent.Shops.PersonalShop)
 
 local player = Players.LocalPlayer
 
@@ -40,6 +41,8 @@ local DEFAULT_STAIR_OUTSIDE = Vector3.new(-74.3, 20.3, -45.5)
 local LOCK_MAX_RANGE = 65.0
 local NPC_SWITCH_HYSTERESIS = 7.0
 local BODY_SWITCH_HYSTERESIS = 6.0
+local SHOP_SWITCH_HYSTERESIS = 6.0
+local SHOP_SCAN_INTERVAL = 1.0
 local FADE_MIN_DISTANCE = 1.2
 local FADE_MAX_DISTANCE = 4.2
 
@@ -74,6 +77,7 @@ type StairWaypoints = {
 
 export type StepInput = {
 	positions: { [string]: Vector3 },
+	personalShopPositions: { Vector3 }?,
 	items: { [string]: Types.ItemView },
 	snapshot: Types.Snapshot?,
 	carried: { Types.ItemView },
@@ -92,6 +96,9 @@ export type Controller = typeof(setmetatable(
 		lastDebugAttrCompleted: boolean?,
 		lockedStreetNpcId: string?,
 		lockedStunnedBodyId: string?,
+		lockedShopPos: Vector3?,
+		cachedShopPositions: { Vector3 },
+		nextShopScanAt: number,
 		stairCache: StairWaypoints?,
 		visualFolder: Folder?,
 		pathNodes: { PathNode },
@@ -633,6 +640,7 @@ local function HideGuide(self: Controller, clearText: boolean): ()
 		self.lastTextId = nil
 		self.lockedStreetNpcId = nil
 		self.lockedStunnedBodyId = nil
+		self.lockedShopPos = nil
 	end
 	if guideScale then
 		guideScale.Scale = 1
@@ -650,6 +658,9 @@ function ClientManualTutorialController.Reset(self: Controller): ()
 	self.lastPotionCount = 0
 	self.lockedStreetNpcId = nil
 	self.lockedStunnedBodyId = nil
+	self.lockedShopPos = nil
+	table.clear(self.cachedShopPositions)
+	self.nextShopScanAt = 0
 	HideGuide(self, false)
 end
 
@@ -658,6 +669,9 @@ function ClientManualTutorialController.Complete(self: Controller): ()
 		return
 	end
 	self.currentStep = ManualTutorialRules.Step.Completed
+	self.lockedShopPos = nil
+	table.clear(self.cachedShopPositions)
+	self.nextShopScanAt = 0
 	HideGuide(self, true)
 end
 
@@ -673,6 +687,9 @@ function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): C
 		lastDebugAttrCompleted = if type(rawDebugAttr) == "boolean" then rawDebugAttr else nil,
 		lockedStreetNpcId = nil,
 		lockedStunnedBodyId = nil,
+		lockedShopPos = nil,
+		cachedShopPositions = {},
+		nextShopScanAt = 0,
 		stairCache = nil,
 		visualFolder = nil,
 		pathNodes = {},
@@ -742,6 +759,32 @@ function ClientManualTutorialController.OnAction(self: Controller, action: Manua
 			self.lockedStunnedBodyId = nil
 		end
 	end
+end
+
+local function ComputePathLength(points: { Vector3 }): number
+	local total = 0
+	for i = 1, #points - 1 do
+		total += (points[i + 1] - points[i]).Magnitude
+	end
+	return total
+end
+
+local function GetPersonalShopPositions(self: Controller, input: StepInput, now: number): { Vector3 }
+	if input.personalShopPositions and #input.personalShopPositions > 0 then
+		return input.personalShopPositions
+	end
+	if #self.cachedShopPositions == 0 or now >= self.nextShopScanAt then
+		self.cachedShopPositions = PersonalShop.CollectShopPositions()
+		self.nextShopScanAt = now + SHOP_SCAN_INTERVAL
+	end
+	if #self.cachedShopPositions > 0 then
+		return self.cachedShopPositions
+	end
+	local fallbackPos = input.positions.PersonalShop
+	if fallbackPos then
+		return { fallbackPos }
+	end
+	return {}
 end
 
 function ClientManualTutorialController.Step(self: Controller, dt: number, now: number, input: StepInput): ()
@@ -845,39 +888,74 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	end
 
 	-- 目标脚下地面解析与纯数学直连/楼梯中转路径
-	local targetWorldPos: Vector3? = nil
-	if objective.targetKind == "NearestStreetNpc" then
-		targetWorldPos = nearestStreetPos
-	elseif objective.targetKind == "NearestStunnedBody" then
-		targetWorldPos = nearestStunnedPos
-	elseif objective.targetKind == "PersonalShop" then
-		local baseStationPos = input.positions[objective.targetKind]
-		if not baseStationPos then
-			local district = workspace:FindFirstChild("NeonContractDistrict")
-			local shopModel = if district then district:FindFirstChild("PersonalShop") else nil
-			local anchor = if shopModel then shopModel:FindFirstChild("InteractionAnchor") else nil
-			if anchor and anchor:IsA("BasePart") then
-				baseStationPos = anchor.Position
+	local rayParams = BuildFloorRaycastParams(self)
+	local playerGround = SnapToGroundSurface(playerPos, rayParams)
+	local targetGround: Vector3? = nil
+	local points: { Vector3 }? = nil
+
+	if objective.targetKind == "PersonalShop" then
+		local shopPositions = GetPersonalShopPositions(self, input, now)
+		local bestPos: Vector3? = nil
+		local bestGround: Vector3? = nil
+		local bestPoints: { Vector3 }? = nil
+		local bestLen = math.huge
+
+		local lockedGround: Vector3? = nil
+		local lockedPoints: { Vector3 }? = nil
+		local lockedLen = math.huge
+
+		for _, shopPos in shopPositions do
+			local candGround = SnapToGroundSurface(shopPos, rayParams)
+			local candPoints = BuildDirectOrStairPath(self, playerGround, candGround)
+			local candLen = ComputePathLength(candPoints)
+			if candLen < bestLen then
+				bestLen = candLen
+				bestPos = shopPos
+				bestGround = candGround
+				bestPoints = candPoints
+			end
+			if self.lockedShopPos and (shopPos - self.lockedShopPos).Magnitude <= 0.5 then
+				lockedGround = candGround
+				lockedPoints = candPoints
+				lockedLen = candLen
 			end
 		end
-		targetWorldPos = baseStationPos
+
+		if lockedGround and lockedPoints and bestLen + SHOP_SWITCH_HYSTERESIS >= lockedLen then
+			targetGround = lockedGround
+			points = lockedPoints
+		elseif bestPos and bestGround and bestPoints then
+			self.lockedShopPos = bestPos
+			targetGround = bestGround
+			points = bestPoints
+		else
+			self.lockedShopPos = nil
+		end
 	else
-		local baseStationPos = input.positions[objective.targetKind]
-		if baseStationPos then
-			local offset = STATION_OFFSETS[objective.targetKind]
-			targetWorldPos = if offset then baseStationPos + offset else baseStationPos
+		self.lockedShopPos = nil
+		local targetWorldPos: Vector3? = nil
+		if objective.targetKind == "NearestStreetNpc" then
+			targetWorldPos = nearestStreetPos
+		elseif objective.targetKind == "NearestStunnedBody" then
+			targetWorldPos = nearestStunnedPos
+		else
+			local baseStationPos = input.positions[objective.targetKind]
+			if baseStationPos then
+				local offset = STATION_OFFSETS[objective.targetKind]
+				targetWorldPos = if offset then baseStationPos + offset else baseStationPos
+			end
+		end
+		if targetWorldPos then
+			local snapped = SnapToGroundSurface(targetWorldPos, rayParams)
+			targetGround = snapped
+			points = BuildDirectOrStairPath(self, playerGround, snapped)
 		end
 	end
 
-	if not targetWorldPos then
+	if not targetGround or not points then
 		HideAll3DVisuals(self)
 		return
 	end
-
-	local rayParams = BuildFloorRaycastParams(self)
-	local playerGround = SnapToGroundSurface(playerPos, rayParams)
-	local targetGround = SnapToGroundSurface(targetWorldPos, rayParams)
-	local points = BuildDirectOrStairPath(self, playerGround, targetGround)
 
 	UpdatePathBeams(self, points)
 	UpdateTargetRing(self, targetGround, now)
@@ -888,6 +966,9 @@ function ClientManualTutorialController.Destroy(self: Controller): ()
 		return
 	end
 	self.destroyed = true
+	self.lockedShopPos = nil
+	table.clear(self.cachedShopPositions)
+	self.nextShopScanAt = 0
 	self.scope:Destroy()
 	HideGuide(self, true)
 	if self.visualFolder then

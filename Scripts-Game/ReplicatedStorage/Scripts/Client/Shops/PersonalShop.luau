@@ -27,8 +27,14 @@ local Sprint = require(script.Parent.SprintController)
 local ClientPreloadManager = require(script.Parent.Parent.ClientPreloadManager)
 
 local Shop = {}
+export type ShopEntry = {
+	model: Model,
+	anchor: BasePart,
+}
+
 local player = Players.LocalPlayer
 local WindowId = "PersonalShop"
+local PERSONAL_SHOP_NAME = "PersonalShop"
 local BILLBOARD_ACCENT = Color3.fromRGB(255, 206, 86)
 local BILLBOARD_TITLE_GRADIENT = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(255, 224, 128))
 local BILLBOARD_TOP_MARGIN = 1.2
@@ -444,6 +450,42 @@ local function CreateWeaponBuyGuide(buyButton: ImageButton, windowScope: Lifecyc
 	}
 end
 
+local function IsPersonalShopModel(inst: Instance?): boolean
+	return inst ~= nil
+		and inst:IsA("Model")
+		and (inst.Name == PERSONAL_SHOP_NAME or string.sub(inst.Name, 1, #PERSONAL_SHOP_NAME) == PERSONAL_SHOP_NAME)
+end
+
+function Shop.FindShopEntries(): { ShopEntry }
+	local district = workspace:FindFirstChild("NeonContractDistrict")
+	if not district then
+		return {}
+	end
+	local entries: { ShopEntry } = {}
+	local seenAnchors: { [BasePart]: boolean } = {}
+	for _, inst in district:GetDescendants() do
+		if IsPersonalShopModel(inst) then
+			local anchor = inst:FindFirstChild("InteractionAnchor")
+			if anchor and anchor:IsA("BasePart") and not seenAnchors[anchor] then
+				seenAnchors[anchor] = true
+				table.insert(entries, {
+					model = inst :: Model,
+					anchor = anchor,
+				})
+			end
+		end
+	end
+	return entries
+end
+
+function Shop.CollectShopPositions(): { Vector3 }
+	local positions: { Vector3 } = {}
+	for _, entry in Shop.FindShopEntries() do
+		table.insert(positions, entry.anchor.Position)
+	end
+	return positions
+end
+
 function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.Lifecycle): () -> ()
 	local hud = UIManager.CreateFrame("PersonalHudFrame", gui:FindFirstChild("CenterFrame") :: Frame)
 	scope:Own(hud)
@@ -462,82 +504,110 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 
 	local function SetupBillboard(): ()
 		local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
-		local district = workspace:FindFirstChild("NeonContractDistrict")
-		local shopModel = if district then district:FindFirstChild("PersonalShop") else nil
-		local anchor = if shopModel then shopModel:FindFirstChild("InteractionAnchor") else nil
-		if not shopModel or not shopModel:IsA("Model") or not anchor or not anchor:IsA("BasePart") then
-			return
-		end
+		local setupAnchors: { [BasePart]: boolean } = {}
 
-		local mountedNode = anchor:FindFirstChild("ShopBillboardGui")
-		local useSceneMounted = mountedNode ~= nil and mountedNode:IsA("BillboardGui")
-		local billboard: BillboardGui
-		if mountedNode and mountedNode:IsA("BillboardGui") then
-			-- 优先接管场景已挂载标牌，保留 Edit 调整的几何与视觉样式，仅移入 PlayerGui 实现客户端隔离
-			billboard = mountedNode
-		else
-			local uiFolder = ReplicatedStorage:FindFirstChild("UI")
-			local templateNode = if uiFolder then uiFolder:FindFirstChild("ShopBillboardGui") else nil
-			if not templateNode or not templateNode:IsA("BillboardGui") then
+		local function SetupBillboardForShop(shopModel: Model, anchor: BasePart): ()
+			if setupAnchors[anchor] then
 				return
 			end
-			billboard = templateNode:Clone()
-			local cf, size = shopModel:GetBoundingBox()
-			billboard.StudsOffset = Vector3.zero
-			billboard.StudsOffsetWorldSpace = Vector3.new(
-				cf.Position.X - anchor.Position.X,
-				(cf.Position.Y + size.Y * 0.5) - anchor.Position.Y + BILLBOARD_TOP_MARGIN,
-				cf.Position.Z - anchor.Position.Z
-			)
-		end
 
-		billboard.Name = "PersonalShopBillboard"
-		billboard.Adornee = anchor
-		billboard.Enabled = true
-		billboard.Parent = playerGui
-		scope:Own(billboard)
-
-		local cardFrame = billboard:FindFirstChild("CardFrame")
-		if not cardFrame or not cardFrame:IsA("Frame") then
-			return
-		end
-		if not useSceneMounted then
-			local cardStroke = cardFrame:FindFirstChild("CardStroke")
-			if cardStroke and cardStroke:IsA("UIStroke") then
-				cardStroke.Color = BILLBOARD_ACCENT
+			local mountedNode = anchor:FindFirstChild("ShopBillboardGui")
+			local useSceneMounted = mountedNode ~= nil and mountedNode:IsA("BillboardGui")
+			local billboard: BillboardGui
+			if mountedNode and mountedNode:IsA("BillboardGui") then
+				-- 优先接管场景已挂载标牌，保留 Edit 调整的几何与视觉样式，仅移入 PlayerGui 实现客户端隔离
+				billboard = mountedNode
+			else
+				local uiFolder = ReplicatedStorage:FindFirstChild("UI")
+				local templateNode = if uiFolder then uiFolder:FindFirstChild("ShopBillboardGui") else nil
+				if not templateNode or not templateNode:IsA("BillboardGui") then
+					return
+				end
+				billboard = templateNode:Clone()
+				local cf, size = shopModel:GetBoundingBox()
+				billboard.StudsOffset = Vector3.zero
+				billboard.StudsOffsetWorldSpace = Vector3.new(
+					cf.Position.X - anchor.Position.X,
+					(cf.Position.Y + size.Y * 0.5) - anchor.Position.Y + BILLBOARD_TOP_MARGIN,
+					cf.Position.Z - anchor.Position.Z
+				)
 			end
-			local accentBar = cardFrame:FindFirstChild("AccentBar")
-			if accentBar and accentBar:IsA("Frame") then
-				accentBar.BackgroundColor3 = BILLBOARD_ACCENT
+
+			setupAnchors[anchor] = true
+			billboard.Name = "PersonalShopBillboard"
+			billboard.Adornee = anchor
+			billboard.Enabled = true
+			billboard.Parent = playerGui
+			scope:Own(billboard)
+
+			local cardFrame = billboard:FindFirstChild("CardFrame")
+			if not cardFrame or not cardFrame:IsA("Frame") then
+				return
+			end
+			if not useSceneMounted then
+				local cardStroke = cardFrame:FindFirstChild("CardStroke")
+				if cardStroke and cardStroke:IsA("UIStroke") then
+					cardStroke.Color = BILLBOARD_ACCENT
+				end
+				local accentBar = cardFrame:FindFirstChild("AccentBar")
+				if accentBar and accentBar:IsA("Frame") then
+					accentBar.BackgroundColor3 = BILLBOARD_ACCENT
+				end
+			end
+
+			local textContainer = cardFrame:FindFirstChild("TextContainer")
+			if textContainer then
+				local titleLabel = textContainer:FindFirstChild("TitleText")
+				if titleLabel and titleLabel:IsA("TextLabel") then
+					if not useSceneMounted then
+						local titleGradient = titleLabel:FindFirstChild("TitleGradient")
+						if titleGradient and titleGradient:IsA("UIGradient") then
+							titleGradient.Color = BILLBOARD_TITLE_GRADIENT
+						end
+					end
+					TranslationTool.CustomAutoLocalizeTextLabel(
+						titleLabel,
+						GameTexts.PersonalShop.PersonalShopBillboardTitle.source,
+						GameTexts.PersonalShop.PersonalShopBillboardTitle.key
+					)
+				end
+				local subtitleLabel = textContainer:FindFirstChild("SubtitleText")
+				if subtitleLabel and subtitleLabel:IsA("TextLabel") then
+					TranslationTool.CustomAutoLocalizeTextLabel(
+						subtitleLabel,
+						GameTexts.PersonalShop.PersonalShopBillboardSubtitle.source,
+						GameTexts.PersonalShop.PersonalShopBillboardSubtitle.key
+					)
+				end
 			end
 		end
 
-		local textContainer = cardFrame:FindFirstChild("TextContainer")
-		if textContainer then
-			local titleLabel = textContainer:FindFirstChild("TitleText")
-			if titleLabel and titleLabel:IsA("TextLabel") then
-				if not useSceneMounted then
-					local titleGradient = titleLabel:FindFirstChild("TitleGradient")
-					if titleGradient and titleGradient:IsA("UIGradient") then
-						titleGradient.Color = BILLBOARD_TITLE_GRADIENT
+		for _, entry in Shop.FindShopEntries() do
+			SetupBillboardForShop(entry.model, entry.anchor)
+		end
+
+		local district = workspace:FindFirstChild("NeonContractDistrict")
+		if district then
+			scope:Connect(district.DescendantAdded:Connect(function(inst: Instance): ()
+				if IsPersonalShopModel(inst) then
+					local anchor = inst:FindFirstChild("InteractionAnchor")
+					if anchor and anchor:IsA("BasePart") then
+						SetupBillboardForShop(inst :: Model, anchor)
+					end
+				elseif inst.Name == "InteractionAnchor" and inst:IsA("BasePart") then
+					local parent = inst.Parent
+					if IsPersonalShopModel(parent) then
+						SetupBillboardForShop(parent :: Model, inst)
+					end
+				elseif inst.Name == "ShopBillboardGui" and inst:IsA("BillboardGui") then
+					local anchor = inst.Parent
+					local shopModel = if anchor then anchor.Parent else nil
+					if anchor and anchor:IsA("BasePart") and anchor.Name == "InteractionAnchor" and IsPersonalShopModel(shopModel) then
+						SetupBillboardForShop(shopModel :: Model, anchor)
 					end
 				end
-				TranslationTool.CustomAutoLocalizeTextLabel(
-					titleLabel,
-					GameTexts.PersonalShop.PersonalShopBillboardTitle.source,
-					GameTexts.PersonalShop.PersonalShopBillboardTitle.key
-				)
-			end
-			local subtitleLabel = textContainer:FindFirstChild("SubtitleText")
-			if subtitleLabel and subtitleLabel:IsA("TextLabel") then
-				TranslationTool.CustomAutoLocalizeTextLabel(
-					subtitleLabel,
-					GameTexts.PersonalShop.PersonalShopBillboardSubtitle.source,
-					GameTexts.PersonalShop.PersonalShopBillboardSubtitle.key
-				)
-			end
+			end))
 		end
-
 	end
 
 	SetupBillboard()
@@ -742,10 +812,16 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 		if triggeringPlayer ~= player or not ready or player:GetAttribute("Painting") == true or GuiService.MenuIsOpen then
 			return
 		end
+		if prompt.Name ~= "ShopPrompt" then
+			return
+		end
+		local anchor = prompt.Parent
+		if not anchor or not anchor:IsA("BasePart") or anchor.Name ~= "InteractionAnchor" then
+			return
+		end
+		local shopModel = anchor.Parent
 		local district = workspace:FindFirstChild("NeonContractDistrict")
-		local shop = if district then district:FindFirstChild("PersonalShop") else nil
-		local anchor = if shop then shop:FindFirstChild("InteractionAnchor") else nil
-		if anchor and prompt == anchor:FindFirstChild("ShopPrompt") then
+		if district and shopModel and IsPersonalShopModel(shopModel) and shopModel:IsDescendantOf(district) then
 			UIManager.OpenWindow(WindowId)
 		end
 	end

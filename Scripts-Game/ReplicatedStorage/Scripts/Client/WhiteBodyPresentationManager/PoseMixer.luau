@@ -36,8 +36,7 @@ end
 local function gesture(key:string,age:number): {[string]:CFrame}
 	local a=CFrame.Angles
 	local w=math.sin(age*5)
-	if key=="IdlePhoneCheck" then return {Neck=a(-.32,0,.08),RightShoulder=a(.64,-.25,.15),RightElbow=a(1.12,0,0)}
-	elseif key=="IdleStretch" then return {RightShoulder=a(.3,0,2.65),LeftShoulder=a(.3,0,-2.65),Waist=a(.12,0,.08*w)}
+	if key=="IdleStretch" then return {RightShoulder=a(.3,0,2.65),LeftShoulder=a(.3,0,-2.65),Waist=a(.12,0,.08*w)}
 	elseif key=="IdleAdjustCoat" then return {RightShoulder=a(.8,-.6,-.28),RightElbow=a(1.35+.18*w,0,0),Neck=a(-.16,0,0)}
 	elseif key=="SocialWave" then return {RightShoulder=a(.26,0,2.1+.28*w),RightElbow=a(.55,0,.38*w)}
 	elseif key=="SocialChat" then return {RightShoulder=a(.35+.18*w,0,.2),RightElbow=a(.75+.22*w,0,0),Neck=a(.09*w,0,0)}
@@ -53,10 +52,38 @@ local function gesture(key:string,age:number): {[string]:CFrame}
 	end
 	return {}
 end
+
+local function gaitAccent(gait: string, expr: string, age: number): { [string]: CFrame }?
+	local scale = if expr == "Exaggerated" then 1.0 elseif expr == "Expressive" then 0.6 else 0.25
+	local a = CFrame.Angles
+	local s = math.sin(age * 4.5)
+	local c = math.cos(age * 2.25)
+	if gait == "WalkSleepy" then
+		return { Neck = a(-0.14 * scale + 0.06 * scale * c, 0, 0.05 * scale * s), Waist = a(-0.08 * scale, 0, 0.04 * scale * s) }
+	elseif gait == "WalkHandsBack" then
+		return { Waist = a(0.04 * scale, 0, 0.05 * scale * s), Neck = a(0.03 * scale, 0.05 * scale * c, 0) }
+	elseif gait == "WalkPocket" then
+		return { Waist = a(-0.04 * scale, 0.05 * scale * s, 0), LeftShoulder = a(0, 0, -0.04 * scale), RightShoulder = a(0, 0, 0.04 * scale) }
+	elseif gait == "WalkCurious" then
+		return { Neck = a(0.04 * scale, 0.22 * scale * s, 0.06 * scale * s), Waist = a(-0.05 * scale, 0.08 * scale * s, 0) }
+	elseif gait == "WalkShy" then
+		return { Waist = a(-0.09 * scale, 0, 0), LeftShoulder = a(0.08 * scale, 0, 0.07 * scale), RightShoulder = a(0.08 * scale, 0, -0.07 * scale), Neck = a(-0.06 * scale, -0.14 * scale * math.max(0, c), 0) }
+	elseif gait == "WalkSocial" then
+		return { Waist = a(0.03 * scale, 0.09 * scale * s, 0), RightShoulder = a(0.08 * scale * s, 0, 0.09 * scale), LeftShoulder = a(-0.06 * scale * s, 0, -0.06 * scale) }
+	elseif gait == "WalkConfident" then
+		return { Neck = a(0.08 * scale, 0, 0), Waist = a(0.06 * scale, 0.11 * scale * s, 0), LeftShoulder = a(0.09 * scale * s, 0, -0.08 * scale), RightShoulder = a(-0.09 * scale * s, 0, 0.08 * scale) }
+	elseif gait == "WalkBrisk" then
+		return { Waist = a(-0.11 * scale, 0.08 * scale * math.sin(age * 6.5), 0), Neck = a(0.07 * scale, 0, 0) }
+	end
+	return { Waist = a(0, 0.05 * scale * s, 0) }
+end
+
 function Mixer.Commit(joints: Adapter.Map, sources: Adapter.Map, mask: {[string]: boolean}, root: CFrame,
 	contact: Contact.State?, impacts: {[string]: Vector3}?, shift: Vector3, legacy: ((string)->CFrame?)?, step: number,
-	history: {[string]: CFrame}, dt: number, speedLimit: number, lookYaw: number?, limp: boolean?, variant: string?, age: number?)
+	history: {[string]: CFrame}, dt: number, speedLimit: number, lookYaw: number?, limp: boolean?, variant: string?, age: number?,
+	gaitKey: string?, expressiveness: string?, gaitAge: number?)
 	local extra=if variant then gesture(variant,age or 0) else nil
+	local accent = if not extra and not limp and gaitKey and expressiveness then gaitAccent(gaitKey, expressiveness, gaitAge or 0) else nil
 	for _,name in order do
 		local source,joint=sources[name],joints[name]
 		mask[name]=not Adapter.IsKinematic(source)
@@ -71,6 +98,7 @@ function Mixer.Commit(joints: Adapter.Map, sources: Adapter.Map, mask: {[string]
 			offset=if offset then mixed*offset else mixed
 		end
 		if extra and extra[name] then offset=(offset or CFrame.identity)*extra[name] end
+		if accent and accent[name] then offset=(offset or CFrame.identity)*accent[name] end
 		if limp then
 			local guard = if name=="RightElbow" then CFrame.Angles(1.05,0,0)
 				elseif name=="RightShoulder" then CFrame.Angles(0.5,0,-0.35)

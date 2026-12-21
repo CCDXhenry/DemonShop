@@ -414,7 +414,6 @@ GameConfig.Assets = {
 			LeanWall = "rbxassetid://115754657199972", -- 靠墙动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
 			InspectShop = "rbxassetid://108762222412019", -- 看店动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
 			InteractVending = "rbxassetid://99368155349543", -- 操作设备动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
-			IdlePhoneCheck = "rbxassetid://94012165203520", -- 看手机动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
 			IdleStretch = "rbxassetid://116130658290077", -- 伸展动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
 			IdleAdjustCoat = "rbxassetid://89234253942891", -- 整理衣服动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
 			SocialChat = "rbxassetid://138330745274839", -- 交谈动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
@@ -427,6 +426,14 @@ GameConfig.Assets = {
 			WitnessStepBack = "rbxassetid://78949196182466", -- 后退动画资产 URI，使用项目群组发布版本，留空时跳过该轨道
 			Idle = "rbxassetid://507766666", -- 白膜及自动化角色使用的 R15 待机动画资产 URI
 			Walk = "rbxassetid://507777826", -- Roblox 标准 R15 行走动画
+			WalkSleepy = "rbxassetid://127652124548859", -- S1 日常主步态：困倦拖步（2.8～3.2 studs/s）
+			WalkHandsBack = "rbxassetid://82620292297759", -- S1 日常主步态：背手踱步（3.0～3.5 studs/s）
+			WalkPocket = "rbxassetid://136100729986133", -- S1 日常主步态：松肩插兜轮廓步态（3.3～3.9 studs/s）
+			WalkCurious = "rbxassetid://113032610535561", -- S1 日常主步态：好奇扫视橱窗步态（3.5～4.2 studs/s）
+			WalkShy = "rbxassetid://137691571793898", -- S1 日常主步态：缩肩胆小快步（3.8～4.6 studs/s）
+			WalkSocial = "rbxassetid://99916722943739", -- S1 日常主步态：开放社交步态（4.0～4.8 studs/s）
+			WalkConfident = "rbxassetid://137258366370243", -- S1 日常主步态：自信大步（4.5～5.2 studs/s）
+			WalkBrisk = "rbxassetid://102729483723776", -- S1 日常主步态：急行赶路步态（5.5～6.5 studs/s）
 			Run = "rbxassetid://507767714", -- 标准 R15 跑步动画
 			HitStagger = "rbxassetid://129657872289214", -- 白膜受击僵直期间播放的 R15 循环晃动动画资产 URI（留空时退回程序末态保持）
 			WeaponSlash = "rbxassetid://18297503195", -- 武器 Tool 未挂 Slash 时的回退挥击，自动化店员共用
@@ -699,6 +706,24 @@ GameConfig.Npc = {
 			PaintingPanic = "rbxassetid://1102142750", -- 画符阶段 2（33%~66%）Very scary face 面部纹理（Decal 1102142751）
 			PaintingNumb = "rbxassetid://192267375", -- 画符阶段 3（66%~100%及画完）Horror.Monster.Face 面部纹理（Decal 192267376）
 		},
+	},
+	Gait = {
+		Enabled = true, -- 是否启用 S1 多步态区分与按步态速度插值，关闭时回退旧单一 Walk 与随机倍率
+		CrossFadeSeconds = 0.2, -- 切换日常主步态动画轨道时的交叉淡入淡出时长，秒，正数
+		MinPlaybackRate = 0.45, -- 日常主步态动画播放速率下限，防止极慢行或减速时动画冻结
+		MaxPlaybackRate = 1.55, -- 日常主步态动画播放速率上限，防止步频过快失真
+		NaturalWeight = 50, -- 表现幅度“自然”档抽取权重，默认 50%
+		ExpressiveWeight = 35, -- 表现幅度“性格明显”档抽取权重，默认 35%
+		ExaggeratedWeight = 15, -- 表现幅度“夸张”档抽取权重，默认 15%
+	},
+	Trip = {
+		Enabled = true, -- 是否启用 S1 出行目的、性格路线偏好与温和超越避让
+		MaxDurationSeconds = 55, -- 单名路人进街后完整行程截止时长，秒，超时跳过剩余目的直接离场
+		MaxRetries = 3, -- 选路或到达节点连续失败/超时重试上限，达到后直接离场禁止反复折返
+		OvertakeCheckDistance = 6.5, -- 检测前方同向慢行者的前瞻距离上限，studs
+		OvertakeSpeedDelta = 0.8, -- 触发侧向超越所需的最小速度差（自身速度 - 前方速度），studs/s
+		OvertakeLateralOffset = 2.4, -- 尝试超越前方慢行者时向侧方偏移的横向距离，studs
+		YieldSideHoldSeconds = 2.2, -- 选定超越或避让侧向后保持同一侧的时长，秒，避免左右摇摆
 	},
 }
 

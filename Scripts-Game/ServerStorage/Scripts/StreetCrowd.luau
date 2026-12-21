@@ -204,6 +204,24 @@ function StreetCrowd.ReservePoi(
 			continue
 		end
 		local distScore = 1 / (1 + math.abs(dist - 22) * 0.06)
+		local actor = items[itemId]
+		if actor and actor.tripPurpose then
+			local purpose = actor.tripPurpose
+			local kind = poi.kind or "Inspect"
+			local lowerId = string.lower(poi.id)
+			if purpose == "BuyDrink" and kind == "InteractProp" then
+				distScore *= 2.8
+			elseif purpose == "BuyFood" and (string.find(lowerId, "bak", 1, true) ~= nil or string.find(lowerId, "food", 1, true) ~= nil or kind == "Inspect") then
+				distScore *= 2.2
+			elseif purpose == "Leisure" and (kind == "Sit" or kind == "Lean") then
+				distScore *= 2.4
+			elseif purpose == "Shop" and kind == "Inspect" then
+				distScore *= 2.0
+			end
+		end
+		if actor and actor.visitedPois and table.find(actor.visitedPois, poi.id) then
+			distScore *= 0.2
+		end
 		totalWeight += distScore
 		table.insert(candidates, { poi = poi, weight = distScore })
 	end
@@ -254,8 +272,59 @@ function StreetCrowd.ChooseStrollTarget(
 	items: { [string]: Types.Item },
 	random: Random,
 	samplePoint: PointSampler,
-	routeCheck: RouteCheck
+	routeCheck: RouteCheck,
+	now: number?
 ): Vector3?
+	local actor = items[itemId]
+	local temper = if actor then actor.temper else nil
+	local tripCfg = Config.Npc.Trip
+	if tripCfg and tripCfg.Enabled and actor and actor.walkTarget then
+		local root = actor.model.PrimaryPart
+		local selfVel = if root then Flat(root.AssemblyLinearVelocity) else Vector3.zero
+		local toGoal = Flat(actor.walkTarget - position)
+		local forward = if selfVel.Magnitude > 0.3 then selfVel.Unit elseif toGoal.Magnitude > 0.3 then toGoal.Unit else nil
+		if forward then
+			local selfSpeed = Rules.GaitSpeed(actor.gait or "Walk", actor.gaitPercentile or 0.5)
+			local chosenSide = if actor.passUntil and now and now < actor.passUntil then (actor.passSide or 0) else 0
+			for otherId, other in items do
+				if otherId == itemId or not IsActiveStreetWalker(other) then
+					continue
+				end
+				local oRoot = other.model.PrimaryPart
+				if not oRoot then
+					continue
+				end
+				local delta = Flat(oRoot.Position - position)
+				local otherSpeed = Flat(oRoot.AssemblyLinearVelocity).Magnitude
+				local side = Rules.EvaluateOvertake(
+					forward.X,
+					forward.Z,
+					delta.X,
+					delta.Z,
+					selfSpeed,
+					otherSpeed,
+					tripCfg.OvertakeCheckDistance,
+					tripCfg.OvertakeSpeedDelta
+				)
+				if side ~= 0 then
+					local useSide = if chosenSide ~= 0 then chosenSide else side
+					local right = Vector3.new(-forward.Z, 0, forward.X)
+					local aheadDist = math.min(toGoal.Magnitude, tripCfg.OvertakeCheckDistance + 2.5)
+					local candidate = position + forward * aheadDist + right * (useSide * tripCfg.OvertakeLateralOffset) - Vector3.yAxis * 3.2
+					local routed = routeCheck(position, candidate)
+					if routed and StreetCrowd.Free(routed, itemId, items, "") then
+						actor.passSide = useSide
+						if now then
+							actor.passUntil = now + tripCfg.YieldSideHoldSeconds
+						end
+						return routed
+					end
+					break
+				end
+			end
+		end
+	end
+
 	local bestTarget: Vector3? = nil
 	local bestScore = -math.huge
 	local candidateCount = Config.Npc.Rvo.TargetCandidateCount
@@ -277,6 +346,15 @@ function StreetCrowd.ChooseStrollTarget(
 			else math.min(spacing, 18) * 1.4
 		if travel < minTravel then
 			score -= (minTravel - travel) * 0.8
+		end
+		if temper == 2 then
+			score += math.min(spacing, 22) * 0.65
+		elseif temper == 4 then
+			score -= math.abs(spacing - 10) * 0.35
+		elseif temper == 5 then
+			score += travel * 0.25
+		elseif temper == 6 then
+			score -= travel * 0.15
 		end
 		score += random:NextNumber(0, 4)
 		if score > bestScore then

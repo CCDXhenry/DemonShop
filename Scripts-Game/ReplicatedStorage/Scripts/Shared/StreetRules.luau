@@ -73,4 +73,137 @@ function Rules.Fresh(previous: number?, seq: number, start: number, now: number,
 	return previous ~= nil and seq > previous and start <= now + 0.15 and start + duration > now
 end
 
+export type BubbleRect = { left: number, right: number, top: number, bottom: number }
+
+function Rules.BubbleRect(anchorX: number, anchorY: number, width: number, height: number): BubbleRect
+	return {
+		left = anchorX - width * 0.5,
+		right = anchorX + width * 0.5,
+		top = anchorY - height,
+		bottom = anchorY,
+	}
+end
+
+function Rules.RectsOverlap(a: BubbleRect, b: BubbleRect, pad: number?): boolean
+	local p = pad or 0
+	return a.left - p < b.right and a.right + p > b.left and a.top - p < b.bottom and a.bottom + p > b.top
+end
+
+function Rules.EstimateBubblePixels(
+	studWidth: number,
+	studHeight: number,
+	distance: number,
+	fovDeg: number,
+	viewportHeight: number
+): (number, number)
+	if distance <= 0.1 or viewportHeight <= 0 or fovDeg <= 1 then
+		return 0, 0
+	end
+	local pxPerStud = viewportHeight / (2 * distance * math.tan(math.rad(fovDeg * 0.5)))
+	return studWidth * pxPerStud, studHeight * pxPerStud
+end
+
+export type GaitSpec = { minSpeed: number, maxSpeed: number, cadence: number }
+
+local GaitSpecs: { [string]: GaitSpec } = {
+	WalkSleepy = { minSpeed = 2.8, maxSpeed = 3.2, cadence = 3.0 },
+	WalkHandsBack = { minSpeed = 3.0, maxSpeed = 3.5, cadence = 3.25 },
+	WalkPocket = { minSpeed = 3.3, maxSpeed = 3.9, cadence = 3.6 },
+	WalkCurious = { minSpeed = 3.5, maxSpeed = 4.2, cadence = 3.85 },
+	WalkShy = { minSpeed = 3.8, maxSpeed = 4.6, cadence = 4.2 },
+	Walk = { minSpeed = 4.2, maxSpeed = 4.8, cadence = 7.0 },
+	WalkSocial = { minSpeed = 4.0, maxSpeed = 4.8, cadence = 4.4 },
+	WalkConfident = { minSpeed = 4.5, maxSpeed = 5.2, cadence = 4.85 },
+	WalkBrisk = { minSpeed = 5.5, maxSpeed = 6.5, cadence = 6.0 },
+}
+
+local TemperGaits: { [number]: { string } } = {
+	[1] = { "Walk", "WalkPocket", "WalkConfident" },
+	[2] = { "WalkShy", "Walk", "WalkSleepy" },
+	[3] = { "WalkCurious", "Walk", "WalkPocket" },
+	[4] = { "WalkSocial", "WalkConfident", "Walk" },
+	[5] = { "WalkBrisk", "WalkConfident", "Walk" },
+	[6] = { "WalkHandsBack", "WalkPocket", "WalkSleepy", "Walk" },
+}
+
+function Rules.GetGaitSpec(key: string): GaitSpec
+	return GaitSpecs[key] or GaitSpecs.Walk
+end
+
+function Rules.PickExpressiveness(roll01: number): "Natural" | "Expressive" | "Exaggerated"
+	if roll01 < 0.50 then
+		return "Natural"
+	elseif roll01 < 0.85 then
+		return "Expressive"
+	end
+	return "Exaggerated"
+end
+
+function Rules.PickTripPurpose(roll01: number): string
+	if roll01 < 0.30 then
+		return "PassBy"
+	elseif roll01 < 0.45 then
+		return "Commute"
+	elseif roll01 < 0.60 then
+		return "Shop"
+	elseif roll01 < 0.70 then
+		return "BuyFood"
+	elseif roll01 < 0.80 then
+		return "BuyDrink"
+	elseif roll01 < 0.95 then
+		return "Leisure"
+	end
+	return "Social"
+end
+
+function Rules.PickGaitForTemper(temper: number, roll01: number, purpose: string?): string
+	local r = math.clamp(roll01, 0, 0.9999)
+	if purpose == "Commute" and temper ~= 6 and r < 0.65 then
+		return "WalkBrisk"
+	end
+	local pool = TemperGaits[temper] or TemperGaits[1]
+	local index = math.clamp(math.floor(r * #pool) + 1, 1, #pool)
+	return pool[index]
+end
+
+function Rules.GaitSpeed(gaitKey: string, percentile: number): number
+	local spec = Rules.GetGaitSpec(gaitKey)
+	local t = math.clamp(percentile, 0, 1)
+	return spec.minSpeed + (spec.maxSpeed - spec.minSpeed) * t
+end
+
+function Rules.ShouldAbandonTrip(now: number, deadline: number?, retries: number, maxRetries: number): boolean
+	return (deadline ~= nil and now >= deadline) or retries >= maxRetries
+end
+
+function Rules.EvaluateOvertake(
+	forwardX: number,
+	forwardZ: number,
+	deltaX: number,
+	deltaZ: number,
+	selfSpeed: number,
+	otherSpeed: number,
+	checkDist: number,
+	speedDelta: number
+): number
+	if selfSpeed - otherSpeed < speedDelta then
+		return 0
+	end
+	local fLen = math.sqrt(forwardX * forwardX + forwardZ * forwardZ)
+	if fLen <= 0.001 then
+		return 0
+	end
+	local fx, fz = forwardX / fLen, forwardZ / fLen
+	local rx, rz = -fz, fx
+	local ahead = deltaX * fx + deltaZ * fz
+	if ahead < 1.5 or ahead > checkDist then
+		return 0
+	end
+	local lateral = deltaX * rx + deltaZ * rz
+	if math.abs(lateral) >= 2.0 then
+		return 0
+	end
+	return if lateral >= 0 then -1 else 1
+end
+
 return Rules

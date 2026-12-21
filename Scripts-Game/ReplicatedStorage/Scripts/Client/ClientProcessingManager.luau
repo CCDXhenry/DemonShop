@@ -263,9 +263,9 @@ if autoShelfPickup then
 	interactionAnchors.AutoShelf = autoShelfPickup
 	positions.AutoShelf = autoShelfPickup.Position
 end
-local personalShopAnchor = OptionalPart(district, "PersonalShop", "InteractionAnchor")
-if personalShopAnchor then
-	positions.PersonalShop = personalShopAnchor.Position
+local personalShopPositions = PersonalShop.CollectShopPositions()
+if #personalShopPositions > 0 then
+	positions.PersonalShop = personalShopPositions[1]
 end
 local function TablePose(slot: number?): CFrame
 	local index = slot or 1

@@ -862,7 +862,8 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 		if delta.Magnitude > maxRange then continue end
 		local flatDelta = Vector3.new(delta.X, 0, delta.Z)
 		local direction = if flatDelta.Magnitude > 0.001 then flatDelta.Unit else root.CFrame.LookVector
-		NPC.Hit(item, direction, meleeDamage, nil, origin, self.items)
+		local sourceKind = if level >= 4 or meleeDamage >= 35 then "Heavy" else "Melee"
+		NPC.Hit(item, direction, meleeDamage, nil, origin, self.items, sourceKind, player.UserId)
 		Net.Broadcast({
 			kind = "Hit", actor = player.UserId, attackSequence = request.attackSequence,
 			id = id, version = item.version, hits = item.hits, hp = item.hp, maxHp = item.maxHp,

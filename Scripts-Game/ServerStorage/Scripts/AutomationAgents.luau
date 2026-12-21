@@ -1209,7 +1209,7 @@ local function ApplyBruteBulletHit(
 ): ()
 	local hitPos = TargetPosition(item) or attackerPos
 	local pushDir = if direction then FlatUnit(direction, -Vector3.zAxis) else nil
-	NPC.Hit(item, pushDir, damage, nil, attackerPos, host.items)
+	NPC.Hit(item, pushDir, damage, nil, attackerPos, host.items, "Automation", nil)
 	Net.Broadcast({
 		kind = "Hit",
 		actor = 0,

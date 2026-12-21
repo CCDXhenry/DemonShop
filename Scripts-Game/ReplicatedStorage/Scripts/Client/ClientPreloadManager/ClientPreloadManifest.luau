@@ -124,7 +124,6 @@ Manifest.Tiers = {
 			Config.Assets.Animations.R15.SurpriseRise,
 			Config.Assets.Animations.R15.CowerLoop,
 			Config.Assets.Animations.R15.SitExit,
-			Config.Assets.Animations.R15.IdlePhoneCheck,
 			Config.Assets.Animations.R15.SocialWave,
 			Config.Assets.Animations.R15.LimpRun,
 			Config.Assets.Animations.R15.IdleStretch,

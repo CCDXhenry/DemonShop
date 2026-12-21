@@ -34,9 +34,68 @@ assert(not R.PairWalk(false,false,4,false,true) and not R.PairWalk(true,true,4,f
 assert(not R.PairWalk(true,false,9,false,true) and not R.PairWalk(true,false,4,true,true) and not R.PairWalk(true,false,4,false,false))
 assert(not R.Fresh(nil,3,10,10,1.4) and not R.Fresh(3,3,10,10,1.4))
 assert(R.Fresh(3,4,10,10.5,1.4) and not R.Fresh(3,4,10,12,1.4))
+
+-- S0: 3D bubble rect, overlap & projection scaling
+local rA = R.BubbleRect(500, 300, 120, 30)
+assert(rA.left == 440 and rA.right == 560 and rA.top == 270 and rA.bottom == 300)
+local rB = R.BubbleRect(590, 300, 80, 20)
+assert(R.RectsOverlap(rA, rB, 0))
+local rC = R.BubbleRect(622, 300, 100, 20)
+assert(not R.RectsOverlap(rA, rC, 0) and not R.RectsOverlap(rA, rC, 4))
+local rD = R.BubbleRect(612, 300, 100, 20)
+assert(not R.RectsOverlap(rA, rD, 0) and R.RectsOverlap(rA, rD, 4))
+local rTall = R.BubbleRect(500, 260, 60, 80)
+assert(not R.RectsOverlap(rA, rTall, 4))
+local rTallOverlap = R.BubbleRect(500, 275, 60, 80)
+assert(R.RectsOverlap(rA, rTallOverlap, 0))
+
+local w10, h10 = R.EstimateBubblePixels(4.8, 1.1, 10, 70, 1080)
+local w20, h20 = R.EstimateBubblePixels(4.8, 1.1, 20, 70, 1080)
+assert(w10 > 0 and math.abs(w20 * 2 - w10) < 1e-4 and math.abs(h20 * 2 - h10) < 1e-4)
+local wFov50, _ = R.EstimateBubblePixels(4.8, 1.1, 10, 50, 1080)
+assert(wFov50 > w10)
+local wPhone, hPhone = R.EstimateBubblePixels(4.8, 1.1, 10, 70, 390)
+assert(math.abs(wPhone / w10 - 390 / 1080) < 1e-4 and math.abs(hPhone / h10 - 390 / 1080) < 1e-4)
+local wZero, hZero = R.EstimateBubblePixels(4.8, 1.1, 0, 70, 1080)
+assert(wZero == 0 and hZero == 0)
+
+-- S1: gaits (no phone/props), expressiveness weights, trip purposes, abandon & overtake
+local gaits = {
+	'WalkSleepy', 'WalkHandsBack', 'WalkPocket', 'WalkCurious',
+	'WalkShy', 'Walk', 'WalkSocial', 'WalkConfident', 'WalkBrisk',
+}
+for _, key in gaits do
+	local spec = R.GetGaitSpec(key)
+	assert(spec.minSpeed >= 2.8 and spec.maxSpeed <= 6.5 and spec.minSpeed < spec.maxSpeed)
+	assert(math.abs(R.GaitSpeed(key, 0) - spec.minSpeed) < 1e-4)
+	assert(math.abs(R.GaitSpeed(key, 1) - spec.maxSpeed) < 1e-4)
+	assert(R.GaitSpeed(key, 0.5) >= spec.minSpeed and R.GaitSpeed(key, 0.5) <= spec.maxSpeed)
+end
+assert(R.PickExpressiveness(0.0) == 'Natural' and R.PickExpressiveness(0.49) == 'Natural')
+assert(R.PickExpressiveness(0.50) == 'Expressive' and R.PickExpressiveness(0.84) == 'Expressive')
+assert(R.PickExpressiveness(0.85) == 'Exaggerated' and R.PickExpressiveness(0.99) == 'Exaggerated')
+assert(R.PickTripPurpose(0.1) == 'PassBy' and R.PickTripPurpose(0.35) == 'Commute')
+assert(R.PickTripPurpose(0.5) == 'Shop' and R.PickTripPurpose(0.65) == 'BuyFood')
+assert(R.PickTripPurpose(0.75) == 'BuyDrink' and R.PickTripPurpose(0.88) == 'Leisure')
+assert(R.PickTripPurpose(0.99) == 'Social')
+for temper = 1, 6 do
+	local g = R.PickGaitForTemper(temper, 0.2, 'PassBy')
+	assert(R.GetGaitSpec(g) ~= nil and g ~= 'WalkPhone')
+end
+assert(R.PickGaitForTemper(5, 0.1, 'Commute') == 'WalkBrisk')
+assert(not R.ShouldAbandonTrip(10, 50, 0, 3))
+assert(R.ShouldAbandonTrip(50, 50, 0, 3))
+assert(R.ShouldAbandonTrip(10, 50, 3, 3))
+assert(R.EvaluateOvertake(0, 1, 0.5, 4.0, 5.8, 3.0, 6.5, 0.8) ~= 0)
+assert(R.EvaluateOvertake(0, 1, 0.5, 4.0, 4.0, 3.8, 6.5, 0.8) == 0)
+assert(R.EvaluateOvertake(0, 1, 0.5, -3.0, 5.8, 3.0, 6.5, 0.8) == 0)
+
 print('PASS street decisions')
 """, encoding='utf8')
 subprocess.run(['lune','run',str(test)],cwd=root,check=True)
+
+bubble_src = (root / 'Scripts-Game/ReplicatedStorage/Scripts/Client/NpcSpeechBubble.luau').read_text(encoding='utf8')
+assert 'TextFitting' not in bubble_src and 'FitTextLabel' not in bubble_src, 'NpcSpeechBubble must not call TextFitting'
 
 # Exercise the actual scheduler and cleanup functions with deterministic engine doubles.
 server = root / 'Scripts-Game/ServerStorage/Scripts'
@@ -47,7 +106,8 @@ local roblox=require('@lune/roblox')
 local Vector3,CFrame=roblox.Vector3,roblox.CFrame
 local Rules=require('../../Scripts-Game/ReplicatedStorage/Scripts/Shared/StreetRules')
 local Config={Assets={Animations={R15={}}},Npc={
-    Street={StunHits=3},Rvo={Radius=1.8,PanicRadius=16,PanicDurationMin=2,PanicDurationMax=3,PoiCooldownSeconds=5},
+    Street={StunHits=3},Rvo={Radius=1.8,PanicRadius=16,PanicDurationMin=2,PanicDurationMax=3,PoiCooldownSeconds=5,TargetCandidateCount=6,TargetMinSpacing=7,StrollMinDistance=12},
+    Trip={Enabled=true,MaxDurationSeconds=55,MaxRetries=3,OvertakeCheckDistance=6.5,OvertakeSpeedDelta=0.8,OvertakeLateralOffset=2.4,YieldSideHoldSeconds=2.2},
     Reaction={ImmediatePanicDistance=8,ObserveRadius=24,WitnessRadius=14},Speech={IncidentMaxSpeakers=2},
     Social={ChatChance=1,ChatSearchRadius=9,ChatPairCooldown=14,WaveGreetChance=0}}}
 local Players={GetPlayers=function() return {} end}
@@ -97,6 +157,7 @@ assert(not actors.mid.witnessId and actors.mid.speechSeq==1)
 actors.victim.location="Carry"
 sim:Schedule(actors,10.5)
 assert(not sim.seen.victim)
+
 print("PASS production pairing, cancellation, competing seats, cooldown, witness and cleanup")
 """
 test = out / 'scheduler.luau'

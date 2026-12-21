@@ -3390,7 +3390,11 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		local variant=source:GetAttribute("BehaviorVariant")
 		local start=source:GetAttribute("BehaviorStartedAt")
 		local fallback=if distance<=80 and typeof(variant)=="string" and variant~="" and not source:GetAttribute("HasStreetTrack") then variant else nil
-		Mixer.Commit(v.jointMap,v.sourceJoints,v.physicsMask,root.CFrame,self.contacts[v.id],rotations,shift,legacy,self.step,v.offsets,dt,cfg.Limits.AngularSpeed,yaw, distance <= 80 and motionState=="Fleeing" and source:GetAttribute("InjuryTier")=="Limping" and not source:GetAttribute("LimpTrackActive"),fallback,if typeof(start)=="number" then now-start else 0)
+		local gaitAttr = if distance <= 80 and motionState == "Walking" then source:GetAttribute("GaitKey") else nil
+		local exprAttr = if distance <= 80 and motionState == "Walking" then source:GetAttribute("Expressiveness") else nil
+		local gaitKey = if typeof(gaitAttr) == "string" and gaitAttr ~= "" then gaitAttr else nil
+		local exprKey = if typeof(exprAttr) == "string" and exprAttr ~= "" then exprAttr else nil
+		Mixer.Commit(v.jointMap,v.sourceJoints,v.physicsMask,root.CFrame,self.contacts[v.id],rotations,shift,legacy,self.step,v.offsets,dt,cfg.Limits.AngularSpeed,yaw, distance <= 80 and motionState=="Fleeing" and source:GetAttribute("InjuryTier")=="Limping" and not source:GetAttribute("LimpTrackActive"),fallback,if typeof(start)=="number" then now-start else 0,gaitKey,exprKey,now)
 	end
 end
 function Manager.SyncPaintBatch(self: Manager, slotSpecs: { [number]: BodyPlacementMarkers.SlotSpec }?): ()
