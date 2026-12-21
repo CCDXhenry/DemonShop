@@ -371,8 +371,8 @@ local function MakeRuneTotemEntry(
 		id = id, -- 图腾唯一标识，与预烘焙位图的键一致
 		maskTextureUri = maskTextureUri, -- 客户端用于呈现图腾引导和填充的遮罩纹理资产 URI
 		sourceType = custom.sourceType or "UVMask", -- 纹理源类型：UVMask（已烘焙 UV）或 FrontProjection（正面投影直出）
-		completeThreshold = custom.completeThreshold or 0.9, -- 自动补满所需的总覆盖率，0～1
-		partMinCoverage = custom.partMinCoverage or 0.85, -- 自动补满所需的每个有效部位最低覆盖率，0～1
+		completeThreshold = custom.completeThreshold or 0.95, -- 自动补满所需的总覆盖率，0～1
+		partMinCoverage = custom.partMinCoverage or 0.95, -- 自动补满所需的每个有效部位最低覆盖率，0～1
 		effects = custom.effects or MakeRuneTotemEffects(nil, DeriveRuneGuideColor(brushColor)), -- 该图腾的引导、闪烁和音效配置
 		brush = MakeRuneTotemBrush(brushColor, custom.pulseIntensity, custom.pulseSeconds), -- 笔尖主题色和落笔脉冲配置
 	}
@@ -730,7 +730,7 @@ GameConfig.Npc = {
 -- ============================================================================
 -- 6. Paint（画笔、机位、翻面、曲面纹理、同步网络与符文图腾）
 -- ============================================================================
-local brushRadius = 0.18
+local brushRadius = 0.16 -- 与三款笔尖光斑的半径一致，单位为 studs
 local paintCameraTilt = math.rad(35)
 
 GameConfig.Paint = {
@@ -741,7 +741,6 @@ GameConfig.Paint = {
 		Grid = 8, -- 每个外露面划分为 8×8 个覆盖单元
 		AssistProgress = 0.9, -- 达到完成进度的 90% 后立即提示缺口
 		AssistIdleSeconds = 0, -- 达到提示进度后无需停笔等待，立即提示补画
-		SweepPartCoverage = 0.75, -- 一笔收尾前各部位所需最低覆盖率
 		SliceHemisphereMinDot = -0.45, -- 旋转横截面允许落墨的镜头侧点积下限，-1～1，双端共用
 		EllipsoidScale = 0.96, -- 旋转绘画 3D 椭圆体限制区域相对白膜半尺寸的缩放比例
 		DrawMaxSpeedPixels = 550, -- 基准视口短边为 1080 像素时落笔绘画的画笔最大移动速度，像素/秒；不大于 0 时关闭限速
@@ -752,7 +751,7 @@ GameConfig.Paint = {
 		RotationResponse = 30, -- 旋转角速度向目标值收敛的指数速率，1/秒，应大于 0
 		-- 推导值（勿手调，由 Radius 派生）：
 		VisualWidth = brushRadius * 2, -- 显示与覆盖共用的笔刷直径，studs
-		AssistTraceRadius = brushRadius * 1.8, -- 缺口轮廓的取样范围和收尾命中半径，studs
+		AssistTraceRadius = brushRadius * 1.8, -- 缺口轮廓的取样范围，不参与落墨或完成判定，studs
 	},
 	Camera = {
 		Seconds = 0.22, -- 绘画镜头进入与离开机位的过渡时长，秒
@@ -1634,7 +1633,7 @@ GameConfig.PermanentBrushSkins = {
 		id = "Default", -- 基础默认符文刷
 		effectModelName = "PaintBrush", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush
 		accentColor = Color3.fromRGB(165, 130, 235),
-		paintRadiusScale = 1.0, -- 默认笔刷白膜画符半径倍率（1.0 = 0.18 studs）
+		paintRadiusScale = 1.0, -- 默认笔刷白膜画符半径倍率（1.0 = 0.16 studs）
 		paintSpeedScale = 1.0, -- 默认笔刷白膜画符速度倍率（1.0 = 550 px/s）
 		ritualRadiusScale = 1.0, -- 默认笔刷夜间法阵擦除半径倍率（1.0 = 0.042 UV）
 		ritualSpeedScale = 1.0, -- 默认笔刷夜间法阵擦除速度倍率（1.0）
@@ -1644,7 +1643,7 @@ GameConfig.PermanentBrushSkins = {
 		id = "BloodMoon", -- 血月猩红符文刷（StarterGearBox id=1 解锁）
 		effectModelName = "PaintBrush_BloodMoon", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_BloodMoon
 		accentColor = Color3.fromRGB(255, 72, 92),
-		paintRadiusScale = 1.0, -- 血月笔刷白膜画符半径倍率（1.0 = 0.18 studs）
+		paintRadiusScale = 1.0, -- 血月笔刷白膜画符半径倍率（1.0 = 0.16 studs）
 		paintSpeedScale = 1.0, -- 血月笔刷白膜画符速度倍率（1.0 = 550 px/s）
 		ritualRadiusScale = 1.0, -- 血月笔刷夜间法阵擦除半径倍率（1.0 = 0.042 UV）
 		ritualSpeedScale = 1.0, -- 血月笔刷夜间法阵擦除速度倍率（1.0）
@@ -1654,7 +1653,7 @@ GameConfig.PermanentBrushSkins = {
 		id = "MasterAbyss", -- 大师级深渊符文刷（MasterRuneBrush id=3 解锁）
 		effectModelName = "PaintBrush_MasterAbyss", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_MasterAbyss
 		accentColor = Color3.fromRGB(255, 185, 65),
-		paintRadiusScale = 1.0, -- 深渊笔刷白膜画符半径倍率（1.0 = 0.18 studs）
+		paintRadiusScale = 1.0, -- 深渊笔刷白膜画符半径倍率（1.0 = 0.16 studs）
 		paintSpeedScale = 1.0, -- 深渊笔刷白膜画符速度倍率（1.0 = 550 px/s）
 		ritualRadiusScale = 1.35, -- 深渊笔刷夜间法阵擦除半径倍率（+35%）
 		ritualSpeedScale = 1.30, -- 深渊笔刷夜间法阵擦除速度倍率（+30%）

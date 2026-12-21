@@ -19,6 +19,8 @@
 - 在 **Edit 模式** 下创建或修改持久化 UI、模型和属性。Play 中的临时改动不能当成已保存的场景资产。
 - 在 Edit 模式下不要 `require` 业务模块来证明逻辑通过；实际逻辑验证使用已获授权的 Play 会话。核对源码内容不需要启动 Play。
 - 报告实际检查方式及其限制：源码一致、静态类型无错和实际运行成功是不同维度的结论。
+- **实机验收前同步前检**：告知用户进入 Play 或录屏验收前，先核对一次 Studio Script Sync 同步状态与目标场景实例挂载是否已生效，避免因同步未开启引发无效录屏与整轮重核返工。
+- **3D 空间 UI 首轮强制引规范**：新增或修改角色头顶语言框、商店 `BillboardGui` 等 3D 空间 UI 时，方案首轮即引用 `roblox-ui-system`（及 `references/4-billboard-and-surface-gui.md`），前置核对全 `Scale` + `TextScaled` + `ScaledSize` 自动缩放、居中锚点与高对比度描边基线。
 
 ## 共享代码与 Package
 

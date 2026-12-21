@@ -431,6 +431,7 @@ local Instance,Vector3=R.Instance,R.Vector3
 local B=require('./test_potion_shelf').Boundary
 local ReplicatedStorage,workspace=B.ReplicatedStorage,B.workspace
 local ModelTemplates=require('./PotionShelfModelTemplates')
+local VisualRules=require('./VisualRules')
 """
 text=text[text.index("local View ="):]
 text=text.replace('ReplicatedStorage.UI:WaitForChild("PotionShelfCountGui")', 'ReplicatedStorage.UI.PotionShelfCountGui')
@@ -488,10 +489,22 @@ for fps in (30, 60):
         # Isolate large stress fixtures so another case's retained memory does not skew timing.
         subprocess.run(["lune","run",str(OUT/"test_curved_raster_stream.luau"),str(fps),str(pixels)],cwd=ROOT,check=True)
 
+brush_source = (ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/PaintBrush3DView.luau").read_text(encoding="utf-8")
+brush_prefix = """local R = require('@lune/roblox')
+local Vector3, CFrame, UDim2 = R.Vector3, R.CFrame, R.UDim2
+local ModelTemplates = { FindEffect = function() return nil end }
+local folder = { IsA = function() return true end }
+local workspace = { FindFirstChild = function() return folder end }
+"""
+(OUT/"PaintBrush3DView.luau").write_text(brush_prefix + brush_source[brush_source.index("local PaintBrush3DView ="):], encoding="utf-8")
+(OUT/"test_brush_contact.luau").write_text((ROOT/"Tools/Gameplay/test_brush_contact.luau").read_text(encoding="utf-8"),encoding="utf-8")
+subprocess.run(["lune","run",str(OUT/"test_brush_contact.luau")],cwd=ROOT,check=True)
+
 # Exercise production client lifecycle methods with input/camera/network boundaries.
 (OUT/"LifecycleTool.luau").write_text("local task=require('@lune/task')\n"+(shared/"LifecycleTool.luau").read_text(encoding="utf-8"),encoding="utf-8")
 paint_ctrl_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/Processing/ClientPaintController.luau").read_text(encoding="utf-8")
 paint_ctrl_prefix=(
+    "local ProfileRules=require('./PlayerProfileRules')\n"
     "local R=require('@lune/roblox')\n"
     "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
     "local B=require('./PaintClientBoundary')\n"
@@ -517,6 +530,7 @@ paint_ctrl_prefix=(
 (OUT/"ClientPaintController.luau").write_text(paint_ctrl_prefix+paint_ctrl_src[paint_ctrl_src.index("export type Env ="):],encoding="utf-8")
 hud_ctrl_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/Processing/ClientHudAndNoticeController.luau").read_text(encoding="utf-8")
 hud_ctrl_prefix=(
+    "local ProfileRules=require('./PlayerProfileRules')\nlocal Color3=require('@lune/roblox').Color3\n"
     "local R=require('@lune/roblox')\n"
     "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
     "local B=require('./PaintClientBoundary')\n"
@@ -573,6 +587,7 @@ prefix=(
     "local ClientCombatController={IsCombatInputAllowed=function() return true end,CancelHitFeedback=function() end,HitFeedback=function() end,Attack=function() end,SetAttackHeld=function() end,UpdateMelee=function() end,OnHit=function() end,HandleAttackResult=function() end,HandleSwing=function() end}\n"
     "local ClientPaintController=require('./ClientPaintController')\n"
     "local ClientHudAndNoticeController=require('./ClientHudAndNoticeController')\n"
+    "local function IsCutsceneActive() return false end\n"
     "local paintEnv={tableModel=tableModel,tablePlacement=tablePlacement,furnaceMouth=furnaceMouth,tablePose=TablePose}\n"
     "local function AsPaintState(self) return self end\n"
     "local function AsCombatState(self) return self end\n"
@@ -602,8 +617,8 @@ foundation_module("ClientGameInfo", "Scripts-Game/ReplicatedStorage/Scripts/Clie
 foundation_module("ServerMarketplaceManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/ServerMarketplaceManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players,MarketplaceService,DataStoreService,MemoryStoreService,RunService,Enum=B.Players,B.MarketplaceService,B.DataStoreService,B.MemoryStoreService,B.RunService,B.Enum\nlocal task=require('@lune/task')\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Net=B.Net\nlocal ProfileRules=require('./PlayerProfileRules')\nlocal SaveRules=require('./SaveRules')\nlocal Info=require('./ServerGameInfo')\nlocal Analytics=B.Analytics\n")
 foundation_module("ServerPlayerSettingManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/ServerPlayerSettingManager.luau", "local Manager =", "local Net=require('./FoundationBoundary').Net\nlocal Config=require('./GameConfig')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Info=require('./ServerGameInfo')\n")
 foundation_module("ServerGameSceneManager", "Scripts-Game/ServerStorage/Scripts/ServerGameSceneManager.luau", "export type ServerSceneHost", "local B=require('./FoundationBoundary')\nlocal Players,RunService,workspace=B.Players,B.RunService,B.workspace\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal NetMsg,LobbyTeamRules=B.Net,require('./LobbyTeamRules')\nlocal OpeningNet={IsAvailable=function() return false end,ConnectFinishOpening=function() return nil end}\nlocal TeleportTool={IsPlayerTeleporting=function() return false end,SafeTeleport=function() return true end}\nlocal Info=require('./ServerGameInfo')\nlocal Processing=B.Processing\nlocal QuickCommand={new=function() return {Init=function()end,AddPlayer=function()end,Destroy=function()end} end}\nlocal OpeningGuard={Begin=function()end,Finish=function()end}\n")
-foundation_module("ServerGameManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/init.luau", "export type ServerSceneHost", "local B=require('./FoundationBoundary')\nlocal Players,RunService,DataStoreService,game,workspace=B.Players,B.RunService,B.DataStoreService,B.game,B.workspace\nlocal task=require('@lune/task')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal Info=require('./ServerGameInfo')\nlocal Store=require('./ServerPlayerSaveStore')\nlocal Analytics,Chat=B.Analytics,B.Chat\nlocal Settings=require('./ServerPlayerSettingManager')\nlocal Marketplace=require('./ServerMarketplaceManager')\nlocal PermanentLoadout=B.PermanentLoadout\nlocal Context=B.Context\nlocal script={Parent={FindFirstChild=function(_,name) if name=='ServerGameSceneManager' then return 'ServerGameSceneManager' end return nil end}}\nlocal function requireDynamic(mod) if mod=='ServerGameSceneManager' then return require('./ServerGameSceneManager') end return nil end\n")
-foundation_module("ClientGameSceneManager", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameSceneManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players,RunService=B.Players,B.RunService\nlocal TranslationTool={CustomAutoLocalizeTextLabel=function() end}\nlocal Net,Config,UIManager,Processing=B.Net,require('./GameConfig'),B.UI,B.ClientProcessing\nlocal OpeningNet={FireFinishOpening=function() return false end}\nlocal GameTexts=require('./GameTexts')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Toolbar=B.ClientToolbar\nlocal QuickCommandNet={ConnectNotify=function() return nil end}\nlocal QuickCommandView={new=function() return {SetEnabled=function()end,ShowFeedback=function()end,Destroy=function()end} end}\nlocal PlayerHealthBarView={new=function() return {Update=function()end,Destroy=function()end} end}\nlocal Info=require('./ClientGameInfo')\nlocal ClientMsg=B.ClientMsg\nlocal PermanentShopWindow={new=function() return {Destroy=function()end} end}\n")
+foundation_module("ServerGameManager", "Scripts-Game/ServerStorage/Scripts/ServerGameManager/init.luau", "export type ServerSceneHost", "local B=require('./FoundationBoundary')\nlocal Players,RunService,DataStoreService,game,workspace=B.Players,B.RunService,B.DataStoreService,B.game,B.workspace\nlocal task=require('@lune/task')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Config=require('./GameConfig')\nlocal Net=B.Net\nlocal GMConfig={IsGMPlayer=function() return false end}\nlocal Info=require('./ServerGameInfo')\nlocal Store=require('./ServerPlayerSaveStore')\nlocal Analytics,Chat=B.Analytics,B.Chat\nlocal Settings=require('./ServerPlayerSettingManager')\nlocal Marketplace=require('./ServerMarketplaceManager')\nlocal PermanentLoadout=B.PermanentLoadout\nlocal Context=B.Context\nlocal script={Parent={FindFirstChild=function(_,name) if name=='ServerGameSceneManager' then return 'ServerGameSceneManager' end return nil end}}\nlocal function requireDynamic(mod) if mod=='ServerGameSceneManager' then return require('./ServerGameSceneManager') end return nil end\n")
+foundation_module("ClientGameSceneManager", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameSceneManager.luau", "local Manager =", "local B=require('./FoundationBoundary')\nlocal Players,RunService,workspace=B.Players,B.RunService,B.workspace\nlocal TranslationTool={CustomAutoLocalizeTextLabel=function() end}\nlocal Net,Config,UIManager,Processing=B.Net,require('./GameConfig'),B.UI,B.ClientProcessing\nlocal OpeningNet={FireFinishOpening=function() return false end}\nlocal GameTexts=require('./GameTexts')\nlocal Lifecycle=require('./LifecycleTool')\nlocal Toolbar=B.ClientToolbar\nlocal QuickCommandNet={ConnectNotify=function() return nil end}\nlocal QuickCommandView={new=function() return {SetEnabled=function()end,SetHealthLocked=function()end,ShowFeedback=function()end,Destroy=function()end} end}\nlocal PlayerHealthBarView={new=function() return {Update=function()end,Destroy=function()end} end}\nlocal PassiveBuffHudView={new=function() return {Init=function()end,SetSuppressed=function()end,Destroy=function()end} end}\nlocal PermanentDisplayStandController={new=function() return {Init=function()end,Destroy=function()end} end}\nlocal SettlementWindow={new=function() return {Destroy=function()end} end}\nlocal Info=require('./ClientGameInfo')\nlocal ClientMsg=B.ClientMsg\nlocal PermanentShopWindow={new=function() return {Destroy=function()end} end}\n")
 foundation_module("ClientGameManager", "Scripts-Game/ReplicatedStorage/Scripts/Client/ClientGameManager.luau", "export type ClientSceneManager", "local B=require('./FoundationBoundary')\nlocal Players=B.Players\nlocal StarterGui,MarketplaceService,Enum=B.StarterGui,B.MarketplaceService,B.Enum\nlocal Config=require('./GameConfig')\nlocal RunService,Net,Sound,UIManager=B.RunService,B.Net,B.Sound,B.UI\nlocal Lifecycle=require('./LifecycleTool')\nlocal SaveRules=require('./SaveRules')\nlocal Info=require('./ClientGameInfo')\nlocal script={Parent={FindFirstChild=function(_,name) if name=='ClientGameSceneManager' then return 'ClientGameSceneManager' end return nil end}}\nlocal function requireDynamic(mod) if mod=='ClientGameSceneManager' then return require('./ClientGameSceneManager') end return nil end\n")
 foundation_module("PlayerSaveInfoVersionUpdateTool", "Scripts-Game/ServerStorage/Scripts/PlayerSaveInfoVersionUpdateTool/init.luau", "local Tool =", "local Config=require('./GameConfig')\nlocal Rules=require('./SaveRules')\n")
 # ServerGameSceneManager & ClientGameSceneManager 需在 Lune 测试中替换 LoadModule 与 IsA

@@ -142,6 +142,12 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	self.quickCommand:AddPlayer(player)
 end
 
+function Manager.PrepareRemovePlayer(self: Manager, player: Player): ()
+	if self.processing and (self.processing :: any).PrepareReturnToLobby then
+		self.processing:PrepareReturnToLobby(player)
+	end
+end
+
 function Manager.RemovePlayer(self: Manager, player: Player): ()
 	OpeningGuard.Finish(player)
 	self.processing:RemovePlayer(player)

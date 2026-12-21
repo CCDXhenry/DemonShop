@@ -39,6 +39,7 @@ export type Controller = typeof(setmetatable({} :: {
 	inkDrops: ParticleEmitter?,
 	visible: boolean,
 	pressed: boolean,
+	pinContact: boolean?,
 	targetTip: Vector3?,
 	targetNormal: Vector3?,
 	smoothedTip: Vector3?,
@@ -321,9 +322,11 @@ function PaintBrush3DView.SetLocalState(
 	pressed: boolean,
 	visible: boolean,
 	viewRight: Vector3?,
-	viewUp: Vector3?
+	viewUp: Vector3?,
+	pinContact: boolean?
 ): ()
 	self.remote = false
+	self.pinContact = pinContact == true and pressed
 	self.viewRight = viewRight
 	self.viewUp = viewUp
 	if not visible or not tipWorld then
@@ -356,6 +359,7 @@ function PaintBrush3DView.SetRemoteState(
 	glow: boolean?
 ): ()
 	self.remote = true
+	self.pinContact = false
 	self.viewRight = nil
 	self.viewUp = nil
 	if not visible or not tipWorld then
@@ -431,7 +435,7 @@ local function UpdateGlowVisual(self: Controller, now: number): ()
 	end
 	if self.tipBillboard then
 		local base = self.baseBillboardSize
-		local scaleBoost = 1 + 0.75 * pulse
+		local scaleBoost = if self.pinContact then 1 else 1 + 0.75 * pulse
 		self.tipBillboard.Size = UDim2.new(
 			base.X.Scale * scaleBoost,
 			base.X.Offset * scaleBoost,
@@ -477,7 +481,8 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 	else
 		local localRate = if self.pressed then 42 else 26
 		local localAlpha = 1 - math.exp(-safeDt * localRate)
-		self.smoothedTip = prevTip:Lerp(targetTip, localAlpha)
+		-- 白膜已在输入层限速和平滑，二次追随会让笔尖落后于墨迹。
+		self.smoothedTip = if self.pinContact then targetTip else prevTip:Lerp(targetTip, localAlpha)
 		self.smoothedNormal = SafeUnit(prevNormal:Lerp(targetNormal, localAlpha), targetNormal)
 	end
 
@@ -546,7 +551,7 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 	local orthoSide = SafeUnit(baseAxis:Cross(leanTangent), Vector3.zAxis)
 	local rightVec = SafeUnit(finalAxis:Cross(orthoSide), leanTangent)
 	local lookVec = SafeUnit(rightVec:Cross(finalAxis), orthoSide)
-	local tipPosition = smoothedTip + surfaceNormal * math.max(0, self.currentLift + pressCadence)
+	local tipPosition = if self.pinContact then targetTip else smoothedTip + surfaceNormal * math.max(0, self.currentLift + pressCadence)
 	local targetTipCFrame = CFrame.fromMatrix(tipPosition, rightVec, finalAxis, lookVec) * CFrame.Angles(0, self.currentTwistRad, 0)
 
 	model:PivotTo(targetTipCFrame * self.tipLocalOffset:Inverse())

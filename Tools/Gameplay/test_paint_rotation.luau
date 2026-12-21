@@ -71,8 +71,8 @@ local tilt = Config.Paint.Camera.Tilt
 local obliqueOffset = V3.new(0, math.cos(tilt), -math.sin(tilt))
 local obliqueUp = V3.new(0, math.sin(tilt), math.cos(tilt))
 local toAnchor = (V3.zero - overhead.Position).Unit
-check(math.abs(tilt - math.rad(35)) < 1e-6 and (Config.Paint.Camera.Offset - obliqueOffset).Magnitude < 1e-5 and (Config.Paint.Camera.Up - obliqueUp).Magnitude < 1e-5 and (Config.Paint.Camera.Right + V3.xAxis).Magnitude < 1e-5 and overhead.LookVector:Dot(toAnchor) > 0.999 and Config.Paint.Camera.Height == 10.5 and Config.Paint.Brush.Radius == 0.18,
-	'paint camera looks obliquely from the sign side, keeps the far side at the top, and brush radius matches rune stamp size')
+check(math.abs(tilt - math.rad(35)) < 1e-6 and (Config.Paint.Camera.Offset - obliqueOffset).Magnitude < 1e-5 and (Config.Paint.Camera.Up - obliqueUp).Magnitude < 1e-5 and (Config.Paint.Camera.Right + V3.xAxis).Magnitude < 1e-5 and overhead.LookVector:Dot(toAnchor) > 0.999 and Config.Paint.Camera.Height == 10.5 and Config.Paint.Brush.Radius == 0.16,
+	'paint camera looks obliquely from the sign side, keeps the far side at the top, and brush radius matches the tip glow')
 for _, angles in { V.new(0, math.pi / 2), V.new(math.pi / 2, 0), V.new(-2.4, 1.8), V.new(math.pi, math.pi) } do
 	local turnedPose = Rotation.Pose(base, geometry, C.Angles(angles.Y, angles.X, 0.4))
 	check((turnedPose:PointToWorldSpace(geometry.center) - neutralCenter).Magnitude < 1e-5,

@@ -416,76 +416,32 @@ local function FilterNewCoverageSamples(
 		return samples, 0
 	end
 	local brushRadius = brushRadiusOverride or Config.Paint.Brush.Radius
-	local assistTraceRadius = brushRadius * 1.8
 	if model:GetAttribute("SurfaceVersion") == Curve.Version then
 		local totemCovered: { [number]: boolean } = state.localTotemCovered or {}
 		state.localTotemCovered = totemCovered
 		local mask = MaskData.Get(state.paintTotemId)
-		local maxGap = brushRadius * 3
-		local prevX: number? = nil
-		local prevY: number? = nil
 		local filtered: { Types.Sample } = {}
 		local totalAdded = 0
 		for _, sample in samples do
-			if sample.breakBefore then
-				prevX, prevY = nil, nil
-			end
 			local part = model:FindFirstChild(sample.part)
 			if not part or not part:IsA("BasePart") or not Surface.IsBody(part) or not Curve.Valid(part, sample) then
-				prevX, prevY = nil, nil
 				continue
 			end
 			local tri = Curve.Geometry(part).triangles[sample.triangle :: number]
 			if not tri or not tri.allowed then
-				prevX, prevY = nil, nil
 				continue
 			end
 			if flatSide ~= nil and Curve.FlatSideDot(tri.normal, flatSide) < Curve.FlatCoverageMinDot then
-				prevX, prevY = nil, nil
 				continue
 			end
 			local localPoint = Curve.Point(part, sample)
-			local restPoint = Curve.ToModelRest(sample.part, localPoint)
+			local restPoint = Curve.PaintRestPoint(part, localPoint)
 			local rx, ry = restPoint.X, restPoint.Y
-			local added: number
-			if prevX and prevY then
-				local dx, dy = rx - prevX, ry - prevY
-				if dx * dx + dy * dy <= maxGap * maxGap then
-					added = MaskData.StampSegment(mask, prevX, prevY, rx, ry, brushRadius, totemCovered)
-				else
-					added = MaskData.StampCircle(mask, rx, ry, brushRadius, totemCovered)
-				end
-			else
-				added = MaskData.StampCircle(mask, rx, ry, brushRadius, totemCovered)
-			end
-			local nearAssist = false
-			local assists = state.paintAssist and state.paintAssist.samples
-			if added == 0 and assists then
-				local radiusSq = assistTraceRadius ^ 2
-				for _, assist in assists do
-					if assist.part == sample.part then
-						local offset = Curve.Point(part, assist) - localPoint
-						if offset.X * offset.X + offset.Y * offset.Y <= radiusSq then
-							nearAssist = true
-							break
-						end
-					else
-						local assistPart = model:FindFirstChild(assist.part)
-						if assistPart and assistPart:IsA("BasePart") and Curve.IsPart(assistPart) and Curve.Valid(assistPart, assist) then
-							local offset = Curve.ToModelRest(assist.part, Curve.Point(assistPart, assist)) - restPoint
-							if offset.X * offset.X + offset.Y * offset.Y <= radiusSq then
-								nearAssist = true
-								break
-							end
-						end
-					end
-				end
-			end
+			local added = MaskData.StampCircle(mask, rx, ry, brushRadius, totemCovered, Curve.RestScale(part), part.Name)
 			totalAdded += added
-			if added > 0 or nearAssist then
+			if added > 0 then
 				table.insert(filtered, sample)
 			end
-			prevX, prevY = rx, ry
 		end
 		return filtered, totalAdded
 	end
@@ -623,8 +579,8 @@ local function MakeUncoveredRuneProbe(state: PaintState, env: Env, camera: Camer
 			if not tri or not tri.allowed then
 				return false
 			end
-			local restPoint = Curve.ToModelRest(hit.sample.part, Curve.Point(part, hit.sample))
-			return MaskData.HasAnyUncoveredCell(mask, restPoint.X, restPoint.Y, brushRadius, covered)
+			local restPoint = Curve.PaintRestPoint(part, Curve.Point(part, hit.sample))
+			return MaskData.HasAnyUncoveredCell(mask, restPoint.X, restPoint.Y, brushRadius, covered, Curve.RestScale(part), part.Name)
 		end
 	end
 	if typeof(model) ~= "Instance" then
@@ -1181,7 +1137,7 @@ function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks,
 			local tipWorld, surfaceNormal = ResolveBrushAttachment(state, env, pointerFor3D)
 			local pressed = state.drawing and not state.presentation:IsFlipping()
 			local camFrame = camera.CFrame
-			state.brush3D:SetLocalState(tipWorld, surfaceNormal, pressed, tipWorld ~= nil, camFrame.RightVector, camFrame.UpVector)
+			state.brush3D:SetLocalState(tipWorld, surfaceNormal, pressed, tipWorld ~= nil, camFrame.RightVector, camFrame.UpVector, true)
 			if tipWorld and state.session then
 				local stateChanged = not state.brushNetVisible or state.brushNetPressed ~= pressed or state.pendingBrushGlow
 				if stateChanged or now - state.brushNetSentAt >= 0.048 then

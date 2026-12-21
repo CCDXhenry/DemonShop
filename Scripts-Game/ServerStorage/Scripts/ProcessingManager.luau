@@ -82,7 +82,6 @@ type PlayerRecord = {
 	closing: boolean,
 }
 local PotionReserveName = "PotionReserve"
-local TUTORIAL_ROUND_COMPLETED_ATTR = "ManualTutorialRoundCompleted"
 local FacilityId = GameData.FacilityId
 local Manager = {}
 local random = Random.new()
@@ -1379,7 +1378,6 @@ function Manager.ResetSession(self: Manager): ()
 		record.movement = PersonalMovement.New()
 		table.clear(record.carryOverflowQualities)
 		record.depositQueue = nil
-		player:SetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR, false)
 	end
 	for _, slide in self.autoOverflowSlides do
 		if slide.model.Parent ~= nil then
@@ -1643,7 +1641,6 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 		levels = PersonalRules.New(), movement = PersonalMovement.New(), carryOverflowQualities = {},
 	}
 	self.players[player] = record
-	player:SetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR, false)
 	record.scope:Connect(player.CharacterRemoving:Connect(function(character: Model): ()
 		record.movement = PersonalMovement.New()
 		if record.characterScope then

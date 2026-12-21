@@ -1,0 +1,104 @@
+{
+  "game_rune": {
+    "sha256": "42c5db8c6ae8e7e9833c69e180c1328190c0393bde6109dc0059d0712bf5f213",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "cropBox": [
+      492,
+      92,
+      1436,
+      838
+    ],
+    "outputSize": [
+      944,
+      746
+    ],
+    "outputFile": "loading_game_rune.png",
+    "operation": "operations/7e88a25f-5ad8-4942-96c2-b29b57e5ed3c",
+    "decalAssetId": "74424705586741",
+    "imageAssetId": "75468358950401",
+    "imageUri": "rbxassetid://75468358950401",
+    "result": {
+      "path": "operations/7e88a25f-5ad8-4942-96c2-b29b57e5ed3c",
+      "operationId": "7e88a25f-5ad8-4942-96c2-b29b57e5ed3c",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/3b162277-6ed5-4dc4-9bd6-9c52219b302e"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/74424705586741",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-21T02:51:13.890Z",
+        "assetId": "74424705586741",
+        "displayName": "DemonShop_Loading_GameRune_v1",
+        "description": "DemonShop game place loading screen artwork (cropped rune cartoon)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "lobby_workshop": {
+    "sha256": "e10aa3412970092182417b3e5db1ebc0824a8ec4c7ce4ffbee6a08f8509b674b",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "cropBox": [
+      224,
+      16,
+      1668,
+      956
+    ],
+    "outputSize": [
+      1024,
+      667
+    ],
+    "outputFile": "loading_lobby_workshop.png",
+    "operation": "operations/870bc8c6-1840-4559-8f22-9c5b6446a522",
+    "decalAssetId": "89677892268569",
+    "imageAssetId": "97347001958473",
+    "imageUri": "rbxassetid://97347001958473",
+    "result": {
+      "path": "operations/870bc8c6-1840-4559-8f22-9c5b6446a522",
+      "operationId": "870bc8c6-1840-4559-8f22-9c5b6446a522",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/4e6bf1b8-4d65-4ef8-a7ad-c6d8d66ba9e7"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/89677892268569",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-21T02:52:54.771Z",
+        "assetId": "89677892268569",
+        "displayName": "DemonShop_Loading_LobbyWorkshop_v1",
+        "description": "DemonShop lobby place loading screen artwork (cropped workshop)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

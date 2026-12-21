@@ -184,7 +184,7 @@ do
 		'rotation mode switches threshold back to Config.Paint.Brush.Target')
 	Config.Paint.Flip.RotationEnabled = false
 
-	-- 真实曲面模型按 RuneTotemMaskData 96×96 图腾位图计分：画在图腾外进度为 0；覆盖率达 90% 时自动满格完成，全程不翻面。
+	-- 真实曲面模型按 RuneTotemMaskData 96×96 图腾位图计分：画在图腾外进度为 0；整体与各部位覆盖率均达 95% 时自动满格完成，全程不翻面。
 	local MaskData = require('./RuneTotemMaskData')
 	local Data = require('./BodySurfaceData')
 	local totemMesh = Roblox.Instance.new('Model')
@@ -226,7 +226,7 @@ do
 		for gx = 0, mask.gridSize - 1 do
 			if MaskData.IsValidCell(mask, gx, gy) then
 				local rx = mask.minX + (gx + 0.5) / mask.gridSize * (mask.maxX - mask.minX)
-				local ry = mask.minY + (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
+				local ry = mask.maxY - (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
 				if math.abs(rx - ox) <= totemTorso.Size.X * 0.30 and math.abs(ry - oy) <= totemTorso.Size.Y * 0.30 then
 					validX, validY = rx, ry
 					foundValid = true
@@ -239,23 +239,13 @@ do
 	assert(foundValid, 'totem mask fixture must intersect UpperTorso front bounds')
 	local hitInside = Curve.Intersect(totemTorso, Roblox.Vector3.new(validX - ox, validY - oy, 10), -Roblox.Vector3.zAxis, 20)
 	assert(hitInside, 'totem torso front intersect fixture')
-	local assistDefs = { { id = 'UpperTorso', count = 20, cells = {} } }
-	for index = 1, 20 do assistDefs[1].cells[index] = index end
-	local assistMask = { totalCells = 20, partCells = assistDefs }
-	local assistCoverage = {}
-	for index = 1, 14 do assistCoverage[index] = true end
-	check(not Painting.CanSweepFinish(assistMask, assistCoverage, 18, .90, .85),
-		'a part below the sweep minimum needs ordinary painting')
-	assistCoverage[15] = true
-	check(not Painting.CanSweepFinish(assistMask, assistCoverage, 17, .90, .85),
-		'sweep requires the same total threshold as automatic completion')
-	check(Painting.CanSweepFinish(assistMask, assistCoverage, 18, .90, .85),
-		'sweep is available once each part reaches 75 percent and total reaches 90 percent')
+	check(MaskData.ComputeProgress(19, 21, .95, nil, nil, .95) < 1, '95 percent rounds up to 20 of 21 cells')
+	check(MaskData.ComputeProgress(20, 21, .95, nil, nil, .95) == 1, '20 of 21 cells clears the total threshold')
 	local totem = TotemConfig.Get(totemItem.totemId)
 	local previousThreshold = totem.completeThreshold
 	totem.completeThreshold = 0.50
 	local resInside = Painting.Apply(totemSession, totemItem, { sequence = 1, samples = { hitInside } }, pose, totemOrigin, .1)
-	local expectedProgress = (totemItem.totemCoveredCount or 0) / math.floor(mask.totalCells * 0.50)
+	local expectedProgress = (totemItem.totemCoveredCount or 0) / math.ceil(mask.totalCells * 0.50)
 	check(math.abs(totemItem.progress - expectedProgress) < 1e-6, 'server scoring uses the selected totem threshold')
 	check(resInside and (totemItem.totemCoveredCount or 0) > 0 and totemItem.progress > 0 and not totemItem.paintFlipped,
 		'curved totem mode scores hits inside totem grid without flipping')
@@ -327,7 +317,7 @@ do
 		end
 		assert(required == 0, 'each part must meet its minimum before the final stroke')
 	end
-	local beforeCompletion = math.floor(mask.totalCells * threshold) - 1
+	local beforeCompletion = math.ceil(mask.totalCells * threshold) - 1
 	for _, part in mask.partCells do
 		for _, idx in part.cells do
 			if count >= beforeCompletion then break end
@@ -359,27 +349,16 @@ do
 		assert(hits >= math.floor(mask.totalCells * threshold) * Config.Paint.Brush.AssistProgress, 'fixture needs to be close to completion')
 	end
 
-	SeedTorsoCoverage(.74)
+	check(threshold == .95 and totem.partMinCoverage == .95, 'default total and limb thresholds are both 95 percent')
+	SeedTorsoCoverage(.85)
 	Painting.UpdateAssist(totemSession, totemItem, totemOrigin)
-	check(totemSession.assistSamples and totemSession.assistSamples[1] and not totemSession.assistSweep, 'a visible gap below the sweep minimum is an ordinary paint hint')
-	local noSweep = Painting.Apply(totemSession, totemItem, { sequence = 4, samples = {} }, pose, totemOrigin, .4)
-	check(noSweep and not noSweep.complete, 'an ordinary hint does not complete the rune')
-	SeedTorsoCoverage(.79)
-	Painting.UpdateAssist(totemSession, totemItem, totemOrigin)
-	local sweepSample = totemSession.assistSamples and totemSession.assistSamples[1]
-	check(sweepSample and totemSession.assistSweep, 'an eligible torso gets a target on its visible surface')
-	local missedSweep = Painting.Apply(totemSession, totemItem, { sequence = 5, samples = {} }, pose, totemOrigin, .5)
-	check(missedSweep and not missedSweep.complete, 'a packet without target contact cannot complete the rune')
-	local staleSweep = Painting.Apply(totemSession, totemItem, {
-		sequence = 6, samples = { sweepSample }, assistIndex = 1, assistCoverage = totemSession.assistCount - 1,
-	}, pose, totemOrigin, .6)
-	check(staleSweep and not staleSweep.complete, 'an outdated outline cannot trigger sweep completion')
-	SeedTorsoCoverage(.79)
-	Painting.UpdateAssist(totemSession, totemItem, totemOrigin)
-	local completedSweep = Painting.Apply(totemSession, totemItem, {
-		sequence = 7, samples = { sweepSample }, assistIndex = 1, assistCoverage = totemSession.assistCount,
-	}, pose, totemOrigin, .7)
-	check(completedSweep and completedSweep.complete and totemItem.progress == 1, 'a validated stroke through the target completes the rune')
+	local gap = totemSession.assistSamples and totemSession.assistSamples[1]
+	check(gap and not totemSession.assistSweep, 'an incomplete torso only gets a visible gap hint')
+	totemSession.assistSweep = true
+	local result = Painting.Apply(totemSession, totemItem, {
+		sequence = 4, samples = { gap }, assistIndex = 1, assistCoverage = totemSession.assistCount,
+	}, pose, totemOrigin, .4)
+	check(result and not result.complete, 'old sweep metadata cannot bypass the limb threshold')
 	totemMesh:Destroy()
 end
 -- 带头纹的图腾必须通过头部覆盖率门槛，其他图腾继续按原有部位计分。
@@ -427,7 +406,7 @@ do
 		assert(part.id ~= 'Head', 'DemonCrest has no head rune and requires no head coverage')
 	end
 end
--- 实机缩放/重叠白膜肢体与 35° 俯拍视角：总覆盖达标但阻挡部位只剩遮挡或边缘格时，UpdateAssist 仍必须给出可见提示点并支持补画/一笔收尾。
+-- 实机缩放/重叠白膜肢体与 35° 俯拍视角：只要求可见区域达标，提示必须指向能真正落笔的位置。
 do
 	local MaskData = require('./RuneTotemMaskData')
 	local Data = require('./BodySurfaceData')
@@ -468,131 +447,65 @@ do
 	local liveSide = Curve.FlatSide(liveModel, false)
 	local liveFront = if liveSide == 1 then 1 else -1
 
-	-- 1) AlchemyArray：除 LeftLowerLeg 外全部涂满，LeftLowerLeg 也把所有非遮挡格涂满（只剩被 LeftUpperLeg 遮挡的格）
-	local gcCfg = TotemConfig.Get('AlchemyArray')
-	local gcMask = MaskData.Get('AlchemyArray')
-	local gcCovered, gcCount = {}, 0
-	for _, entry in gcMask.partCells do
-		if entry.id ~= 'LeftLowerLeg' then
-			for _, cell in entry.cells do
-				gcCovered[cell] = true
-				gcCount += 1
-			end
-		else
-			local legPart = liveModel:FindFirstChild('LeftLowerLeg')
-			local offset = Curve.ToModelRest('LeftLowerLeg', Roblox.Vector3.zero)
-			local radius = legPart.Size.Z
-			local geom = Curve.Geometry(legPart)
-			for _, cell in entry.cells do
-				local x = gcMask.minX + ((cell % gcMask.gridSize + 0.5) / gcMask.gridSize) * (gcMask.maxX - gcMask.minX)
-				local y = gcMask.maxY - ((math.floor(cell / gcMask.gridSize) + 0.5) / gcMask.gridSize) * (gcMask.maxY - gcMask.minY)
-				local start = Roblox.Vector3.new(x - offset.X, y - offset.Y, liveFront * radius)
-				local s = Curve.Intersect(legPart, start, -liveFront * Roblox.Vector3.zAxis, radius * 2)
-				local tri = s and s.triangle and geom.triangles[s.triangle]
-				if s and tri and Curve.FlatSideDot(tri.normal, liveSide) >= Curve.FlatCoverageMinDot then
-					local pt = legPart.CFrame:PointToWorldSpace(Curve.Point(legPart, s))
-					local dir = pt - liveCamOrigin
-					local h, d = Curve.FirstHit(liveBodyMesh, liveCamOrigin, dir.Unit, dir.Magnitude + 0.015)
-					if h and h.part == 'LeftLowerLeg' and math.abs(d - dir.Magnitude) <= 0.015 then
-						gcCovered[cell] = true
-						gcCount += 1
-					end
-				end
+	-- 不同身材同一标准符文位置：局部坐标与物理笔宽均需消除各轴缩放。
+	for _, name in { "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg" } do
+		local p = liveModel:FindFirstChild(name)
+		local source = Data.Parts[name]
+		for _, y in { -0.35, 0, 0.35 } do
+			local ratio = Roblox.Vector3.new(0, y, 0.25)
+			local actual = Curve.PaintRestPoint(p, ratio * p.Size)
+			local expected = source.restOffset + ratio * source.size
+			check((actual - expected).Magnitude < 1e-5, name .. ' maps to its baked UV position')
+		end
+	end
+	-- 按固定镜头真正可触及的采样点覆盖所有图腾，验证遮挡处理与 95% 收尾。
+	local points = {}
+	for name, spec in liveSpecs do
+		local part = liveModel:FindFirstChild(name)
+		for x = -spec.size.X / 2, spec.size.X / 2, .05 do
+			for y = -spec.size.Y / 2, spec.size.Y / 2, .05 do
+				local dir = part.CFrame:PointToWorldSpace(Roblox.Vector3.new(x, y, spec.size.Z * .4)) - liveCamOrigin
+				local hit = Curve.FirstHit(liveBodyMesh, liveCamOrigin, dir.Unit, 20)
+				if not hit or hit.part ~= name then continue end
+				local tri = Curve.Geometry(part).triangles[hit.triangle]
+				if not tri.allowed or Curve.FlatSideDot(tri.normal, liveSide) < Curve.FlatCoverageMinDot then continue end
+				local localPoint = Curve.Point(part, hit)
+				table.insert(points, { pos = Curve.PaintRestPoint(part, localPoint), scale = Curve.RestScale(part), name = name })
 			end
 		end
 	end
-	local gcSession = { token = 'gc-live', sequence = 0, last = 0, orientation = C.identity, bodyMesh = liveBodyMesh, bodyMeshModel = liveModel }
-	local gcItem = {
-		model = liveModel, covered = {}, totemId = 'AlchemyArray',
-		totemCovered = gcCovered, totemCoveredCount = gcCount,
-		area = 0, totalArea = 100, paintSeconds = 0, progress = 0.99,
-		strokes = {}, strokePoints = 0, poseBody = livePose,
-	}
-	check(MaskData.ComputeProgress(gcCount, gcMask.totalCells, gcCfg.completeThreshold, gcMask, gcCovered, gcCfg.partMinCoverage) == 0.99,
-		'AlchemyArray fixture reaches 99% blocked only by occluded LeftLowerLeg cells')
-
-	-- 先验证低于阈值时清空旧提示，且空提示不会被 assistCount 缓存住
-	gcSession.assistSamples, gcSession.assistCount, gcSession.assistSweep = { hitInside }, 0, false
-	gcItem.totemCoveredCount = 0
-	Painting.UpdateAssist(gcSession, gcItem, liveCamOrigin)
-	check(gcSession.assistSamples == nil and gcSession.assistCount == nil, 'UpdateAssist clears stale assist below threshold')
-
-	gcItem.totemCoveredCount = gcCount
-	gcSession.assistSamples, gcSession.assistCount, gcSession.assistSweep = {}, gcCount, false
-	Painting.UpdateAssist(gcSession, gcItem, liveCamOrigin)
-	check(gcSession.assistSamples and #gcSession.assistSamples >= 1,
-		'UpdateAssist recovers non-empty samples when only occluded LeftLowerLeg cells remain and never caches empty table')
-
-	local legBefore = 0
-	for _, entry in gcMask.partCells do
-		if entry.id == 'LeftLowerLeg' then
-			for _, cell in entry.cells do
-				if gcCovered[cell] then legBefore += 1 end
+	for _, entry in Config.Paint.Rune.Totems.entries do
+		local mask = MaskData.Get(entry.id)
+		local covered, count = {}, 0
+		local session = { token = 'live', sequence = 0, last = 0, orientation = C.identity, bodyMesh = liveBodyMesh, bodyMeshModel = liveModel }
+		local item = {
+			model = liveModel, covered = {}, totemId = entry.id, totemCovered = covered, totemCoveredCount = 0,
+			area = 0, totalArea = 100, paintSeconds = 0, progress = 0, strokes = {}, strokePoints = 0, poseBody = livePose,
+		}
+		local function paintLegPass(leg)
+			for _, point in points do
+				if (point.name == "LeftLowerLeg") ~= leg then continue end
+				count += MaskData.StampCircle(mask, point.pos.X, point.pos.Y, Config.Paint.Brush.Radius, covered, point.scale, point.name)
 			end
+			item.totemCoveredCount = count
 		end
-	end
-	local chosen = gcSession.assistSamples[1]
-	local applyRes = Painting.Apply(gcSession, gcItem, { sequence = 1, samples = { chosen } }, C.identity, liveCamOrigin, 1.0)
-	local legAfter = 0
-	for _, entry in gcMask.partCells do
-		if entry.id == 'LeftLowerLeg' then
-			for _, cell in entry.cells do
-				if gcCovered[cell] then legAfter += 1 end
-			end
+		paintLegPass(false)
+		for _, limb in mask.partCells do
+			if limb.id ~= "LeftLowerLeg" then continue end
+			for _, idx in limb.cells do check(not covered[idx], 'other limbs cannot fill the shin') end
 		end
-	end
-	check(applyRes and applyRes.stroke and #applyRes.stroke.samples == 1,
-		'recommended occluded-cell sample passes server visibility and normal validation in Painting.Apply')
-	check(legAfter > legBefore or gcItem.progress == 1,
-		'painting the recommended sample increases LeftLowerLeg coverage or completes the totem')
-
-	-- 2) 遍历全部 8 套图腾：在实机缩放重叠几何下，任一部位只剩遮挡/边缘格时均能产出至少 1 个有效可见提示点
-	for _, totemEntry in Config.Paint.Rune.Totems.entries do
-		local mask = MaskData.Get(totemEntry.id)
-		for _, blockedPart in mask.partCells do
-			local coveredMap, cnt = {}, 0
-			for _, entry in mask.partCells do
-				if entry.id ~= blockedPart.id then
-					for _, cell in entry.cells do
-						coveredMap[cell] = true
-						cnt += 1
-					end
-				else
-					local partObj = liveModel:FindFirstChild(entry.id)
-					local offset = Curve.ToModelRest(entry.id, Roblox.Vector3.zero)
-					local radius = partObj.Size.Z
-					local geom = Curve.Geometry(partObj)
-					for _, cell in entry.cells do
-						local x = mask.minX + ((cell % mask.gridSize + 0.5) / mask.gridSize) * (mask.maxX - mask.minX)
-						local y = mask.maxY - ((math.floor(cell / mask.gridSize) + 0.5) / mask.gridSize) * (mask.maxY - mask.minY)
-						local start = Roblox.Vector3.new(x - offset.X, y - offset.Y, liveFront * radius)
-						local s = Curve.Intersect(partObj, start, -liveFront * Roblox.Vector3.zAxis, radius * 2)
-						local tri = s and s.triangle and geom.triangles[s.triangle]
-						if s and tri and Curve.FlatSideDot(tri.normal, liveSide) >= Curve.FlatCoverageMinDot then
-							local pt = partObj.CFrame:PointToWorldSpace(Curve.Point(partObj, s))
-							local dir = pt - liveCamOrigin
-							local h, d = Curve.FirstHit(liveBodyMesh, liveCamOrigin, dir.Unit, dir.Magnitude + 0.015)
-							if h and h.part == entry.id and math.abs(d - dir.Magnitude) <= 0.015 then
-								coveredMap[cell] = true
-								cnt += 1
-							end
-						end
-					end
-				end
-			end
-			if not MaskData.ArePartsCovered(mask, coveredMap, totemEntry.partMinCoverage) then
-				local sSession = { token = 's-' .. totemEntry.id, sequence = 0, last = 0, orientation = C.identity, bodyMesh = liveBodyMesh, bodyMeshModel = liveModel }
-				local sItem = {
-					model = liveModel, covered = {}, totemId = totemEntry.id,
-					totemCovered = coveredMap, totemCoveredCount = cnt,
-					area = 0, totalArea = 100, paintSeconds = 0, progress = 0.99,
-					strokes = {}, strokePoints = 0, poseBody = livePose,
-				}
-				Painting.UpdateAssist(sSession, sItem, liveCamOrigin)
-				check(sSession.assistSamples and #sSession.assistSamples >= 1,
-					'UpdateAssist returns non-empty samples for ' .. totemEntry.id .. ' blocked on ' .. blockedPart.id)
-			end
-		end
+		local before = Painting.Apply(session, item, { sequence = 1, samples = {} }, C.identity, liveCamOrigin, 1)
+		check(before and not before.complete, entry.id .. ' must wait for the visible shin')
+		Painting.UpdateAssist(session, item, liveCamOrigin)
+		local suggested = session.assistSamples and session.assistSamples[1]
+		check(suggested and suggested.part == "LeftLowerLeg", entry.id .. ' points to the visible shin')
+		local hit = Painting.Apply(session, item, { sequence = 2, samples = { suggested } }, C.identity, liveCamOrigin, 2)
+		check(hit and item.totemCoveredCount > count and not hit.complete, entry.id .. ' one shin contact cannot finish a full leg')
+		count = item.totemCoveredCount
+		paintLegPass(true)
+		local after = Painting.Apply(session, item, { sequence = 3, samples = {} }, C.identity, liveCamOrigin, 3)
+		check(after and after.complete, entry.id .. ' all visible cells suffice without painting through the knee')
+		check(count < mask.totalCells, 'occluded cells remain unpainted')
 	end
 	liveModel:Destroy()
 end

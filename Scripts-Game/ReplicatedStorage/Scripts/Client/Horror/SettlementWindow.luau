@@ -641,7 +641,9 @@ function SettlementWindow.OnInit(self: SettlementWindow): ()
 				return
 			end
 			self.diamondSyncStartedAt = os.clock()
-			SetButtonEnabled(self.diamondRetryButton :: ImageButton, false)
+			local retryButton = self.diamondRetryButton :: ImageButton
+			retryButton.Visible = false
+			SetButtonEnabled(retryButton, false)
 			if self.diamondRewardLabel then
 				SetFittedText(self.diamondRewardLabel, GameTexts.Settlement.SettlementDiamondSyncing)
 			end
@@ -675,7 +677,7 @@ function SettlementWindow.OnInit(self: SettlementWindow): ()
 			return
 		end
 		if
-			(snap.rewardSyncState == nil or snap.rewardSyncState == "Syncing")
+			snap.rewardSyncState ~= "Confirmed"
 			and self.diamondSyncStartedAt ~= nil
 			and self.diamondRetryButton
 			and not self.diamondRetryButton.Visible

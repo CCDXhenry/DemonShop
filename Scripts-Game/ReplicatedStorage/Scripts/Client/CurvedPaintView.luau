@@ -18,6 +18,7 @@ type QueuedOp = {
 	dotX: number?,
 	dotY: number?,
 	dotRadius: number?,
+	partName: string?,
 	waveProgress: number?,
 	flash: boolean?,
 }
@@ -32,6 +33,8 @@ type TotemLookup = {
 	waveBuckets: { [number]: { number } },
 	grid: { [number]: { number } },
 	partPixels: { [string]: { number } },
+	partIds: buffer,
+	partNames: { string },
 	minX: number,
 	maxX: number,
 	minY: number,
@@ -563,6 +566,8 @@ local function BuildTotemLookup(
 		waveBuckets = waveBuckets,
 		grid = grid,
 		partPixels = partPixels,
+		partIds = partIdBuf,
+		partNames = partNames,
 		minX = maskMeta.minX,
 		maxX = maskMeta.maxX,
 		minY = maskMeta.minY,
@@ -1052,15 +1057,19 @@ local function ActivateDotOnTexture(
 	restX: number,
 	restY: number,
 	radius: number,
-	withFlash: boolean
+	withFlash: boolean,
+	partName: string?
 ): number
 	local totem = texture.totem
+	local part = if partName then texture.model:FindFirstChild(partName) else nil
+	local scale = if part and part:IsA("BasePart") and Data.Parts[part.Name] then Curve.RestScale(part) else Vector3.one
+	local rx, ry = radius * scale.X, radius * scale.Y
 	local spanX = math.max(totem.maxX - totem.minX, 1e-4)
 	local spanY = math.max(totem.maxY - totem.minY, 1e-4)
-	local gxMin = math.max(0, math.floor(((restX - radius - totem.minX) / spanX) * GridN))
-	local gxMax = math.min(GridN - 1, math.floor(((restX + radius - totem.minX) / spanX) * GridN))
-	local gyMin = math.max(0, math.floor(((totem.maxY - (restY + radius)) / spanY) * GridN))
-	local gyMax = math.min(GridN - 1, math.floor(((totem.maxY - (restY - radius)) / spanY) * GridN))
+	local gxMin = math.max(0, math.floor(((restX - rx - totem.minX) / spanX) * GridN))
+	local gxMax = math.min(GridN - 1, math.floor(((restX + rx - totem.minX) / spanX) * GridN))
+	local gyMin = math.max(0, math.floor(((totem.maxY - (restY + ry)) / spanY) * GridN))
+	local gyMax = math.min(GridN - 1, math.floor(((totem.maxY - (restY - ry)) / spanY) * GridN))
 	if gxMin > gxMax or gyMin > gyMax then
 		return 0
 	end
@@ -1091,8 +1100,9 @@ local function ActivateDotOnTexture(
 					continue
 				end
 				local off = pixelIndex * 4
-				local dx = buffer.readf32(rxBuf, off) - restX
-				local dy = buffer.readf32(ryBuf, off) - restY
+				if partName and totem.partNames[buffer.readu8(totem.partIds, pixelIndex)] ~= partName then continue end
+				local dx = (buffer.readf32(rxBuf, off) - restX) / scale.X
+				local dy = (buffer.readf32(ryBuf, off) - restY) / scale.Y
 				if dx * dx + dy * dy <= radiusSq then
 					buffer.writeu8(actBuf, pixelIndex, 255)
 					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly)
@@ -1307,6 +1317,7 @@ local function SegmentToOp(segment: Types.VisualSegment): QueuedOp?
 	if segment.mode == "Dot" and segment.dotX ~= nil and segment.dotY ~= nil then
 		return {
 			mode = "Dot",
+			partName = segment.part,
 			dotX = segment.dotX,
 			dotY = segment.dotY,
 			dotRadius = segment.dotRadius or Config.Paint.Brush.Radius,
@@ -1447,14 +1458,14 @@ function View.Bind(self: View, id: string, model: Model, records: { [string]: Ty
 	end
 end
 
-function View.ApplyDot(self: View, id: string, restX: number, restY: number, radius: number, recordFlash: boolean?): number
+function View.ApplyDot(self: View, id: string, restX: number, restY: number, radius: number, recordFlash: boolean?, partName: string?): number
 	if self.mirrors[id] then
 		return 0
 	end
 	local flash = recordFlash ~= false
 	local texture = self.textures[id]
 	if texture and not texture.rebuilding then
-		local newlyCore = ActivateDotOnTexture(texture, restX, restY, radius, flash)
+		local newlyCore = ActivateDotOnTexture(texture, restX, restY, radius, flash, partName)
 		if self.diagnostics then
 			self.diagnostics.submitted += 1
 			self.diagnostics.completed += 1
@@ -1463,7 +1474,7 @@ function View.ApplyDot(self: View, id: string, restX: number, restY: number, rad
 	end
 	local queue = self.queue[id] or {}
 	self.queue[id] = queue
-	table.insert(queue, { mode = "Dot", dotX = restX, dotY = restY, dotRadius = radius, flash = flash })
+	table.insert(queue, { mode = "Dot", partName = partName, dotX = restX, dotY = restY, dotRadius = radius, flash = flash })
 	if self.diagnostics then
 		self.diagnostics.submitted += 1
 	end
@@ -1569,7 +1580,7 @@ local function ProcessOps(self: View, id: string, texture: Texture, deadline: nu
 		elseif op.mode == "Wave" then
 			ApplyWaveOnTexture(texture, op.waveProgress or 1, op.flash == true)
 		elseif op.mode == "Dot" and op.dotX ~= nil and op.dotY ~= nil then
-			ActivateDotOnTexture(texture, op.dotX, op.dotY, op.dotRadius or Config.Paint.Brush.Radius, op.flash == true)
+			ActivateDotOnTexture(texture, op.dotX, op.dotY, op.dotRadius or Config.Paint.Brush.Radius, op.flash == true, op.partName)
 			if self.diagnostics then
 				self.diagnostics.completed += 1
 			end

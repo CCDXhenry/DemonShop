@@ -126,6 +126,19 @@ do
 		string.format('continuous drag across shirt-pants seam hits all 3 parts (Upper=%d, Lower=%d, Leg=%d)', partsHit.UpperTorso or 0, partsHit.LowerTorso or 0, partsHit.LeftUpperLeg or 0))
 	check(totalWaistDots >= 4, 'continuous drag across waist emits >=4 Dot segments (' .. totalWaistDots .. ')')
 	seamView:Destroy()
+
+	-- 模拟两次独立接触被合并在一个网络批次中，展开图上不应多出桥接点。
+	local jumpView = View.new()
+	jumpView:SetTotem(seamBody, Config.Paint.Rune.Totems.defaultId)
+	jumpView:Bind(seamBody, model)
+	jumpView:DrawLocal(seamBody, seamSess, 2, { waistPath[9], waistPath[14] })
+	local dots = 0
+	for _, seg in jumpView:Drain(seamBody) do
+		dots += 1
+		check(seg.dotRadius == Config.Paint.Brush.Radius, 'leg dot matches visible tip radius')
+	end
+	check(dots == 2, 'two separated leg contacts do not paint the strip between them')
+	jumpView:Destroy()
 end
 
 view:Destroy(); observer:Destroy(); model:Destroy(); replacement:Destroy()

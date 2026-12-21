@@ -5,7 +5,10 @@ local RS = game:GetService("ReplicatedStorage")
 local Models = require(RS.Scripts.Shared.ModelTemplates)
 local Config = require(RS.Scripts.Shared.GameConfig)
 local Poses = require(script.Parent.OpeningPoses)
-local Animations = RS:WaitForChild("OpeningAnimations")
+local Animations: Instance? = RS:WaitForChild("OpeningAnimations", 5)
+if not Animations then
+	warn("[OpeningActors] OpeningAnimations folder missing after 5s timeout")
+end
 local V = Vector3.new
 local up = Vector3.yAxis
 local X = Vector3.xAxis
@@ -166,7 +169,7 @@ local function rig(parent: Folder, m: Model, kind: string): any
 		elseif kind == "Doll" then { "Vessel", "Run" }
 		else { "Run" }
 	for _, name in names do
-		local anim = Animations:FindFirstChild(name) :: Animation?
+		local anim: Animation? = if Animations then Animations:FindFirstChild(name) :: Animation? else nil
 		if name == "Run" then
 			local run = Instance.new("Animation", m)
 			run.AnimationId = Config.Assets.Animations.R15.Run

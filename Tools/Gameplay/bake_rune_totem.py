@@ -851,62 +851,61 @@ function MaskData.IsValidCell(mask: TotemMask, gx: number, gy: number): boolean
 	return bit32.btest(byteVal, bit32.lshift(1, idx % 8))
 end
 
-function MaskData.HasAnyValidCell(mask: TotemMask, x: number, y: number, radius: number): boolean
-	local spanX = mask.maxX - mask.minX
-	local spanY = mask.maxY - mask.minY
-	if spanX <= 1e-6 or spanY <= 1e-6 or radius <= 0 then
-		return false
+local cellOwners: {{ [TotemMask]: {{ [number]: string }} }} = setmetatable({{}}, {{ __mode = "k" }}) :: any
+
+local function Owners(mask: TotemMask): {{ [number]: string }}
+	local existing = cellOwners[mask]
+	if existing then return existing end
+	local owners: {{ [number]: string }} = {{}}
+	for _, entry in mask.partCells do
+		for _, cell in entry.cells do owners[cell] = entry.id end
 	end
-	local n = mask.gridSize
-	local gxMin = math.max(0, math.floor(((x - radius - mask.minX) / spanX) * n))
-	local gxMax = math.min(n - 1, math.floor(((x + radius - mask.minX) / spanX) * n))
-	local gyMin = math.max(0, math.floor(((mask.maxY - (y + radius)) / spanY) * n))
-	local gyMax = math.min(n - 1, math.floor(((mask.maxY - (y - radius)) / spanY) * n))
-	local radiusSq = radius * radius
-	for gy = gyMin, gyMax do
-		local cy = mask.maxY - ((gy + 0.5) / n) * spanY
-		local dy = cy - y
-		for gx = gxMin, gxMax do
-			local cx = mask.minX + ((gx + 0.5) / n) * spanX
-			local dx = cx - x
-			if dx * dx + dy * dy <= radiusSq and MaskData.IsValidCell(mask, gx, gy) then
-				return true
-			end
-		end
-	end
-	return false
+	cellOwners[mask] = owners
+	return owners
 end
 
-function MaskData.StampCircle(mask: TotemMask, x: number, y: number, radius: number, covered: {{ [number]: boolean }}): number
+-- 将物理圆形笔头投到标准图集，按部位各轴比例分别换算检索范围和距离。
+local function VisitBrushCells(mask: TotemMask, x: number, y: number, radius: number,
+	covered: {{ [number]: boolean }}?, scale: Vector3?, partName: string?, stamp: boolean): number
 	local spanX = mask.maxX - mask.minX
 	local spanY = mask.maxY - mask.minY
-	if spanX <= 1e-6 or spanY <= 1e-6 or radius <= 0 then
-		return 0
-	end
+	if spanX <= 1e-6 or spanY <= 1e-6 or radius <= 0 then return 0 end
+	local sx, sy = if scale then scale.X else 1, if scale then scale.Y else 1
+	local rx, ry = radius * sx, radius * sy
+	local owners = if partName and #mask.partCells > 0 then Owners(mask) else nil
 	local n = mask.gridSize
-	local gxMin = math.max(0, math.floor(((x - radius - mask.minX) / spanX) * n))
-	local gxMax = math.min(n - 1, math.floor(((x + radius - mask.minX) / spanX) * n))
-	local gyMin = math.max(0, math.floor(((mask.maxY - (y + radius)) / spanY) * n))
-	local gyMax = math.min(n - 1, math.floor(((mask.maxY - (y - radius)) / spanY) * n))
-	local radiusSq = radius * radius
+	local gxMin = math.max(0, math.floor(((x - rx - mask.minX) / spanX) * n))
+	local gxMax = math.min(n - 1, math.floor(((x + rx - mask.minX) / spanX) * n))
+	local gyMin = math.max(0, math.floor(((mask.maxY - (y + ry)) / spanY) * n))
+	local gyMax = math.min(n - 1, math.floor(((mask.maxY - (y - ry)) / spanY) * n))
 	local added = 0
 	for gy = gyMin, gyMax do
-		local cy = mask.maxY - ((gy + 0.5) / n) * spanY
-		local dy = cy - y
-		local rowBase = gy * n
+		local dy = (mask.maxY - ((gy + 0.5) / n) * spanY - y) / sy
 		for gx = gxMin, gxMax do
-			local cx = mask.minX + ((gx + 0.5) / n) * spanX
-			local dx = cx - x
-			if dx * dx + dy * dy <= radiusSq and MaskData.IsValidCell(mask, gx, gy) then
-				local key = rowBase + gx
-				if not covered[key] then
-					covered[key] = true
-					added += 1
-				end
+			local dx = (mask.minX + ((gx + 0.5) / n) * spanX - x) / sx
+			local key = gy * n + gx
+			-- 手脚等装饰像素不计入总目标，仍可显示笔迹。
+			if owners and owners[key] ~= partName and (stamp or owners[key] ~= nil) then continue end
+			if dx * dx + dy * dy <= radius * radius and not (covered and covered[key]) and MaskData.IsValidCell(mask, gx, gy) then
+				if not stamp or not covered then return 1 end
+				covered[key] = true
+				added += 1
 			end
 		end
 	end
 	return added
+end
+
+function MaskData.HasAnyValidCell(mask: TotemMask, x: number, y: number, radius: number, scale: Vector3?, partName: string?): boolean
+	return VisitBrushCells(mask, x, y, radius, nil, scale, partName, false) > 0
+end
+
+function MaskData.HasAnyUncoveredCell(mask: TotemMask, x: number, y: number, radius: number, covered: {{ [number]: boolean }}?, scale: Vector3?, partName: string?): boolean
+	return VisitBrushCells(mask, x, y, radius, covered, scale, partName, false) > 0
+end
+
+function MaskData.StampCircle(mask: TotemMask, x: number, y: number, radius: number, covered: {{ [number]: boolean }}, scale: Vector3?, partName: string?): number
+	return VisitBrushCells(mask, x, y, radius, covered, scale, partName, true)
 end
 
 function MaskData.StampSegment(
@@ -963,7 +962,7 @@ function MaskData.ComputeProgress(
 	partMinRatio: number
 ): number
 	local ratio = math.clamp(threshold, 0, 1)
-	local target = math.max(1, math.floor(totalCells * ratio))
+	local target = math.max(1, math.ceil(totalCells * ratio))
 	local progress = math.min(1, coveredCount / target)
 	if progress >= 1 and mask and covered and not MaskData.ArePartsCovered(mask, covered, partMinRatio) then
 		return 0.99

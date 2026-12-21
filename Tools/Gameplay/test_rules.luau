@@ -51,7 +51,7 @@ for face=1,6 do
  check(projected.face==face and math.abs(projected.u-.3)<.0001 and math.abs(projected.v-.7)<.0001,"surface roundtrip")
 end
 local db=Mock.NewStore();local first=Store.new(db);local second=Store.new(db)
-local ok,profile=first:Acquire(42);check(ok and profile.coins==0,"new player loads zero")
+local ok,profile=first:Acquire(42);check(ok and profile.coins==Save.New().coins,"new player loads default coins")
 check(not second:Acquire(42),"parallel store cannot acquire player")
 second:Release(42)
 check(first:Save(42,withCoins(100),1),"coin save")

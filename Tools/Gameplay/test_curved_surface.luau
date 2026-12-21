@@ -120,7 +120,7 @@ invalid=table.clone(segment);invalid.triangle=0/0
 check(not Rules.Validate(invalid),'reject NaN triangle')
 invalid=table.clone(segment);invalid.u=.9;invalid.v=.9
 check(not Rules.Validate(invalid),'reject barycentric outside triangle')
-check(Config.Paint.Brush.Radius == 0.18 and Config.Paint.Rune.MinScale == 0.38,'brush radius and rune min scale match updated config')
+check(Config.Paint.Brush.Radius * 2 == 0.32 and Config.Paint.Rune.MinScale == 0.38,'brush radius and rune min scale match updated config')
 local minScaled = table.clone(segment); minScaled.scale = 0.38
 check(Rules.Validate(minScaled),'accept rune stamp at RuneMinScale = 0.38')
 local tooSmall = table.clone(segment); tooSmall.scale = 0.37
@@ -141,7 +141,7 @@ sampleTorso:SetAttribute('Paintable', true)
 local centerSample = Curve.ProjectLocal(sampleTorso, Vector3.new(0, 0, -sampleTorso.Size.Z * 0.5))
 local _, stampArea = Surface.Stamp(sampleTorso, centerSample, {})
 local _, legacyArea = Curve.Stamp(sampleTorso, centerSample, {}, 0.08)
-check(stampArea > 0.08 and stampArea > legacyArea * 3,'0.18 brush radius covers full rune footprint without thin-brush gaps')
+check(stampArea > 0.08 and stampArea > legacyArea * 3,'0.16 brush radius covers full rune footprint without thin-brush gaps')
 sampleTorso:Destroy()
 
 local maskedPart = Roblox.Instance.new('Part')

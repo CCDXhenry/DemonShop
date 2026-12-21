@@ -6,7 +6,7 @@ local B = require('./PaintRequestBoundary')
 local Config = require('./GameConfig')
 local checks = 0
 local function check(value, message) assert(value, message); checks += 1 end
-local player = {}
+local player = { GetAttribute = function() return nil end }
 local session = {player = player, id = 'body', token = 'session', sequence = 0, last = B.now, orientation = C.identity}
 local item = {
 	stage = 'Painting', model = {PivotTo = function() end}, covered = {}, area = 0,

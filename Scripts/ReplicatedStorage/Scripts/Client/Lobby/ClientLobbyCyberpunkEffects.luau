@@ -206,57 +206,62 @@ function Controller.Init(self: Controller): ()
 	local scope = LifecycleTool.new()
 	self.scope = scope
 
-	local background = workspace:WaitForChild("CyberpunkBackground", 10)
-	if not background or not background:IsA("Folder") then
-		warn("[ClientLobbyCyberpunkEffects] Workspace.CyberpunkBackground not found")
-		return
-	end
-
-	self.monorail = BuildMonorailState(background)
-	self.hoverCars = BuildHoverCars(background)
-	self.searchlights = BuildSearchlights(background)
-
-	scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
-		self.elapsed += dt
-		local t = self.elapsed
-
-		local mono = self.monorail
-		if mono and mono.train.Parent then
-			mono.distance = (mono.distance + MONORAIL_SPEED * dt) % MONORAIL_TOTAL_LENGTH
-			local pos, lookDir = SampleMonorailPose(mono.distance)
-			local targetCF = CFrame.lookAt(pos, pos + lookDir) * mono.localYawOffset
-			mono.train:PivotTo(targetCF)
+	scope:Spawn(function(): ()
+		local background = workspace:WaitForChild("CyberpunkBackground", 10)
+		if self.scope ~= scope then
+			return
+		end
+		if not background or not background:IsA("Folder") then
+			warn("[ClientLobbyCyberpunkEffects] Workspace.CyberpunkBackground not found")
+			return
 		end
 
-		for _, state in self.hoverCars do
-			if not state.car.Parent then
-				continue
-			end
-			state.angle += state.angularSpeed * dt
-			local cosA = math.cos(state.angle)
-			local sinA = math.sin(state.angle)
-			local posX = HOVER_CENTER_X + state.radius * cosA
-			local posZ = HOVER_CENTER_Z + state.radius * sinA
-			local posY = state.baseY + math.sin(t * state.bobSpeed + state.bobPhase) * state.bobAmplitude
-			local tangentDir = Vector3.new(-sinA, 0, cosA) * (if state.angularSpeed >= 0 then 1 else -1)
-			local pos = Vector3.new(posX, posY, posZ)
-			local carCF = CFrame.lookAt(pos, pos + tangentDir)
-			state.car.CFrame = carCF
-			if state.thruster and state.thruster.Parent then
-				state.thruster.CFrame = carCF * HOVER_THRUSTER_OFFSET
-			end
-		end
+		self.monorail = BuildMonorailState(background)
+		self.hoverCars = BuildHoverCars(background)
+		self.searchlights = BuildSearchlights(background)
 
-		for _, light in self.searchlights do
-			if not light.lightCone.Parent then
-				continue
+		scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
+			self.elapsed += dt
+			local t = self.elapsed
+
+			local mono = self.monorail
+			if mono and mono.train.Parent then
+				mono.distance = (mono.distance + MONORAIL_SPEED * dt) % MONORAIL_TOTAL_LENGTH
+				local pos, lookDir = SampleMonorailPose(mono.distance)
+				local targetCF = CFrame.lookAt(pos, pos + lookDir) * mono.localYawOffset
+				mono.train:PivotTo(targetCF)
 			end
-			local yaw = math.sin(t * light.yawSpeed + light.phase) * light.yawAmplitude
-			local pitch = math.sin(t * light.pitchSpeed + light.phase * 1.7) * light.pitchAmplitude
-			local swayCF = CFrame.new(light.pivotPos) * CFrame.Angles(pitch, yaw, 0) * light.baseOffset
-			light.lightCone.CFrame = swayCF
-		end
-	end))
+
+			for _, state in self.hoverCars do
+				if not state.car.Parent then
+					continue
+				end
+				state.angle += state.angularSpeed * dt
+				local cosA = math.cos(state.angle)
+				local sinA = math.sin(state.angle)
+				local posX = HOVER_CENTER_X + state.radius * cosA
+				local posZ = HOVER_CENTER_Z + state.radius * sinA
+				local posY = state.baseY + math.sin(t * state.bobSpeed + state.bobPhase) * state.bobAmplitude
+				local tangentDir = Vector3.new(-sinA, 0, cosA) * (if state.angularSpeed >= 0 then 1 else -1)
+				local pos = Vector3.new(posX, posY, posZ)
+				local carCF = CFrame.lookAt(pos, pos + tangentDir)
+				state.car.CFrame = carCF
+				if state.thruster and state.thruster.Parent then
+					state.thruster.CFrame = carCF * HOVER_THRUSTER_OFFSET
+				end
+			end
+
+			for _, light in self.searchlights do
+				if not light.lightCone.Parent then
+					continue
+				end
+				local yaw = math.sin(t * light.yawSpeed + light.phase) * light.yawAmplitude
+				local pitch = math.sin(t * light.pitchSpeed + light.phase * 1.7) * light.pitchAmplitude
+				local swayCF = CFrame.new(light.pivotPos) * CFrame.Angles(pitch, yaw, 0) * light.baseOffset
+				light.lightCone.CFrame = swayCF
+			end
+		end))
+	end)
 end
 
 function Controller.Destroy(self: Controller): ()

@@ -109,6 +109,14 @@ local function start(gui: ScreenGui): () -> ()
 		if stop or not alive then
 			return
 		end
+		local camera = workspace.CurrentCamera
+		if not camera then
+			warn("[OpeningFilm] CurrentCamera is nil; aborting cutscene playback")
+			if isFinale and options and options.autoFinishVictory == true and victoryFinaleFinished.Parent then
+				victoryFinaleFinished:Fire()
+			end
+			return
+		end
 		me:SetAttribute("CutsceneActive", true)
 		victoryMode = isFinale and options ~= nil and options.autoFinishVictory == true
 		if options and options.count ~= nil then
@@ -116,7 +124,6 @@ local function start(gui: ScreenGui): () -> ()
 		end
 		activeFinale = isFinale
 		activeAutoStarted = if options and options.autoStarted ~= nil then options.autoStarted else false
-		local camera = workspace.CurrentCamera :: Camera
 		local subject = camera.CameraSubject
 		local kind, cf, fov, focus = camera.CameraType, camera.CFrame, camera.FieldOfView, camera.Focus
 		local undo: { () -> () } = {}
@@ -194,15 +201,27 @@ local function start(gui: ScreenGui): () -> ()
 			clean(function()
 				holder:Destroy()
 			end)
+			local wasEnabled = gui.Enabled
+			local savedHudVisible: { [GuiObject]: boolean } = {}
+			clean(function()
+				for obj, prevVisible in savedHudVisible do
+					if obj.Parent then
+						obj.Visible = prevVisible
+					end
+				end
+				gui.Enabled = wasEnabled
+			end)
 			local canvas =
 				assert(RS.UI:FindFirstChild(if isFinale then "FinaleScreenGui" else "OpeningScreenGui")):Clone() :: ScreenGui
-			local center = canvas:FindFirstChild("CenterFrame") :: Frame
-			local frame: any = center:FindFirstChild("OpeningFrame")
-			local hudScale = (gui:FindFirstChild("CenterFrame") :: Frame):FindFirstChildOfClass("UIScale") :: UIScale
-			local scaleObject = center:FindFirstChildOfClass("UIScale") :: UIScale
-			local wasEnabled = gui.Enabled
+			local center = assert(canvas:FindFirstChild("CenterFrame"), "Missing Opening CenterFrame") :: Frame
+			local frame: any = assert(center:FindFirstChild("OpeningFrame"), "Missing OpeningFrame")
+			local hudCenter = gui:FindFirstChild("CenterFrame")
+			local hudScale = if hudCenter then hudCenter:FindFirstChildOfClass("UIScale") else nil
+			local scaleObject = center:FindFirstChildOfClass("UIScale")
 			gui.Enabled = false
-			scaleObject.Scale = hudScale.Scale
+			if scaleObject and hudScale then
+				scaleObject.Scale = hudScale.Scale
+			end
 			frame.Fade.Position = UDim2.fromOffset(-2000, -1500)
 			frame.Fade.Size = UDim2.fromOffset(5920, 4080)
 			frame.Fade.BackgroundTransparency = 0
@@ -215,7 +234,6 @@ local function start(gui: ScreenGui): () -> ()
 			canvas.DisplayOrder = 500
 			canvas.Parent = gui.Parent
 			local returning = false
-			local savedHudVisible: { [GuiObject]: boolean } = {}
 			local function setGameplayHudHidden(hide: boolean)
 				if not hide then
 					return
@@ -231,12 +249,6 @@ local function start(gui: ScreenGui): () -> ()
 				end
 			end
 			clean(function()
-				for obj, prevVisible in savedHudVisible do
-					if obj.Parent then
-						obj.Visible = prevVisible
-					end
-				end
-				gui.Enabled = wasEnabled
 				if returning and canvas.Parent then
 					frame.Title.Visible = false
 					if isFinale then
@@ -285,7 +297,9 @@ local function start(gui: ScreenGui): () -> ()
 					end
 				end
 			end)
-			scaleObject.Scale = hudScale.Scale
+			if scaleObject and hudScale then
+				scaleObject.Scale = hudScale.Scale
+			end
 			local prompts = game:GetService("ProximityPromptService")
 			local prev = prompts.Enabled
 			prompts.Enabled = false
@@ -826,7 +840,9 @@ local function start(gui: ScreenGui): () -> ()
 					close()
 					return
 				end
-				scaleObject.Scale = hudScale.Scale
+				if scaleObject and hudScale then
+					scaleObject.Scale = hudScale.Scale
+				end
 				if skipAt then
 					if victoryMode then
 						enforceMasks()

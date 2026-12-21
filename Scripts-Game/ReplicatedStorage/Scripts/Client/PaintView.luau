@@ -15,8 +15,7 @@ local UIManager = require(script.Parent.UIManager)
 local View = {}
 View.__index = View
 
-type DotTip = { rx: number, ry: number }
-type DotSent = { x: number, y: number }
+type DotSent = { x: number, y: number, part: string }
 type FlatTip = { part: string, face: number, point: Vector2, carry: number }
 type PulseSlot = {
 	attachment: Attachment,
@@ -145,7 +144,6 @@ export type View = typeof(setmetatable({} :: {
 	budgetReached: boolean,
 	curved: CurvedView.View?,
 	totemIds: { [string]: string },
-	lastDotTips: { [string]: DotTip },
 	lastDotSent: { [string]: DotSent },
 	pulsePool: { PulseSlot }?,
 	pulseCursor: number,
@@ -168,7 +166,6 @@ function View.new(faces: UIManager.PaintFaceManager?, cells: UIManager.PaintCell
 		glyphs = {},
 		budgetReached = false,
 		totemIds = {},
-		lastDotTips = {},
 		lastDotSent = {},
 		pulsePool = nil,
 		pulseCursor = 0,
@@ -852,10 +849,7 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 		curved:SetTotem(id, totemId)
 		local mask = MaskData.Get(totemId)
 		local brushRadius = brushRadiusOverride or Config.Paint.Brush.Radius
-		local stepLen = math.max(0.04, brushRadius * 0.45)
 		local minSendDist = math.max(0.03, brushRadius * 0.40)
-		local maxGap = brushRadius * 4.5
-		local tip: DotTip? = self.lastDotTips[pathKey]
 		local records = self.segments[id] or {}
 		self.segments[id] = records
 		local totalNewCore = 0
@@ -867,8 +861,8 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 		local function EmitDotPoint(part: BasePart, localPoint: Vector3, normal: Vector3, sample: Types.Sample, rx: number, ry: number): ()
 			lastSurfaceWorld = part.CFrame:PointToWorldSpace(localPoint + normal * 0.04)
 			lastSurfaceNormal = part.CFrame:VectorToWorldSpace(normal)
-			local newlyCore = curved:ApplyDot(id, rx, ry, brushRadius, true)
-			local validHit = if texReady then newlyCore > 0 else MaskData.HasAnyValidCell(mask, rx, ry, brushRadius)
+			local newlyCore = curved:ApplyDot(id, rx, ry, brushRadius, true, part.Name)
+			local validHit = if texReady then newlyCore > 0 else MaskData.HasAnyValidCell(mask, rx, ry, brushRadius, Curve.RestScale(part), part.Name)
 			totalNewCore += newlyCore
 			if not validHit then
 				return
@@ -876,7 +870,7 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 			lastHitWorld = lastSurfaceWorld
 			SpawnPulse(self, part, localPoint + normal * 0.03)
 			local lastSent = self.lastDotSent[id]
-			if lastSent then
+			if lastSent and lastSent.part == part.Name then
 				local dx = rx - lastSent.x
 				local dy = ry - lastSent.y
 				if dx * dx + dy * dy < minSendDist * minSendDist then
@@ -892,7 +886,7 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 			local qx = math.floor(rx * 100 + 0.5) / 100
 			local qy = math.floor(ry * 100 + 0.5) / 100
 			local qr = math.clamp(math.floor(brushRadius * 100 + 0.5) / 100, 0.04, 1.0)
-			self.lastDotSent[id] = { x = qx, y = qy }
+			self.lastDotSent[id] = { x = qx, y = qy, part = part.Name }
 			local key = session .. ":" .. tostring(gesture) .. ":" .. tostring(count)
 			local segment: Types.VisualSegment = {
 				key = key,
@@ -919,40 +913,21 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 		for _, sample in samples do
 			local part = model:FindFirstChild(sample.part)
 			if not part or not part:IsA("BasePart") or not Curve.Valid(part, sample) then
-				tip = nil
 				continue
 			end
 			local triIndex = sample.triangle :: number
 			local tri = Curve.Geometry(part).triangles[triIndex]
 			if not tri or not tri.allowed then
-				tip = nil
 				continue
 			end
 			local localPoint = Curve.Point(part, sample)
-			local restPoint = Curve.ToModelRest(sample.part, localPoint)
+			local restPoint = Curve.PaintRestPoint(part, localPoint)
 			local rx, ry = restPoint.X, restPoint.Y
-			if tip and not sample.breakBefore then
-				local dx = rx - tip.rx
-				local dy = ry - tip.ry
-				local dist = math.sqrt(dx * dx + dy * dy)
-				if dist > 1e-4 and dist <= maxGap then
-					local steps = math.max(1, math.ceil(dist / stepLen))
-					for i = 1, steps do
-						local a = i / steps
-						EmitDotPoint(part, localPoint, tri.normal, sample, tip.rx + dx * a, tip.ry + dy * a)
-					end
-					tip = { rx = rx, ry = ry }
-					continue
-				end
+			if flatSide ~= nil and Curve.FlatSideDot(tri.normal, flatSide) < Curve.FlatCoverageMinDot then
+				continue
 			end
+			-- SamplePath 已沿屏幕轨迹逐点求交，禁止在展开图上再次连线。
 			EmitDotPoint(part, localPoint, tri.normal, sample, rx, ry)
-			tip = { rx = rx, ry = ry }
-		end
-
-		if tip then
-			self.lastDotTips[pathKey] = tip
-		else
-			self.lastDotTips[pathKey] = nil
 		end
 		if lastSurfaceWorld then
 			UpdateWorldTrail(self, lastSurfaceWorld, lastSurfaceNormal)
@@ -1112,11 +1087,6 @@ function View.Remove(self: View, id: string): ()
 	for key in self.tips do
 		if string.sub(key, 1, #prefix) == prefix then
 			self.tips[key] = nil
-		end
-	end
-	for key in self.lastDotTips do
-		if string.sub(key, 1, #prefix) == prefix then
-			self.lastDotTips[key] = nil
 		end
 	end
 	self.models[id], self.segments[id], self.dirty[id], self.counts[id], self.glyphs[id] = nil, nil, nil, nil, nil

@@ -9,7 +9,7 @@ local function assertClose(a: number, b: number, msg: string): ()
 end
 
 -- 1. 按夜数发钻与首次保底表
-local expectedNormal = { [0] = 0, [1] = 1, [2] = 3, [3] = 5, [4] = 8, [5] = 11, [6] = 14, [7] = 20 }
+local expectedNormal = { [0] = 1, [1] = 3, [2] = 5, [3] = 8, [4] = 11, [5] = 14, [6] = 18, [7] = 25 }
 for nights = 0, 7 do
 	local amtNormal, consumeNormal = ProfileRules.ComputeSettlementDiamondReward(nights, true, true)
 	assert(amtNormal == expectedNormal[nights] and not consumeNormal, "Repeat normal reward mismatch at night " .. tostring(nights))
@@ -23,6 +23,9 @@ end
 local leaveN0, consumeN0 = ProfileRules.ComputeSettlementDiamondReward(0, false, false)
 assert(leaveN0 == 0 and not consumeN0, "Early leave on night 1 (0 survived) must grant 0 and preserve first claim")
 
+local leaveN0Repeat, consumeN0Repeat = ProfileRules.ComputeSettlementDiamondReward(0, false, true)
+assert(leaveN0Repeat == 0 and not consumeN0Repeat, "Repeat early leave on night 1 (0 survived) must grant 0")
+
 local leaveN1, consumeN1 = ProfileRules.ComputeSettlementDiamondReward(1, false, false)
 assert(leaveN1 == 10 and consumeN1 == true, "Early leave after 1 survived night must grant 10 floor and consume first claim")
 
@@ -32,6 +35,17 @@ assert(ProfileRules.ApplySettlementDiamondReward(d, "round-A", 10, true) == true
 assert(d.diamonds == 10 and d.firstSettlementClaimed == true, "Diamonds=10 and firstSettlementClaimed=true expected")
 assert(ProfileRules.ApplySettlementDiamondReward(d, "round-A", 10, true) == false, "Duplicate round-A must be rejected")
 assert(d.diamonds == 10, "Duplicate round-A must not double credit")
+
+-- 3b. 已结算轮次差额补发（提前离场后终局正常结算补差）
+local dDelta = Config.CreateDefaultDiamondData()
+assert(ProfileRules.ApplySettlementDiamondDelta(dDelta, "round-unsettled", 5, false) == false, "Delta on unsettled round must be rejected")
+assert(ProfileRules.ApplySettlementDiamondReward(dDelta, "round-early", 0, false) == true, "Early 0 reward marks round settled")
+assert(ProfileRules.ApplySettlementDiamondDelta(dDelta, "round-early", 0, false) == false, "Zero delta without first claim must return false")
+assert(ProfileRules.ApplySettlementDiamondDelta(dDelta, "round-early", 10, true) == true, "Delta with first claim must succeed")
+assert(dDelta.diamonds == 10 and dDelta.firstSettlementClaimed == true, "Delta must credit 10 and mark first claim")
+assert(ProfileRules.ApplySettlementDiamondDelta(dDelta, "round-early", 0, true) == false, "Zero delta after first claim consumed must return false")
+assert(ProfileRules.ApplySettlementDiamondDelta(dDelta, "round-early", 15, false) == true, "Subsequent higher delta must succeed")
+assert(dDelta.diamonds == 25, "Total diamonds after second delta should be 25")
 
 -- 4. 待补发队列核销
 assert(ProfileRules.QueuePendingDiamondReward(d, "round-B", 8, false) == true, "Queue round-B should succeed")

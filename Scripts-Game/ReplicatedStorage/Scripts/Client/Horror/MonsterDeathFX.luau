@@ -45,9 +45,105 @@ local function xz(a: number)
 	return V(cos(a), 0, sin(a))
 end
 local function visible(r: Rig, a: number)
+	local target = 1 - sat(a)
 	for _, p in r.vis do
-		p.Transparency = 1 - sat(a)
+		if p.Transparency ~= target then
+			p.Transparency = target
+		end
 	end
+end
+
+-- 缓存固定种子的球面 Voronoi 拓扑，避免每次击杀重算 O(N^4) 凸包
+type CachedChunk = {
+	n: Vector3,
+	edges: { { Vector3 } },
+	delay: number,
+	speed: number,
+	lift: number,
+	axis: Vector3,
+	spin: number,
+	life: number,
+}
+type CachedSeam = { v: Vector3, path: { Vector3 }, h: number }
+local VORONOI_COUNT = 22
+local cachedVoronoi: { chunks: { CachedChunk }, seams: { CachedSeam } }? = nil
+local function getVoronoiTopology(): { chunks: { CachedChunk }, seams: { CachedSeam } }
+	local cached = cachedVoronoi
+	if cached then
+		return cached
+	end
+	local rand = Random.new(581)
+	local function rnd(a: number, b: number)
+		return rand:NextNumber(a, b)
+	end
+	local chunks: { CachedChunk } = pool(VORONOI_COUNT, function(i): CachedChunk
+		local y = 1 - 2 * (i - 0.5) / VORONOI_COUNT
+		local n = xz(i * 2.39996 + rnd(-0.1, 0.1)) * math.sqrt(1 - y * y) + V(0, y, 0)
+		return {
+			n = n,
+			edges = {},
+			delay = rnd(0, 0.078),
+			speed = rnd(4, 11),
+			lift = rnd(4, 12),
+			axis = V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).Unit,
+			spin = rnd(3, 10),
+			life = rnd(0.62, 1.13),
+		}
+	end)
+	local seamMap: { [number]: CachedSeam } = {}
+	for i = 1, VORONOI_COUNT - 2 do
+		for j = i + 1, VORONOI_COUNT - 1 do
+			for k = j + 1, VORONOI_COUNT do
+				local a, b, c = chunks[i], chunks[j], chunks[k]
+				local v = (a.n - b.n):Cross(a.n - c.n).Unit
+				if v:Dot(a.n) < 0 then
+					v = -v
+				end
+				local ok = true
+				local limit = v:Dot(a.n) + 0.00001
+				for _, other in chunks do
+					if v:Dot(other.n) > limit then
+						ok = false
+						break
+					end
+				end
+				if ok then
+					for _, pair in { { i, j }, { i, k }, { j, k } } do
+						local key = pair[1] * 100 + pair[2]
+						local e = seamMap[key]
+						if e then
+							local m = (v + e.v).Unit
+							local side = (chunks[pair[1]].n - chunks[pair[2]].n).Unit
+							local path = {
+								e.v,
+								(e.v:Lerp(v, 0.33) + side * 0.028).Unit,
+								(e.v:Lerp(v, 0.64) - side * 0.026).Unit,
+								v,
+							}
+							for _, index in pair do
+								local edges = chunks[index].edges
+								for h = 1, 3 do
+									table.insert(edges, { path[h], path[h + 1] })
+								end
+							end
+							e.path = path
+							e.h = m.Y
+						else
+							seamMap[key] = { v = v, path = {}, h = -1 }
+						end
+					end
+				end
+			end
+		end
+	end
+	local seams: { CachedSeam } = {}
+	for _, e in seamMap do
+		if #e.path > 0 and e.h > -0.84 then
+			table.insert(seams, e)
+		end
+	end
+	cachedVoronoi = { chunks = chunks, seams = seams }
+	return cachedVoronoi :: { chunks: { CachedChunk }, seams: { CachedSeam } }
 end
 local rgb = Color3.fromRGB
 local white = rgb(255, 236, 222)
@@ -77,11 +173,15 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 		return p
 	end
 	local function put(p: Part, cf: CFrame, sz: Vector3, opacity: number)
-		p.Transparency = 1 - sat(opacity)
-		if opacity > 0.001 then
-			p.Size = sz * unit
-			p.CFrame = world(cf)
+		if opacity <= 0.001 then
+			if p.Transparency < 1 then
+				p.Transparency = 1
+			end
+			return
 		end
+		p.Transparency = 1 - sat(opacity)
+		p.Size = sz * unit
+		p.CFrame = world(cf)
 	end
 	local function orb(f: Model, n: string, c: Color3, mat: Enum.Material?)
 		return obj(f, n, c, Enum.PartType.Ball, mat)
@@ -92,7 +192,9 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 	local function line(p: Part, a: Vector3, b: Vector3, w: number, alpha: number)
 		local d = (a - b).Magnitude
 		if d < 0.002 or alpha <= 0 then
-			p.Transparency = 1
+			if p.Transparency < 1 then
+				p.Transparency = 1
+			end
 			return
 		end
 		put(p, CFrame.lookAt((a + b) * 0.5, b), V(w, w, d + 0.007), alpha)
@@ -106,14 +208,24 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 				table.insert(images, im)
 			end
 		end
+		local lastAlpha = -1
 		return function(cf: CFrame, w: number, s: number)
+			local clamped = sat(s)
+			if clamped <= 0.001 then
+				if lastAlpha ~= 0 then
+					lastAlpha = 0
+					for _, im in images do
+						im.ImageTransparency = 1
+					end
+				end
+				return
+			end
+			lastAlpha = clamped
 			for _, im in images do
-				im.ImageTransparency = 1 - sat(s)
+				im.ImageTransparency = 1 - clamped
 			end
-			if s > 0.001 then
-				p.Size = (flat and V(w, 0.012, w) or V(w, w, 0.012)) * unit
-				p.CFrame = world(cf)
-			end
+			p.Size = (flat and V(w, 0.012, w) or V(w, w, 0.012)) * unit
+			p.CFrame = world(cf)
 		end
 	end
 	local function lamp(f: Model, col: Color3, range: number)
@@ -165,16 +277,16 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 		local crown = pool(2, function()
 			return ring(rite, "Crown", purple, 18)
 		end)
-		local glyphs = pool(24, function(i)
+		local glyphs = pool(14, function(i)
 			return { draw = disk(rite, "Splinter"), angle = i * 2.4, size = rng:NextNumber(0.4, 1.3) }
 		end)
-		local cracks = pool(35, function(i)
+		local cracks = pool(20, function(i)
 			return obj(rite, "Fissure", i % 4 == 0 and purple or red)
 		end)
 		local function debris(f: Model)
-			local parts = pool(82, function(i)
+			local parts = pool(45, function(i)
 				local c = i % 3 == 0 and purple or red
-				local p = i <= 22 and obj(f, "Shard", c, Enum.PartType.Wedge) or orb(f, "Mote", c)
+				local p = i <= 14 and obj(f, "Shard", c, Enum.PartType.Wedge) or orb(f, "Mote", c)
 				return {
 					part = p,
 					a = rng:NextNumber(0, 2 * pi),
@@ -187,7 +299,7 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 				for i, d in parts do
 					local p, a, k, y, h = d.part, d.a, d.k, d.y, d.h
 					local u = sat(t / (0.46 + 0.65 * h))
-					local shard = i <= 22
+					local shard = i <= 14
 					local pos = o
 						+ xy(a) * ((shard and 4.7 or 1) * k + (1 - (1 - u) ^ 3) * k * 6)
 						+ V(0, -3 * u * u, y * u * 4)
@@ -206,10 +318,10 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 		local fragments = pool(14, function(i)
 			return disk(rite, "ArcShard")
 		end)
-		local haze = pool(8, function(i)
+		local haze = pool(5, function(i)
 			return disk(rite, "Wake")
 		end)
-		local marks = pool(24, function(i)
+		local marks = pool(14, function(i)
 			return obj(rite, "Brand", i % 5 == 0 and purple or red)
 		end)
 
@@ -311,13 +423,14 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 				)
 			end
 			for i, p in marks do
-				local k = i <= 12 and "l" or "r"
-				local n = (i - 1) % 12
+				local half = math.floor(#marks / 2)
+				local k = i <= half and "l" or "r"
+				local n = (i - 1) % half
 				local names = { "lowerarm_" .. k, "forearm_" .. k, "hand_" .. k, k == "l" and "Bone.013" or "Bone.027" }
-				local j = math.floor(n / 4) + 1
+				local j = math.min(3, math.floor(n / 3) + 1)
 				local a = bone(names[j]).Position
 				local b = bone(names[j + 1]).Position
-				local f = (n % 4) * 0.25
+				local f = (n % 3) * 0.33
 				line(
 					p,
 					a:Lerp(b, f) + V(0.035 * sin(i), 0, -0.09),
@@ -334,72 +447,30 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 	local nest = stage.fx
 	local D = rig
 
-	-- 球面 Voronoi 分区。相邻壳片共用裂边采样，断开后各自绕质心旋转。
+	-- 球面 Voronoi 分区（复用模块级缓存拓扑）。相邻壳片共用裂边采样，断开后各自绕质心旋转。
 	local rand = Random.new(581)
 	local function rnd(a: number, b: number)
 		return rand:NextNumber(a, b)
 	end
-	local count = 34
+	local topo = getVoronoiTopology()
+	local count = #topo.chunks
 	local chunks: { Chunk } = pool(count, function(i): Chunk
-		local y = 1 - 2 * (i - 0.5) / count
-		local n = xz(i * 2.39996 + rnd(-0.1, 0.1)) * math.sqrt(1 - y * y) + V(0, y, 0)
+		local src = topo.chunks[i]
 		return {
-			n = n,
-			edges = {},
+			n = src.n,
+			edges = src.edges,
 			vs = {},
-			delay = rnd(0, 0.078),
-			speed = rnd(4, 11),
-			lift = rnd(4, 12),
-			axis = V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).Unit,
-			spin = rnd(3, 10),
-			life = rnd(0.62, 1.13),
+			delay = src.delay,
+			speed = src.speed,
+			lift = src.lift,
+			axis = src.axis,
+			spin = src.spin,
+			life = src.life,
 		}
 	end)
-	local seams: { [number]: Seam } = {}
-	for i = 1, count - 2 do
-		for j = i + 1, count - 1 do
-			for k = j + 1, count do
-				local a, b, c = chunks[i], chunks[j], chunks[k]
-				local v = (a.n - b.n):Cross(a.n - c.n).Unit
-				if v:Dot(a.n) < 0 then
-					v = -v
-				end
-				local ok = true
-				local limit = v:Dot(a.n) + 0.00001
-				for _, other in chunks do
-					if v:Dot(other.n) > limit then
-						ok = false
-						break
-					end
-				end
-				if ok then
-					for _, pair in { { i, j }, { i, k }, { j, k } } do
-						local key = pair[1] * 100 + pair[2]
-						local e = seams[key]
-						if e then
-							local m = (v + e.v).Unit
-							local side = (chunks[pair[1]].n - chunks[pair[2]].n).Unit
-							local path = {
-								e.v,
-								(e.v:Lerp(v, 0.33) + side * 0.028).Unit,
-								(e.v:Lerp(v, 0.64) - side * 0.026).Unit,
-								v,
-							}
-							for _, index in pair do
-								local edges = chunks[index].edges
-								for h = 1, 3 do
-									table.insert(edges, { path[h], path[h + 1] })
-								end
-							end
-							e.path = path
-							e.h = m.Y
-						else
-							seams[key] = { v = v, path = {}, h = -1, lines = {}, time = 0 }
-						end
-					end
-				end
-			end
-		end
+	local seams: { Seam } = {}
+	for _, src in topo.seams do
+		table.insert(seams, { v = src.v, path = src.path, h = src.h, lines = {}, time = 0 })
 	end
 	local radius = V(3.46, 3.62, 4.22)
 	local membranePart: MeshPart? = nil
@@ -587,19 +658,19 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 	local pulse, bulb = lamp(nest, rose, 10)
 	local pop = disk(nest, "Rupture", white)
 
-	local roots = pool(16, function(i)
+	local roots = pool(10, function(i)
 		local a = i * 2.4
-		local path = pool(5, function(j)
+		local path = pool(4, function(j)
 			return obj(nest, "Rhizome", rgb(168, 148, 137), nil, Enum.Material.SmoothPlastic)
 		end)
 		return { a = a, chain = path, len = rng:NextNumber(2.8, 5.3) }
 	end)
-	local filaments = pool(19, function(i)
+	local filaments = pool(12, function(i)
 		local a = i * 2.4
 		return {
 			a = a,
 			k = rng:NextNumber(-1, 1),
-			list = pool(13, function(j)
+			list = pool(8, function(j)
 				return obj(
 					nest,
 					i % 3 == 0 and "Capillary" or "Silk",
@@ -610,7 +681,7 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 			end),
 		}
 	end)
-	local bulbs = pool(32, function(i)
+	local bulbs = pool(18, function(i)
 		return {
 			a = i * 2.4,
 			h = rng:NextNumber(0.15, 0.85),
@@ -618,16 +689,16 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 			p = orb(nest, "Nodule", ivory, Enum.Material.SmoothPlastic),
 		}
 	end)
-	local branches = pool(24, function(i)
-		return pool(4, function()
+	local branches = pool(14, function(i)
+		return pool(3, function()
 			return obj(nest, "Venule", rose, nil, Enum.Material.SmoothPlastic)
 		end)
 	end)
 
-	local slime = pool(13, function(i)
+	local slime = pool(8, function(i)
 		return {
 			a = i * 2.4,
-			p = pool(6, function()
+			p = pool(4, function()
 				return obj(nest, "Thread", rgb(154, 119, 118), nil, Enum.Material.SmoothPlastic)
 			end),
 			b = orb(nest, "Gland", ivory, Enum.Material.SmoothPlastic),
@@ -656,8 +727,8 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 		colors[p] = p.Color
 	end
 	-- 破膜后的牵丝、黏液滴和两档孢子
-	local strings = pool(18, function(i)
-		local thread = pool(6, function(j)
+	local strings = pool(10, function(i)
+		local thread = pool(4, function(j)
 			return obj(
 				nest,
 				"Mucin",
@@ -676,7 +747,7 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 	local mist = pool(5, function(i)
 		return disk(nest, "SporeMist", Color3.new(1, 1, 1))
 	end)
-	local spray = pool(115, function(i)
+	local spray = pool(55, function(i)
 		local spore = i % 3 ~= 0
 		local p = orb(
 			nest,
@@ -697,13 +768,17 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 		local z = t - 2.755
 		for i, d in strings do
 			local list, bead, cut, width = d.list, d.bead, d.cut, d.width
-			local ch = chunks[7 + i]
+			local ch = chunks[math.min(#chunks, 7 + i)]
 			local dt = z - ch.delay
 			if dt <= 0 or dt > cut + 0.16 or not ch.point then
 				for _, p in list do
-					p.Transparency = 1
+					if p.Transparency < 1 then
+						p.Transparency = 1
+					end
 				end
-				bead.Transparency = 1
+				if bead.Transparency < 1 then
+					bead.Transparency = 1
+				end
 			else
 				local u = sat(dt / cut)
 				local snap = ease(dt, cut, cut + 0.15)
@@ -713,10 +788,12 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 					return from:Lerp(to, x) + V(0.12 * sin(i * 13), -0.19 - 0.63 * u, 0) * sin(pi * x)
 				end
 				local alpha = (1 - snap) * ease(dt, 0, 0.034)
+				local segCount = #list
+				local midSeg = math.floor(segCount / 2)
 				for j, p in list do
-					local a = (j - 1) / 6
-					local b = j / 6
-					if j <= 3 then
+					local a = (j - 1) / segCount
+					local b = j / segCount
+					if j <= midSeg then
 						a *= 1 - snap
 						b *= 1 - snap
 					else
@@ -733,7 +810,9 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 			local dt = z - delay
 			local u = sat(dt / life)
 			if dt < 0 or u >= 1 then
-				p.Transparency = 1
+				if p.Transparency < 1 then
+					p.Transparency = 1
+				end
 			else
 				local dist = spore and (1 - math.exp(-dt * 3.8)) * 0.44 or dt / (1 + dt * 0.68)
 				local pos = center
@@ -825,8 +904,9 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 			local length = ease(t, 0.91 + (i % 7) * 0.036, 1.57 + i % 4 * 0.051)
 				* (1 - ease(t, 3.01 + i % 3 * 0.093, 3.95))
 			local from = o + xz(a) * 0.18
+			local chainCount = #chain
 			for j, p in chain do
-				local to = o + xz(a + 0.22 * sin(i + j * 13)) * (0.18 + length * len * j / 5) + V(0, 0.04, 0)
+				local to = o + xz(a + 0.22 * sin(i + j * 13)) * (0.18 + length * len * j / chainCount) + V(0, 0.04, 0)
 				line(p, from, to, (0.074 - j * 0.012) * length, length * 0.66)
 				from = to
 			end
@@ -839,15 +919,16 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 				local pos = surface(b, u, 1.012)
 				return (o + xz(a) * 3.6):Lerp(pos, math.min(1, height * 1.65))
 			end
+			local listCount = #list
 			for j, p in list do
-				local u = (j - 1) / 13
-				local active = sat((height - u) * 13)
+				local u = (j - 1) / listCount
+				local active = sat((height - u) * listCount)
 				local vein = i % 3 == 0
 				p.Color = vein and blood:Lerp(white, hit(u, life * 0.63, 0.09) * life * 0.5) or milk
 				line(
 					p,
 					pt(u),
-					pt(u + active / 13),
+					pt(u + active / listCount),
 					(vein and 0.042 or 0.022 + 0.014 * sin(i * 7) ^ 2) * (1 + 0.23 * sin(j * 7 + i)),
 					active * fade * (vein and 0.69 or 0.47)
 				)
@@ -859,7 +940,7 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 			ball(p, surface(a, h, 1.008), w * (0.64 + life * 0.32), sat((close - h) * 5) * fade * 0.59)
 		end
 		for i, list in branches do
-			local strand = filaments[3 * ((i - 1) % 6 + 1)]
+			local strand = filaments[((i - 1) % #filaments) + 1]
 			local a, k = strand.a, strand.k
 			local h = 0.26 + (i % 5) * 0.109
 			local function pt(j: number)
@@ -893,12 +974,14 @@ local function bind(stage: Stage, rig: Rig, isB: boolean): (number) -> ()
 			local function sag(u: number)
 				return from:Lerp(to, w * u) + xz(a) * (0.19 * sin(u * pi) * cos(i)) + V(0, -0.43 * w * sin(pi * u), 0)
 			end
+			local slimeSegCount = #p
 			for j, seg in p do
+				local t1 = j / slimeSegCount
 				line(
 					seg,
-					sag((j - 1) / 6),
-					sag(j / 6),
-					(0.026 + 0.064 * (j / 6) ^ 5 + 0.032 * (1 - j / 6) ^ 5) * (1 - x),
+					sag((j - 1) / slimeSegCount),
+					sag(t1),
+					(0.026 + 0.064 * t1 ^ 5 + 0.032 * (1 - t1) ^ 5) * (1 - x),
 					alpha * 0.74
 				)
 			end

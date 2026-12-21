@@ -47,11 +47,14 @@ export type Host = {
 type PlayerDiamondState = {
 	roundKey: string,
 	amount: number,
+	grantedAmount: number,
 	consumeFirst: boolean,
 	syncState: HorrorTypes.DiamondRewardSyncState,
 	survivedNights: number,
 	isNormal: boolean,
 	grantedInMemory: boolean,
+	persistInFlight: boolean?,
+	lastRetryAt: number?,
 }
 
 export type Manager = typeof(setmetatable({} :: {
@@ -161,45 +164,79 @@ local function BroadcastSettlementState(self: Manager, now: number): ()
 	end
 end
 
+local function ResetSettlementToPlayable(self: Manager, now: number): ()
+	self.settlement = nil
+	self.settlementResetInFlight = false
+	if self.clock.phase == "Settling" then
+		local ok, err = pcall(function(): boolean
+			self.clock:ExecuteSettlementReset(now)
+			return true
+		end)
+		if not ok then
+			warn("[HorrorManager] Failed to exit Settling phase:", err)
+		end
+	end
+end
+
 local function PersistPlayerSettlementDiamonds(self: Manager, player: Player, entry: PlayerDiamondState): ()
-	if not player.Parent or self.destroyed then
+	if entry.persistInFlight or not player.Parent or self.destroyed then
 		return
 	end
-	if not entry.grantedInMemory then
-		local applied, amount, consumeFirst = ServerGameInfo.GrantSettlementDiamonds(
-			player,
-			entry.roundKey,
-			entry.survivedNights,
-			entry.isNormal
-		)
-		if applied then
-			entry.amount = amount
-			entry.consumeFirst = consumeFirst
-			entry.grantedInMemory = true
-		elseif ServerGameInfo.IsActive(player) then
-			-- roundId 已记录时视为已入账（防重），继续尝试存盘确认
-			entry.grantedInMemory = true
+	entry.persistInFlight = true
+	local ok, err = pcall(function(): boolean
+		if not entry.grantedInMemory then
+			if entry.grantedAmount > 0 then
+				local delta = math.max(0, entry.amount - entry.grantedAmount)
+				local deltaApplied = ServerGameInfo.GrantSettlementDiamondDelta(
+					player,
+					entry.roundKey,
+					delta,
+					entry.consumeFirst
+				)
+				if deltaApplied or ServerGameInfo.IsActive(player) then
+					entry.grantedAmount = entry.amount
+					entry.grantedInMemory = true
+				end
+			else
+				local applied, amount, consumeFirst = ServerGameInfo.GrantSettlementDiamonds(
+					player,
+					entry.roundKey,
+					entry.survivedNights,
+					entry.isNormal
+				)
+				if applied then
+					entry.amount = amount
+					entry.grantedAmount = amount
+					entry.consumeFirst = consumeFirst
+					entry.grantedInMemory = true
+				elseif ServerGameInfo.IsActive(player) then
+					-- roundId 已记录时视为已入账（防重），继续尝试存盘确认
+					entry.grantedInMemory = true
+				end
+			end
 		end
-	end
-	local savedOk = false
-	if ServerGameInfo.IsActive(player) then
-		savedOk = ServerGameInfo.Save(player)
-	end
-	if self.destroyed or not player.Parent then
-		return
-	end
-	if self.currentRoundKey ~= entry.roundKey then
-		return
-	end
-	if savedOk then
-		entry.syncState = "Confirmed"
-	else
-		entry.syncState = "Failed"
-		if entry.amount > 0 or entry.consumeFirst then
-			ServerGameInfo.QueuePendingSettlementDiamonds(player, entry.roundKey, entry.amount, entry.consumeFirst)
+		local savedOk = false
+		if ServerGameInfo.IsActive(player) then
+			savedOk = ServerGameInfo.Save(player)
 		end
+		if self.destroyed or not player.Parent then
+			return false
+		end
+		if self.currentRoundKey ~= entry.roundKey then
+			return false
+		end
+		if savedOk then
+			entry.syncState = "Confirmed"
+		else
+			entry.syncState = "Failed"
+		end
+		SendSettlementStateToPlayer(self, player, workspace:GetServerTimeNow())
+		return true
+	end)
+	entry.persistInFlight = false
+	if not ok then
+		warn("[HorrorManager] PersistPlayerSettlementDiamonds failed:", err)
 	end
-	SendSettlementStateToPlayer(self, player, workspace:GetServerTimeNow())
 end
 
 local function SettleEarlyLeaveForPlayer(self: Manager, player: Player): ()
@@ -219,11 +256,14 @@ local function SettleEarlyLeaveForPlayer(self: Manager, player: Player): ()
 	self.playerDiamondStates[uid] = {
 		roundKey = roundKey,
 		amount = amount,
+		grantedAmount = if applied then amount else 0,
 		consumeFirst = consumeFirst,
 		syncState = if applied then "Confirmed" else "Failed",
 		survivedNights = survivedNights,
 		isNormal = false,
 		grantedInMemory = applied,
+		persistInFlight = false,
+		lastRetryAt = nil,
 	}
 end
 
@@ -297,21 +337,41 @@ local function TriggerSettlement(self: Manager, outcome: SettlementRules.Settlem
 	local pendingPersists: { { player: Player, entry: PlayerDiamondState } } = {}
 	for _, uid in memberUserIds do
 		local player = Players:GetPlayerByUserId(uid)
-		if player and not self.playerDiamondStates[uid] then
+		if not player then
+			continue
+		end
+		local existing = self.playerDiamondStates[uid]
+		if not existing then
 			local dData = ServerGameInfo.GetDiamondData(player)
 			local firstClaimed = if dData then dData.firstSettlementClaimed == true else false
 			local previewAmount, consumeFirst = ProfileRules.ComputeSettlementDiamondReward(survivedDays, true, firstClaimed)
 			local entry: PlayerDiamondState = {
 				roundKey = roundKey,
 				amount = previewAmount,
+				grantedAmount = 0,
 				consumeFirst = consumeFirst,
 				syncState = "Syncing",
 				survivedNights = survivedDays,
 				isNormal = true,
 				grantedInMemory = false,
+				persistInFlight = false,
+				lastRetryAt = nil,
 			}
 			self.playerDiamondStates[uid] = entry
 			table.insert(pendingPersists, { player = player, entry = entry })
+		elseif existing.roundKey == roundKey and not existing.isNormal then
+			local dData = ServerGameInfo.GetDiamondData(player)
+			local firstClaimed = if dData then dData.firstSettlementClaimed == true else false
+			local targetAmount, targetConsumeFirst = ProfileRules.ComputeSettlementDiamondReward(survivedDays, true, firstClaimed)
+			if targetAmount > existing.grantedAmount or targetConsumeFirst then
+				existing.isNormal = true
+				existing.survivedNights = survivedDays
+				existing.amount = math.max(existing.grantedAmount, targetAmount)
+				existing.consumeFirst = existing.consumeFirst or targetConsumeFirst
+				existing.syncState = "Syncing"
+				existing.grantedInMemory = false
+				table.insert(pendingPersists, { player = player, entry = existing })
+			end
 		end
 	end
 	self.settlement = SettlementRules.CreateState(
@@ -620,6 +680,14 @@ function HorrorManager.new(host: Host): Manager
 		if not entry or entry.roundKey ~= roundId or entry.syncState == "Confirmed" then
 			return
 		end
+		if entry.persistInFlight then
+			return
+		end
+		local nowClock = os.clock()
+		if entry.lastRetryAt and (nowClock - entry.lastRetryAt) < 2.0 then
+			return
+		end
+		entry.lastRetryAt = nowClock
 		entry.syncState = "Syncing"
 		SendSettlementStateToPlayer(self, player, workspace:GetServerTimeNow())
 		self.scope:Spawn(function(): ()
@@ -718,8 +786,7 @@ function HorrorManager.OnPlayerReturningToLobby(self: Manager, player: Player): 
 		local res = SettlementRules.RemoveMember(self.settlement, player.UserId)
 		HorrorNet.FireNotify(player, { kind = "SettlementResetReady" })
 		if res.allLeft then
-			self.settlement = nil
-			self.settlementResetInFlight = false
+			ResetSettlementToPlayable(self, workspace:GetServerTimeNow())
 		elseif res.startReset and not self.settlementResetInFlight then
 			BeginSettlementReset(self, workspace:GetServerTimeNow())
 		elseif res.removed then
@@ -747,8 +814,7 @@ function HorrorManager.RemovePlayer(self: Manager, player: Player): ()
 	if self.settlement then
 		local res = SettlementRules.RemoveMember(self.settlement, player.UserId)
 		if res.allLeft then
-			self.settlement = nil
-			self.settlementResetInFlight = false
+			ResetSettlementToPlayable(self, workspace:GetServerTimeNow())
 		elseif res.startReset and not self.settlementResetInFlight then
 			BeginSettlementReset(self, workspace:GetServerTimeNow())
 		elseif res.removed then
@@ -820,7 +886,7 @@ function HorrorManager.Step(self: Manager, dt: number, now: number): ()
 				if #stepRes.agreedUserIds > 0 then
 					BeginSettlementReset(self, now)
 				else
-					self.settlement = nil
+					ResetSettlementToPlayable(self, now)
 				end
 			end
 		end

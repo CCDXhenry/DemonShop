@@ -36,6 +36,7 @@ local function client()
    GetPaintModel=function() return nil end,
    GetVisualPart=function() return nil end,
    GetAltarModel=function() return nil end,
+   GetAltarRuneState=function() return nil, nil end,
    IsAltarTossing=function() return false end,
    Fly=function() end,
   },
@@ -567,7 +568,7 @@ do
 		for gx = 0, mask.gridSize - 1 do
 			if MaskData.IsValidCell(mask, gx, gy) then
 				local rx = mask.minX + (gx + 0.5) / mask.gridSize * (mask.maxX - mask.minX)
-				local ry = mask.minY + (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
+				local ry = mask.maxY - (gy + 0.5) / mask.gridSize * (mask.maxY - mask.minY)
 				if math.abs(rx - ox) <= torso.Size.X * 0.30 and math.abs(ry - oy) <= torso.Size.Y * 0.30 then
 					validX, validY = rx, ry
 					foundValid = true
@@ -579,7 +580,17 @@ do
 	end
 	assert(foundValid, 'lifecycle fixture must find valid UpperTorso totem cell')
 	local inHit = Curve.Intersect(torso, R.Vector3.new(validX - ox, validY - oy, 4), -R.Vector3.zAxis, 10)
-	local outHit = Curve.ProjectLocal(foot, R.Vector3.new(0, 0, foot.Size.Z * 0.5))
+	local outHit
+	for _, tri in Curve.Geometry(foot).triangles do
+		if not tri.allowed or tri.normal.Z < 0.4 then continue end
+		local sample = Curve.ProjectLocal(foot, (tri.a + tri.b + tri.c) / 3)
+		local rest = Curve.ToModelRest(foot.Name, Curve.Point(foot, sample))
+		if not MaskData.HasAnyValidCell(mask, rest.X, rest.Y, Config.Paint.Brush.Radius) then
+			outHit = sample
+			break
+		end
+	end
+	assert(outHit, 'foot fixture needs a point outside the actual rune footprint')
 
 	local tc = client()
 	tc.Paint = nil
@@ -620,7 +631,7 @@ do
 	local previousThreshold = totem.completeThreshold
 	totem.completeThreshold = 0.50
 	tc:SamplePaint(B.time)
-	local expectedProgress = math.min(0.99, tc.localTotemCoveredCount / math.floor(mask.totalCells * 0.50))
+	local expectedProgress = math.min(0.99, tc.localTotemCoveredCount / math.ceil(mask.totalCells * 0.50))
 	check(math.abs(tc.localProgress - expectedProgress) < 1e-6, 'client prediction uses the selected totem threshold')
 	totem.completeThreshold = previousThreshold
 	check(tc.localTotemCoveredCount > 0 and tc.localProgress > 0 and tc.ui.glows == 1 and not tc.paintFlipped,
@@ -735,7 +746,7 @@ do
 	continuing.paintSamples = {{}}
 	B.workspace.CurrentCamera = {}
 	local arrival = B.time + 0.8
-	continuing.brush3D = { SetTemplateName = function() end, SetStyle = function(brush, style) brush.style = style end }
+	continuing.brush3D = { SetTemplateName = function() end, SetScaleMultiplier = function() end, SetStyle = function(brush, style) brush.style = style end }
 	continuing:OnNotice({kind = 'BeginPaint', id = 'next', session = 'next-session', readyAt = arrival, paintBatch = {'follower'}, totemId = 'BloodOath'})
 	local selected = require('./RuneTotemConfig').Get('BloodOath')
 	check(continuing.brush3D.style ~= nil and continuing.brush3D.style == selected.brush,
@@ -761,7 +772,7 @@ do
 	local observer = client()
 	local styleApplied
 	observer.remoteBrush3D = {
-		SetTemplateName = function() end,
+		SetTemplateName = function() end, SetScaleMultiplier = function() end,
 		SetStyle = function(_, style) styleApplied = style end,
 		SetRemoteState = function(_, _, _, _, visible, glow)
 			check(visible and glow and styleApplied ~= nil and styleApplied == require('./RuneTotemConfig').Get('LunarEclipse').brush,

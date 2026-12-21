@@ -20,7 +20,6 @@ local PersonalShop = require(script.Parent.Parent.Shops.PersonalShop)
 local player = Players.LocalPlayer
 
 local PATH_HEIGHT_OFFSET = 0.22
-local TUTORIAL_ROUND_COMPLETED_ATTR = "ManualTutorialRoundCompleted"
 local FLOOR_RING_OFFSET = 0.06
 local GUIDE_DEFAULT_Y = 204
 local IDLE_PULSE_INTERVAL = 2.4
@@ -106,6 +105,10 @@ export type Controller = typeof(setmetatable(
 		lastStep: number,
 		lastTextId: GameTexts.TextId?,
 		wasGuideVisible: boolean,
+		guideHidden: boolean,
+		guideFullyCleared: boolean,
+		floorRaycastParams: RaycastParams?,
+		nextRaycastParamsAt: number,
 		nextIdlePulseAt: number,
 		activeTweens: { Tween },
 		sweepPhase: number,
@@ -354,9 +357,20 @@ local function ScaleNumberSequenceTransparency(seq: NumberSequence, fadeAlpha: n
 	return NumberSequence.new(keypoints)
 end
 
-local function BuildFloorRaycastParams(self: Controller): RaycastParams
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
+local function BuildFloorRaycastParams(self: Controller, now: number): RaycastParams
+	local params = self.floorRaycastParams
+	if params and now < self.nextRaycastParamsAt then
+		return params
+	end
+	local activeParams: RaycastParams
+	if params then
+		activeParams = params
+	else
+		activeParams = RaycastParams.new()
+		activeParams.FilterType = Enum.RaycastFilterType.Exclude
+		self.floorRaycastParams = activeParams
+	end
+	self.nextRaycastParamsAt = now + 1.0
 	local exclude: { Instance } = {}
 	if self.visualFolder then
 		table.insert(exclude, self.visualFolder)
@@ -370,8 +384,8 @@ local function BuildFloorRaycastParams(self: Controller): RaycastParams
 	if runtime then
 		table.insert(exclude, runtime)
 	end
-	params.FilterDescendantsInstances = exclude
-	return params
+	activeParams.FilterDescendantsInstances = exclude
+	return activeParams
 end
 
 local function SnapToGroundSurface(pos: Vector3, params: RaycastParams): Vector3
@@ -628,7 +642,12 @@ local function ResolveTargetAndInput(
 end
 
 local function HideGuide(self: Controller, clearText: boolean): ()
+	if self.guideHidden and (not clearText or self.guideFullyCleared) then
+		return
+	end
 	self.wasGuideVisible = false
+	self.guideHidden = true
+	self.guideFullyCleared = self.guideFullyCleared or clearText
 	CancelActiveTweens(self)
 	local guideFrame, guideScale = self.ui:GetTutorialGuideElements()
 	if guideFrame then
@@ -676,13 +695,11 @@ function ClientManualTutorialController.Complete(self: Controller): ()
 end
 
 function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): Controller
-	local completed = player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true
-	local initialStep = if completed then ManualTutorialRules.Step.Completed else ManualTutorialRules.Step.StunNpc
 	local rawDebugAttr = player:GetAttribute("ManualTutorialCompleted")
 	local self: Controller = setmetatable({
 		ui = ui,
 		scope = Lifecycle.new(),
-		currentStep = initialStep,
+		currentStep = ManualTutorialRules.Step.StunNpc,
 		lastPotionCount = 0,
 		lastDebugAttrCompleted = if type(rawDebugAttr) == "boolean" then rawDebugAttr else nil,
 		lockedStreetNpcId = nil,
@@ -697,22 +714,15 @@ function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): C
 		lastStep = 0,
 		lastTextId = nil,
 		wasGuideVisible = false,
+		guideHidden = false,
+		guideFullyCleared = false,
+		floorRaycastParams = nil,
+		nextRaycastParamsAt = 0,
 		nextIdlePulseAt = 0,
 		activeTweens = {},
 		sweepPhase = 0,
 		destroyed = false,
 	}, ClientManualTutorialController) :: any
-
-	self.scope:Connect(player:GetAttributeChangedSignal(TUTORIAL_ROUND_COMPLETED_ATTR):Connect(function(): ()
-		if self.destroyed then
-			return
-		end
-		if player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true then
-			self:Complete()
-		else
-			self:Reset()
-		end
-	end))
 
 	self.scope:Connect(player:GetAttributeChangedSignal("ManualTutorialCompleted"):Connect(function(): ()
 		if self.destroyed then
@@ -743,7 +753,7 @@ function ClientManualTutorialController.OnAttackTarget(self: Controller, itemId:
 end
 
 function ClientManualTutorialController.OnAction(self: Controller, action: ManualTutorialRules.ActionName): ()
-	if self.destroyed or player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true then
+	if self.destroyed then
 		return
 	end
 	if self.currentStep <= ManualTutorialRules.Step.Completed then
@@ -791,7 +801,7 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	if self.destroyed then
 		return
 	end
-	if player:GetAttribute(TUTORIAL_ROUND_COMPLETED_ATTR) == true or self.currentStep <= ManualTutorialRules.Step.Completed then
+	if self.currentStep <= ManualTutorialRules.Step.Completed then
 		self.lastPotionCount = input.potions.stored
 		HideGuide(self, true)
 		return
@@ -800,7 +810,7 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	local character = player.Character
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	local probePos = if root and root:IsA("BasePart") then root.Position else Vector3.zero
-	local resolveInput = ResolveTargetAndInput(self, input, probePos)
+	local resolveInput, nearestStreetPos, nearestStunnedPos = ResolveTargetAndInput(self, input, probePos)
 
 	-- 客户端实时状态驱动里程碑推进（零延迟）
 	if self.currentStep == ManualTutorialRules.Step.PickUpBody and resolveInput.carryingUnfinishedBody then
@@ -839,9 +849,6 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	end
 
 	local playerPos = root.Position
-	local nearestStreetPos: Vector3?
-	local nearestStunnedPos: Vector3?
-	resolveInput, nearestStreetPos, nearestStunnedPos = ResolveTargetAndInput(self, input, playerPos)
 	local objective = ManualTutorialRules.ResolveObjective(self.currentStep, resolveInput)
 	if not objective then
 		HideGuide(self, true)
@@ -872,6 +879,8 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 			end
 			guideFrame.Visible = true
 			self.wasGuideVisible = true
+			self.guideHidden = false
+			self.guideFullyCleared = false
 			if changed and guideScale then
 				PlayPopTween(self, guideScale)
 				self.nextIdlePulseAt = now + IDLE_PULSE_INTERVAL
@@ -888,7 +897,7 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	end
 
 	-- 目标脚下地面解析与纯数学直连/楼梯中转路径
-	local rayParams = BuildFloorRaycastParams(self)
+	local rayParams = BuildFloorRaycastParams(self, now)
 	local playerGround = SnapToGroundSurface(playerPos, rayParams)
 	local targetGround: Vector3? = nil
 	local points: { Vector3 }? = nil
@@ -957,6 +966,8 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 		return
 	end
 
+	self.guideHidden = false
+	self.guideFullyCleared = false
 	UpdatePathBeams(self, points)
 	UpdateTargetRing(self, targetGround, now)
 end

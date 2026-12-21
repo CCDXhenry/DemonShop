@@ -9,7 +9,14 @@ local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 local TweenService = game:GetService("TweenService")
 
-local GAME_PLACE_ID = 91202462830255
+local GAME_PLACE_IDS: { [number]: boolean } = {
+	[91202462830255] = true, -- 开发环境游戏场景
+	[107166315332853] = true, -- 正式环境游戏场景
+}
+local LOBBY_PLACE_IDS: { [number]: boolean } = {
+	[110812537538556] = true, -- 开发环境大厅场景
+	[109682318825761] = true, -- 正式环境大厅场景
+}
 local SKIP_AFTER = 6
 local DEADLINE = startedAt + 12
 local TIP_INTERVAL = 3.5
@@ -23,18 +30,44 @@ local TEMPLATE_VERSION = "PreloadTemplateVersion"
 
 type Entry = { source: string, key: string }
 type LocalizeLabel = (TextLabel, string, string?, { string }?) -> ()
+type ThemeMode = "Game" | "Lobby"
 type Screen = {
 	center: Frame,
 	scale: UIScale,
+	gameArtwork: ImageLabel,
+	lobbyArtwork: ImageLabel,
 	stage: TextLabel,
 	percent: TextLabel,
+	track: Frame,
+	trackStroke: UIStroke?,
 	fill: Frame,
+	fillGradient: UIGradient?,
+	glowBar: Frame?,
 	tip: TextLabel,
 	skip: TextButton,
 	skipScale: UIScale,
+	skipStroke: UIStroke?,
 	skipText: TextLabel,
 }
 local LoadModule: (ModuleScript) -> any = require :: any
+
+local function ResolveCurrentTheme(): ThemeMode
+	if GAME_PLACE_IDS[game.PlaceId] then
+		return "Game"
+	end
+	if LOBBY_PLACE_IDS[game.PlaceId] then
+		return "Lobby"
+	end
+	return "Lobby"
+end
+
+local function ReadColorAttribute(container: Instance, name: string, fallback: Color3): Color3
+	local value = container:GetAttribute(name)
+	if typeof(value) == "Color3" then
+		return value
+	end
+	return fallback
+end
 
 local function WaitForStartupChild(parent: Instance, name: string): Instance?
 	return parent:WaitForChild(name, math.max(0, DEADLINE - os.clock()))
@@ -47,34 +80,82 @@ local function ReadScreen(gui: ScreenGui): Screen?
 		return nil
 	end
 	local scale = center:FindFirstChildOfClass("UIScale")
+	local artwork = center:FindFirstChild("ArtworkGroup")
+	local gameArtwork = if artwork then artwork:FindFirstChild("GameArtworkImage") else nil
+	local lobbyArtwork = if artwork then artwork:FindFirstChild("LobbyArtworkImage") else nil
 	local group = center:FindFirstChild("ProgressGroup")
 	local skip = center:FindFirstChild("SkipButton")
 	local tip = center:FindFirstChild("TipLabel")
-	if not scale or not group or not skip or not skip:IsA("TextButton") or not tip or not tip:IsA("TextLabel") then
+	if not scale or not artwork or not artwork:IsA("Frame")
+		or not gameArtwork or not gameArtwork:IsA("ImageLabel")
+		or not lobbyArtwork or not lobbyArtwork:IsA("ImageLabel")
+		or not group or not skip or not skip:IsA("TextButton")
+		or not tip or not tip:IsA("TextLabel")
+	then
 		return nil
 	end
 	local skipText = skip:FindFirstChild("ButtonText")
 	local skipScale = skip:FindFirstChildOfClass("UIScale")
+	local skipStroke = skip:FindFirstChildOfClass("UIStroke")
 	local stage = group:FindFirstChild("StageLabel")
 	local percent = group:FindFirstChild("PercentLabel")
 	local track = group:FindFirstChild("ProgressBarBg")
 	local fill = if track then track:FindFirstChild("ProgressFill") else nil
 	if not stage or not stage:IsA("TextLabel") or not percent or not percent:IsA("TextLabel")
-		or not fill or not fill:IsA("Frame") or not skipText or not skipText:IsA("TextLabel") or not skipScale
+		or not track or not track:IsA("Frame")
+		or not fill or not fill:IsA("Frame")
+		or not skipText or not skipText:IsA("TextLabel") or not skipScale
 	then
 		return nil
 	end
+	local trackStroke = track:FindFirstChildOfClass("UIStroke")
+	local fillGradient = fill:FindFirstChildOfClass("UIGradient")
+	local glowChild = fill:FindFirstChild("GlowBar")
+	local glowBar = if glowChild and glowChild:IsA("Frame") then glowChild else nil
 	return {
 		center = center,
 		scale = scale,
+		gameArtwork = gameArtwork,
+		lobbyArtwork = lobbyArtwork,
 		stage = stage,
 		percent = percent,
+		track = track,
+		trackStroke = trackStroke,
 		fill = fill,
+		fillGradient = fillGradient,
+		glowBar = glowBar,
 		tip = tip,
 		skip = skip,
 		skipScale = skipScale,
+		skipStroke = skipStroke,
 		skipText = skipText,
 	}
+end
+
+local function ApplyTheme(targetGui: ScreenGui, targetScreen: Screen, theme: ThemeMode): ()
+	targetScreen.gameArtwork.Visible = theme == "Game"
+	targetScreen.gameArtwork.ImageTransparency = 0
+	targetScreen.lobbyArtwork.Visible = theme == "Lobby"
+	targetScreen.lobbyArtwork.ImageTransparency = 0
+
+	targetScreen.track.BackgroundColor3 = ReadColorAttribute(targetGui, theme .. "TrackBgColor", targetScreen.track.BackgroundColor3)
+	if targetScreen.trackStroke then
+		targetScreen.trackStroke.Color = ReadColorAttribute(targetGui, theme .. "TrackStrokeColor", targetScreen.trackStroke.Color)
+	end
+	if targetScreen.fillGradient then
+		local startColor = ReadColorAttribute(targetGui, theme .. "FillStartColor", Color3.fromRGB(232, 28, 56))
+		local endColor = ReadColorAttribute(targetGui, theme .. "FillEndColor", Color3.fromRGB(255, 132, 42))
+		targetScreen.fillGradient.Color = ColorSequence.new(startColor, endColor)
+	end
+	if targetScreen.glowBar then
+		targetScreen.glowBar.BackgroundColor3 = ReadColorAttribute(targetGui, theme .. "GlowColor", targetScreen.glowBar.BackgroundColor3)
+	end
+	targetScreen.stage.TextColor3 = ReadColorAttribute(targetGui, theme .. "StageTextColor", targetScreen.stage.TextColor3)
+	targetScreen.tip.TextColor3 = ReadColorAttribute(targetGui, theme .. "TipTextColor", targetScreen.tip.TextColor3)
+	targetScreen.skip.BackgroundColor3 = ReadColorAttribute(targetGui, theme .. "SkipBgColor", targetScreen.skip.BackgroundColor3)
+	if targetScreen.skipStroke then
+		targetScreen.skipStroke.Color = ReadColorAttribute(targetGui, theme .. "SkipStrokeColor", targetScreen.skipStroke.Color)
+	end
 end
 
 -- 先捕获引擎传入的界面，再等待 PlayerGui，避免错过接管时机。
@@ -89,6 +170,9 @@ if not playerGui or not template or not template:IsA("ScreenGui") then
 	return
 end
 
+local currentTheme: ThemeMode = ResolveCurrentTheme()
+local teleportTheme: ThemeMode = if currentTheme == "Lobby" then "Game" else "Lobby"
+
 local teleportGui = template:Clone()
 local teleportScreen = ReadScreen(teleportGui)
 if not teleportScreen then
@@ -96,12 +180,21 @@ if not teleportScreen then
 	warn("[PreloadClient] Invalid loading screen template")
 	return
 end
+ApplyTheme(teleportGui, teleportScreen, teleportTheme)
+teleportScreen.percent.Text = "0%"
+teleportScreen.fill.Size = UDim2.fromScale(0, 1)
+teleportScreen.fill.Visible = false
+teleportScreen.skip.Visible = false
+teleportScreen.skip.Active = false
+teleportScreen.skip.Interactable = false
+teleportScreen.skipScale.Scale = 1
 
 local arrivingGui = if arrivedOk and typeof(arrived) == "Instance" and arrived:IsA("ScreenGui")
 	and arrived.Name == template.Name and arrived:GetAttribute(TEMPLATE_VERSION) == template:GetAttribute(TEMPLATE_VERSION)
 	then arrived else nil
 local gui = if arrivingGui and ReadScreen(arrivingGui) then arrivingGui else template:Clone()
 local screen = assert(ReadScreen(gui))
+ApplyTheme(gui, screen, currentTheme)
 screen.stage.Text = teleportScreen.stage.Text
 screen.stage.AutoLocalize = true
 screen.tip.AutoLocalize = false
@@ -157,11 +250,20 @@ end)
 if not registered then
 	warn("[PreloadClient] Cannot register teleport screen:", registerError)
 end
+-- 提前预缓存双场景加载插画，确保跨场景传送接管瞬间贴图清晰无闪烁。
+task.defer(function()
+	pcall(function()
+		ContentProvider:PreloadAsync({ teleportScreen.gameArtwork, teleportScreen.lobbyArtwork })
+	end)
+end)
 
 local function FadeGoals(root: Instance): { [Instance]: { [string]: number } }
 	local goals: { [Instance]: { [string]: number } } = {}
 	for _, item in root:GetDescendants() do
 		if item:IsA("GuiObject") then
+			if item:IsA("ImageLabel") and not item.Visible then
+				continue
+			end
 			local properties = { BackgroundTransparency = 1 }
 			if item:IsA("TextLabel") or item:IsA("TextButton") then
 				properties.TextTransparency = 1
@@ -407,11 +509,13 @@ task.defer(function()
 	local ok, fitting = pcall(LoadModule, module)
 	if ok and not closed then
 		local brand = screen.center:FindFirstChild("BrandGroup")
-		local labels = { screen.stage, screen.percent, screen.skipText }
-		for _, name in { "TitleLabel", "SubtitleLabel" } do
-			local label = if brand then brand:FindFirstChild(name) else nil
-			if label and label:IsA("TextLabel") then
-				table.insert(labels, label)
+		local labels: { TextLabel } = { screen.stage, screen.percent, screen.skipText }
+		if brand and brand:IsA("GuiObject") and brand.Visible then
+			for _, name in { "TitleLabel", "SubtitleLabel" } do
+				local label = brand:FindFirstChild(name)
+				if label and label:IsA("TextLabel") then
+					table.insert(labels, label)
+				end
 			end
 		end
 		for _, label in labels do
@@ -425,7 +529,7 @@ end)
 
 -- 等初始复制结束再探测大厅，避免把尚未复制到客户端的游戏调度器判成缺失。
 task.defer(function()
-	if game.PlaceId == GAME_PLACE_ID then
+	if GAME_PLACE_IDS[game.PlaceId] then
 		return
 	end
 	if not game:IsLoaded() then

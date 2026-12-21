@@ -10,6 +10,7 @@ local Lifecycle = require(Shared.LifecycleTool)
 local ProfileRules = require(Shared.PlayerProfileRules)
 local ClientRoot = script.Parent.Parent
 local Info = require(ClientRoot.ClientGameInfo)
+local ClientMsg = require(ClientRoot.ClientMsg)
 local UIManager = require(ClientRoot.UIManager)
 local LobbyFolder = script.Parent
 local ClientLobbyTeamAreaManager = require(LobbyFolder.ClientLobbyTeamAreaManager)
@@ -174,6 +175,7 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		end
 		TryAutoOpenPermanentUpgrade()
 		self.scope:Connect(localPlayer:GetAttributeChangedSignal(Config.DiamondTuning.AutoOpenAttributeName):Connect(TryAutoOpenPermanentUpgrade))
+		self.scope:Connect(ClientMsg.ConnectLocalDiamondDataChanged(TryAutoOpenPermanentUpgrade))
 	end
 end
 

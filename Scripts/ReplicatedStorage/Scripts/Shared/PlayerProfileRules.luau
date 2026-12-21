@@ -289,6 +289,9 @@ function Rules.ComputeSettlementDiamondReward(
 	firstSettlementClaimed: boolean
 ): (number, boolean)
 	local clampedNights = math.clamp(math.floor(survivedNights), 0, Config.DiamondTuning.MaxSettlementNights)
+	if not isNormalSettlement and clampedNights <= 0 then
+		return 0, false
+	end
 	local tier = Config.SettlementDiamondRewards[clampedNights]
 	if not tier then
 		return 0, false
@@ -320,6 +323,32 @@ function Rules.ApplySettlementDiamondReward(
 		data.firstSettlementClaimed = true
 	end
 	PushBoundedUniqueId(data.settledRoundIds, roundId, Config.DiamondTuning.MaxSettledRoundIds)
+	return true
+end
+
+function Rules.ApplySettlementDiamondDelta(
+	data: Config.DiamondSaveData,
+	roundId: string,
+	deltaAmount: number,
+	consumeFirstClaim: boolean
+): boolean
+	if roundId == "" or #roundId > 64 then
+		return false
+	end
+	if deltaAmount < 0 or deltaAmount ~= deltaAmount or deltaAmount % 1 ~= 0 then
+		return false
+	end
+	local needConsume = consumeFirstClaim and not data.firstSettlementClaimed
+	if deltaAmount == 0 and not needConsume then
+		return false
+	end
+	if table.find(data.settledRoundIds, roundId) == nil then
+		return false
+	end
+	data.diamonds = math.min(Config.DiamondTuning.MaxDiamonds, data.diamonds + deltaAmount)
+	if needConsume then
+		data.firstSettlementClaimed = true
+	end
 	return true
 end
 

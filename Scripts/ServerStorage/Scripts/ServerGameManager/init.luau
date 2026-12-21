@@ -29,6 +29,7 @@ export type SceneManager = {
 	Init: (self: SceneManager) -> (),
 	OnPlayerJoinStart: ((self: SceneManager, player: Player) -> ())?,
 	AddPlayer: (self: SceneManager, player: Player) -> (),
+	PrepareRemovePlayer: ((self: SceneManager, player: Player) -> ())?,
 	RemovePlayer: (self: SceneManager, player: Player) -> (),
 	OnSessionExpired: ((self: SceneManager, player: Player) -> ())?,
 	Update: (self: SceneManager, seconds: number) -> (),
@@ -222,6 +223,12 @@ function Manager.RemovePlayer(self: Manager, player: Player): ()
 		return
 	end
 	self.removing[player] = true
+	if self.scene then
+		local prepareRemove = self.scene.PrepareRemovePlayer
+		if prepareRemove then
+			prepareRemove(self.scene, player)
+		end
+	end
 	Info.Freeze(player)
 	if self.scene then
 		self.scene:RemovePlayer(player)

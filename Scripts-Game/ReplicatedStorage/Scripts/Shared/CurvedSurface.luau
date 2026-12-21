@@ -74,6 +74,15 @@ function Curve.ToModelRest(partName: string, localPoint: Vector3): Vector3
 	end
 	return localPoint + (data.restOffset :: Vector3)
 end
+-- 图集按烘焙时的部位尺寸展开。命中点和笔刷范围都必须先消除实机各轴缩放。
+function Curve.RestScale(part: BasePart): Vector3
+	return Data.Parts[part.Name].size / part.Size
+end
+
+function Curve.PaintRestPoint(part: BasePart, localPoint: Vector3): Vector3
+	return Curve.ToModelRest(part.Name, localPoint * Curve.RestScale(part))
+end
+
 type Triangle = {a: Vector3,b: Vector3,c: Vector3,normal: Vector3,area: number,allowed: boolean}
 type Geometry = {size: Vector3,triangles: {Triangle},bins: {[number]: {number}},total: number}
 local geometries: {[string]: Geometry} = {}

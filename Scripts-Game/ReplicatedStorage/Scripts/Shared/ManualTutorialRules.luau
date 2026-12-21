@@ -36,22 +36,29 @@ ManualTutorialRules.Step = {
 	OpenPersonalShop = 7,
 }
 
+local ACTION_NEXT_STEP: { [ActionName]: StepId } = {
+	StunNpc = ManualTutorialRules.Step.PickUpBody,
+	PickUpBody = ManualTutorialRules.Step.GoToTable,
+	BeginPaint = ManualTutorialRules.Step.FinishPaint,
+	FinishPaint = ManualTutorialRules.Step.CollectPotion,
+	CollectPotion = ManualTutorialRules.Step.SubmitPotion,
+	SubmitPotion = ManualTutorialRules.Step.OpenPersonalShop,
+}
+
 function ManualTutorialRules.AdvanceStep(currentStep: StepId, action: ActionName): StepId
 	local Step = ManualTutorialRules.Step
-	if currentStep == Step.StunNpc and action == "StunNpc" then
-		return Step.PickUpBody
-	elseif currentStep == Step.PickUpBody and action == "PickUpBody" then
-		return Step.GoToTable
-	elseif currentStep == Step.GoToTable and action == "BeginPaint" then
-		return Step.FinishPaint
-	elseif currentStep == Step.FinishPaint and action == "FinishPaint" then
-		return Step.CollectPotion
-	elseif currentStep == Step.CollectPotion and action == "CollectPotion" then
-		return Step.SubmitPotion
-	elseif currentStep == Step.SubmitPotion and action == "SubmitPotion" then
-		return Step.OpenPersonalShop
-	elseif currentStep == Step.OpenPersonalShop and action == "OpenPersonalShop" then
+	if currentStep <= Step.Completed then
 		return Step.Completed
+	end
+	if action == "OpenPersonalShop" then
+		if currentStep == Step.OpenPersonalShop then
+			return Step.Completed
+		end
+		return currentStep
+	end
+	local targetStep = ACTION_NEXT_STEP[action]
+	if targetStep and targetStep > currentStep then
+		return targetStep
 	end
 	return currentStep
 end
@@ -133,10 +140,29 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 			targetKind = "NearestStreetNpc",
 		}
 	elseif step == Step.FinishPaint then
+		if input.tableHasUnfinishedBody then
+			return {
+				step = step,
+				textId = "TutorialStep4FinishPaint",
+				targetKind = "Table",
+			}
+		elseif input.carryingUnfinishedBody or input.poolCount > 0 then
+			return {
+				step = step,
+				textId = "TutorialStep3CarryToTable",
+				targetKind = "Table",
+			}
+		elseif input.hasStunnedBody then
+			return {
+				step = step,
+				textId = "TutorialStep3NeedBody",
+				targetKind = "NearestStunnedBody",
+			}
+		end
 		return {
 			step = step,
-			textId = "TutorialStep4FinishPaint",
-			targetKind = "Table",
+			textId = "TutorialStep1Stun",
+			targetKind = "NearestStreetNpc",
 		}
 	elseif step == Step.CollectPotion then
 		return ResolveSupplyFallback(step, input)

@@ -45,7 +45,10 @@ for i = 0, texture.size * texture.size - 1 do
 	local pb = buffer.readu8(texture.pixels, i * 4 + 2)
 	if alpha > 0 then
 		guidePixels += 1
-		check(pr < 250 or pg < 250 or pb < 250, 'unactivated totem pixel shows tinted dark purple guide fill')
+		local guide = texture.effects.guide
+		local expected = R.Color3.new(1, 1, 1):Lerp(guide.color, alpha / 255 * guide.opacity)
+		check(pr == math.round(expected.R * 255) and pg == math.round(expected.G * 255) and pb == math.round(expected.B * 255),
+			'unactivated guide tint follows mask alpha, including antialiased edges')
 	else
 		pureWhitePixels += 1
 		check(pr == 255 and pg == 255 and pb == 255, 'background outside totem remains white')
@@ -357,6 +360,46 @@ do
 end
 
 view:Destroy()
+-- 模拟录屏中的长腿白膜：笔尖尚在膝盖时，小腿远端不能点亮。
+do
+	B.legOnlyMask = true
+	local leg = R.Instance.new('Part')
+	leg.Name = 'LeftLowerLeg'
+	leg.Size = R.Vector3.new(.5833387, 1.3006644, .5715623)
+	leg:SetAttribute('SurfaceVersion', Curve.Version)
+	leg:SetAttribute('Paintable', true)
+	local legView = View.new()
+	legView:SetTotem('leg', 'AlchemyArray')
+	legView:SetAlwaysVisible('leg', true)
+	legView:Bind('leg', B.Model({ leg }), {})
+	legView:Update('leg')
+	local atlas = legView.textures.leg
+	local center = R.Vector3.new(0, .22, 0)
+	local rest = Curve.PaintRestPoint(leg, center)
+	local radius = Config.Paint.Brush.Radius
+	check(legView:ApplyDot('leg', rest.X, rest.Y, radius, false, leg.Name) > 0, 'visible shin receives ink')
+	local source = Data.Parts[leg.Name]
+	local near, far = 0, 0
+	for _, i in atlas.totem.partPixels.LeftLowerLeg do
+		local x = buffer.readf32(atlas.totem.rxBuf, i * 4)
+		local y = buffer.readf32(atlas.totem.ryBuf, i * 4)
+		local dx = (x - source.restOffset.X) * leg.Size.X / source.size.X - center.X
+		local dy = (y - source.restOffset.Y) * leg.Size.Y / source.size.Y - center.Y
+		local distance = math.sqrt(dx * dx + dy * dy)
+		local painted = buffer.readu8(atlas.activated, i) > 0
+		if distance < radius - .001 then
+			check(painted, 'missing ink inside visible footprint')
+			near += 1
+		elseif distance > radius + .001 then
+			check(not painted, 'ink extends beyond visible footprint')
+			far += 1
+		end
+	end
+	check(near > 0 and far > 0, 'both sides of the brush boundary were sampled')
+	legView:Destroy()
+	leg:Destroy()
+	B.legOnlyMask = false
+end
 local failed = View.new()
 failed:Bind('body', model, records)
 B.failNext = true

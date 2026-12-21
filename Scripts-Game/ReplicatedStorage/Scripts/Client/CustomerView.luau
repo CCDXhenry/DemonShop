@@ -36,6 +36,9 @@ type ActiveCustomerModel = {
 	walkTrack: AnimationTrack?,
 	idleTrack: AnimationTrack?,
 	isMoving: boolean,
+	isHiddenAtSky: boolean?,
+	lastAppliedFadeAlpha: number?,
+	lastPivotCFrame: CFrame?,
 }
 
 type CrystalFlight = {
@@ -543,16 +546,23 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 			self.activeModel = BuildCustomerModel(self.container, state.templateName)
 		end
 	elseif self.cutsceneActive and self.activeModel then
-		for _, entry in self.activeModel.partLocals do
-			if entry.part.Parent then
-				entry.part.LocalTransparencyModifier = 1
+		local active = self.activeModel
+		if not active.isHiddenAtSky then
+			for _, entry in active.partLocals do
+				if entry.part.Parent then
+					entry.part.LocalTransparencyModifier = 1
+				end
 			end
+			active.model:PivotTo(CFrame.new(0, 200, 0))
+			active.isHiddenAtSky = true
+			active.lastAppliedFadeAlpha = 1
+			active.lastPivotCFrame = nil
 		end
-		self.activeModel.model:PivotTo(CFrame.new(0, 200, 0))
 	end
 
 	local active = self.activeModel
 	if active and state and shouldShow then
+		active.isHiddenAtSky = false
 		local floorPos = self.standFloorPos
 		local facing = -Vector3.xAxis
 		local moving = false
@@ -603,11 +613,19 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 
 		local bob = if moving and not active.walkTrack then math.abs(math.sin(now * 9)) * 0.25 else 0
 		local rootPos = floorPos + Vector3.new(0, active.groundHalfHeight + bob, 0)
-		active.model:PivotTo(CFrame.lookAt(rootPos, rootPos + facing))
+		local targetCf = CFrame.lookAt(rootPos, rootPos + facing)
+		local prevCf = active.lastPivotCFrame
+		if moving or not prevCf or (prevCf.Position - targetCf.Position).Magnitude > 1e-4 or prevCf.LookVector:Dot(targetCf.LookVector) < 0.99999 then
+			active.model:PivotTo(targetCf)
+			active.lastPivotCFrame = targetCf
+		end
 
-		for _, entry in active.partLocals do
-			if entry.part.Parent then
-				entry.part.LocalTransparencyModifier = math.clamp(entry.baseLocal + (1 - entry.baseLocal) * fadeAlpha, 0, 1)
+		if active.lastAppliedFadeAlpha == nil or math.abs(fadeAlpha - active.lastAppliedFadeAlpha) > 1e-3 then
+			active.lastAppliedFadeAlpha = fadeAlpha
+			for _, entry in active.partLocals do
+				if entry.part.Parent then
+					entry.part.LocalTransparencyModifier = math.clamp(entry.baseLocal + (1 - entry.baseLocal) * fadeAlpha, 0, 1)
+				end
 			end
 		end
 	elseif active and (not state or state.phase == "Waiting") then
@@ -619,12 +637,17 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 				end)
 			end
 		end
-		for _, entry in active.partLocals do
-			if entry.part.Parent then
-				entry.part.LocalTransparencyModifier = 1
+		if not active.isHiddenAtSky then
+			for _, entry in active.partLocals do
+				if entry.part.Parent then
+					entry.part.LocalTransparencyModifier = 1
+				end
 			end
+			active.model:PivotTo(CFrame.new(0, 200, 0))
+			active.isHiddenAtSky = true
+			active.lastAppliedFadeAlpha = 1
+			active.lastPivotCFrame = nil
 		end
-		active.model:PivotTo(CFrame.new(0, 200, 0))
 	end
 
 	-- 2. 更新晶石飞向客人演出
@@ -668,7 +691,9 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 		if not flight.spawned then
 			flight.spawned = true
 			flight.fromPos = self:GetChestPosition()
+			flight.model:PivotTo(CFrame.new(flight.fromPos))
 			if flight.trail then
+				flight.trail:Clear()
 				flight.trail.Enabled = true
 			end
 		end
