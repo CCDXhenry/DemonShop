@@ -264,6 +264,7 @@ local Config = {
 		RecoverySeconds = 0.35,
 		CameraPulseSeconds = 0.14,
 		MaxVisibleBodies = 6, -- 锅内同时可见漂浮白膜上限
+		MaxVisualThrows = 8, -- 单次祭坛批量投入的最大可见抛掷实体数，超出部分走无模型逻辑转化
 		FloatSubmergeDepth = 0.02, -- 白膜半浸漂浮时相对液面的下沉深度，studs
 		FloatWallMargin = 2.65, -- 漂浮槽位距锅壁内缘的安全边距（需容纳半身长），studs
 		SplashDipDepth = 1.35, -- 入水瞬间最大下潜深度，studs

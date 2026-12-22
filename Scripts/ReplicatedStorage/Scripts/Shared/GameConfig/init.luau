@@ -198,7 +198,7 @@ function GameConfig.CreateDefaultDiamondData(): DiamondSaveData
 end
 
 -- 默认初始金币与新档初始金币统一真值源（非负整数）
-local DEFAULT_STARTING_COINS = 25
+local DEFAULT_STARTING_COINS = 0
 
 --默认玩家存档
 function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo -- now 可传 Unix 时间戳（秒），省略时取服务器当前时间

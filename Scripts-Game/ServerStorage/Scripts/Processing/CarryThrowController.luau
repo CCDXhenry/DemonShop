@@ -54,6 +54,13 @@ export type Context = {
 	popPlayerCarryOverflow: (player: Player) -> number,
 	pushPlayerCarryOverflowFront: (player: Player, quality: number) -> (),
 	clearPlayerCarryOverflow: (player: Player) -> (),
+	getPlayerCarryPaintedOverflowCount: (player: Player) -> number,
+	pushPlayerCarryPaintedOverflow: (player: Player, quality: number) -> (),
+	popPlayerCarryPaintedOverflow: (player: Player) -> number,
+	pushPlayerCarryPaintedOverflowFront: (player: Player, quality: number) -> (),
+	clearPlayerCarryPaintedOverflow: (player: Player) -> (),
+	pushAutoPaintedOverflow: (quality: number) -> (),
+	spawnCarriedPaintedBody: (pose: CFrame, quality: number?) -> Types.Item?,
 	getPlayerCarryToolLevel: (player: Player) -> number,
 	getPlayerLastThrow: (player: Player) -> number,
 	setPlayerLastThrow: (player: Player, value: number) -> (),
@@ -182,7 +189,7 @@ function CarryThrowController.Carried(ctx: Context, player: Player): { Types.Ite
 end
 
 function CarryThrowController.CarryCount(ctx: Context, player: Player, overflowOverride: number?): number
-	local count = if overflowOverride ~= nil then overflowOverride else ctx.getPlayerCarryOverflowCount(player)
+	local count = if overflowOverride ~= nil then overflowOverride else (ctx.getPlayerCarryOverflowCount(player) + ctx.getPlayerCarryPaintedOverflowCount(player))
 	for _, item in ctx.items do
 		if item.holder == player and item.kind == "Body" then count += 1 end
 	end
@@ -203,7 +210,7 @@ end
 
 function CarryThrowController.TakeBody(ctx: Context, player: Player, item: Types.Item): boolean
 	local hasRecord = ctx.hasPlayerRecord(player)
-	local carryOverflowCount = ctx.getPlayerCarryOverflowCount(player)
+	local carryOverflowCount = ctx.getPlayerCarryOverflowCount(player) + ctx.getPlayerCarryPaintedOverflowCount(player)
 	local stack = ctx.carried(player)
 	local count = #stack + carryOverflowCount
 	local carryLevel = ctx.getPlayerCarryToolLevel(player)
@@ -216,13 +223,17 @@ function CarryThrowController.TakeBody(ctx: Context, player: Player, item: Types
 		ctx.restack(player)
 		return true
 	end
-	-- The virtual count represents fresh white bodies. Keep bodies with rune data as entities.
-	if not hasRecord or item.stage == "Painted" or item.progress > 0 or item.visualState or not ctx.root(player) then
+	-- 可见实体已达上限时，新拾取白膜直接进入对应溢出队列，不替换或重建背上已有实体。
+	if not hasRecord or not ctx.root(player) then
 		ctx.tell(player, "HandsFull")
 		return false
 	end
 	local bodyQuality = item.quality or 1
-	ctx.pushPlayerCarryOverflow(player, bodyQuality)
+	if item.stage == "Painted" then
+		ctx.pushPlayerCarryPaintedOverflow(player, bodyQuality)
+	else
+		ctx.pushPlayerCarryOverflow(player, bodyQuality)
+	end
 	if not Carry.BeginPlayerOverflowPickup(item, player, carryLevel, #stack, workspace:GetServerTimeNow()) then
 		Carry.Detach(item, false)
 		NPC.StopMotion(item)
@@ -255,7 +266,7 @@ function CarryThrowController.ShoulderOccupied(ctx: Context, player: Player): bo
 end
 
 function CarryThrowController.HasOtherBodies(ctx: Context, player: Player, except: Types.Item): boolean
-	if ctx.getPlayerCarryOverflowCount(player) > 0 then return true end
+	if ctx.getPlayerCarryOverflowCount(player) > 0 or ctx.getPlayerCarryPaintedOverflowCount(player) > 0 then return true end
 	for _, item in ctx.items do
 		if item ~= except and item.holder == player and item.kind == "Body" then
 			return true
@@ -267,11 +278,28 @@ end
 function CarryThrowController.Restack(ctx: Context, player: Player, replenish: boolean?): ()
 	local stack = ctx.carried(player)
 	local hasRecord = ctx.hasPlayerRecord(player)
-	local carryOverflowCount = ctx.getPlayerCarryOverflowCount(player)
+	local unpaintedOverflowCount = ctx.getPlayerCarryOverflowCount(player)
+	local paintedOverflowCount = ctx.getPlayerCarryPaintedOverflowCount(player)
 	local carryLevel = ctx.getPlayerCarryToolLevel(player)
 	local root = ctx.root(player)
 	if hasRecord and root and replenish ~= false then
-		while #stack < Config.Player.Interaction.CarryVisibleLimit and carryOverflowCount > 0 do
+		while #stack < Config.Player.Interaction.CarryVisibleLimit and paintedOverflowCount > 0 do
+			local quality = ctx.popPlayerCarryPaintedOverflow(player)
+			local item = ctx.spawnCarriedPaintedBody(root.CFrame, quality)
+			if not item then
+				ctx.pushPlayerCarryPaintedOverflowFront(player, quality)
+				break
+			end
+			if not Carry.Take(item, player, #stack, carryLevel) then
+				ctx.items[item.id] = nil
+				item.model:Destroy()
+				ctx.pushPlayerCarryPaintedOverflowFront(player, quality)
+				break
+			end
+			paintedOverflowCount -= 1
+			table.insert(stack, 1, item)
+		end
+		while #stack < Config.Player.Interaction.CarryVisibleLimit and unpaintedOverflowCount > 0 do
 			local quality = ctx.popPlayerCarryOverflow(player)
 			local item = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", root.CFrame, quality)
 			if not item then
@@ -284,7 +312,7 @@ function CarryThrowController.Restack(ctx: Context, player: Player, replenish: b
 				ctx.pushPlayerCarryOverflowFront(player, quality)
 				break
 			end
-			carryOverflowCount -= 1
+			unpaintedOverflowCount -= 1
 			table.insert(stack, 1, item)
 		end
 	end
@@ -491,7 +519,7 @@ local function EnqueueDeposit(ctx: Context, player: Player, kind: "Pool" | "Chut
 	local queuedOverflow = if existing then existing.overflowRemaining else 0
 	local overflow = if hasRecord then math.max(0, ctx.getPlayerCarryOverflowCount(player) - queuedOverflow) else 0
 	if #depositIds == 0 and overflow == 0 then
-		if #stack > 0 or ctx.shoulderOccupied(player) then
+		if #stack > 0 or ctx.getPlayerCarryPaintedOverflowCount(player) > 0 or ctx.shoulderOccupied(player) then
 			ctx.tell(player, if kind == "Chute" then "ChuteUnfinishedOnly" else "StoreUnfinished")
 		else
 			ctx.tell(player, if kind == "Chute" then "ChuteNeedsBody" else "PoolIsEmpty")
@@ -752,11 +780,20 @@ function CarryThrowController.ReleasePlayer(ctx: Context, player: Player): ()
 		end
 	end
 	if ctx.hasPlayerRecord(player) then
-		-- 死亡/离场时只掉落背上可见白膜，溢出份额直接退回存放池计数，避免单帧集中克隆卡顿。
+		-- 死亡/离场时只掉落背上可见白膜，未画符溢出退回存放池，已画符溢出退回自动画符输出队列，避免单帧集中克隆卡顿。
 		while ctx.getPlayerCarryOverflowCount(player) > 0 do
 			ctx.pushPoolOverflow(ctx.popPlayerCarryOverflow(player))
 		end
 		ctx.clearPlayerCarryOverflow(player)
+		local returnedPainted = false
+		while ctx.getPlayerCarryPaintedOverflowCount(player) > 0 do
+			ctx.pushAutoPaintedOverflow(ctx.popPlayerCarryPaintedOverflow(player))
+			returnedPainted = true
+		end
+		ctx.clearPlayerCarryPaintedOverflow(player)
+		if returnedPainted then
+			ctx.replenishAutoPaintedVisible(workspace:GetServerTimeNow())
+		end
 	end
 	local overflowRecycleIds: { string } = {}
 	for id, item in ctx.items do
@@ -795,7 +832,7 @@ function CarryThrowController.StepMagnetPickup(ctx: Context, _now: number): bool
 		if not playerRoot then
 			continue
 		end
-		local carryCount = #ctx.carried(player) + ctx.getPlayerCarryOverflowCount(player)
+		local carryCount = #ctx.carried(player) + ctx.getPlayerCarryOverflowCount(player) + ctx.getPlayerCarryPaintedOverflowCount(player)
 		if not CarryThrowController.HasCarrySpace(ctx, player, carryCount) then
 			continue
 		end
@@ -831,7 +868,7 @@ function CarryThrowController.StepMagnetPickup(ctx: Context, _now: number): bool
 			if pulled >= maxPull then
 				break
 			end
-			local currentCarry = #ctx.carried(player) + ctx.getPlayerCarryOverflowCount(player)
+			local currentCarry = #ctx.carried(player) + ctx.getPlayerCarryOverflowCount(player) + ctx.getPlayerCarryPaintedOverflowCount(player)
 			if not CarryThrowController.HasCarrySpace(ctx, player, currentCarry) then
 				break
 			end

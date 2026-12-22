@@ -34,6 +34,7 @@ local ThrowArc = require(Shared.ThrowArc)
 local CageGeometry = require(Shared.CageGeometry)
 local CageStackRules = require(Shared.CageStackRules)
 local RuneTotemConfig = require(Shared.RuneTotemConfig)
+local AutoRunePattern = require(Shared.AutoRunePattern)
 local AutomationAgents = require(script.Parent.AutomationAgents)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BruteRules = require(Shared.BruteUpgradeRules)
@@ -75,6 +76,7 @@ type PlayerRecord = {
 	lastSync: number,
 	lastUpgrade: number,
 	carryOverflowQualities: { number },
+	carryPaintedOverflowQualities: { number },
 	depositQueue: DepositBatch?,
 	levels: PersonalRules.Levels,
 	movement: PersonalMovement.State,
@@ -102,6 +104,7 @@ export type Manager = typeof(setmetatable(
 		poolOverflowQualities: { number },
 		poolStack: { CageStackRules.StackNode },
 		shelfCounts: { [number]: number },
+		shelfTakeSerial: number,
 		unlockedFacilities: { [number]: boolean },
 		unlockLocks: { [number]: boolean },
 		hiddenFacilities: { [Model]: { () -> () } },
@@ -145,6 +148,7 @@ export type Manager = typeof(setmetatable(
 		altarId: string?,
 		altarEnds: number,
 		altarHeld: boolean,
+		altarOverflowQueue: { { id: string, quality: number, convertEnds: number } },
 		paint: PaintSession?,
 		stationVersions: { [string]: number },
 		stationKeys: { [string]: string },
@@ -216,6 +220,7 @@ function Manager.new(data: PlayerData?): Manager
 		poolOverflowQualities = {},
 		poolStack = {},
 		shelfCounts = {},
+		shelfTakeSerial = 0,
 		unlockedFacilities = {},
 		unlockLocks = {},
 		hiddenFacilities = {},
@@ -259,6 +264,7 @@ function Manager.new(data: PlayerData?): Manager
 		altarId = nil,
 		altarEnds = 0,
 		altarHeld = false,
+		altarOverflowQueue = {},
 		paint = nil,
 		stationVersions = {
 			Pool = 1,
@@ -570,17 +576,18 @@ end
 function Manager.Changed(self: Manager, altarOutput: Types.AltarOutput?): ()
 	for player, record in self.players do
 		player:SetAttribute("CarryBodyCount", self:CarryCount(player, record))
+		player:SetAttribute("CarryUnpaintedOverflowCount", #record.carryOverflowQualities)
+		player:SetAttribute("CarryPaintedOverflowCount", #record.carryPaintedOverflowQualities)
 	end
-	local _, _, altarKey = self:AltarSummary()
 	local keys: { [string]: string } = {
-		Pool = table.concat(self.pool, ",") .. "#" .. tostring(#self.poolOverflowQualities),
+		Pool = if self:PoolCount() > 0 then "ready" else "empty",
 		Table = (self.tableId or "") .. (if self.paint then self.paint.token else ""),
-		Altar = altarKey,
-		Shelf = self:ShelfKey(),
+		Altar = "ready",
+		Shelf = (if self:ShelfCount() > 0 then "ready:" else "empty:") .. tostring(self.shelfTakeSerial),
 		Chute = if self.unlockedFacilities[GameData.FacilityId.FastChute] then "1" else "0",
 		ChutePickup = (if self:ChuteCount() > 0 then "ready:" else "empty:") .. tostring(self.chuteTakeSerial),
 		AutoOutput = (if self:AutoPaintedCount() > 0 then "ready:" else "empty:") .. tostring(self.autoOutputTakeSerial),
-		AutoShelf = self:AutoShelfKey() .. "@" .. tostring(self.autoShelfTakeSerial),
+		AutoShelf = (if self:AutoShelfCount() > 0 then "ready:" else "empty:") .. tostring(self.autoShelfTakeSerial),
 	}
 	for name, key in keys do
 		if self.stationKeys[name] ~= key then
@@ -599,7 +606,8 @@ function Manager.Carried(self: Manager, player: Player): { Types.Item }
 	return CarryThrowController.Carried(CarryCtx(self), player)
 end
 function Manager.CarryCount(self: Manager, player: Player, record: PlayerRecord?): number
-	return CarryThrowController.CarryCount(CarryCtx(self), player, if record then #record.carryOverflowQualities else nil)
+	local overflow = if record then (#record.carryOverflowQualities + #record.carryPaintedOverflowQualities) else nil
+	return CarryThrowController.CarryCount(CarryCtx(self), player, overflow)
 end
 function Manager.TakeBody(self: Manager, player: Player, item: Types.Item): boolean
 	return CarryThrowController.TakeBody(CarryCtx(self), player, item)
@@ -1429,6 +1437,7 @@ function Manager.ResetSession(self: Manager): ()
 		record.levels = PersonalRules.New()
 		record.movement = PersonalMovement.New()
 		table.clear(record.carryOverflowQualities)
+		table.clear(record.carryPaintedOverflowQualities)
 		record.depositQueue = nil
 	end
 	for _, slide in self.autoOverflowSlides do
@@ -1472,6 +1481,7 @@ function Manager.ResetSession(self: Manager): ()
 	self.tableId = nil
 	self.altarId = nil
 	self.altarEnds = 0
+	table.clear(self.altarOverflowQueue)
 	self.altarHeld = false
 	BruteRules.Reset(self.bruteUpgrades)
 	AutomationController.ResetAutomation(AutomationCtx(self))
@@ -1692,7 +1702,7 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	local record: PlayerRecord = {
 		scope = Lifecycle.new(), characterScope = nil, lastAttack = 0, lastThrow = 0,
 		lastRequest = 0, lastSync = 0, lastUpgrade = -math.huge, closing = false,
-		levels = PersonalRules.New(), movement = PersonalMovement.New(), carryOverflowQualities = {},
+		levels = PersonalRules.New(), movement = PersonalMovement.New(), carryOverflowQualities = {}, carryPaintedOverflowQualities = {},
 	}
 	self.players[player] = record
 	record.scope:Connect(player.CharacterRemoving:Connect(function(character: Model): ()
@@ -2038,6 +2048,36 @@ function Manager.Update(self: Manager): ()
 		self:SpawnAltarPotion(item)
 		altarOutput = output
 		changed = true
+	end
+	if #self.altarOverflowQueue > 0 then
+		local readyVirtual: { { id: string, quality: number, convertEnds: number } } = {}
+		local remainingVirtual: { { id: string, quality: number, convertEnds: number } } = {}
+		for _, entry in self.altarOverflowQueue do
+			if now >= entry.convertEnds then
+				table.insert(readyVirtual, entry)
+			else
+				table.insert(remainingVirtual, entry)
+			end
+		end
+		if #readyVirtual > 0 then
+			table.sort(readyVirtual, function(a, b): boolean
+				return a.convertEnds < b.convertEnds
+			end)
+			self.altarOverflowQueue = remainingVirtual
+			for _, entry in readyVirtual do
+				local quality = entry.quality or GameData.DefaultWhiteBodyId
+				local output: Types.AltarOutput = altarOutput or {
+					bodyIds = {},
+					shelfKey = tostring(quality),
+					quality = quality,
+				}
+				table.insert(output.bodyIds, entry.id)
+				self.shelfCounts[quality] = (self.shelfCounts[quality] or 0) + 1
+				self:RecordAltarPotionProduced()
+				altarOutput = output
+				changed = true
+			end
+		end
 	end
 	if self.paint and not self:Root(self.paint.player) then
 		local player = self.paint.player
@@ -2714,6 +2754,7 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		items = self.items,
 		shelfCounts = self.shelfCounts,
 		autoShelfCounts = self.autoShelfCounts,
+		altarOverflowQueue = self.altarOverflowQueue,
 		bruteUpgrades = self.bruteUpgrades,
 		stationVersions = self.stationVersions,
 		getPaintPlayer = function(): Player?
@@ -2721,6 +2762,9 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		end,
 		getAutoShelfCount = function(): number
 			return self:AutoShelfCount()
+		end,
+		incrementShelfTakeSerial = function(): ()
+			self.shelfTakeSerial += 1
 		end,
 		incrementAutoShelfTakeSerial = function(): ()
 			self.autoShelfTakeSerial += 1
@@ -2735,6 +2779,39 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		getPlayerSellBonusLevel = function(player: Player): number
 			local record = self.players[player]
 			return if record then record.levels.sellBonus else 1
+		end,
+		root = function(player: Player): BasePart?
+			return self:Root(player)
+		end,
+		getPlayerCarryPaintedOverflowCount = function(player: Player): number
+			local record = self.players[player]
+			return if record then #record.carryPaintedOverflowQualities else 0
+		end,
+		popPlayerCarryPaintedOverflow = function(player: Player): number
+			local record = self.players[player]
+			return if record then PopOverflow(record.carryPaintedOverflowQualities) else 1
+		end,
+		pushPlayerCarryPaintedOverflowFront = function(player: Player, quality: number): ()
+			local record = self.players[player]
+			if record then
+				PushOverflowFront(record.carryPaintedOverflowQualities, quality)
+			end
+		end,
+		spawnCarriedPaintedBody = function(pose: CFrame, quality: number?): Types.Item?
+			local item = CarryThrowController.CreateStationBody(self.runtime, self.items, "Ground", "Painted", pose, quality)
+			if item then
+				item.totemId = item.totemId or RuneTotemConfig.GetDefaultId()
+				StorageCageController.MarkAutoPaintedAppearance(item)
+				AutomationController.QueueAutoRuneSegments(AutomationCtx(self), item, AutoRunePattern.Build(item.model, item.totemId))
+			end
+			return item
+		end,
+		enqueueAltarVirtualConversion = function(quality: number, convertEnds: number): ()
+			table.insert(self.altarOverflowQueue, {
+				id = HttpService:GenerateGUID(false),
+				quality = quality,
+				convertEnds = convertEnds,
+			})
 		end,
 		carried = function(player: Player): { Types.Item }
 			return self:Carried(player)
@@ -2873,6 +2950,44 @@ CarryCtx = function(self: Manager): CarryThrowController.Context
 			if record then
 				table.clear(record.carryOverflowQualities)
 			end
+		end,
+		getPlayerCarryPaintedOverflowCount = function(player: Player): number
+			local record = self.players and self.players[player]
+			return if record then #record.carryPaintedOverflowQualities else 0
+		end,
+		pushPlayerCarryPaintedOverflow = function(player: Player, quality: number): ()
+			local record = self.players and self.players[player]
+			if record then
+				PushOverflow(record.carryPaintedOverflowQualities, quality)
+			end
+		end,
+		popPlayerCarryPaintedOverflow = function(player: Player): number
+			local record = self.players and self.players[player]
+			return if record then PopOverflow(record.carryPaintedOverflowQualities) else 1
+		end,
+		pushPlayerCarryPaintedOverflowFront = function(player: Player, quality: number): ()
+			local record = self.players and self.players[player]
+			if record then
+				PushOverflowFront(record.carryPaintedOverflowQualities, quality)
+			end
+		end,
+		clearPlayerCarryPaintedOverflow = function(player: Player): ()
+			local record = self.players and self.players[player]
+			if record then
+				table.clear(record.carryPaintedOverflowQualities)
+			end
+		end,
+		pushAutoPaintedOverflow = function(quality: number): ()
+			PushOverflow(self.autoPaintedOverflowQualities, quality)
+		end,
+		spawnCarriedPaintedBody = function(pose: CFrame, quality: number?): Types.Item?
+			local item = CarryThrowController.CreateStationBody(self.runtime, self.items, "Ground", "Painted", pose, quality)
+			if item then
+				item.totemId = item.totemId or RuneTotemConfig.GetDefaultId()
+				StorageCageController.MarkAutoPaintedAppearance(item)
+				AutomationController.QueueAutoRuneSegments(AutomationCtx(self), item, AutoRunePattern.Build(item.model, item.totemId))
+			end
+			return item
 		end,
 		getPlayerCarryToolLevel = function(player: Player): number
 			local record = self.players and self.players[player]

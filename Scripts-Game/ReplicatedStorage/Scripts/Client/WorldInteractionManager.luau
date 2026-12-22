@@ -44,12 +44,14 @@ type RefreshCache = {
 	carriedVersions: { number },
 	carriedKinds: { string },
 	carriedStages: { string },
+	overflowUnpainted: number,
+	overflowPainted: number,
 	potionEquipped: boolean,
 	itemCount: number,
 	items: { [string]: CachedItem },
 	anchorAttached: { [string]: boolean },
 }
-export type State = { snapshot: Types.Snapshot?, items: {[string]: Types.ItemView}, held: Types.ItemView?, carried: {Types.ItemView}?, potions: Rules.Potions?, enabled: boolean }
+export type State = { snapshot: Types.Snapshot?, items: {[string]: Types.ItemView}, held: Types.ItemView?, carried: {Types.ItemView}?, carryOverflow: Rules.CarryOverflow?, potions: Rules.Potions?, enabled: boolean }
 export type Manager = typeof(setmetatable({} :: {
 	bindings: {[string]: Binding}, anchors: {[string]: BasePart}, readState: () -> State, suppressUntil: number, recovering: boolean, cache: RefreshCache?,
 }, Manager))
@@ -97,7 +99,7 @@ function Manager.Resolve(self: Manager, target: string): Rules.Action?
 	local anchor: Instance? = self.anchors[target] or GetPickupModel(state.items[target])
 	local binding = self.bindings[target]
 	if not anchor or not anchor.Parent or not binding or binding.prompt.Parent ~= anchor then return nil end
-	return if state.enabled then Rules.Resolve(target, state.snapshot, state.items, state.held, state.potions, state.carried) else nil
+	return if state.enabled then Rules.Resolve(target, state.snapshot, state.items, state.held, state.potions, state.carried, state.carryOverflow) else nil
 end
 function Manager.Create(self: Manager, target: string, anchor: PromptParent): Binding
 	local isStation = (self.anchors[target] :: BasePart?) ~= nil
@@ -167,6 +169,8 @@ local function CheckDirtyAndSyncCache(self: Manager, state: State): boolean
 			carriedVersions = {},
 			carriedKinds = {},
 			carriedStages = {},
+			overflowUnpainted = 0,
+			overflowPainted = 0,
 			potionEquipped = false,
 			itemCount = 0,
 			items = {},
@@ -243,6 +247,13 @@ local function CheckDirtyAndSyncCache(self: Manager, state: State): boolean
 				dirty = true
 			end
 		end
+	end
+	local overflowUnpainted = if state.carryOverflow then state.carryOverflow.unpainted else 0
+	local overflowPainted = if state.carryOverflow then state.carryOverflow.painted else 0
+	if cache.overflowUnpainted ~= overflowUnpainted or cache.overflowPainted ~= overflowPainted then
+		cache.overflowUnpainted = overflowUnpainted
+		cache.overflowPainted = overflowPainted
+		dirty = true
 	end
 	local potionEquipped = state.potions ~= nil and state.potions.equipped == true
 	if cache.potionEquipped ~= potionEquipped then
@@ -335,7 +346,7 @@ function Manager.Refresh(self: Manager): ()
 	for id, item in state.items do
 		local model = GetPickupModel(item)
 		if model then
-			local action = Rules.Resolve(id, state.snapshot, state.items, state.held, state.potions, state.carried)
+			local action = Rules.Resolve(id, state.snapshot, state.items, state.held, state.potions, state.carried, state.carryOverflow)
 			if action then
 				-- 用整个模型作为提示父级，原生视线检查会忽略物品自己的网格。
 				anchors[id] = model
@@ -351,7 +362,7 @@ function Manager.Refresh(self: Manager): ()
 	end
 	local anyRecovering = false
 	for target, anchor in anchors do
-		local action = if state.enabled then (resolvedActions[target] or (if self.anchors[target] then Rules.Resolve(target, state.snapshot, state.items, state.held, state.potions, state.carried) else nil)) else nil
+		local action = if state.enabled then (resolvedActions[target] or (if self.anchors[target] then Rules.Resolve(target, state.snapshot, state.items, state.held, state.potions, state.carried, state.carryOverflow) else nil)) else nil
 		local binding = self.bindings[target]
 		if not binding and action and anchor.Parent then binding = self:Create(target, anchor) end
 		if not binding then continue end

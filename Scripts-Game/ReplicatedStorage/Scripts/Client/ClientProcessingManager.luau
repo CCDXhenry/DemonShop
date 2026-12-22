@@ -691,10 +691,18 @@ function Client.OnNotice(self: Client, notice: Types.Notice): ()
 		if self.customerView then
 			self.customerView:PlayTrade(notice.customerTrade)
 		end
-		if self.tutorial and notice.customerTrade.submitterUserId == player.UserId then
-			self.tutorial:OnAction("SubmitPotion")
+		if self.tutorial then
+			self.tutorial:OnCustomerTrade(os.clock())
+			if notice.customerTrade.submitterUserId == player.UserId then
+				self.tutorial:OnAction("SubmitPotion")
+			end
 		end
 		return
+	end
+	if notice.kind == "PersonalUpgrades" and notice.personalLevels then
+		if self.tutorial then
+			self.tutorial:OnPersonalUpgrades(notice.personalLevels)
+		end
 	end
 	ClientHudAndNoticeController.HandleNotice(AsHudState(self), HudCallbacks(self), positions, notice)
 	if self.tutorial and notice.kind == "FinishPaint" and notice.session == self.session then
@@ -877,7 +885,13 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		local modal = gui:FindFirstChild("ModalButton") :: GuiButton?
-		return {snapshot=self.snapshot, items=self.items, held=self:Held(), carried=self:Carried(), potions=self:Potions(), enabled=self.initialized and self.synced and not self.paintId and humanoid ~= nil and humanoid.Health > 0 and not (modal and modal.Visible) and not (self.horror and self.horror:IsActionBlocked())}
+		local rawUnpainted = player:GetAttribute("CarryUnpaintedOverflowCount")
+		local rawPainted = player:GetAttribute("CarryPaintedOverflowCount")
+		local carryOverflow: WorldInteractionRules.CarryOverflow = {
+			unpainted = if typeof(rawUnpainted) == "number" and rawUnpainted > 0 then math.floor(rawUnpainted) else 0,
+			painted = if typeof(rawPainted) == "number" and rawPainted > 0 then math.floor(rawPainted) else 0,
+		}
+		return {snapshot=self.snapshot, items=self.items, held=self:Held(), carried=self:Carried(), carryOverflow=carryOverflow, potions=self:Potions(), enabled=self.initialized and self.synced and not self.paintId and humanoid ~= nil and humanoid.Health > 0 and not (modal and modal.Visible) and not (self.horror and self.horror:IsActionBlocked())}
 	end)
 	UIManager.GetTargetGuiManager():Init()
 	self:BindBruteNameplates()
@@ -1191,6 +1205,10 @@ function Client.OnHorrorRoundReset(self: Client, wipeState: string): ()
 	end
 	UIManager.CloseAllWindow()
 end
+function Client.IsWeaponEquipGuideActive(self: Client): boolean
+	return self.tutorial ~= nil and self.tutorial:IsWeaponEquipGuideActive()
+end
+
 function Client.Destroy(self: Client): ()
 	self.meleeHeld, self.meleeTool, self.combatModal = false, nil, nil
 	if self.horror then

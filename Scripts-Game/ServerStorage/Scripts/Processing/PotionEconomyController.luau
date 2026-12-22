@@ -28,13 +28,21 @@ export type Context = {
 	items: { [string]: Types.Item },
 	shelfCounts: { [number]: number },
 	autoShelfCounts: { [number]: number },
+	altarOverflowQueue: { { id: string, quality: number, convertEnds: number } },
 	bruteUpgrades: BruteRules.BruteUpgradeState,
 	stationVersions: { [string]: number },
 	getPaintPlayer: () -> Player?,
 	getAutoShelfCount: () -> number,
+	incrementShelfTakeSerial: () -> (),
 	incrementAutoShelfTakeSerial: () -> (),
 	nextToolbarOrder: () -> number,
 	getPlayerSellBonusLevel: (player: Player) -> number,
+	root: (player: Player) -> BasePart?,
+	getPlayerCarryPaintedOverflowCount: (player: Player) -> number,
+	popPlayerCarryPaintedOverflow: (player: Player) -> number,
+	pushPlayerCarryPaintedOverflowFront: (player: Player, quality: number) -> (),
+	spawnCarriedPaintedBody: (pose: CFrame, quality: number?) -> Types.Item?,
+	enqueueAltarVirtualConversion: (quality: number, convertEnds: number) -> (),
 	carried: (player: Player) -> { Types.Item },
 	carryCount: (player: Player) -> number,
 	restack: (player: Player) -> (),
@@ -247,6 +255,15 @@ function PotionEconomyController.AltarSummary(ctx: Context): (string?, number, s
 			end
 		end
 	end
+	for _, entry in ctx.altarOverflowQueue do
+		table.insert(parts, entry.id .. "@" .. tostring(entry.convertEnds))
+		if entry.convertEnds > now and entry.convertEnds < soonest then
+			soonestId = entry.id
+			soonest = entry.convertEnds
+		elseif now >= entry.convertEnds then
+			waitingId = waitingId or entry.id
+		end
+	end
 	table.sort(parts)
 	return soonestId or waitingId, (if soonestId then soonest else 0), table.concat(parts, ",")
 end
@@ -288,17 +305,39 @@ end
 
 function PotionEconomyController.Altar(ctx: Context, player: Player): boolean
 	local started = workspace:GetServerTimeNow()
+	local maxVisual = Physics.AltarToss.MaxVisualThrows
+	local flightToLandSeconds = Physics.AltarToss.FlightSeconds + Physics.AltarToss.LandSeconds
 	local count = 0
+	local visualCount = 0
 	for _, item in ctx.carried(player) do
 		if item.stage == "Painted" then
 			ctx.launchToAltar(item, started + count * Physics.AltarToss.BatchStaggerSeconds)
 			count += 1
+			visualCount += 1
 		end
+	end
+	local root = ctx.root(player)
+	while ctx.getPlayerCarryPaintedOverflowCount(player) > 0 do
+		local quality = ctx.popPlayerCarryPaintedOverflow(player)
+		local launchAt = started + count * Physics.AltarToss.BatchStaggerSeconds
+		if visualCount < maxVisual and root ~= nil then
+			local spawned = ctx.spawnCarriedPaintedBody(root.CFrame, quality)
+			if spawned then
+				ctx.launchToAltar(spawned, launchAt)
+				visualCount += 1
+			else
+				ctx.enqueueAltarVirtualConversion(quality, launchAt + flightToLandSeconds + Config.Processing.Altar.ConversionSeconds)
+			end
+		else
+			ctx.enqueueAltarVirtualConversion(quality, launchAt + flightToLandSeconds + Config.Processing.Altar.ConversionSeconds)
+		end
+		count += 1
 	end
 	if count == 0 then
 		ctx.tell(player, "AltarNeedsCompleted")
 		return false
 	end
+	ctx.restack(player)
 	return true
 end
 
@@ -495,6 +534,7 @@ function PotionEconomyController.Shelf(ctx: Context, player: Player): boolean
 	for _, quality in granted do
 		ctx.shelfCounts[quality] = nil
 	end
+	ctx.incrementShelfTakeSerial()
 	if equip then
 		humanoid:EquipTool(equip)
 	end

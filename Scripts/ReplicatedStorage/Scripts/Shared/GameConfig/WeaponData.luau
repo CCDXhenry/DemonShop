@@ -25,7 +25,7 @@ return {
 	},
 	[2] = {
 		["passiveLightning"] = 0,
-		["cost"] = 20,
+		["cost"] = 30,
 		["range"] = 200,
 		["passiveIonCannon"] = 0,
 		["passivePierce"] = 0,
@@ -104,7 +104,7 @@ return {
 		["pelletHalfCount"] = 0,
 		["level"] = 5,
 		["icon"] = "rbxassetid://87265967700747",
-		["damage"] = 50,
+		["damage"] = 100,
 		["knockback"] = 30,
 		["passiveFreeze"] = 0,
 		["id"] = 5,

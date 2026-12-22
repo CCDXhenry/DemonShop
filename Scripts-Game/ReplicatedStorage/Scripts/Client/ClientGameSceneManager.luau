@@ -107,6 +107,9 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 	displayStands:Init()
 	self.scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
 		local activeProcessing = self.processing
+		if self.toolbar then
+			self.toolbar:SetWeaponGuideActive(activeProcessing ~= nil and activeProcessing:IsWeaponEquipGuideActive())
+		end
 		local isLocalPainting = activeProcessing ~= nil and activeProcessing.paintId ~= nil
 		local isWallRitualActive = activeProcessing ~= nil
 			and activeProcessing.horror ~= nil

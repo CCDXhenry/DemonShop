@@ -14,11 +14,13 @@ export type ActionName =
 	| "CollectPotion"
 	| "SubmitPotion"
 	| "OpenPersonalShop"
+	| "PurchasePersonalUpgrade"
 export type TargetKind = "NearestStreetNpc" | "NearestStunnedBody" | "Pool" | "Table" | "Altar" | "Shelf" | "Sigil" | "PersonalShop"
 
 export type ProgressFlags = {
 	hasStunnedNpc: boolean,
 	hasPickedUpNonPoolBody: boolean,
+	hasPurchasedPersonalUpgrade: boolean,
 }
 
 export type ResolveInput = {
@@ -30,6 +32,8 @@ export type ResolveInput = {
 	altarBusy: boolean,
 	shelfCount: number,
 	playerPotionCount: number,
+	canAffordWeaponUpgrade: boolean,
+	needsEquipWeapon: boolean,
 }
 
 export type Objective = {
@@ -44,23 +48,31 @@ ManualTutorialRules.Step = {
 	FinishPaint = 2,
 	CollectPotion = 3,
 	SubmitPotion = 4,
-	OpenPersonalShop = 5,
-	FinalStunNpc = 6,
-	FinalPickUpBody = 7,
+	FinalStunNpc = 5,
+	FinalPickUpBody = 6,
+	OpenPersonalShop = 7,
 }
 
 local MAIN_ACTION_NEXT_STEP: { [ActionName]: StepId } = {
 	BeginPaint = ManualTutorialRules.Step.FinishPaint,
 	FinishPaint = ManualTutorialRules.Step.CollectPotion,
 	CollectPotion = ManualTutorialRules.Step.SubmitPotion,
-	SubmitPotion = ManualTutorialRules.Step.OpenPersonalShop,
 }
 
 function ManualTutorialRules.CreateInitialFlags(): ProgressFlags
 	return {
 		hasStunnedNpc = false,
 		hasPickedUpNonPoolBody = false,
+		hasPurchasedPersonalUpgrade = false,
 	}
+end
+
+local function ResolvePostCoreStep(flags: ProgressFlags): StepId
+	local Step = ManualTutorialRules.Step
+	if flags.hasPurchasedPersonalUpgrade then
+		return Step.Completed
+	end
+	return Step.OpenPersonalShop
 end
 
 function ManualTutorialRules.AdvanceStep(
@@ -72,21 +84,21 @@ function ManualTutorialRules.AdvanceStep(
 	local nextFlags: ProgressFlags = {
 		hasStunnedNpc = if flags then flags.hasStunnedNpc else false,
 		hasPickedUpNonPoolBody = if flags then flags.hasPickedUpNonPoolBody else false,
+		hasPurchasedPersonalUpgrade = if flags then flags.hasPurchasedPersonalUpgrade else false,
 	}
 	if action == "StunNpc" then
 		nextFlags.hasStunnedNpc = true
 	elseif action == "PickUpNonPoolBody" then
 		nextFlags.hasPickedUpNonPoolBody = true
+	elseif action == "PurchasePersonalUpgrade" then
+		nextFlags.hasPurchasedPersonalUpgrade = true
 	end
 	if currentStep <= Step.Completed then
 		return Step.Completed, nextFlags
 	end
 	if currentStep == Step.OpenPersonalShop then
-		if action == "OpenPersonalShop" then
-			if nextFlags.hasStunnedNpc and nextFlags.hasPickedUpNonPoolBody then
-				return Step.Completed, nextFlags
-			end
-			return Step.FinalStunNpc, nextFlags
+		if nextFlags.hasPurchasedPersonalUpgrade or action == "OpenPersonalShop" then
+			return Step.Completed, nextFlags
 		end
 		return Step.OpenPersonalShop, nextFlags
 	end
@@ -98,15 +110,29 @@ function ManualTutorialRules.AdvanceStep(
 	end
 	if currentStep == Step.FinalPickUpBody then
 		if action == "PickUpNonPoolBody" then
-			return Step.Completed, nextFlags
+			return ResolvePostCoreStep(nextFlags), nextFlags
 		end
 		return Step.FinalPickUpBody, nextFlags
+	end
+	if action == "SubmitPotion" then
+		if nextFlags.hasStunnedNpc and nextFlags.hasPickedUpNonPoolBody then
+			return ResolvePostCoreStep(nextFlags), nextFlags
+		end
+		return Step.FinalStunNpc, nextFlags
 	end
 	local targetStep = MAIN_ACTION_NEXT_STEP[action]
 	if targetStep and targetStep > currentStep then
 		return targetStep, nextFlags
 	end
 	return currentStep, nextFlags
+end
+
+local function MakeStunNpcObjective(step: StepId, input: ResolveInput): Objective
+	return {
+		step = step,
+		textId = if input.needsEquipWeapon then "TutorialStepEquipWeapon" else "TutorialStep1Stun",
+		targetKind = "NearestStreetNpc",
+	}
 end
 
 local function ResolveAcquireBody(step: StepId, input: ResolveInput): Objective
@@ -123,11 +149,7 @@ local function ResolveAcquireBody(step: StepId, input: ResolveInput): Objective
 			targetKind = "NearestStunnedBody",
 		}
 	end
-	return {
-		step = step,
-		textId = "TutorialStep1Stun",
-		targetKind = "NearestStreetNpc",
-	}
+	return MakeStunNpcObjective(step, input)
 end
 
 local function ResolveSupplyFallback(step: StepId, input: ResolveInput): Objective
@@ -143,7 +165,13 @@ local function ResolveSupplyFallback(step: StepId, input: ResolveInput): Objecti
 			textId = "TutorialStep5WaitAltar",
 			targetKind = "Shelf",
 		}
-	elseif input.tableHasOwnUnfinishedBody or input.carryingUnfinishedBody then
+	elseif input.tableHasOwnUnfinishedBody then
+		return {
+			step = step,
+			textId = "TutorialStep4FinishPaint",
+			targetKind = "Table",
+		}
+	elseif input.carryingUnfinishedBody then
 		return {
 			step = step,
 			textId = "TutorialStep3CarryToTable",
@@ -155,7 +183,7 @@ end
 
 function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput): Objective?
 	local Step = ManualTutorialRules.Step
-	if step <= Step.Completed or step > Step.FinalPickUpBody then
+	if step <= Step.Completed or step > Step.OpenPersonalShop then
 		return nil
 	end
 	if step == Step.GoToTable then
@@ -194,19 +222,25 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 		end
 		return ResolveSupplyFallback(step, input)
 	elseif step == Step.OpenPersonalShop then
-		return {
-			step = step,
-			textId = "TutorialStep7OpenPersonalShop",
-			targetKind = "PersonalShop",
-		}
+		if input.canAffordWeaponUpgrade then
+			return {
+				step = step,
+				textId = "TutorialStep7OpenPersonalShop",
+				targetKind = "PersonalShop",
+			}
+		end
+		-- 钱不够升级武器时，继续循环引导赚钱流程直至攒够或已完成升级
+		if input.playerPotionCount > 0 then
+			return {
+				step = step,
+				textId = "TutorialStep6SubmitPotion",
+				targetKind = "Sigil",
+			}
+		end
+		return ResolveSupplyFallback(step, input)
 	elseif step == Step.FinalStunNpc then
-		return {
-			step = step,
-			textId = "TutorialStep1Stun",
-			targetKind = "NearestStreetNpc",
-		}
-	else
-		-- Step.FinalPickUpBody
+		return MakeStunNpcObjective(step, input)
+	elseif step == Step.FinalPickUpBody then
 		if input.hasStunnedBody then
 			return {
 				step = step,
@@ -214,12 +248,9 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 				targetKind = "NearestStunnedBody",
 			}
 		end
-		return {
-			step = step,
-			textId = "TutorialStep1Stun",
-			targetKind = "NearestStreetNpc",
-		}
+		return MakeStunNpcObjective(step, input)
 	end
+	return nil
 end
 
 return ManualTutorialRules

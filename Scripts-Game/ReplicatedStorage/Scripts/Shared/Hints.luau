@@ -8,11 +8,12 @@ local GameTexts = require(script.Parent.GameTexts)
 local Physics = require(script.Parent.PhysicsConfig)
 local Hints = {}
 export type Potions = { stored: number, equipped: boolean, reward: number? }
+export type CarryOverflow = { unpainted: number, painted: number }
 type CarryLoad = { unfinished: boolean, painted: boolean, body: boolean, other: boolean }
 local function Describe(textId: GameTexts.TextId, args: {string}?): GameTexts.Description
 	return { textId = textId, args = args }
 end
-local function ReadCarry(held: Types.ItemView?, stack: { Types.ItemView }?): CarryLoad
+local function ReadCarry(held: Types.ItemView?, stack: { Types.ItemView }?, overflow: CarryOverflow?): CarryLoad
 	local list: { Types.ItemView } = {}
 	if stack then
 		for _, item in stack do
@@ -34,13 +35,23 @@ local function ReadCarry(held: Types.ItemView?, stack: { Types.ItemView }?): Car
 			load.other = true
 		end
 	end
+	if overflow then
+		if overflow.unpainted > 0 then
+			load.body = true
+			load.unfinished = true
+		end
+		if overflow.painted > 0 then
+			load.body = true
+			load.painted = true
+		end
+	end
 	if stack and held and held.kind ~= "Body" then
 		load.other = true
 	end
 	return load
 end
-function Hints.Next(snapshot: Types.Snapshot?, held: Types.ItemView?, potions: Potions?, stack: { Types.ItemView }?, weaponEquipped: boolean?): GameTexts.Description
-	local load = ReadCarry(held, stack)
+function Hints.Next(snapshot: Types.Snapshot?, held: Types.ItemView?, potions: Potions?, stack: { Types.ItemView }?, weaponEquipped: boolean?, overflow: CarryOverflow?): GameTexts.Description
+	local load = ReadCarry(held, stack, overflow)
 	if load.body then
 		local throwHint: GameTexts.TextId = if Physics.ManualThrow.AimPreviewEnabled then "ThrowAim" else "ThrowDirect"
 		return Describe(if weaponEquipped then "HolsterToThrow" else throwHint)
@@ -55,8 +66,8 @@ function Hints.Next(snapshot: Types.Snapshot?, held: Types.ItemView?, potions: P
 	end
 	return Describe("StunNpc")
 end
-function Hints.Action(target: string, snapshot: Types.Snapshot?, held: Types.ItemView?, userId: number, potions: Potions?, stack: { Types.ItemView }?): GameTexts.Description
-	local load = ReadCarry(held, stack)
+function Hints.Action(target: string, snapshot: Types.Snapshot?, held: Types.ItemView?, userId: number, potions: Potions?, stack: { Types.ItemView }?, overflow: CarryOverflow?): GameTexts.Description
+	local load = ReadCarry(held, stack, overflow)
 	local carrying = load.body or load.other or held ~= nil
 	if target == "Pool" then
 		if load.unfinished then return Describe("StoreBody") end
