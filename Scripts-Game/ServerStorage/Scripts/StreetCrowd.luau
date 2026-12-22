@@ -42,6 +42,7 @@ export type Crowd = typeof(setmetatable(
 		poiOccupant: { [string]: string },
 		itemPoi: { [string]: string },
 		poiCooldownUntil: { [string]: number },
+		overtakeCheckAt: { [string]: number },
 		seen: {[string]:{[string]:number}},
 		met: {[string]:{[string]:boolean}},
 		nextSocial: number,
@@ -54,6 +55,7 @@ export type Crowd = typeof(setmetatable(
 local RootStandingOffset = 3.0
 local AgentVerticalHeight = 6.0
 local PoiCrowdCheckRadius = 4.5
+local OvertakeCheckInterval = 0.5
 local FleeAngles = { 0, 35, -35, 70, -70, 110, -110, 150, -150, 180 }
 local FleeDistances = { 16, 10, 5, 2.5 }
 
@@ -100,6 +102,7 @@ function StreetCrowd.new(rvoOverride: any?): Crowd
 		poiOccupant = {},
 		itemPoi = {},
 		poiCooldownUntil = {},
+		overtakeCheckAt = {},
 		seen={},met={},nextSocial=0,
 		lastItems = nil,
 		random = Random.new(),
@@ -113,6 +116,7 @@ function StreetCrowd.Reset(self: Crowd): ()
 	table.clear(self.poiOccupant)
 	table.clear(self.itemPoi)
 	table.clear(self.poiCooldownUntil)
+	table.clear(self.overtakeCheckAt)
 	table.clear(self.seen)
 	table.clear(self.met)
 	self.nextSocial=0
@@ -135,6 +139,7 @@ end
 
 function StreetCrowd.RemoveAgent(self: Crowd, itemId: string, now: number?, applyCooldown: boolean?): ()
 	self:ReleasePoi(itemId, now, applyCooldown)
+	self.overtakeCheckAt[itemId] = nil
 	local agent = self.npcAgents[itemId]
 	if agent then
 		self.npcAgents[itemId] = nil
@@ -265,6 +270,73 @@ local function NearestSpacing(candidate: Vector3, selfId: string, items: { [stri
 	return minDist
 end
 
+function StreetCrowd.TryOvertakeTarget(
+	self: Crowd,
+	itemId: string,
+	position: Vector3,
+	items: { [string]: Types.Item },
+	routeCheck: RouteCheck,
+	now: number
+): Vector3?
+	local tripCfg = Config.Npc.Trip
+	if not tripCfg or not tripCfg.Enabled then
+		return nil
+	end
+	if (self.overtakeCheckAt[itemId] or 0) > now then
+		return nil
+	end
+	self.overtakeCheckAt[itemId] = now + OvertakeCheckInterval
+
+	local actor = items[itemId]
+	if not actor or not actor.walkTarget then
+		return nil
+	end
+	local root = actor.model.PrimaryPart
+	local selfVel = if root then Flat(root.AssemblyLinearVelocity) else Vector3.zero
+	local toGoal = Flat(actor.walkTarget - position)
+	local forward = if selfVel.Magnitude > 0.3 then selfVel.Unit elseif toGoal.Magnitude > 0.3 then toGoal.Unit else nil
+	if not forward then
+		return nil
+	end
+	local selfSpeed = Rules.GaitSpeed(actor.gait or "Walk", actor.gaitPercentile or 0.5)
+	local chosenSide = if actor.passUntil and now < actor.passUntil then (actor.passSide or 0) else 0
+	for otherId, other in items do
+		if otherId == itemId or not IsActiveStreetWalker(other) then
+			continue
+		end
+		local oRoot = other.model.PrimaryPart
+		if not oRoot then
+			continue
+		end
+		local delta = Flat(oRoot.Position - position)
+		local otherSpeed = Flat(oRoot.AssemblyLinearVelocity).Magnitude
+		local side = Rules.EvaluateOvertake(
+			forward.X,
+			forward.Z,
+			delta.X,
+			delta.Z,
+			selfSpeed,
+			otherSpeed,
+			tripCfg.OvertakeCheckDistance,
+			tripCfg.OvertakeSpeedDelta
+		)
+		if side ~= 0 then
+			local useSide = if chosenSide ~= 0 then chosenSide else side
+			local right = Vector3.new(-forward.Z, 0, forward.X)
+			local aheadDist = math.min(toGoal.Magnitude, tripCfg.OvertakeCheckDistance + 2.5)
+			local candidate = position + forward * aheadDist + right * (useSide * tripCfg.OvertakeLateralOffset) - Vector3.yAxis * 3.2
+			local routed = routeCheck(position, candidate)
+			if routed and StreetCrowd.Free(routed, itemId, items, "") then
+				actor.passSide = useSide
+				actor.passUntil = now + tripCfg.YieldSideHoldSeconds
+				return routed
+			end
+			break
+		end
+	end
+	return nil
+end
+
 function StreetCrowd.ChooseStrollTarget(
 	self: Crowd,
 	itemId: string,
@@ -277,53 +349,7 @@ function StreetCrowd.ChooseStrollTarget(
 ): Vector3?
 	local actor = items[itemId]
 	local temper = if actor then actor.temper else nil
-	local tripCfg = Config.Npc.Trip
-	if tripCfg and tripCfg.Enabled and actor and actor.walkTarget then
-		local root = actor.model.PrimaryPart
-		local selfVel = if root then Flat(root.AssemblyLinearVelocity) else Vector3.zero
-		local toGoal = Flat(actor.walkTarget - position)
-		local forward = if selfVel.Magnitude > 0.3 then selfVel.Unit elseif toGoal.Magnitude > 0.3 then toGoal.Unit else nil
-		if forward then
-			local selfSpeed = Rules.GaitSpeed(actor.gait or "Walk", actor.gaitPercentile or 0.5)
-			local chosenSide = if actor.passUntil and now and now < actor.passUntil then (actor.passSide or 0) else 0
-			for otherId, other in items do
-				if otherId == itemId or not IsActiveStreetWalker(other) then
-					continue
-				end
-				local oRoot = other.model.PrimaryPart
-				if not oRoot then
-					continue
-				end
-				local delta = Flat(oRoot.Position - position)
-				local otherSpeed = Flat(oRoot.AssemblyLinearVelocity).Magnitude
-				local side = Rules.EvaluateOvertake(
-					forward.X,
-					forward.Z,
-					delta.X,
-					delta.Z,
-					selfSpeed,
-					otherSpeed,
-					tripCfg.OvertakeCheckDistance,
-					tripCfg.OvertakeSpeedDelta
-				)
-				if side ~= 0 then
-					local useSide = if chosenSide ~= 0 then chosenSide else side
-					local right = Vector3.new(-forward.Z, 0, forward.X)
-					local aheadDist = math.min(toGoal.Magnitude, tripCfg.OvertakeCheckDistance + 2.5)
-					local candidate = position + forward * aheadDist + right * (useSide * tripCfg.OvertakeLateralOffset) - Vector3.yAxis * 3.2
-					local routed = routeCheck(position, candidate)
-					if routed and StreetCrowd.Free(routed, itemId, items, "") then
-						actor.passSide = useSide
-						if now then
-							actor.passUntil = now + tripCfg.YieldSideHoldSeconds
-						end
-						return routed
-					end
-					break
-				end
-			end
-		end
-	end
+	local _ = now
 
 	local bestTarget: Vector3? = nil
 	local bestScore = -math.huge

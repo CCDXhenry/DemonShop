@@ -170,21 +170,21 @@ local function BuildTemplates(parent: Instance): ()
 		local width = if isTool then 538 else 378
 		local tile = image(root, key, x, 0, width, 498, if isTool then "frame_evilshop_2" else "frame_evilshop_4", 4)
 		label(tile, "TitleText", 12, 14, width - 24, 78, 56, name)
-		local iconWidth, iconHeight = if isTool then 230 else 220, if isTool then 190 else 182
-		image(tile, "IconImage", (width - iconWidth) / 2, if isTool then 82 else 90, iconWidth, iconHeight, iconKey, 5, Enum.ScaleType.Fit)
+		local iconWidth, iconHeight = if isTool then 210 else 220, if isTool then 154 else 182
+		image(tile, "IconImage", (width - iconWidth) / 2, if isTool then 86 else 90, iconWidth, iconHeight, iconKey, 5, Enum.ScaleType.Fit)
 		if isTool or isBrush then
 			local equipped = image(tile, "EquippedFrame", width - 136, 72, 136, 55, "icon_frame_evilshop", 7)
 			equipped.Visible = if isBrush then key == "Default" else true
 			label(equipped, "TitleText", 6, 0, 125, 55, 28, "EQUIPPED", Color3.new(0, 0, 0), 8)
 		end
 
-		local compareWidth, compareHeight = if isTool then 490 else 330, if isTool then 96 else 84
-		local compare = image(tile, "CompareFrame", (width - compareWidth) / 2, 273, compareWidth, compareHeight, "frame_evilshop_3", 5, Enum.ScaleType.Slice, compareSlice)
+		local compareWidth, compareHeight = if isTool then 490 else 330, if isTool then 76 else 84
 		if isTool then
-			local primary = label(compare, "PrimaryText", 0, 0, compareWidth, 48, 32, "")
-			primary.Position = UDim2.fromOffset(8, 0)
-			primary.Size = UDim2.fromOffset(compareWidth - 16, 48)
-			local nextText = label(compare, "SecondaryText", 8, 42, compareWidth - 16, 48, 36, "")
+			label(tile, "CurrentStatText", (width - compareWidth) / 2, 242, compareWidth, 44, 36, "")
+		end
+		local compare = image(tile, "CompareFrame", (width - compareWidth) / 2, if isTool then 294 else 273, compareWidth, compareHeight, "frame_evilshop_3", 5, Enum.ScaleType.Slice, compareSlice)
+		if isTool then
+			local nextText = label(compare, "PrimaryText", 8, 0, compareWidth - 16, 76, 36, "")
 			nextText.TextColor3 = gold
 		elseif isBrush then
 			label(compare, "PrimaryText", 8, 4, compareWidth - 16, 38, 28, "")

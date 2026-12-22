@@ -54,6 +54,7 @@ type PlayerDiamondState = {
 	survivedNights: number,
 	isNormal: boolean,
 	grantedInMemory: boolean,
+	settledRecordExists: boolean,
 	persistInFlight: boolean?,
 	lastRetryAt: number?,
 }
@@ -187,7 +188,7 @@ local function PersistPlayerSettlementDiamonds(self: Manager, player: Player, en
 	entry.persistInFlight = true
 	local ok, err = pcall(function(): boolean
 		if not entry.grantedInMemory then
-			if entry.grantedAmount > 0 then
+			if entry.settledRecordExists then
 				local delta = math.max(0, entry.amount - entry.grantedAmount)
 				local deltaApplied = ServerGameInfo.GrantSettlementDiamondDelta(
 					player,
@@ -210,9 +211,11 @@ local function PersistPlayerSettlementDiamonds(self: Manager, player: Player, en
 					entry.amount = amount
 					entry.grantedAmount = amount
 					entry.consumeFirst = consumeFirst
+					entry.settledRecordExists = true
 					entry.grantedInMemory = true
 				elseif ServerGameInfo.IsActive(player) then
 					-- roundId 已记录时视为已入账（防重），继续尝试存盘确认
+					entry.settledRecordExists = true
 					entry.grantedInMemory = true
 				end
 			end
@@ -254,6 +257,26 @@ local function SettleEarlyLeaveForPlayer(self: Manager, player: Player): ()
 	end
 	local survivedNights = SettlementRules.ComputeSurvivedDays(self.clock.dayIndex)
 	local roundKey = self.currentRoundKey
+	local dData = ServerGameInfo.GetDiamondData(player)
+	local firstClaimed = if dData then dData.firstSettlementClaimed == true else false
+	local previewAmount, previewConsumeFirst = ProfileRules.ComputeSettlementDiamondReward(survivedNights, false, firstClaimed)
+	if previewAmount <= 0 and not previewConsumeFirst then
+		-- 0 钻提前离场不写入 settledRoundIds，避免后续同局正常结算补差被查重吞掉
+		self.playerDiamondStates[uid] = {
+			roundKey = roundKey,
+			amount = 0,
+			grantedAmount = 0,
+			consumeFirst = false,
+			syncState = "Confirmed",
+			survivedNights = survivedNights,
+			isNormal = false,
+			grantedInMemory = false,
+			settledRecordExists = false,
+			persistInFlight = false,
+			lastRetryAt = nil,
+		}
+		return
+	end
 	local applied, amount, consumeFirst = ServerGameInfo.GrantSettlementDiamonds(player, roundKey, survivedNights, false)
 	self.playerDiamondStates[uid] = {
 		roundKey = roundKey,
@@ -264,6 +287,7 @@ local function SettleEarlyLeaveForPlayer(self: Manager, player: Player): ()
 		survivedNights = survivedNights,
 		isNormal = false,
 		grantedInMemory = applied,
+		settledRecordExists = applied,
 		persistInFlight = false,
 		lastRetryAt = nil,
 	}
@@ -356,6 +380,7 @@ local function TriggerSettlement(self: Manager, outcome: SettlementRules.Settlem
 				survivedNights = survivedDays,
 				isNormal = true,
 				grantedInMemory = false,
+				settledRecordExists = false,
 				persistInFlight = false,
 				lastRetryAt = nil,
 			}

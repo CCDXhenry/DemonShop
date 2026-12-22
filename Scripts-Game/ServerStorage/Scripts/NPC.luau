@@ -416,7 +416,13 @@ function NPC.Spawn(runtime: Folder, items: { [string]: Types.Item }, options: Sp
 	local nowSpawn = workspace:GetServerTimeNow()
 	local temper = random:NextInteger(1,6)
 	item.temper = temper
-	local expr = Rules.PickExpressiveness(random:NextNumber())
+	local gaitCfg = Config.Npc.Gait
+	local expr = Rules.PickExpressiveness(
+		random:NextNumber(),
+		if gaitCfg then gaitCfg.NaturalWeight else nil,
+		if gaitCfg then gaitCfg.ExpressiveWeight else nil,
+		if gaitCfg then gaitCfg.ExaggeratedWeight else nil
+	)
 	local purpose = Rules.PickTripPurpose(random:NextNumber())
 	local gait = Rules.PickGaitForTemper(temper, random:NextNumber(), purpose)
 	local gaitPct = random:NextNumber()
@@ -1126,6 +1132,14 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 	end
 
 	if item.walkTarget then
+		if crowd and items and not item.poiId and not item.witnessId and (item.alertUntil or 0) <= now then
+			local overtakeTarget = crowd:TryOvertakeTarget(item.id, position, items, Scene.StreetRoute, now)
+			if overtakeTarget then
+				item.walkTarget = overtakeTarget
+				item.streetSafePoint = overtakeTarget
+				item.nextWalk = math.max(item.nextWalk, now + 3.0)
+			end
+		end
 		local strollSpeed = ApplyFreezeSpeed(item, GetStrollSpeed(item), now)
 		return {
 			position = position,

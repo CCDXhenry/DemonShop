@@ -1,0 +1,16 @@
+{
+  "placeId": 91202462830255,
+  "creator": {
+    "groupId": "33977495"
+  },
+  "manifest": "C:\\Users\\herong\\Desktop\\work\\DemonShop\\Assets\\Sounds\\Opening\\staged_bgm.json",
+  "checkedAt": "2026-12-22T02:36:45.935259+00:00",
+  "sounds": {
+    "OpeningBGM": {
+      "assetId": "97234947297849",
+      "sha256": "67be2f1bee68075bf8bbbf0d323c39ea2e69882736780092bdd62dc50132d449",
+      "status": "approved",
+      "moderationState": "Approved"
+    }
+  }
+}

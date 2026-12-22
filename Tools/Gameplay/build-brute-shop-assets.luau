@@ -157,15 +157,15 @@ local function BuildTemplate(parent: Instance): ()
 		local width = 546
 		local tile = image(toolsFrame, key, x, 0, width, 506, "frame_shop_2", 4)
 		label(tile, "TitleText", 12, 16, width - 24, 78, 56, name)
-		image(tile, "IconImage", 158, 86, 230, 190, iconKey, 5, Enum.ScaleType.Fit)
+		image(tile, "IconImage", 168, 90, 210, 154, iconKey, 5, Enum.ScaleType.Fit)
 
 		local equipped = image(tile, "EquippedFrame", 404, 74, 136, 55, "icon_frame_evilshop", 7)
 		label(equipped, "TitleText", 6, 0, 125, 55, 28, "EQUIPPED", Color3.new(0, 0, 0), 8)
 
 		local compareWidth = 490
-		local compare = image(tile, "CompareFrame", 28, 278, compareWidth, 96, "frame_shop_3", 5, Enum.ScaleType.Slice, compareSlice)
-		label(compare, "PrimaryText", 8, 0, compareWidth - 16, 48, 32, "")
-		local nextText = label(compare, "SecondaryText", 8, 42, compareWidth - 16, 48, 36, "")
+		label(tile, "CurrentStatText", 28, 246, compareWidth, 44, 36, "")
+		local compare = image(tile, "CompareFrame", 28, 298, compareWidth, 76, "frame_shop_3", 5, Enum.ScaleType.Slice, compareSlice)
+		local nextText = label(compare, "PrimaryText", 8, 0, compareWidth - 16, 76, 36, "")
 		nextText.TextColor3 = gold
 
 		local buyWidth = 310

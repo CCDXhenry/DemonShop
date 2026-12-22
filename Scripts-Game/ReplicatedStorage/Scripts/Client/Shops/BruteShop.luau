@@ -27,22 +27,11 @@ local BILLBOARD_ACCENT = Color3.fromRGB(255, 114, 72)
 local BILLBOARD_TITLE_GRADIENT = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(255, 156, 110))
 local BILLBOARD_TOP_MARGIN = 1.2
 local ToolCategories: { GameData.BruteUpgradeCategory } = GameData.GetBruteUpgradeOrder()
-local WeaponTypeTexts: { [string]: GameTexts.TextId } = {
-	Melee = "ShopWeaponMelee",
-	Pistol = "ShopWeaponPistol",
-	Shotgun = "ShopWeaponShotgun",
-	Rifle = "ShopWeaponRifle",
-	MachineGun = "ShopWeaponMachineGun",
-	GrenadeLauncher = "ShopWeaponGrenadeLauncher",
-	Gatling = "ShopWeaponGatling",
-}
-
-local function FormatFireRate(fireInterval: number): string
-	local rate = if fireInterval > 0 then 1 / fireInterval else 0
-	if rate >= 10 then
-		return tostring(math.round(rate))
+local function ComputeWeaponDps(damage: number, fireInterval: number): number
+	if fireInterval > 0 then
+		return math.round(damage / fireInterval)
 	end
-	return string.format("%.1f", rate)
+	return math.round(damage)
 end
 
 local function Bind(text: Text.Controller, parent: Instance, name: string, id: GameTexts.TextId, ...: number): ()
@@ -58,42 +47,43 @@ local function RefreshComparison(text: Text.Controller, card: ImageLabel, catego
 	local compare = card:FindFirstChild("CompareFrame") :: ImageLabel
 	local icon = card:FindFirstChild("IconImage") :: ImageLabel
 	local title = card:FindFirstChild("TitleText") :: TextLabel
+	local currentStat = card:FindFirstChild("CurrentStatText") :: TextLabel
 	local primary = compare:FindFirstChild("PrimaryText") :: TextLabel
-	local secondary = compare:FindFirstChild("SecondaryText") :: TextLabel
-	secondary.Visible = nextLevel ~= nil
-	primary.Position = UDim2.new(0, 8, if nextLevel then 0 else 0.25, 0)
 	if category == "weapon" then
 		local now = BruteRules.GetWeaponTier(current)
 		icon.Image = now.icon
 		text:BindSource(title, now.name_t)
-		local nowTypeId: GameTexts.TextId = WeaponTypeTexts[now.weaponType] or ("ShopWeaponPistol" :: GameTexts.TextId)
-		text:Bind(primary, {
+		text:Bind(currentStat, {
 			textId = "ShopCurrentWeapon",
-			args = { "", NumberExtension.FormatBigNumberAA(now.damage), FormatFireRate(now.fireInterval) },
-			argTextIds = { nowTypeId },
+			args = { NumberExtension.FormatBigNumberAA(ComputeWeaponDps(now.damage, now.fireInterval)) },
 		})
 		if nextLevel then
 			local next = BruteRules.GetWeaponTier(nextLevel)
-			local nextTypeId: GameTexts.TextId = WeaponTypeTexts[next.weaponType] or ("ShopWeaponPistol" :: GameTexts.TextId)
-			text:Bind(secondary, {
+			text:Bind(primary, {
 				textId = "ShopNextWeapon",
-				args = { next.name_t, "", NumberExtension.FormatBigNumberAA(next.damage), FormatFireRate(next.fireInterval) },
+				args = { next.name_t, NumberExtension.FormatBigNumberAA(ComputeWeaponDps(next.damage, next.fireInterval)) },
 				argSources = { next.name_t },
-				argTextIds = { [2] = nextTypeId },
 			})
+		else
+			text:Bind(primary, { textId = "ShopMax" })
 		end
 	else
 		local now = BruteRules.GetCarryTier(current)
 		icon.Image = now.icon
 		text:BindSource(title, now.name_t)
-		Bind(text, compare, "PrimaryText", "ShopCurrentCarry", now.capacity)
+		text:Bind(currentStat, {
+			textId = "ShopCurrentCarry",
+			args = { NumberExtension.FormatBigNumberAA(now.capacity) },
+		})
 		if nextLevel then
 			local next = BruteRules.GetCarryTier(nextLevel)
-			text:Bind(secondary, {
+			text:Bind(primary, {
 				textId = "ShopNextCarry",
 				args = { next.name_t, NumberExtension.FormatBigNumberAA(next.capacity) },
 				argSources = { next.name_t },
 			})
+		else
+			text:Bind(primary, { textId = "ShopMax" })
 		end
 	end
 end

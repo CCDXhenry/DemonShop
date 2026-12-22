@@ -130,10 +130,23 @@ function Rules.GetGaitSpec(key: string): GaitSpec
 	return GaitSpecs[key] or GaitSpecs.Walk
 end
 
-function Rules.PickExpressiveness(roll01: number): "Natural" | "Expressive" | "Exaggerated"
-	if roll01 < 0.50 then
+function Rules.PickExpressiveness(
+	roll01: number,
+	naturalWeight: number?,
+	expressiveWeight: number?,
+	exaggeratedWeight: number?
+): "Natural" | "Expressive" | "Exaggerated"
+	local nw = math.max(0, naturalWeight or 50)
+	local ew = math.max(0, expressiveWeight or 35)
+	local xw = math.max(0, exaggeratedWeight or 15)
+	local total = nw + ew + xw
+	if total <= 0 then
+		nw, ew, xw = 50, 35, 15
+		total = 100
+	end
+	if roll01 < nw / total then
 		return "Natural"
-	elseif roll01 < 0.85 then
+	elseif roll01 < (nw + ew) / total then
 		return "Expressive"
 	end
 	return "Exaggerated"

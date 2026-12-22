@@ -47,6 +47,17 @@ assert(ProfileRules.ApplySettlementDiamondDelta(dDelta, "round-early", 0, true) 
 assert(ProfileRules.ApplySettlementDiamondDelta(dDelta, "round-early", 15, false) == true, "Subsequent higher delta must succeed")
 assert(dDelta.diamonds == 25, "Total diamonds after second delta should be 25")
 
+-- 3c. Day 1 提前离场跳过写 settledRoundIds 后，同局正常结算应正确发放首次保底并消费 firstSettlementClaimed
+local dEarlySkip = Config.CreateDefaultDiamondData()
+local earlyAmt, earlyConsume = ProfileRules.ComputeSettlementDiamondReward(0, false, dEarlySkip.firstSettlementClaimed == true)
+assert(earlyAmt == 0 and not earlyConsume, "Day 1 early leave must return (0, false)")
+-- 模拟 HorrorManager.SettleEarlyLeaveForPlayer 对 (0, false) 不写入 settledRoundIds
+assert(table.find(dEarlySkip.settledRoundIds, "round-day1-skip") == nil, "Skipped round must not pollute settledRoundIds")
+local normalAmt, normalConsume = ProfileRules.ComputeSettlementDiamondReward(0, true, dEarlySkip.firstSettlementClaimed == true)
+assert(normalAmt == 10 and normalConsume == true, "Normal Day 1 settlement must grant first-settlement floor")
+assert(ProfileRules.ApplySettlementDiamondReward(dEarlySkip, "round-day1-skip", normalAmt, normalConsume) == true, "Normal apply after skipped early leave must succeed")
+assert(dEarlySkip.diamonds == 10 and dEarlySkip.firstSettlementClaimed == true, "First settlement floor must be credited and consumed")
+
 -- 4. 待补发队列核销
 assert(ProfileRules.QueuePendingDiamondReward(d, "round-B", 8, false) == true, "Queue round-B should succeed")
 assert(ProfileRules.QueuePendingDiamondReward(d, "round-B", 8, false) == false, "Duplicate queue round-B rejected")

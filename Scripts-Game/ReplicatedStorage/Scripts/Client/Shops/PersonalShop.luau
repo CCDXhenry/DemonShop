@@ -89,21 +89,11 @@ end
 local Titles: {[string]: GameTexts.TextId} = {
 	moveSpeed = "ShopMove", runeBatch = "ShopRunes", sellBonus = "ShopSales",
 }
-local WeaponTypeTexts: {[string]: GameTexts.TextId} = {
-	Melee = "ShopWeaponMelee",
-	Pistol = "ShopWeaponPistol",
-	Shotgun = "ShopWeaponShotgun",
-	Rifle = "ShopWeaponRifle",
-	MachineGun = "ShopWeaponMachineGun",
-	GrenadeLauncher = "ShopWeaponGrenadeLauncher",
-	Gatling = "ShopWeaponGatling",
-}
-local function FormatFireRate(fireInterval: number): string
-	local rate = if fireInterval > 0 then 1 / fireInterval else 0
-	if rate >= 10 then
-		return tostring(math.round(rate))
+local function ComputeWeaponDps(damage: number, fireInterval: number): number
+	if fireInterval > 0 then
+		return math.round(damage / fireInterval)
 	end
-	return string.format("%.1f", rate)
+	return math.round(damage)
 end
 local function Bind(text: Text.Controller, parent: Instance, name: string, id: GameTexts.TextId, ...: number): ()
 	local label = parent:FindFirstChild(name) :: TextLabel
@@ -139,42 +129,43 @@ local function RefreshComparison(text: Text.Controller, card: ImageLabel, catego
 	else
 		local icon = card:FindFirstChild("IconImage") :: ImageLabel
 		local title = card:FindFirstChild("TitleText") :: TextLabel
+		local currentStat = card:FindFirstChild("CurrentStatText") :: TextLabel
 		local primary = compare:FindFirstChild("PrimaryText") :: TextLabel
-		local secondary = compare:FindFirstChild("SecondaryText") :: TextLabel
-		secondary.Visible = nextLevel ~= nil
-		primary.Position = UDim2.new(0, 8, if nextLevel then 0 else 0.25, 0)
 		if category == "weapon" then
 			local now = Rules.GetWeaponTier(current)
 			icon.Image = now.icon
 			text:BindSource(title, now.name_t)
-			local nowTypeId: GameTexts.TextId = WeaponTypeTexts[now.weaponType] or ("ShopWeaponPistol" :: GameTexts.TextId)
-			text:Bind(primary, {
+			text:Bind(currentStat, {
 				textId = "ShopCurrentWeapon",
-				args = { "", NumberExtension.FormatBigNumberAA(now.damage), FormatFireRate(now.fireInterval) },
-				argTextIds = { nowTypeId },
+				args = { NumberExtension.FormatBigNumberAA(ComputeWeaponDps(now.damage, now.fireInterval)) },
 			})
 			if nextLevel then
 				local next = Rules.GetWeaponTier(nextLevel)
-				local nextTypeId: GameTexts.TextId = WeaponTypeTexts[next.weaponType] or ("ShopWeaponPistol" :: GameTexts.TextId)
-				text:Bind(secondary, {
+				text:Bind(primary, {
 					textId = "ShopNextWeapon",
-					args = { next.name_t, "", NumberExtension.FormatBigNumberAA(next.damage), FormatFireRate(next.fireInterval) },
+					args = { next.name_t, NumberExtension.FormatBigNumberAA(ComputeWeaponDps(next.damage, next.fireInterval)) },
 					argSources = { next.name_t },
-					argTextIds = { [2] = nextTypeId },
 				})
+			else
+				text:Bind(primary, { textId = "ShopMax" })
 			end
 		else
 			local now = Rules.GetCarryTier(current)
 			icon.Image = now.icon
 			text:BindSource(title, now.name_t)
-			Bind(text, compare, "PrimaryText", "ShopCurrentCarry", now.capacity)
+			text:Bind(currentStat, {
+				textId = "ShopCurrentCarry",
+				args = { NumberExtension.FormatBigNumberAA(now.capacity) },
+			})
 			if nextLevel then
 				local next = Rules.GetCarryTier(nextLevel)
-				text:Bind(secondary, {
+				text:Bind(primary, {
 					textId = "ShopNextCarry",
 					args = { next.name_t, NumberExtension.FormatBigNumberAA(next.capacity) },
 					argSources = { next.name_t },
 				})
+			else
+				text:Bind(primary, { textId = "ShopMax" })
 			end
 		end
 	end
@@ -450,29 +441,89 @@ local function CreateWeaponBuyGuide(buyButton: ImageButton, windowScope: Lifecyc
 	}
 end
 
+local cachedDistrict: Instance? = nil
+local cachedEntries: { [BasePart]: ShopEntry } = {}
+local cacheConnections: { RBXScriptConnection } = {}
+
+local function ClearShopCache(): ()
+	for _, conn in cacheConnections do
+		conn:Disconnect()
+	end
+	table.clear(cacheConnections)
+	table.clear(cachedEntries)
+	cachedDistrict = nil
+end
+
 local function IsPersonalShopModel(inst: Instance?): boolean
 	return inst ~= nil
 		and inst:IsA("Model")
 		and (inst.Name == PERSONAL_SHOP_NAME or string.sub(inst.Name, 1, #PERSONAL_SHOP_NAME) == PERSONAL_SHOP_NAME)
 end
 
-function Shop.FindShopEntries(): { ShopEntry }
+local function RegisterShopAnchor(model: Model, anchor: BasePart): ()
+	cachedEntries[anchor] = {
+		model = model,
+		anchor = anchor,
+	}
+end
+
+local function EnsureShopCache(): ()
 	local district = workspace:FindFirstChild("NeonContractDistrict")
-	if not district then
-		return {}
+	if district == cachedDistrict then
+		return
 	end
-	local entries: { ShopEntry } = {}
-	local seenAnchors: { [BasePart]: boolean } = {}
+	ClearShopCache()
+	cachedDistrict = district
+	if not district then
+		return
+	end
 	for _, inst in district:GetDescendants() do
 		if IsPersonalShopModel(inst) then
 			local anchor = inst:FindFirstChild("InteractionAnchor")
-			if anchor and anchor:IsA("BasePart") and not seenAnchors[anchor] then
-				seenAnchors[anchor] = true
-				table.insert(entries, {
-					model = inst :: Model,
-					anchor = anchor,
-				})
+			if anchor and anchor:IsA("BasePart") then
+				RegisterShopAnchor(inst :: Model, anchor)
 			end
+		end
+	end
+	table.insert(cacheConnections, district.DescendantAdded:Connect(function(inst: Instance): ()
+		if IsPersonalShopModel(inst) then
+			local anchor = inst:FindFirstChild("InteractionAnchor")
+			if anchor and anchor:IsA("BasePart") then
+				RegisterShopAnchor(inst :: Model, anchor)
+			end
+		elseif inst.Name == "InteractionAnchor" and inst:IsA("BasePart") then
+			local parent = inst.Parent
+			if IsPersonalShopModel(parent) then
+				RegisterShopAnchor(parent :: Model, inst)
+			end
+		end
+	end))
+	table.insert(cacheConnections, district.DescendantRemoving:Connect(function(inst: Instance): ()
+		if inst:IsA("BasePart") then
+			cachedEntries[inst] = nil
+		elseif IsPersonalShopModel(inst) then
+			for anchor, entry in cachedEntries do
+				if entry.model == inst then
+					cachedEntries[anchor] = nil
+				end
+			end
+		end
+	end))
+	table.insert(cacheConnections, district.AncestryChanged:Connect(function(_: Instance, parent: Instance?): ()
+		if parent == nil and cachedDistrict == district then
+			ClearShopCache()
+		end
+	end))
+end
+
+function Shop.FindShopEntries(): { ShopEntry }
+	EnsureShopCache()
+	local entries: { ShopEntry } = {}
+	for anchor, entry in cachedEntries do
+		if entry.anchor.Parent ~= nil and entry.model.Parent ~= nil then
+			table.insert(entries, entry)
+		else
+			cachedEntries[anchor] = nil
 		end
 	end
 	return entries
@@ -506,16 +557,23 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	local pendingUpgrades: { [string]: { expectedLevel: number, expireAt: number } } = {}
 
 	local function SetupBillboard(): ()
+		type BillboardEntry = { billboard: BillboardGui, useSceneMounted: boolean }
 		local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
-		local setupAnchors: { [BasePart]: boolean } = {}
+		local setupAnchors: { [BasePart]: BillboardEntry } = {}
 
 		local function SetupBillboardForShop(shopModel: Model, anchor: BasePart): ()
-			if setupAnchors[anchor] then
-				return
-			end
-
+			local existing = setupAnchors[anchor]
 			local mountedNode = anchor:FindFirstChild("ShopBillboardGui")
 			local useSceneMounted = mountedNode ~= nil and mountedNode:IsA("BillboardGui")
+			if existing then
+				if existing.useSceneMounted or not useSceneMounted then
+					return
+				end
+				-- 晚到的场景原装标牌到达时，销毁此前回退克隆并接管原装节点
+				existing.billboard:Destroy()
+				setupAnchors[anchor] = nil
+			end
+
 			local billboard: BillboardGui
 			if mountedNode and mountedNode:IsA("BillboardGui") then
 				-- 优先接管场景已挂载标牌，保留 Edit 调整的几何与视觉样式，仅移入 PlayerGui 实现客户端隔离
@@ -536,7 +594,10 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 				)
 			end
 
-			setupAnchors[anchor] = true
+			setupAnchors[anchor] = {
+				billboard = billboard,
+				useSceneMounted = useSceneMounted,
+			}
 			billboard.Name = "PersonalShopBillboard"
 			billboard.Adornee = anchor
 			billboard.Enabled = true
