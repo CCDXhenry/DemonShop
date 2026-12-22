@@ -335,6 +335,11 @@ local function AddSounds(bundle: Bundle): ()
 			end
 		end
 	end
+	local bgmFolder = SoundService:FindFirstChild("BGM")
+	local openingBgm = if bgmFolder then bgmFolder:FindFirstChild("OpeningBGM", true) else nil
+	if openingBgm and openingBgm:IsA("Sound") and openingBgm.SoundId ~= "" then
+		table.insert(bundle.trees, { root = openingBgm, priority = Manifest.Priority.Critical })
+	end
 end
 
 local function AddSkies(bundle: Bundle): ()

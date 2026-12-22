@@ -1,0 +1,87 @@
+{
+  "name": "OpeningBGM",
+  "category": "bgm",
+  "status": "passed",
+  "outputFile": ".cache/audio/opening_bgm/OpeningBGM.wav",
+  "masterSha256": "67be2f1bee68075bf8bbbf0d323c39ea2e69882736780092bdd62dc50132d449",
+  "rawSha256": "c61d1e030af8f32f7bf87f0972a258aeccda5f084fec5c278e8c568b28e786e8",
+  "winningSeed": 26122,
+  "attempts": 1,
+  "elapsedSeconds": 20.242,
+  "mastering": {
+    "rawSha256": "c61d1e030af8f32f7bf87f0972a258aeccda5f084fec5c278e8c568b28e786e8",
+    "masterSha256": "67be2f1bee68075bf8bbbf0d323c39ea2e69882736780092bdd62dc50132d449",
+    "sampleRate": 44100,
+    "channels": 2,
+    "seconds": 24.0,
+    "peakDbfs": -3.0,
+    "lowpassHz": 11500,
+    "tonePreset": "dark_realistic",
+    "denoised": false,
+    "loop": true,
+    "rawStats": {
+      "rawPeak": 0.86292,
+      "rawRms": 0.11014,
+      "rawCrestDb": 17.88,
+      "rawClipRatio": 0.0
+    }
+  },
+  "qa": {
+    "passed": true,
+    "reasons": [],
+    "metrics": {
+      "sampleRate": 44100.0,
+      "channels": 2.0,
+      "duration": 24.0,
+      "peakDbfs": -3.0,
+      "rmsDbfs": -20.52,
+      "crestDb": 17.52,
+      "clipRatio": 0.0,
+      "spectralFlatness": 0.0001,
+      "hfEnergyRatio": 0.0,
+      "onsetSeconds": 0.0,
+      "activeRatio": 1.0,
+      "seamDeltaRatio": 0.0,
+      "loopEnergyDiffDb": 1.24
+    }
+  },
+  "provenance": {
+    "source": "https://huggingface.co/stabilityai/stable-audio-3-small-music",
+    "model": "stabilityai/stable-audio-3-small-music",
+    "license": "Stability AI Community License (< $1M USD annual revenue)",
+    "licenseUrl": "https://stability.ai/community-license-agreement",
+    "prompt": "Dark eerie cinematic game background music loop, deep brooding cello and abyssal sub-bass synth pad with subtle suspenseful ticking pulse at 76 BPM, mysterious neon underworld pact atmosphere, dark haunting minor chords, smooth seamless loop, no vocals, no loud drums",
+    "negativePrompt": "vocals, speech, singing, loud percussion, sudden impacts, harsh white noise, tape hiss, clipping, cheerful",
+    "modelAlias": "small-music",
+    "steps": 8,
+    "cfgScale": 1.0,
+    "requestedSeconds": 12.0,
+    "seed": 26122,
+    "device": "cpu"
+  },
+  "attemptHistory": [
+    {
+      "attempt": 1,
+      "seed": 26122,
+      "qa": {
+        "passed": true,
+        "reasons": [],
+        "metrics": {
+          "sampleRate": 44100.0,
+          "channels": 2.0,
+          "duration": 24.0,
+          "peakDbfs": -3.0,
+          "rmsDbfs": -20.52,
+          "crestDb": 17.52,
+          "clipRatio": 0.0,
+          "spectralFlatness": 0.0001,
+          "hfEnergyRatio": 0.0,
+          "onsetSeconds": 0.0,
+          "activeRatio": 1.0,
+          "seamDeltaRatio": 0.0,
+          "loopEnergyDiffDb": 1.24
+        }
+      }
+    }
+  ]
+}

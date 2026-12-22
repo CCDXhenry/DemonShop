@@ -163,7 +163,17 @@
       "sha256": "b62fcdefd84dc3241e4cb06ad5ef5a0cc5de130d3dcffda3c03edbf881fe9352",
       "uploadedAt": "2026-12-15T08:51:45.942336+00:00",
       "history": []
+    },
+    "OpeningBGM": {
+      "name": "OpeningBGM",
+      "assetId": "97234947297849",
+      "rbxassetid": "rbxassetid://97234947297849",
+      "file": "OpeningBGM.wav",
+      "fileSize": 4233644,
+      "sha256": "67be2f1bee68075bf8bbbf0d323c39ea2e69882736780092bdd62dc50132d449",
+      "uploadedAt": "2026-12-22T02:33:17.472816+00:00",
+      "history": []
     }
   },
-  "updatedAt": "2026-12-17T02:01:10.007796+00:00"
+  "updatedAt": "2026-12-22T02:36:55.313474+00:00"
 }

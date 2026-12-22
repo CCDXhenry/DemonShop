@@ -245,7 +245,9 @@ local function ResolveEffectiveFogState(self: Manager): (HorrorTypes.FogPlayerSt
 end
 
 local function SyncAmbience(self: Manager): ()
-	local enabled = self.audioReady and not IsRoundEndedPhase(self.phase)
+	local lp = Players.LocalPlayer
+	local cutsceneActive = lp ~= nil and (lp:GetAttribute("CutsceneActive") == true or lp:GetAttribute("OpeningFadeActive") == true)
+	local enabled = self.audioReady and not IsRoundEndedPhase(self.phase) and not cutsceneActive
 	local ambience = if enabled then (if self.phase == "Day" then "DayAmbience" else "NightAmbience") else nil
 	self.ambience = Audio.SyncLoop(self.ambience, ambience)
 	self.fogAudio = Audio.SyncLoop(self.fogAudio, if enabled and self.fogActive then "FogAmbience" else nil)
@@ -532,6 +534,7 @@ function ClientHorrorManager.new(
 					end
 				end
 				FlushPendingOpeningAnnouncements(self)
+				SyncAmbience(self)
 			end))
 		end
 		scope:Connect(localPlayer.CharacterAdded:Connect(function(character: Model): ()
@@ -741,7 +744,7 @@ local function ResetClientHorrorState(self: Manager): ()
 	self.spectator:Exit(false)
 	self.spectatorView:Update(false, nil, nil)
 	SyncAmbience(self)
-	Sound.StopBGM()
+	Sound.PlayBGM(false)
 	self.wallRitual:ResetForRound()
 	self.corpseEgg:ResetForRound()
 	self.monstersView:ResetForRound()
@@ -834,7 +837,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		self.canUseDebug = snap.canUseDebug
 
 		self.audioReady = true
-		if IsRoundEndedPhase(snap.phase) then Sound.StopBGM() else Sound.PlayBGM(snap.phase ~= "Day") end
+		Sound.PlayBGM(snap.phase ~= "Day")
 		self.lighting:SetState(snap.phase, snap.fogActive, snap.phaseEndsAt, true)
 		self.wallRitual:ApplySnapshot(snap.activeRitual)
 		self.lastRitualOrigin = if snap.activeRitual then self.wallRitual:GetSoundPosition() else nil
@@ -891,7 +894,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		end
 		self.lighting:SetState(self.phase, self.fogActive, self.phaseEndsAt, snapClock)
 		if IsRoundEndedPhase(self.phase) then
-			Sound.StopBGM()
+			Sound.PlayBGM(true)
 			self.audioReady = false
 			self.spectator:Exit(false)
 		elseif self.phase ~= prevPhase then

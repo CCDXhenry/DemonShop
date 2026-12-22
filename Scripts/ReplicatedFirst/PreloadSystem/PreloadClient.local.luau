@@ -6,6 +6,7 @@ local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ContentProvider = game:GetService("ContentProvider")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TeleportService = game:GetService("TeleportService")
 local TweenService = game:GetService("TweenService")
 
@@ -342,6 +343,27 @@ local function CloseScreen(): ()
 	gui:Destroy()
 end
 script.Destroying:Once(CloseScreen)
+
+-- 加载界面默认立即播放 SoundService.BGMDay，并命名为 ActiveBGM 供 GameSoundTool 无缝接管。
+task.defer(function()
+	local bgmDay = WaitForStartupChild(SoundService, "BGMDay")
+	if closed or SoundService:FindFirstChild("ActiveBGM") then
+		return
+	end
+	if bgmDay and bgmDay:IsA("Sound") and bgmDay.SoundId ~= "" then
+		local sound = bgmDay:Clone()
+		sound.Name = "ActiveBGM"
+		sound.Looped = true
+		sound:SetAttribute("BGMTemplateName", "BGMDay")
+		local groups = SoundService:FindFirstChild("SoundGroups")
+		local bgmGroup = if groups then groups:FindFirstChild("BGM") else nil
+		if bgmGroup and bgmGroup:IsA("SoundGroup") then
+			sound.SoundGroup = bgmGroup
+		end
+		sound.Parent = SoundService
+		sound:Play()
+	end
+end)
 
 local function FadeOut(): ()
 	if fading then
