@@ -1,4 +1,4 @@
--- 客户端纯驱动新手引导控制器：管理本地 7 步线性流程、Tween 流光顶部大字引导、横躺贴地双层流光路线与目标脚下霓虹光环
+-- 客户端纯驱动新手引导控制器：管理画符优先引导与击晕拾取必做补做、Tween 流光顶部大字引导、横躺贴地双层流光路线与目标脚下霓虹光环
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -91,6 +91,10 @@ export type Controller = typeof(setmetatable(
 		ui: GameScreenGuiManager.Manager,
 		scope: Lifecycle.Lifecycle,
 		currentStep: number,
+		progressFlags: ManualTutorialRules.ProgressFlags,
+		ownTableBodyId: string?,
+		knownBodyLocations: { [string]: string },
+		prevCarriedBodyIds: { [string]: boolean },
 		lastPotionCount: number,
 		lastDebugAttrCompleted: boolean?,
 		lockedStreetNpcId: string?,
@@ -653,11 +657,11 @@ local function ResolveTargetAndInput(
 	end
 
 	local snapshot = input.snapshot
-	local tableHasUnfinished = false
-	if snapshot and snapshot.tableId then
+	local tableHasOwnUnfinished = false
+	if snapshot and snapshot.tableId and snapshot.tableId == self.ownTableBodyId then
 		local tableItem = input.items[snapshot.tableId]
 		if tableItem and tableItem.stage ~= "Painted" then
-			tableHasUnfinished = true
+			tableHasOwnUnfinished = true
 		end
 	end
 
@@ -665,7 +669,7 @@ local function ResolveTargetAndInput(
 		hasStreetNpc = chosenStreetPos ~= nil,
 		hasStunnedBody = chosenStunnedPos ~= nil,
 		carryingUnfinishedBody = carryingUnfinished,
-		tableHasUnfinishedBody = tableHasUnfinished,
+		tableHasOwnUnfinishedBody = tableHasOwnUnfinished,
 		poolCount = if snapshot then snapshot.pool else 0,
 		altarBusy = snapshot ~= nil and snapshot.altarId ~= nil,
 		shelfCount = if snapshot then snapshot.shelf else 0,
@@ -705,7 +709,11 @@ function ClientManualTutorialController.Reset(self: Controller): ()
 	if self.destroyed then
 		return
 	end
-	self.currentStep = ManualTutorialRules.Step.StunNpc
+	self.currentStep = ManualTutorialRules.Step.GoToTable
+	self.progressFlags = ManualTutorialRules.CreateInitialFlags()
+	self.ownTableBodyId = nil
+	table.clear(self.knownBodyLocations)
+	table.clear(self.prevCarriedBodyIds)
 	self.lastStep = 0
 	self.lastTextId = nil
 	self.lastPotionCount = 0
@@ -723,6 +731,9 @@ function ClientManualTutorialController.Complete(self: Controller): ()
 		return
 	end
 	self.currentStep = ManualTutorialRules.Step.Completed
+	self.ownTableBodyId = nil
+	table.clear(self.knownBodyLocations)
+	table.clear(self.prevCarriedBodyIds)
 	self.lockedShopPos = nil
 	table.clear(self.cachedShopPositions)
 	self.nextShopScanAt = 0
@@ -734,7 +745,11 @@ function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): C
 	local self: Controller = setmetatable({
 		ui = ui,
 		scope = Lifecycle.new(),
-		currentStep = ManualTutorialRules.Step.StunNpc,
+		currentStep = ManualTutorialRules.Step.GoToTable,
+		progressFlags = ManualTutorialRules.CreateInitialFlags(),
+		ownTableBodyId = nil,
+		knownBodyLocations = {},
+		prevCarriedBodyIds = {},
 		lastPotionCount = 0,
 		lastDebugAttrCompleted = if type(rawDebugAttr) == "boolean" then rawDebugAttr else nil,
 		lockedStreetNpcId = nil,
@@ -782,7 +797,7 @@ function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): C
 end
 
 function ClientManualTutorialController.OnAttackTarget(self: Controller, itemId: string): ()
-	if self.destroyed or self.currentStep ~= ManualTutorialRules.Step.StunNpc then
+	if self.destroyed or self.currentStep <= ManualTutorialRules.Step.Completed then
 		return
 	end
 	self.lockedStreetNpcId = itemId
@@ -795,16 +810,17 @@ function ClientManualTutorialController.OnAction(self: Controller, action: Manua
 	if self.currentStep <= ManualTutorialRules.Step.Completed then
 		return
 	end
-	local nextStep = ManualTutorialRules.AdvanceStep(self.currentStep, action)
+	local nextStep, nextFlags = ManualTutorialRules.AdvanceStep(self.currentStep, action, self.progressFlags)
+	self.progressFlags = nextFlags
+	if action == "StunNpc" then
+		self.lockedStunnedBodyId = self.lockedStreetNpcId
+		self.lockedStreetNpcId = nil
+	elseif action == "PickUpBody" or action == "PickUpNonPoolBody" then
+		self.lockedStunnedBodyId = nil
+		self.lockedPoolBodyId = nil
+	end
 	if nextStep ~= self.currentStep then
 		self.currentStep = nextStep
-		if action == "StunNpc" then
-			self.lockedStunnedBodyId = self.lockedStreetNpcId
-			self.lockedStreetNpcId = nil
-		elseif action == "PickUpBody" then
-			self.lockedStunnedBodyId = nil
-			self.lockedPoolBodyId = nil
-		end
 	end
 end
 
@@ -844,25 +860,46 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 		return
 	end
 
+	-- 标记画符台上的白膜是否为自己放上去的（或自己正在画）
+	local tableId = if input.snapshot then input.snapshot.tableId else nil
+	if tableId == nil or (self.ownTableBodyId ~= nil and tableId ~= self.ownTableBodyId) then
+		self.ownTableBodyId = nil
+	end
+	if tableId ~= nil and (input.isPainting or self.prevCarriedBodyIds[tableId] == true) then
+		self.ownTableBodyId = tableId
+	end
+
+	-- 检测本帧新拾取的白膜并依据上一帧来源区分是否为池外拾取
+	local currentCarriedBodyIds: { [string]: boolean } = {}
+	for _, item in input.carried do
+		if item.kind == "Body" then
+			currentCarriedBodyIds[item.id] = true
+			if not self.prevCarriedBodyIds[item.id] then
+				local prevLoc = self.knownBodyLocations[item.id]
+				if prevLoc ~= "Pool" then
+					self:OnAction("PickUpNonPoolBody")
+				else
+					self:OnAction("PickUpBody")
+				end
+			end
+		end
+	end
+	-- 必须在拾取来源判定完成后再刷新帧间位置缓存
+	self.prevCarriedBodyIds = currentCarriedBodyIds
+	table.clear(self.knownBodyLocations)
+	for id, item in input.items do
+		if item.kind == "Body" then
+			self.knownBodyLocations[id] = item.location
+		end
+	end
+
 	local character = player.Character
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	local probePos = if root and root:IsA("BasePart") then root.Position else Vector3.zero
 	local resolveInput, nearestStreetPos, nearestStunnedPos, nearestPoolPos = ResolveTargetAndInput(self, input, probePos)
 
 	-- 客户端实时状态驱动里程碑推进（零延迟）
-	if
-		(self.currentStep == ManualTutorialRules.Step.StunNpc or self.currentStep == ManualTutorialRules.Step.PickUpBody)
-		and resolveInput.carryingUnfinishedBody
-	then
-		self:OnAction("PickUpBody")
-	elseif
-		(
-			self.currentStep == ManualTutorialRules.Step.StunNpc
-			or self.currentStep == ManualTutorialRules.Step.PickUpBody
-			or self.currentStep == ManualTutorialRules.Step.GoToTable
-		)
-		and input.isPainting
-	then
+	if self.currentStep == ManualTutorialRules.Step.GoToTable and input.isPainting then
 		self:OnAction("BeginPaint")
 	elseif self.currentStep == ManualTutorialRules.Step.CollectPotion and input.potions.stored > self.lastPotionCount then
 		self:OnAction("CollectPotion")
