@@ -212,6 +212,15 @@ function Net.Validate(value: unknown): boolean
 		end
 		return true
 	end
+	if r.action == "BulletExplode" then
+		if not Surface.IsFinite(r.bulletId) or (r.bulletId :: number) < 1 or (r.bulletId :: number) % 1 ~= 0 then
+			return false
+		end
+		if r.hitPosition == nil or not ValidWorldVector3(r.hitPosition, 100000) then
+			return false
+		end
+		return true
+	end
 	if r.action == "Throw" then
 		if typeof(r.target) ~= "string" or not Surface.IsFinite(r.version) or (r.version :: number) % 1 ~= 0 then return false end
 		if typeof(r.direction) ~= "Vector3" then return false end
@@ -288,6 +297,9 @@ function Net.FireBullets(bullets: { Types.FireBulletNetInfo }): ()
 end
 function Net.FireBulletHit(bulletId: number, targetId: string, hitPosition: Vector3?): ()
 	Net.FireRequest({ action = "BulletHit", bulletId = bulletId, target = targetId, hitPosition = hitPosition })
+end
+function Net.FireBulletExplode(bulletId: number, hitPosition: Vector3): ()
+	Net.FireRequest({ action = "BulletExplode", bulletId = bulletId, hitPosition = hitPosition })
 end
 function Net.ConnectRequest(callback: (Player, Types.Request) -> ()): RBXScriptConnection
 	return requestEvent.OnServerEvent:Connect(function(player: Player, value: unknown): ()

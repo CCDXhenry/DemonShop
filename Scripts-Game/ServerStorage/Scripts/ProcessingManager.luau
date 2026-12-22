@@ -835,6 +835,9 @@ end
 function Manager.BulletHit(self: Manager, player: Player, request: Types.Request): ()
 	EnsureGunCombat(self):OnBulletHit(player, request)
 end
+function Manager.BulletExplode(self: Manager, player: Player, request: Types.Request): ()
+	EnsureGunCombat(self):OnBulletExplode(player, request)
+end
 function Manager.SetShootingState(self: Manager, player: Player, request: Types.Request): ()
 	EnsureGunCombat(self):SetShootingState(player, request)
 end
@@ -1031,6 +1034,10 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 	end
 	if request.action == "BulletHit" then
 		self:BulletHit(player, request)
+		return
+	end
+	if request.action == "BulletExplode" then
+		self:BulletExplode(player, request)
 		return
 	end
 	if request.action == "Attack" then

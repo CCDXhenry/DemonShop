@@ -646,6 +646,58 @@ local function ApplyHitPassives(
 	end
 end
 
+local function TriggerExplosionAt(
+	self: Controller,
+	player: Player,
+	tier: GameData.WeaponConfig,
+	weaponLevel: number,
+	explosionCenter: Vector3,
+	excludeTargetId: string?,
+	excludeItem: Types.Item?,
+	now: number
+): boolean
+	Net.Broadcast({
+		kind = "BulletExplosion",
+		actor = player.UserId,
+		position = explosionCenter,
+		explosionRadius = tier.explosionRadius,
+	})
+	local radiusSq = tier.explosionRadius * tier.explosionRadius
+	local aoeTargets: { Types.Item } = {}
+	for _, candidate in self.host.items do
+		if candidate ~= excludeItem and NPC.IsTargetable(candidate) then
+			local candidatePos = TargetPosition(candidate)
+			if candidatePos then
+				local dx = candidatePos.X - explosionCenter.X
+				local dz = candidatePos.Z - explosionCenter.Z
+				if dx * dx + dz * dz <= radiusSq and math.abs(candidatePos.Y - explosionCenter.Y) <= Config.Combat.Gun.HitboxHeight then
+					if HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), candidatePos, self.host.runtime) then
+						table.insert(aoeTargets, candidate)
+					end
+				end
+			end
+		end
+	end
+	local explosionDamage = ScalePlayerDirectDamage(player, tier.damage)
+	local anyItemChanged = false
+	for _, aoeItem in aoeTargets do
+		local aoePos = TargetPosition(aoeItem) or explosionCenter
+		ApplyHitToItem(self, player, player.UserId, aoeItem, aoePos - explosionCenter, true, explosionDamage, explosionCenter, now, false)
+		anyItemChanged = true
+	end
+	if self.host.getHorrorTargetsInRadius and self.host.damageHorrorTarget then
+		local horrorAoe = self.host.getHorrorTargetsInRadius(explosionCenter, tier.explosionRadius, Config.Combat.Gun.HitboxHeight)
+		for _, hCandidate in horrorAoe do
+			if (excludeTargetId == nil or hCandidate.id ~= excludeTargetId)
+				and HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), hCandidate.position, self.host.runtime)
+			then
+				self.host.damageHorrorTarget(player, hCandidate.id, explosionDamage, hCandidate.position, weaponLevel)
+			end
+		end
+	end
+	return anyItemChanged
+end
+
 ApplyVerifiedHit = function(
 	self: Controller,
 	player: Player,
@@ -719,46 +771,12 @@ ApplyVerifiedHit = function(
 
 	ApplyHitPassives(self, player, player.UserId, tier, targetId, item, hitPos, now)
 
+	local explosionChanged = false
 	if allowExplosion and tier.explosionRadius > 0 then
-		local explosionCenter = hitPos
-		Net.Broadcast({
-			kind = "BulletExplosion",
-			actor = player.UserId,
-			position = explosionCenter,
-			explosionRadius = tier.explosionRadius,
-		})
-		local radiusSq = tier.explosionRadius * tier.explosionRadius
-		local aoeTargets: { Types.Item } = {}
-		for _, candidate in self.host.items do
-			if candidate ~= item and NPC.IsTargetable(candidate) then
-				local candidatePos = TargetPosition(candidate)
-				if candidatePos then
-					local dx = candidatePos.X - explosionCenter.X
-					local dz = candidatePos.Z - explosionCenter.Z
-					if dx * dx + dz * dz <= radiusSq and math.abs(candidatePos.Y - explosionCenter.Y) <= Config.Combat.Gun.HitboxHeight then
-						if HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), candidatePos, self.host.runtime) then
-							table.insert(aoeTargets, candidate)
-						end
-					end
-				end
-			end
-		end
-		local explosionDamage = ScalePlayerDirectDamage(player, tier.damage)
-		for _, aoeItem in aoeTargets do
-			local aoePos = TargetPosition(aoeItem) or explosionCenter
-			ApplyHitToItem(self, player, player.UserId, aoeItem, aoePos - explosionCenter, true, explosionDamage, explosionCenter, now, false)
-		end
-		if self.host.getHorrorTargetsInRadius and self.host.damageHorrorTarget then
-			local horrorAoe = self.host.getHorrorTargetsInRadius(explosionCenter, tier.explosionRadius, Config.Combat.Gun.HitboxHeight)
-			for _, hCandidate in horrorAoe do
-				if hCandidate.id ~= targetId and HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), hCandidate.position, self.host.runtime) then
-					self.host.damageHorrorTarget(player, hCandidate.id, explosionDamage, hCandidate.position, weaponLevel)
-				end
-			end
-		end
+		explosionChanged = TriggerExplosionAt(self, player, tier, weaponLevel, hitPos, targetId, item, now)
 	end
 
-	return true, item ~= nil
+	return true, (item ~= nil) or explosionChanged
 end
 
 function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: Types.Request): ()
@@ -818,6 +836,62 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		pending.consumed = true
 	end
 	if itemChanged then
+		self.host.changed()
+	end
+end
+
+function ServerGunCombat.OnBulletExplode(self: Controller, player: Player, request: Types.Request): ()
+	if self.host.isClosing() or not self.host.isPlayerActive(player) then
+		return
+	end
+	if self.host.isPainting(player) or self.host.isShoulderOccupied(player) then
+		return
+	end
+	local root = self.host.getRoot(player)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local bulletId = request.bulletId
+	local hitPosition = request.hitPosition
+	if not root or not character or not humanoid or humanoid.Health <= 0 or not bulletId or not hitPosition then
+		return
+	end
+	local bucket = self.pendingBulletsByUser[player.UserId]
+	local pending = if bucket then bucket[bulletId] else nil
+	if not pending or pending.consumed then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	if now - pending.firedAt > Config.Combat.Gun.PendingLifetime then
+		if bucket then
+			bucket[bulletId] = nil
+		end
+		return
+	end
+	local tier = PersonalRules.GetWeaponTier(pending.weaponLevel)
+	if tier.explosionRadius <= 0 then
+		return
+	end
+	if (hitPosition - pending.origin).Magnitude > tier.range + Config.Combat.Gun.ServerRangeBuffer then
+		return
+	end
+	local toHit = hitPosition - pending.origin
+	local proj = toHit:Dot(pending.direction)
+	if proj < -4 then
+		return
+	end
+	local perpDist = (toHit - pending.direction * math.max(0, proj)).Magnitude
+	if perpDist > 14 then
+		return
+	end
+	local losStart = if HasClearLineOfSight(root.Position + Vector3.new(0, 1.5, 0), pending.origin, self.host.runtime)
+		then pending.origin
+		else root.Position + Vector3.new(0, 1.5, 0)
+	if not HasClearLineOfSight(losStart, hitPosition, self.host.runtime) then
+		return
+	end
+	pending.consumed = true
+	local anyItemChanged = TriggerExplosionAt(self, player, tier, pending.weaponLevel, hitPosition, nil, nil, now)
+	if anyItemChanged then
 		self.host.changed()
 	end
 end

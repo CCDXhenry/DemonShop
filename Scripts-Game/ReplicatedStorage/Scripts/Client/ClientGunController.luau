@@ -74,7 +74,7 @@ type ReticleTintEntry = {
 	baseColor: Color3,
 }
 
-type HitscanAimResult = {
+type GunAimResult = {
 	aimDirection: Vector3,
 	facingDir: Vector3,
 	lockedTargetId: string?,
@@ -125,7 +125,7 @@ export type Controller = typeof(setmetatable({} :: {
 	reticleFrame: Frame?,
 	reticleTints: { ReticleTintEntry },
 	reticleLocked: boolean,
-	frameHitscanAim: HitscanAimResult?,
+	frameGunAim: GunAimResult?,
 	hitmarkerFrame: Frame?,
 	centerFrame: Frame?,
 	overloadEffect: Model?,
@@ -198,34 +198,6 @@ local function IsInAimAssistRange(playerPos: Vector3, aimDir: Vector3, targetPos
 	return dot >= fanCosHalfAngle
 end
 
-local function FindNearestAimAssistTarget(playerPos: Vector3, aimDir: Vector3, candidates: { BulletHitbox.TargetCandidate }): Vector3?
-	local cosHalf = math.cos(math.rad(Config.Combat.Gun.AimAssistFanHalfAngleDegrees))
-	local nearestPos: Vector3? = nil
-	local nearestSq = math.huge
-	for _, candidate in candidates do
-		if IsInAimAssistRange(playerPos, aimDir, candidate.position, cosHalf) then
-			local distSq = Vector3Extension.GetHorizontalSqrMagnitude(playerPos, candidate.position)
-			if distSq < nearestSq then
-				nearestSq = distSq
-				nearestPos = candidate.position
-			end
-		end
-	end
-	return nearestPos
-end
-
-local function GetCorrectedFireDirection(origin: Vector3, playerPos: Vector3, aimDir: Vector3, candidates: { BulletHitbox.TargetCandidate }): Vector3
-	local targetPos = FindNearestAimAssistTarget(playerPos, aimDir, candidates)
-	if not targetPos then
-		return aimDir
-	end
-	local toTarget = targetPos - origin
-	if toTarget.Magnitude < AimDirectionEpsilon then
-		return aimDir
-	end
-	return Vector3.new(toTarget.X, toTarget.Y * 0.4, toTarget.Z).Unit
-end
-
 local function HasClearClientLOS(origin: Vector3, targetPos: Vector3, rayParams: RaycastParams): boolean
 	local delta = targetPos - origin
 	local dist = delta.Magnitude
@@ -284,7 +256,7 @@ local function CollectReticleTints(reticleFrame: Frame?): { ReticleTintEntry }
 	return tints
 end
 
-local function ResolveHitscanAim(
+local function ResolveGunAim(
 	self: Controller,
 	camera: Camera,
 	character: Model,
@@ -293,7 +265,7 @@ local function ResolveHitscanAim(
 	tier: GameData.WeaponConfig,
 	candidates: { BulletHitbox.TargetCandidate },
 	rayParams: RaycastParams
-): HitscanAimResult
+): GunAimResult
 	local isTouch = IsTouchPreferred()
 	local isKbm = IsKeyboardAndMousePreferred()
 	local fallbackFacing = GetHorizontalDirection(self.aimDirX, self.aimDirZ)
@@ -687,7 +659,7 @@ function ClientGunController.new(host: Host): Controller
 		reticleFrame = reticleFrame,
 		reticleTints = CollectReticleTints(reticleFrame),
 		reticleLocked = false,
-		frameHitscanAim = nil,
+		frameGunAim = nil,
 		hitmarkerFrame = hitmarkerFrame,
 		centerFrame = centerFrame,
 		overloadEffect = nil,
@@ -924,7 +896,7 @@ function ClientGunController.StopAll(self: Controller): ()
 	end
 	self.fireHeld = false
 	self.pendingClickFire = false
-	self.frameHitscanAim = nil
+	self.frameGunAim = nil
 	self:SyncShootingState(nil, false)
 	self:UpdateReticle(false, false)
 	ClearOverloadEffect(self)
@@ -1142,13 +1114,13 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 		local rayParams = GetEnvironmentRayParams(self)
 		local fallbackFacing = GetHorizontalDirection(self.aimDirX, self.aimDirZ)
 		local rayStart = ResolveSafeRayStart(root, tool, fallbackFacing, rayParams)
-		local resolvedAim: HitscanAimResult
-		if self.frameHitscanAim then
-			resolvedAim = self.frameHitscanAim
+		local resolvedAim: GunAimResult
+		if self.frameGunAim then
+			resolvedAim = self.frameGunAim
 		else
 			local camera = workspace.CurrentCamera
 			if camera then
-				resolvedAim = ResolveHitscanAim(self, camera, character, root, tool, tier, candidates, rayParams)
+				resolvedAim = ResolveGunAim(self, camera, character, root, tool, tier, candidates, rayParams)
 			else
 				resolvedAim = {
 					aimDirection = fallbackFacing,
@@ -1244,10 +1216,30 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 		return
 	end
 
-	local muzzle = tool:FindFirstChild("MuzzleAttachment", true)
-	local origin = if muzzle and muzzle:IsA("Attachment") then muzzle.WorldPosition else root.Position + GetHorizontalDirection(self.aimDirX, self.aimDirZ) * 2
-	local aimDir = GetHorizontalDirection(self.aimDirX, self.aimDirZ)
-	local direction = GetCorrectedFireDirection(origin, root.Position, aimDir, candidates)
+	local rayParams = GetEnvironmentRayParams(self)
+	local fallbackFacing = GetHorizontalDirection(self.aimDirX, self.aimDirZ)
+	local origin = ResolveSafeRayStart(root, tool, fallbackFacing, rayParams)
+	local resolvedAim: GunAimResult
+	if self.frameGunAim then
+		resolvedAim = self.frameGunAim
+	else
+		local camera = workspace.CurrentCamera
+		if camera then
+			resolvedAim = ResolveGunAim(self, camera, character, root, tool, tier, candidates, rayParams)
+		else
+			resolvedAim = {
+				aimDirection = fallbackFacing,
+				facingDir = fallbackFacing,
+				lockedTargetId = nil,
+				lockedHitPos = nil,
+				lockedHitNormal = nil,
+				aimPoint = nil,
+			}
+		end
+	end
+	local direction = if resolvedAim.aimDirection.Magnitude > AimDirectionEpsilon
+		then resolvedAim.aimDirection.Unit
+		else fallbackFacing
 
 	local life = PersonalRules.GetBulletLifetime(level)
 	local netBullets: { Types.FireBulletNetInfo } = {}
@@ -1339,7 +1331,7 @@ function ClientGunController.UpdateBullets(self: Controller, dt: number): ()
 			local stepEnd = if wallHit then wallHit.Position else nextPos
 
 			if not bullet.isRemote then
-				local hits = BulletHitbox.QuerySegmentTargets(prevPos, stepEnd, bullet.radius, Config.Combat.Gun.HitboxHeight, candidates)
+				local hits = BulletHitbox.QueryRayTargets3D(prevPos, stepEnd, bullet.radius, Config.Combat.Gun.HitboxHeight, candidates)
 				for _, hit in hits do
 					if not bullet.hitTargets[hit.id] then
 						bullet.hitTargets[hit.id] = true
@@ -1355,7 +1347,13 @@ function ClientGunController.UpdateBullets(self: Controller, dt: number): ()
 					end
 				end
 				if keep and wallHit then
-					self:PlaySurfaceImpact("NonLivingThingImpact", wallHit.Position, wallHit.Normal)
+					local tier = PersonalRules.GetWeaponTier(bullet.weaponLevel)
+					if tier.explosionRadius > 0 then
+						local explodePos = wallHit.Position + wallHit.Normal * 0.25
+						Net.FireBulletExplode(bullet.bulletId, explodePos)
+					else
+						self:PlaySurfaceImpact("NonLivingThingImpact", wallHit.Position, wallHit.Normal)
+					end
 					keep = false
 				end
 			elseif wallHit then
@@ -1391,9 +1389,8 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 	local weaponActive = alive and tool ~= nil and level ~= nil and self.host.isAimAllowed()
 	local isMelee = level ~= nil and PersonalRules.IsMeleeWeapon(level)
 	local gunAimActive = weaponActive and not isMelee
-	local isHitscan = gunAimActive and level ~= nil and PersonalRules.IsHitscanWeapon(level)
 	local targetLocked = false
-	self.frameHitscanAim = nil
+	self.frameGunAim = nil
 
 	if not gunAimActive then
 		self.fireHeld = false
@@ -1413,9 +1410,9 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 		end
 		local camera = workspace.CurrentCamera
 		if camera then
-			if isHitscan and level and self.host.getStreetTargets then
+			if level and self.host.getStreetTargets then
 				local tier = PersonalRules.GetWeaponTier(level)
-				local aimResult = ResolveHitscanAim(
+				local aimResult = ResolveGunAim(
 					self,
 					camera,
 					character,
@@ -1425,7 +1422,7 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 					self.host.getStreetTargets(),
 					GetEnvironmentRayParams(self)
 				)
-				self.frameHitscanAim = aimResult
+				self.frameGunAim = aimResult
 				targetLocked = aimResult.lockedTargetId ~= nil
 				self.aimDirX = aimResult.facingDir.X
 				self.aimDirZ = aimResult.facingDir.Z
@@ -1461,7 +1458,7 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 		self:TryFire(character, tool, level, now)
 		self.pendingClickFire = false
 	end
-	self.frameHitscanAim = nil
+	self.frameGunAim = nil
 
 	for _, p in Players:GetPlayers() do
 		local pChar = p.Character
@@ -1678,7 +1675,7 @@ function ClientGunController.Destroy(self: Controller): ()
 	self.destroyed = true
 	self.fireHeld = false
 	self.pendingClickFire = false
-	self.frameHitscanAim = nil
+	self.frameGunAim = nil
 	self:SyncShootingState(nil, false)
 	self:UpdateReticle(false, false)
 	ClearOverloadEffect(self)
