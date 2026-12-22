@@ -464,7 +464,7 @@ GameConfig.Player = {
 	Interaction = {
 		Range = 8, -- 工位与物品交互距离，studs
 		PickupServerRangeBuffer = 3, -- 服务端物品拾取距离同步容差（叠加在 Range 上，覆盖移动与布娃娃同步延迟），studs
-		CarryVisibleLimit = 20, -- 单玩家携带堆栈保留的可见白膜实体上限，超出部分计入逻辑数量
+		CarryVisibleLimit = 8, -- 玩家与打手搬运工具共用的可见白膜实体上限，超出部分计入逻辑数量并由 3D 数量牌显示
 		CarryAnimationFade = 0.15, -- 拾取肩扛动作淡入淡出时间，秒
 		ToolbarSlotLimit = 9, -- 底部工具栏可见槽位数
 	},
@@ -514,6 +514,9 @@ GameConfig.Combat = {
 		TouchCameraOffset = Vector3.new(2, 2, 0), -- 触屏持枪时角色相机的本地偏移，studs
 		SoundFadeOutSpeed = 5, -- 松手后循环枪声每秒衰减的初始音量倍数
 		ExplosionEffectScaleDivisor = 10, -- 榴弹爆炸特效基准缩放半径，studs
+		HitscanVisualSpeed = 500, -- 即点即中枪械纯装饰子弹模型的极速飞掠速度，studs/s
+		HitscanVisualMinDuration = 0.03, -- 即点即中极速装饰子弹最短可见时长，秒（避免极近距离单帧闪消失）
+		ReticleTargetColor = Color3.fromRGB(255, 72, 72), -- 即点即中枪械准星瞄中可命中目标时的高亮警示颜色
 	},
 	Strafe = { -- 持枪横移与倒退步态参数
 		maxYawDegrees = 75, -- 下半身相对瞄准方向的最大水平偏转角，度
@@ -619,7 +622,15 @@ GameConfig.Npc = {
 	},
 	Street = {
 		MaximumBodies = 60, -- 同服身体总量保护，避免反复丢弃后无限堆积
-		Population = 18, -- 街道闲逛或晕倒的目标总数，具
+		Population = 18, -- 街道闲逛或晕倒的目标总数上限，人
+		MinPopulation = 4, -- 街道闲逛或晕倒的目标总数下限（开服无人或单人初始 1 级且无打手时的保底数量），人，不大于 Population
+		DynamicBaseCount = 2.0, -- 动态街道人数公式的基础底数（与所有在线玩家、已解锁打手能力贡献相加），人，非负
+		PlayerBaseWeight = 2.0, -- 每名在线玩家在武器 1 级且搬运 1 级时的基础街道人数贡献，人/玩家，非负
+		PlayerWeaponStep = 0.6, -- 每名在线玩家武器每提升 1 级（超出 1 级部分）额外增加的街道人数贡献，人/级，非负
+		PlayerCarryStep = 0.4, -- 每名在线玩家搬运工具每提升 1 级（超出 1 级部分）额外增加的街道人数贡献，人/级，非负
+		BruteBaseWeight = 2.5, -- 每名已解锁打手在武器 1 级且搬运 1 级时的基础街道人数贡献（全天候自动作业略高于玩家），人/打手，非负
+		BruteWeaponStep = 0.8, -- 每名已解锁打手武器每提升 1 级（超出 1 级部分）额外增加的街道人数贡献，人/级，非负
+		BruteCarryStep = 0.575, -- 每名已解锁打手搬运工具每提升 1 级（超出 1 级部分）额外增加的街道人数贡献，人/级，非负
 		CityPopulationMax = 10000, -- 城市初始人口总数（仅作一楼 HUD 氛围计数，每击晕一名街道白膜减少 1，最低为 0，每局重置回满）
 		SpawnInterval = 1.4, -- 捕获或离场后从通道补充的间隔，秒
 		InitialStreetCount = 7, -- 开局或重置时直接预铺在街道上行走的白膜数量，其余名额从东西两侧通道陆续走出
@@ -844,6 +855,8 @@ GameConfig.Processing = {
 		PoolVisibleLimit = 22, -- 存放池可见白膜实体上限，超出部分落地融入后转为逻辑计数
 		ChuteVisibleLimit = 14, -- 快速通道落料区可见白膜实体上限，超出部分落地融入后转为逻辑计数
 		KinematicCageEnabled = true, -- 存放池与落料区纯运动学堆叠与客户端四肢弹簧开关
+		InitialPoolBodyCount = 1, -- 开局与全灭/重开重置时默认放置在存放池中的白膜数量（0 表示不预置）
+		InitialPoolBodyQuality = 1, -- 开局与重置时默认放入存放池的白膜品质 ID（对应 WhiteBodyData，1 = Normal 普通白膜）
 	},
 }
 
@@ -1168,8 +1181,8 @@ GameConfig.Horror = {
 		},
 		GroundSize = Vector3.new(15.0, 15.0, 0.3), -- 地面阵法承载面默认尺寸（正方形贴合阵法边缘，若场景存在 GroundRitualTemplate 则以其 Size 为准），studs
 		BaseSigilSpan = 7.5, -- 原墙面阵法正方形基准边长（用于按模板尺寸自动换算相机/画笔缩放），studs
-		BaseCameraDistance = 10.5, -- 原墙面基准相机距离（用于按比例自动换算俯拍高度），studs
-		GroundCameraFov = 54, -- 俯拍锁定镜头视野角，度
+		BaseCameraDistance = 8.0, -- 原墙面基准相机距离（用于按比例自动换算俯拍高度，25×25 地面模板下约 26.7 studs），studs
+		GroundCameraFov = 66, -- 俯拍锁定镜头视野角（与 BaseCameraDistance 配合降低机位高度并保持舒适占屏），度
 		GroundSurfaceOffset = 0.04, -- 地面阵法顶面高于地板的防闪烁偏移，studs
 		MonsterPreviewExteriorTransparency = 0.45, -- 自由视角下阵法中央钻出怪物的半透明虚影透明度
 		MonsterPreviewLockedStartTransparency = 0.80, -- 锁定绘画视角低进度时虚影透明度
@@ -1751,6 +1764,28 @@ export type SettlementDiamondTierConfig = {
 	firstSettlementFloor: number, -- 首次结算保底钻石下限，钻
 }
 
+-- 恐怖事件按天配置单行条目类型（源自 HorrorDayData 配表）
+export type HorrorDayConfig = {
+	id: number, -- 配表正整数主键
+	dayIndex: number, -- 天数序号（正整数，从 1 起）
+	eggHatchSeconds: number, -- 怪物蛋成蛋后的孵化倒计时，秒（必须 > 0）
+	eggHighDangerSeconds: number, -- 怪物蛋孵化高危预警剩余阈值，秒（>= 0）
+	eggBaseHp: number, -- 怪物蛋基础耐久生命值（正整数）
+	ritualFormSeconds: number, -- 法阵无人擦除时从出现到满阵出怪的实际秒数，秒（必须 > 0）
+	ritualInitialLitRatio: number, -- 法阵生成时初始点亮比例（0 <= x < 1）
+	monsterBDurationSeconds: number, -- 满阵召唤的怪物 B 在地下室追杀持续时长，秒（必须 > 0）
+	maxCrisesPerNight: number, -- 单个黑夜最多触发互斥危机的次数上限（非负整数）
+	initialNightDelay: number, -- 入夜后首次调度前的缓冲等待时长，秒（>= 0）
+	cooldownAfterCrisis: number, -- 上一危机彻底结束后下次调度前的冷却时长，秒（>= 0）
+	triggerChancePerCheck: number, -- 满足冷却与条件后每次轮询的触发概率（0 <= x <= 1）
+	wallRitualWeight: number, -- 互斥抽取中召唤法阵的权重（非负整数）
+	corpseEggWeight: number, -- 互斥抽取中尸体变异/怪物蛋的权重（非负整数）
+	fogWarnSeconds: number, -- 浓雾非安全区停留进入预警阶段的累计阈值，秒（>= 0）
+	fogApproachSeconds: number, -- 怪物 A 开始向玩家方位接近的累计阈值，秒（>= fogWarnSeconds）
+	fogChaseSeconds: number, -- 怪物 A 锁定玩家展开追逐攻击的累计阈值，秒（>= fogApproachSeconds）
+	hpDayMultiplier: number, -- 当天怪物与蛋的血量天数倍率（必须 > 0）
+}
+
 -- 升级项目合法键名常量表
 GameConfig.PermanentUpgradeKey = table.freeze({
 	StartingCoins = "startingCoins", -- 初始资金（每局开局与重开额外发放 DC）
@@ -1875,5 +1910,89 @@ GameConfig.DiamondTuning = {
 	AutoOpenAttributeName = "LobbyAutoOpenPermanentUpgrade", -- 服务端通过 TeleportData 解析后同步给大厅客户端的自动弹窗属性名
 	TeleportAutoOpenKey = "openPermanentUpgradeIfEligible", -- 游戏服返回大厅时写入 TeleportData 的自动弹窗请求键名
 }
+
+local rawHorrorDayRows = require(script.HorrorDayData) :: { { [string]: unknown } }
+local horrorDayMap: { [number]: HorrorDayConfig } = {}
+local maxHorrorDayIndex = 0
+
+local function AssertFiniteNumber(value: unknown, label: string): number
+	assert(typeof(value) == "number" and value == value and math.abs(value) ~= math.huge, label .. " must be finite number")
+	return value
+end
+
+for index, row in rawHorrorDayRows do
+	local prefix = "HorrorDayData[" .. tostring(index) .. "]."
+	local id = AssertFiniteNumber(row.id, prefix .. "id")
+	assert(id >= 1 and id % 1 == 0, prefix .. "id must be positive int")
+	local dayIndex = AssertFiniteNumber(row.dayIndex, prefix .. "dayIndex")
+	assert(dayIndex >= 1 and dayIndex % 1 == 0, prefix .. "dayIndex must be positive int")
+	assert(horrorDayMap[dayIndex] == nil, "Duplicate dayIndex in HorrorDayData: " .. tostring(dayIndex))
+
+	local eggHatchSeconds = AssertFiniteNumber(row.eggHatchSeconds, prefix .. "eggHatchSeconds")
+	assert(eggHatchSeconds > 0, prefix .. "eggHatchSeconds must be > 0")
+	local eggHighDangerSeconds = AssertFiniteNumber(row.eggHighDangerSeconds, prefix .. "eggHighDangerSeconds")
+	assert(eggHighDangerSeconds >= 0, prefix .. "eggHighDangerSeconds must be >= 0")
+	local eggBaseHp = AssertFiniteNumber(row.eggBaseHp, prefix .. "eggBaseHp")
+	assert(eggBaseHp >= 1 and eggBaseHp % 1 == 0, prefix .. "eggBaseHp must be positive int")
+
+	local ritualFormSeconds = AssertFiniteNumber(row.ritualFormSeconds, prefix .. "ritualFormSeconds")
+	assert(ritualFormSeconds > 0, prefix .. "ritualFormSeconds must be > 0")
+	local ritualInitialLitRatio = AssertFiniteNumber(row.ritualInitialLitRatio, prefix .. "ritualInitialLitRatio")
+	assert(ritualInitialLitRatio >= 0 and ritualInitialLitRatio < 1, prefix .. "ritualInitialLitRatio must be in [0, 1)")
+	local monsterBDurationSeconds = AssertFiniteNumber(row.monsterBDurationSeconds, prefix .. "monsterBDurationSeconds")
+	assert(monsterBDurationSeconds > 0, prefix .. "monsterBDurationSeconds must be > 0")
+
+	local maxCrisesPerNight = AssertFiniteNumber(row.maxCrisesPerNight, prefix .. "maxCrisesPerNight")
+	assert(maxCrisesPerNight >= 0 and maxCrisesPerNight % 1 == 0, prefix .. "maxCrisesPerNight must be non-negative int")
+	local initialNightDelay = AssertFiniteNumber(row.initialNightDelay, prefix .. "initialNightDelay")
+	assert(initialNightDelay >= 0, prefix .. "initialNightDelay must be >= 0")
+	local cooldownAfterCrisis = AssertFiniteNumber(row.cooldownAfterCrisis, prefix .. "cooldownAfterCrisis")
+	assert(cooldownAfterCrisis >= 0, prefix .. "cooldownAfterCrisis must be >= 0")
+	local triggerChancePerCheck = AssertFiniteNumber(row.triggerChancePerCheck, prefix .. "triggerChancePerCheck")
+	assert(triggerChancePerCheck >= 0 and triggerChancePerCheck <= 1, prefix .. "triggerChancePerCheck must be in [0, 1]")
+	local wallRitualWeight = AssertFiniteNumber(row.wallRitualWeight, prefix .. "wallRitualWeight")
+	assert(wallRitualWeight >= 0 and wallRitualWeight % 1 == 0, prefix .. "wallRitualWeight must be non-negative int")
+	local corpseEggWeight = AssertFiniteNumber(row.corpseEggWeight, prefix .. "corpseEggWeight")
+	assert(corpseEggWeight >= 0 and corpseEggWeight % 1 == 0, prefix .. "corpseEggWeight must be non-negative int")
+
+	local fogWarnSeconds = AssertFiniteNumber(row.fogWarnSeconds, prefix .. "fogWarnSeconds")
+	assert(fogWarnSeconds >= 0, prefix .. "fogWarnSeconds must be >= 0")
+	local fogApproachSeconds = AssertFiniteNumber(row.fogApproachSeconds, prefix .. "fogApproachSeconds")
+	assert(fogApproachSeconds >= fogWarnSeconds, prefix .. "fogApproachSeconds must be >= fogWarnSeconds")
+	local fogChaseSeconds = AssertFiniteNumber(row.fogChaseSeconds, prefix .. "fogChaseSeconds")
+	assert(fogChaseSeconds >= fogApproachSeconds, prefix .. "fogChaseSeconds must be >= fogApproachSeconds")
+	local hpDayMultiplier = AssertFiniteNumber(row.hpDayMultiplier, prefix .. "hpDayMultiplier")
+	assert(hpDayMultiplier > 0, prefix .. "hpDayMultiplier must be > 0")
+
+	horrorDayMap[dayIndex] = table.freeze({
+		id = id,
+		dayIndex = dayIndex,
+		eggHatchSeconds = eggHatchSeconds,
+		eggHighDangerSeconds = eggHighDangerSeconds,
+		eggBaseHp = eggBaseHp,
+		ritualFormSeconds = ritualFormSeconds,
+		ritualInitialLitRatio = ritualInitialLitRatio,
+		monsterBDurationSeconds = monsterBDurationSeconds,
+		maxCrisesPerNight = maxCrisesPerNight,
+		initialNightDelay = initialNightDelay,
+		cooldownAfterCrisis = cooldownAfterCrisis,
+		triggerChancePerCheck = triggerChancePerCheck,
+		wallRitualWeight = wallRitualWeight,
+		corpseEggWeight = corpseEggWeight,
+		fogWarnSeconds = fogWarnSeconds,
+		fogApproachSeconds = fogApproachSeconds,
+		fogChaseSeconds = fogChaseSeconds,
+		hpDayMultiplier = hpDayMultiplier,
+	})
+	if dayIndex > maxHorrorDayIndex then
+		maxHorrorDayIndex = dayIndex
+	end
+end
+
+-- 恐怖事件按天配置主表（按 dayIndex 索引，源自 HorrorDayData 配表；缺表或超界时经 HorrorRules.ResolveHorrorDayConfig 兜底）
+GameConfig.HorrorDayData = table.freeze(horrorDayMap) :: { [number]: HorrorDayConfig }
+
+-- 恐怖天数表已配置的最大天数序号（超出该天数时运行时沿用最后一天配置）
+GameConfig.MaxHorrorDayIndex = maxHorrorDayIndex
 
 return GameConfig

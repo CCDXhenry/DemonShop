@@ -425,7 +425,7 @@ local function AddConfigAssets(bundle: Bundle): ()
 		end
 	end
 
-	-- 恐怖事件 HUD 图标（一楼怪物 A 与楼下 5 阶段事件卡动态图标）
+	-- 恐怖事件 HUD 图标（一楼怪物 A、楼下 5 阶段事件卡及纯 2D 外层圆形箭头指引）
 	for _, uri in {
 		"rbxassetid://125823120305631",
 		"rbxassetid://101868192295474",
@@ -433,6 +433,7 @@ local function AddConfigAssets(bundle: Bundle): ()
 		"rbxassetid://95303758206925",
 		"rbxassetid://100224465851967",
 		"rbxassetid://80333521810363",
+		"rbxassetid://108492612819322",
 	} do
 		table.insert(bundle.uris, {
 			uri = uri,

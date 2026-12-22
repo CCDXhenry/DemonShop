@@ -1,5 +1,6 @@
 -- 墙壁召唤法阵事件模块：地下室墙面生长、最多 4 人按 E 锁定并发去重擦除、五路安全解除与怪物 B 追杀
 --!strict
+local NightFilm = require(script.Parent.NightFilm)
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
@@ -15,6 +16,10 @@ local MonsterCore = require(script.Parent.MonsterCore)
 
 local WallRitualEvent = {}
 WallRitualEvent.__index = WallRitualEvent
+
+local DELTA_BROADCAST_INTERVAL = 0.08
+local ERASE_BROADCAST_INTERVAL = 0.06
+local HEARTBEAT_BROADCAST_INTERVAL = 0.45
 
 type PainterSession = {
 	player: Player,
@@ -39,10 +44,14 @@ export type ActiveRitual = {
 	neighbors: { [number]: { number } }?,
 	growthBudget: number,
 	growthPauseRemaining: number,
+	fullGrowSeconds: number,
+	monsterDurationSeconds: number,
 	pendingDots: { HorrorTypes.WallRitualEraseDot },
 	painters: { [Player]: PainterSession },
 	resolved: boolean,
 	lastBroadcastAt: number,
+	queuedAddedCells: { number },
+	queuedEraseDots: { HorrorTypes.WallRitualEraseDot },
 }
 
 export type Event = typeof(setmetatable({} :: {
@@ -196,7 +205,7 @@ function WallRitualEvent.ReleaseAllPainters(self: Event, reason: string): ()
 	end
 end
 
-function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
+function WallRitualEvent.Start(self: Event, wallIdOverride: string?, dayIndex: number?): boolean
 	if self:IsActiveOrMonsterAlive() then
 		return false
 	end
@@ -248,15 +257,23 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 	local template = if typeof(attrTemplate) == "string" and attrTemplate ~= ""
 		then WallRitualPatternData.GetTemplate(attrTemplate)
 		else WallRitualPatternData.PickRandom()
+	local dayCfg = HorrorRules.ResolveHorrorDayConfig(dayIndex or 1, Config.HorrorDayData, Config.Horror)
 	local sigil: WallRitualPatternData.SigilTopology = template.sigil or WallRitualSigilData
 	local total = sigil.MicroTotal
-	local initialLit = math.clamp(math.round(total * Config.Horror.WallRitual.InitialLitRatio), 4, total - 1)
+	local initialLitRatio = dayCfg.ritualInitialLitRatio
+	local initialLit = math.clamp(math.round(total * initialLitRatio), 4, total - 1)
 	local litCells: { [number]: boolean } = {}
 	for i = 1, total do
 		litCells[i] = i <= initialLit
 	end
 
+	local tuning = template.tuning
+	local fullGrowSeconds = if dayCfg.fromTable and dayCfg.ritualFormSeconds > 0
+		then HorrorRules.ComputeRitualFullGrowSeconds(dayCfg.ritualFormSeconds, initialLitRatio)
+		else (tuning and tuning.fullGrowSeconds) or HorrorRules.ComputeRitualFullGrowSeconds(dayCfg.ritualFormSeconds, initialLitRatio)
+
 	local ritualId = "WR_" .. HttpService:GenerateGUID(false)
+	NightFilm.Begin("Seal")
 	local startedAt = workspace:GetServerTimeNow()
 	self.activeRitual = {
 		ritualId = ritualId,
@@ -270,10 +287,14 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 		neighbors = template.neighbors,
 		growthBudget = 0,
 		growthPauseRemaining = 0,
+		fullGrowSeconds = fullGrowSeconds,
+		monsterDurationSeconds = dayCfg.monsterBDurationSeconds,
 		pendingDots = {},
 		painters = {},
 		resolved = false,
 		lastBroadcastAt = startedAt,
+		queuedAddedCells = {},
+		queuedEraseDots = {},
 	}
 
 	HorrorNet.Broadcast({
@@ -294,6 +315,7 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?): boolean
 end
 
 function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorTypes.HorrorRequest, now: number): ()
+	if NightFilm.Active() then return end
 	local ritual = self.activeRitual
 	if not ritual or ritual.state ~= "Active" or req.ritualId ~= ritual.ritualId then
 		return
@@ -432,19 +454,25 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 	end
 end
 
-local function SpawnMonsterB(self: Event, wall: HorrorZoneService.WallMarker, dayIndex: number, playerCount: number): ()
+local function SpawnMonsterB(
+	self: Event,
+	wall: HorrorZoneService.WallMarker,
+	dayIndex: number,
+	playerCount: number,
+	durationSeconds: number
+): ()
 	local pts = HorrorZoneService.GetPatrolPoints("Basement")
 	local surfaceCFrame = wall.cframe
 	local surfaceSize = wall.size
 	local spawnPos = if wall.isGround
 		then Vector3.new(wall.position.X, wall.position.Y + 3.0, wall.position.Z)
 		else Vector3.new(wall.position.X + wall.normal.X * 4.5, 3.5, wall.position.Z + wall.normal.Z * 4.5)
-	local scaledHp = HorrorRules.ComputeScaledHp(
+	local dayCfg = HorrorRules.ResolveHorrorDayConfig(dayIndex, Config.HorrorDayData, Config.Horror)
+	local scaledHp = HorrorRules.ComputeScaledHpWithDayMultiplier(
 		Config.Horror.Monsters.MonsterB.BaseHp,
 		playerCount,
-		dayIndex,
 		Config.Horror.Monsters.PlayerCountHpScale,
-		Config.Horror.Monsters.DayIndexHpScale
+		dayCfg.hpDayMultiplier
 	)
 	local entity = self.monsterCore:Spawn({
 		kind = "MonsterB",
@@ -460,7 +488,7 @@ local function SpawnMonsterB(self: Event, wall: HorrorZoneService.WallMarker, da
 		summonRitual = if wall.isGround and surfaceCFrame and surfaceSize
 			then { surfaceCFrame = surfaceCFrame, surfaceSize = surfaceSize, startedAt = workspace:GetServerTimeNow() }
 			else nil,
-		durationSeconds = Config.Horror.WallRitual.MonsterDurationSeconds,
+		durationSeconds = durationSeconds,
 		spawnCFrame = CFrame.new(spawnPos),
 		patrolPoints = pts,
 		onKilled = function(): ()
@@ -529,9 +557,10 @@ function WallRitualEvent.ResolveRitual(self: Event, outcome: "Cleared" | "Summon
 	})
 
 	local wall = ritual.wall
+	local monsterDurationSeconds = ritual.monsterDurationSeconds
 	self.activeRitual = nil
 	if outcome == "Summoned" then
-		SpawnMonsterB(self, wall, dayIndex, playerCount)
+		SpawnMonsterB(self, wall, dayIndex, playerCount, monsterDurationSeconds)
 	end
 end
 
@@ -584,7 +613,7 @@ function WallRitualEvent.Step(self: Event, dt: number, now: number, dayIndex: nu
 
 		local tuning = ritual.template.tuning
 		local config = Config.Horror.WallRitual
-		local fullGrowSeconds = (tuning and tuning.fullGrowSeconds) or config.FullGrowSeconds
+		local fullGrowSeconds = ritual.fullGrowSeconds
 		local brushRadiusUV = (tuning and tuning.brushRadiusUV) or config.BrushRadiusUV
 		local clearToleranceRatio = (tuning and tuning.clearToleranceRatio) or config.ClearToleranceRatio
 		local sigil = ritual.sigil
@@ -612,14 +641,41 @@ function WallRitualEvent.Step(self: Event, dt: number, now: number, dayIndex: nu
 			return
 		end
 
-		if #added > 0 or #erased > 0 or now - ritual.lastBroadcastAt >= 0.45 then
+		if #added > 0 then
+			table.move(added, 1, #added, #ritual.queuedAddedCells + 1, ritual.queuedAddedCells)
+		end
+		if #erased > 0 and #frameDots > 0 then
+			table.move(frameDots, 1, #frameDots, #ritual.queuedEraseDots + 1, ritual.queuedEraseDots)
+		end
+
+		local hasQueuedErase = #ritual.queuedEraseDots > 0
+		local hasQueuedAdded = #ritual.queuedAddedCells > 0
+		local elapsedSinceBroadcast = now - ritual.lastBroadcastAt
+		local shouldBroadcast = if hasQueuedErase
+			then elapsedSinceBroadcast >= ERASE_BROADCAST_INTERVAL
+			elseif hasQueuedAdded then elapsedSinceBroadcast >= DELTA_BROADCAST_INTERVAL
+			else elapsedSinceBroadcast >= HEARTBEAT_BROADCAST_INTERVAL
+
+		if shouldBroadcast then
 			ritual.lastBroadcastAt = now
 			local litCount = HorrorRules.CountLitCells(ritual.litCells, ritual.totalCells)
+			local addedPayload: { number } = {}
+			if hasQueuedAdded then
+				table.move(ritual.queuedAddedCells, 1, #ritual.queuedAddedCells, 1, addedPayload)
+				table.clear(ritual.queuedAddedCells)
+			end
+			local erasePayload: { HorrorTypes.WallRitualEraseDot }? = nil
+			if hasQueuedErase then
+				local copied: { HorrorTypes.WallRitualEraseDot } = {}
+				table.move(ritual.queuedEraseDots, 1, #ritual.queuedEraseDots, 1, copied)
+				table.clear(ritual.queuedEraseDots)
+				erasePayload = copied
+			end
 			HorrorNet.Broadcast({
 				kind = "WallRitualDelta",
 				ritualId = ritual.ritualId,
-				addedCells = added,
-				eraseDots = if #erased > 0 and #frameDots > 0 then frameDots else nil,
+				addedCells = addedPayload,
+				eraseDots = erasePayload,
 				progress = litCount / ritual.totalCells,
 			})
 		end

@@ -121,14 +121,15 @@ end
 function Motion.Collect(batch: Batch, rig: Rig, item: Types.ItemView, step: number, now: number, dt: number,
 	resolveBrute: (string,number)->BasePart?, tremor: CFrame?)
 	local slot = assert(item.carrySlot)
-	local key: string | number = slot.brute or item.holder or ""
+	local holderId = item.holder or slot.holderUserId
+	local key: string | number = slot.brute or holderId or ""
 	local carrier = batch.carriers[key]
 	if not carrier or carrier.step~=step then
 		local support: BasePart? = nil
 		if slot.brute then
 			support = resolveBrute(slot.brute,slot.level)
-		elseif item.holder then
-			local player = Players:GetPlayerByUserId(item.holder)
+		elseif holderId then
+			local player = Players:GetPlayerByUserId(holderId)
 			local character = player and player.Character
 			if character then
 				local rack = character:FindFirstChild("CarryBackRig")
@@ -143,7 +144,7 @@ function Motion.Collect(batch: Batch, rig: Rig, item: Types.ItemView, step: numb
 	end
 	carrier.top=math.max(carrier.top,slot.layer)
 	local moving = now < slot.started+slot.duration
-	local score = carrier.distance - (if moving then 250 else 0) - (if item.holder==Players.LocalPlayer.UserId then 35 else 0)
+	local score = carrier.distance - (if moving then 250 else 0) - (if holderId==Players.LocalPlayer.UserId then 35 else 0)
 		- (if rig.tier==0 then Config.Margin else 0)
 	table.insert(batch.entries,{rig=rig,slot=slot,carrier=carrier,score=score,id=item.id,tremor=tremor})
 end
@@ -225,12 +226,25 @@ function Motion.Flush(batch: Batch, step: number, now: number, dt: number, mobil
 		local refresh = rig.last~=slot.started or show~=rig.visible
 		if show~=rig.visible then
 			rig.visible=show
-			for _,link in rig.links do setVisibility(link.part,if show then 0 else 1) end
+			if not slot.overflowRecycle then
+				for _,link in rig.links do setVisibility(link.part,if show then 0 else 1) end
+			elseif not show then
+				for _,link in rig.links do setVisibility(link.part,1) end
+			end
 		end
 		if not show then
 			rig.tier=2
 			culled+=1
 			continue
+		end
+		if slot.overflowRecycle then
+			local t = math.clamp((now-slot.started)/math.max(slot.duration,0.001),0,1)
+			local fade = math.clamp((t-0.55)/0.45,0,1)
+			local smooth = fade*fade*(3-2*fade)
+			for _,link in rig.links do setVisibility(link.part,smooth) end
+			if t>=1 then
+				continue
+			end
 		end
 		local old = rig.tier
 		if t0<fine and c.distance<=Config.Near+(if old==0 then Config.Margin else 0)

@@ -1,0 +1,79 @@
+{
+  "kind": "roblox_audio_manifest",
+  "creator": {
+    "groupId": "33977495"
+  },
+  "sounds": {
+    "NightFog": {
+      "name": "NightFog",
+      "assetId": "83097467247860",
+      "rbxassetid": "rbxassetid://83097467247860",
+      "file": "NightFog.wav",
+      "fileSize": 183500,
+      "sha256": "326a6ce2a223227902f306c9d23a39e5cb5fb259fb3c3a1be06f503e39bbc468",
+      "uploadedAt": "2026-12-21T07:43:21.787845+00:00",
+      "history": []
+    },
+    "NightInside": {
+      "name": "NightInside",
+      "assetId": "102971020157346",
+      "rbxassetid": "rbxassetid://102971020157346",
+      "file": "NightInside.wav",
+      "fileSize": 183500,
+      "sha256": "c7593c8b24b07e57717e3d0b7c364e9b4d6de4e456bfe70aabea603b987a44ae",
+      "uploadedAt": "2026-12-21T07:43:23.766034+00:00",
+      "history": []
+    },
+    "NightStay": {
+      "name": "NightStay",
+      "assetId": "108699696502608",
+      "rbxassetid": "rbxassetid://108699696502608",
+      "file": "NightStay.wav",
+      "fileSize": 126046,
+      "sha256": "4b5b9cefb754f42902fd5487120973a000f31d013783b327141947b9d5528b60",
+      "uploadedAt": "2026-12-21T07:43:27.369902+00:00",
+      "history": []
+    },
+    "NightSeal": {
+      "name": "NightSeal",
+      "assetId": "93005670670375",
+      "rbxassetid": "rbxassetid://93005670670375",
+      "file": "NightSeal.wav",
+      "fileSize": 270720,
+      "sha256": "8c6e22497de8e023cb5310bdf5e67aa51deb61fb3a60484537e70f6812295426",
+      "uploadedAt": "2026-12-21T07:43:31.036396+00:00",
+      "history": []
+    },
+    "NightWipe": {
+      "name": "NightWipe",
+      "assetId": "107263230215299",
+      "rbxassetid": "rbxassetid://107263230215299",
+      "file": "NightWipe.wav",
+      "fileSize": 89366,
+      "sha256": "4d9f07f208738f2877e3dde597f0c182de70f8a8035fab8d39353dae2b112f1b",
+      "uploadedAt": "2026-12-21T07:43:34.639212+00:00",
+      "history": []
+    },
+    "NightAlive": {
+      "name": "NightAlive",
+      "assetId": "127205279678537",
+      "rbxassetid": "rbxassetid://127205279678537",
+      "file": "NightAlive.wav",
+      "fileSize": 143534,
+      "sha256": "89fc15bcb93c7324588ceeed9d3836157cb7f467d2516323c0083deb906871ef",
+      "uploadedAt": "2026-12-21T07:43:38.328319+00:00",
+      "history": []
+    },
+    "NightSmash": {
+      "name": "NightSmash",
+      "assetId": "78777502253117",
+      "rbxassetid": "rbxassetid://78777502253117",
+      "file": "NightSmash.wav",
+      "fileSize": 150366,
+      "sha256": "938bd1111bebb79b28fe9bfe1e7450defe28928b1cfcc5d641bb8c3dc9ad764e",
+      "uploadedAt": "2026-12-21T07:43:40.306764+00:00",
+      "history": []
+    }
+  },
+  "updatedAt": "2026-12-21T07:43:40.306841+00:00"
+}

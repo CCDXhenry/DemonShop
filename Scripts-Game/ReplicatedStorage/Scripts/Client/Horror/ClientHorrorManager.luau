@@ -29,10 +29,12 @@ local QuickCommandView = require(script.Parent.Parent.QuickCommandView)
 local PlayerDamagePresentationView = require(script.Parent.PlayerDamagePresentationView)
 local SettlementWindow = require(script.Parent.SettlementWindow)
 
+local NightDirector = require(script.Parent.NightDirector)
 local ClientHorrorManager = {}
 ClientHorrorManager.__index = ClientHorrorManager
 
 export type Manager = typeof(setmetatable({} :: {
+	director: NightDirector.View,
 	gui: ScreenGui,
 	ui: GameScreenGuiManager.Manager,
 	scope: Lifecycle.Lifecycle,
@@ -463,6 +465,7 @@ function ClientHorrorManager.new(
 ): Manager
 	local scope = Lifecycle.new()
 	local self: Manager = setmetatable({
+		director = NightDirector.new(gui),
 		gui = gui,
 		ui = ui,
 		scope = scope,
@@ -665,6 +668,7 @@ function ClientHorrorManager.new(
 end
 
 function ClientHorrorManager.IsActionBlocked(self: Manager): boolean
+	if self.director.kind then return true end
 	return self.wallRitual.locked or self.dead or IsRoundEndedPhase(self.phase)
 end
 
@@ -959,7 +963,6 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		end
 		if notice.reason ~= "Reset" then
 			if notice.ritualState == "Active" and prevRitual ~= notice.ritualId then
-				self.hud:ShowAlert("HorrorWallPromptObject", Color3.fromRGB(255, 100, 155), 3.5)
 				Audio.Play("RitualAppear", nil, Config.Horror.Sounds.RitualAppear)
 			elseif notice.ritualState == "Cleared" and prevRitual ~= nil then
 				self.hud:ShowAlert("HorrorWallCleared", Color3.fromRGB(115, 245, 175), 3.5)
@@ -1034,7 +1037,6 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 			elseif isMutating and snap.mutatingPhase == "Cocooning" and prevMutPhase ~= "Cocooning" then
 				Audio.Play("EggMutate", snap.position, Config.Horror.Sounds.EggMutate)
 			elseif isEggActive and not wasEggActive then
-				self.hud:ShowAlert("HorrorEggSpawned", Color3.fromRGB(255, 110, 195), 4.5)
 				Audio.Play("EggSpawn", snap.position, Config.Horror.Sounds.EggSpawn)
 				self.corpseEgg:OnEggSpawned(snap.position)
 			elseif snap.warning and not prevWarn then
@@ -1214,81 +1216,89 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 	SyncAmbience(self)
 end
 
-local function BuildBasementEventHudState(self: Manager): HorrorTypes.BasementEventHudState?
+local function BuildBasementEventsHudState(self: Manager): { HorrorTypes.BasementEventHudState }
+	local events: { HorrorTypes.BasementEventHudState } = {}
 	if IsRoundEndedPhase(self.phase) then
-		return nil
+		return events
 	end
 
-	local cHp, cMaxHp = self.monstersView:GetAliveMonsterHp("MonsterC")
-	if cHp ~= nil and cMaxHp ~= nil then
-		local ratio = math.clamp(cHp / math.max(1, cMaxHp), 0, 1)
-		local pct = math.clamp(math.round(ratio * 100), 0, 100)
-		return {
-			kind = "MonsterC",
-			ratio = ratio,
-			valueText = tostring(pct),
-			urgent = true,
-		}
-	end
-
+	-- 轨道 1：法阵与召唤出的 MonsterB
 	local bHp, bMaxHp = self.monstersView:GetAliveMonsterHp("MonsterB")
 	if bHp ~= nil and bMaxHp ~= nil then
 		local ratio = math.clamp(bHp / math.max(1, bMaxHp), 0, 1)
 		local pct = math.clamp(math.round(ratio * 100), 0, 100)
-		return {
+		table.insert(events, {
 			kind = "MonsterB",
 			ratio = ratio,
-			valueText = tostring(pct),
+			valueText = tostring(pct) .. "%",
 			urgent = true,
-		}
-	end
-
-	local egg = self.activeEgg
-	if egg then
-		if egg.state == "EggActive" then
-			local dur = math.max(0.1, egg.hatchDuration)
-			local ratio = math.clamp(egg.hatchElapsed / dur, 0, 1)
-			local remSec = math.max(0, math.ceil(dur - egg.hatchElapsed))
-			return {
-				kind = "MonsterEgg",
+		})
+	else
+		local ritualOutcome = self.wallRitual.outcome
+		if self.wallRitual.ritualId ~= nil
+			and ritualOutcome ~= "Cleared"
+			and ritualOutcome ~= "Summoned"
+			and not self.wallRitual.locked
+		then
+			local ratio = math.clamp(self.wallRitual:GetTensionProgress(), 0, 1)
+			local pct = math.clamp(math.round(ratio * 100), 0, 100)
+			table.insert(events, {
+				kind = "WallRitual",
 				ratio = ratio,
-				valueText = tostring(remSec),
-				urgent = egg.warning or ratio >= 0.75,
-			}
-		elseif egg.state == "Mutating" then
-			if egg.mutatingPhase == "Cocooning" then
-				local ratio = math.clamp(egg.mutatingProgress or 0, 0, 1)
-				local pct = math.clamp(math.round(ratio * 100), 0, 100)
-				return {
-					kind = "MutatingCorpse",
-					ratio = ratio,
-					valueText = tostring(pct),
-					urgent = ratio >= 0.75,
-					mutatingPhase = egg.mutatingPhase,
-				}
-			end
-			return {
-				kind = "MutatingCorpse",
-				ratio = 1,
-				urgent = true,
-				mutatingPhase = egg.mutatingPhase,
-			}
+				valueText = tostring(pct) .. "%",
+				urgent = ratio >= 0.75,
+			})
 		end
 	end
 
-	local ritualOutcome = self.wallRitual.outcome
-	if self.wallRitual.ritualId ~= nil and ritualOutcome ~= "Cleared" and ritualOutcome ~= "Summoned" then
-		local ratio = math.clamp(self.wallRitual:GetTensionProgress(), 0, 1)
+	-- 轨道 2：尸体变异、怪物蛋与孵化出的 MonsterC
+	local cHp, cMaxHp = self.monstersView:GetAliveMonsterHp("MonsterC")
+	if cHp ~= nil and cMaxHp ~= nil then
+		local ratio = math.clamp(cHp / math.max(1, cMaxHp), 0, 1)
 		local pct = math.clamp(math.round(ratio * 100), 0, 100)
-		return {
-			kind = "WallRitual",
+		table.insert(events, {
+			kind = "MonsterC",
 			ratio = ratio,
-			valueText = tostring(pct),
-			urgent = ratio >= 0.75,
-		}
+			valueText = tostring(pct) .. "%",
+			urgent = true,
+		})
+	else
+		local egg = self.activeEgg
+		if egg then
+			if egg.state == "EggActive" then
+				local dur = math.max(0.1, egg.hatchDuration)
+				local ratio = math.clamp(egg.hatchElapsed / dur, 0, 1)
+				local remSec = math.max(0, math.ceil(dur - egg.hatchElapsed))
+				table.insert(events, {
+					kind = "MonsterEgg",
+					ratio = ratio,
+					valueText = tostring(remSec) .. "s",
+					urgent = egg.warning or ratio >= 0.75,
+				})
+			elseif egg.state == "Mutating" then
+				if egg.mutatingPhase == "Cocooning" then
+					local ratio = math.clamp(egg.mutatingProgress or 0, 0, 1)
+					local pct = math.clamp(math.round(ratio * 100), 0, 100)
+					table.insert(events, {
+						kind = "MutatingCorpse",
+						ratio = ratio,
+						valueText = tostring(pct) .. "%",
+						urgent = ratio >= 0.75,
+						mutatingPhase = egg.mutatingPhase,
+					})
+				else
+					table.insert(events, {
+						kind = "MutatingCorpse",
+						ratio = 1,
+						urgent = true,
+						mutatingPhase = egg.mutatingPhase,
+					})
+				end
+			end
+		end
 	end
 
-	return nil
+	return events
 end
 
 function ClientHorrorManager.Update(self: Manager, dt: number): ()
@@ -1362,10 +1372,10 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	self.lighting:SetSummonFogOverlay(summonFogOverlay)
 	self.lighting:Update(dt, serverNow)
 	if self.activeEgg and self.activeEgg.state == "EggActive" then
-		self.activeEgg.hatchElapsed = math.min(self.activeEgg.hatchDuration, self.activeEgg.hatchElapsed + dt)
+		self.activeEgg.hatchElapsed = math.min(self.activeEgg.hatchDuration, self.activeEgg.hatchElapsed + (if workspace:GetAttribute("NightFilmKind") == "Egg" then 0 else dt))
 		self.monstersView:SyncEggBar(self.activeEgg)
 	end
-	local basementEvent = BuildBasementEventHudState(self)
+	local basementEvents = BuildBasementEventsHudState(self)
 	local isFirstFloor = obsPos ~= nil and not inBasementOrStair
 	local rawPop = workspace:GetAttribute("CityPopulation")
 	local rawPopMax = workspace:GetAttribute("CityPopulationMax")
@@ -1385,7 +1395,7 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 		isSpectatingTarget or talismanVisible,
 		self.wallRitual:GetLockedPressure(),
 		targetTension,
-		basementEvent,
+		basementEvents,
 		isFirstFloor,
 		cityPop,
 		cityPopMax
@@ -1396,6 +1406,10 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	self.corpseEgg:Update(dt)
 	self.monstersView:Update(dt)
 	self.damageView:Update(dt)
+	local inside = inBasementOrStair or (obsPos ~= nil and zones ~= nil and IsPointInPartList(zones.firstFloorDoor, obsPos))
+	self.director:Update(obsPos, inside, obsPos ~= nil and IsPositionInBasement(obsPos), self.dead,
+		self.fogActive and not self.fogClearedByKill, self.wallRitual,
+		self.activeEgg, self.corpseEgg, self.monstersView, monsterBPos or monsterCPos, IsRoundEndedPhase(self.phase))
 
 	local rem = if self.phase == "DawnBlocked" or IsRoundEndedPhase(self.phase)
 		then 0
@@ -1406,6 +1420,7 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 end
 
 function ClientHorrorManager.Destroy(self: Manager): ()
+	self.director:Destroy()
 	self.audioReady = false
 	CloseSettlementWindow(self)
 	self.spectator:Destroy()

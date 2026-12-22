@@ -607,30 +607,35 @@ function HorrorRules.StepWallRitualMicroFrame(
 	while budget >= 1 do
 		budget -= 1
 		local bestCandidate: number? = nil
-		for i = 1, totalCells do
-			if litCells[i] then
-				local coordOff = (i - 1) * 2
+		local firstUnlit: number? = nil
+		for cand = 1, totalCells do
+			if not litCells[cand] then
+				if firstUnlit == nil then
+					firstUnlit = cand
+				end
+				local coordOff = (cand - 1) * 2
 				local gx = buffer.readu8(microCoords, coordOff)
 				local gy = buffer.readu8(microCoords, coordOff + 1)
+				local touchesLit = false
 				for _, dir in MICRO_NEIGHBORS do
 					local nx = gx + dir[1]
 					local ny = gy + dir[2]
 					if nx >= 0 and nx < gridSize and ny >= 0 and ny < gridSize then
 						local nMid = buffer.readu16(microMap, (ny * gridSize + nx) * 2)
-						if nMid > 0 and not litCells[nMid] and (bestCandidate == nil or nMid < bestCandidate) then
-							bestCandidate = nMid
+						if nMid > 0 and litCells[nMid] then
+							touchesLit = true
+							break
 						end
 					end
+				end
+				if touchesLit then
+					bestCandidate = cand
+					break
 				end
 			end
 		end
 		if not bestCandidate then
-			for i = 1, totalCells do
-				if not litCells[i] then
-					bestCandidate = i
-					break
-				end
-			end
+			bestCandidate = firstUnlit
 		end
 		if bestCandidate then
 			litCells[bestCandidate] = true
@@ -1332,6 +1337,149 @@ function HorrorRules.IsBodyEligibleForMutation(
 		return false
 	end
 	return body.inBasementLayer
+end
+
+export type ResolvedHorrorDayConfig = {
+	dayIndex: number,
+	eggHatchSeconds: number,
+	eggHighDangerSeconds: number,
+	eggBaseHp: number,
+	ritualFormSeconds: number,
+	ritualInitialLitRatio: number,
+	monsterBDurationSeconds: number,
+	maxCrisesPerNight: number,
+	initialNightDelay: number,
+	cooldownAfterCrisis: number,
+	triggerChancePerCheck: number,
+	wallRitualWeight: number,
+	corpseEggWeight: number,
+	fogWarnSeconds: number,
+	fogApproachSeconds: number,
+	fogChaseSeconds: number,
+	hpDayMultiplier: number,
+	fromTable: boolean,
+}
+
+local function PickFinitePositive(value: unknown, fallback: number): number
+	if type(value) == "number" and value == value and math.abs(value) ~= math.huge and value > 0 then
+		return value
+	end
+	return fallback
+end
+
+local function PickFiniteNonNegative(value: unknown, fallback: number): number
+	if type(value) == "number" and value == value and math.abs(value) ~= math.huge and value >= 0 then
+		return value
+	end
+	return fallback
+end
+
+local function PickFiniteRange(value: unknown, minVal: number, maxVal: number, fallback: number): number
+	if type(value) == "number" and value == value and math.abs(value) ~= math.huge and value >= minVal and value <= maxVal then
+		return value
+	end
+	return fallback
+end
+
+-- 将法阵“无人擦除时从出现到满阵出怪的实际秒数”折算为内部 0%->100% 满生长时长
+function HorrorRules.ComputeRitualFullGrowSeconds(formSeconds: number, initialLitRatio: number): number
+	local clampedRatio = math.clamp(initialLitRatio, 0, 0.95)
+	return math.max(1, formSeconds / math.max(0.05, 1 - clampedRatio))
+end
+
+-- 按人数增量与当天血量天数倍率计算怪物/尸蛋最终最大血量
+function HorrorRules.ComputeScaledHpWithDayMultiplier(
+	baseHp: number,
+	playerCount: number,
+	playerScale: number,
+	dayMultiplier: number
+): number
+	local pFactor = 1 + math.max(0, playerCount - 1) * math.max(0, playerScale)
+	local dFactor = math.max(0.01, dayMultiplier)
+	return math.max(1, math.ceil(baseHp * pFactor * dFactor))
+end
+
+-- 按天数解析恐怖事件配置：取 <= 当前天数的最大配置行；低于最小天取第一行；缺表或字段非法逐项回退 GameConfig.Horror 默认值
+function HorrorRules.ResolveHorrorDayConfig(
+	dayIndex: number,
+	dayTable: { [number]: any }?,
+	horrorCfg: any
+): ResolvedHorrorDayConfig
+	local safeDay = math.max(1, math.floor(dayIndex))
+	local eggCfg = if horrorCfg and horrorCfg.CorpseEgg then horrorCfg.CorpseEgg else {}
+	local ritualCfg = if horrorCfg and horrorCfg.WallRitual then horrorCfg.WallRitual else {}
+	local scheduleCfg = if horrorCfg and horrorCfg.Schedule then horrorCfg.Schedule else {}
+	local fogCfg = if horrorCfg and horrorCfg.FogHunt then horrorCfg.FogHunt else {}
+	local monsterCfg = if horrorCfg and horrorCfg.Monsters then horrorCfg.Monsters else {}
+
+	local defaultInitialLit = PickFiniteRange(ritualCfg.InitialLitRatio, 0, 0.95, 0.30)
+	local defaultFullGrow = PickFinitePositive(ritualCfg.FullGrowSeconds, 60)
+	local defaultFormSeconds = math.max(1, defaultFullGrow * (1 - defaultInitialLit))
+	local defaultDayScale = PickFiniteNonNegative(monsterCfg.DayIndexHpScale, 0.10)
+	local defaultHpMult = 1 + math.max(0, safeDay - 1) * defaultDayScale
+
+	local defaultFogWarn = PickFiniteNonNegative(fogCfg.WarnSeconds, 20)
+	local defaultFogApproach = math.max(defaultFogWarn, PickFiniteNonNegative(fogCfg.ApproachSeconds, 35))
+	local defaultFogChase = math.max(defaultFogApproach, PickFiniteNonNegative(fogCfg.ChaseSeconds, 50))
+
+	local pickedRow: any = nil
+	if dayTable then
+		local bestLeKey: number? = nil
+		local minKey: number? = nil
+		for k, row in dayTable do
+			if type(k) == "number" and type(row) == "table" then
+				if minKey == nil or k < minKey then
+					minKey = k
+				end
+				if k <= safeDay and (bestLeKey == nil or k > bestLeKey) then
+					bestLeKey = k
+				end
+			end
+		end
+		local chosenKey = if bestLeKey ~= nil then bestLeKey else minKey
+		if chosenKey ~= nil then
+			pickedRow = dayTable[chosenKey]
+		end
+	end
+
+	local fromTable = pickedRow ~= nil
+	local row = pickedRow or {}
+
+	local fogWarn = PickFiniteNonNegative(row.fogWarnSeconds, defaultFogWarn)
+	local fogApproach = PickFiniteNonNegative(row.fogApproachSeconds, defaultFogApproach)
+	if fogApproach < fogWarn then
+		fogApproach = math.max(fogWarn, defaultFogApproach)
+	end
+	local fogChase = PickFiniteNonNegative(row.fogChaseSeconds, defaultFogChase)
+	if fogChase < fogApproach then
+		fogChase = math.max(fogApproach, defaultFogChase)
+	end
+
+	local rawLitRatio = row.ritualInitialLitRatio
+	local litRatio = if type(rawLitRatio) == "number" and rawLitRatio == rawLitRatio and rawLitRatio >= 0 and rawLitRatio < 1
+		then rawLitRatio
+		else defaultInitialLit
+
+	return {
+		dayIndex = safeDay,
+		eggHatchSeconds = PickFinitePositive(row.eggHatchSeconds, PickFinitePositive(eggCfg.HatchDuration, 52)),
+		eggHighDangerSeconds = PickFiniteNonNegative(row.eggHighDangerSeconds, PickFiniteNonNegative(eggCfg.HighDangerRemainingSeconds, 15)),
+		eggBaseHp = math.max(1, math.floor(PickFinitePositive(row.eggBaseHp, PickFinitePositive(eggCfg.EggBaseHp, 100)))),
+		ritualFormSeconds = PickFinitePositive(row.ritualFormSeconds, defaultFormSeconds),
+		ritualInitialLitRatio = litRatio,
+		monsterBDurationSeconds = PickFinitePositive(row.monsterBDurationSeconds, PickFinitePositive(ritualCfg.MonsterDurationSeconds, 38)),
+		maxCrisesPerNight = math.floor(PickFiniteNonNegative(row.maxCrisesPerNight, PickFiniteNonNegative(scheduleCfg.MaxCrisesPerNight, 2))),
+		initialNightDelay = PickFiniteNonNegative(row.initialNightDelay, PickFiniteNonNegative(scheduleCfg.InitialNightDelay, 60)),
+		cooldownAfterCrisis = PickFiniteNonNegative(row.cooldownAfterCrisis, PickFiniteNonNegative(scheduleCfg.CooldownAfterCrisis, 25)),
+		triggerChancePerCheck = PickFiniteRange(row.triggerChancePerCheck, 0, 1, PickFiniteRange(scheduleCfg.TriggerChancePerCheck, 0, 1, 0.35)),
+		wallRitualWeight = math.floor(PickFiniteNonNegative(row.wallRitualWeight, PickFiniteNonNegative(scheduleCfg.WallRitualWeight, 50))),
+		corpseEggWeight = math.floor(PickFiniteNonNegative(row.corpseEggWeight, PickFiniteNonNegative(scheduleCfg.CorpseEggWeight, 50))),
+		fogWarnSeconds = fogWarn,
+		fogApproachSeconds = fogApproach,
+		fogChaseSeconds = fogChase,
+		hpDayMultiplier = PickFinitePositive(row.hpDayMultiplier, defaultHpMult),
+		fromTable = fromTable,
+	}
 end
 
 return HorrorRules

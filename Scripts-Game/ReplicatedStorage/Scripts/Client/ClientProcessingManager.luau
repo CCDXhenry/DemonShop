@@ -40,6 +40,7 @@ local ManualThrow = require(script.Parent.ManualThrowController)
 local ThrowArc = require(Shared.ThrowArc)
 local AltarFurnace = require(script.Parent.AltarFurnaceView)
 local PotionShelf = require(script.Parent.PotionShelfView)
+local OverflowCountView = require(script.Parent.OverflowCountView)
 local AutomationLineView = require(script.Parent.AutomationLineView)
 local ProcessingText = require(script.Parent.ProcessingTextTool)
 local ClientAutomationController = require(script.Parent.Processing.ClientAutomationController)
@@ -105,6 +106,7 @@ export type Client = typeof(setmetatable(
 		altarLoopSound: Sound?,
 		potionShelf: PotionShelf.View,
 		autoPotionShelf: PotionShelf.View?,
+		overflowCountView: OverflowCountView.View?,
 		automationView: AutomationLineView.View?,
 		customerView: CustomerView.View?,
 		lastHeldId: string?,
@@ -473,6 +475,11 @@ function Client.new(): Client
 	end)
 	local potionShelf = PotionShelf.new(positions.Shelf, playerGui, GetShelfPickupRange(interactionAnchors.Shelf))
 	local autoPotionShelf = PotionShelf.new(positions.AutoShelf or Vector3.new(9.50, 2.10, -25.20), playerGui, GetShelfPickupRange(autoShelfPickup), "AutoPotionShelfPresentation")
+	local overflowCountView = OverflowCountView.new(playerGui, {
+		pool = poolFloor,
+		chute = chuteDropZone,
+		autoOutput = autoOutputPrompt,
+	})
 	local automationView = AutomationLineView.new(district, paint)
 	local customerView = CustomerView.new(district)
 	altarFx:SetArrivalCallback(function(shelfKey: string, count: number)
@@ -514,6 +521,7 @@ function Client.new(): Client
 			altarLoopSound = nil,
 			potionShelf = potionShelf,
 			autoPotionShelf = autoPotionShelf,
+			overflowCountView = overflowCountView,
 			automationView = automationView,
 			customerView = customerView,
 			lastHeldId = nil,
@@ -607,6 +615,7 @@ function Client.EnterView(self: Client, id: string, session: string, frames: Typ
 	ClientPaintController.EnterView(AsPaintState(self), PaintCallbacks(self), paintEnv, id, session, frames, batch, totemId, readyAt)
 end
 function Client.IsCombatInputAllowed(self: Client): boolean
+	if self.horror and self.horror.director.kind then return false end
 	return ClientCombatController.IsCombatInputAllowed(AsCombatState(self), CombatCallbacks(self))
 end
 
@@ -729,6 +738,7 @@ function Client.Update(self: Client, dt: number): ()
 		self:Text("NoticeText", nil)
 	end
 	local snapshot = self.snapshot
+	if self.horror and self.horror.director.kind then return end
 	ClientPaintController.StepPaintRender(AsPaintState(self), PaintCallbacks(self), paintEnv, now, dt)
 	if now - self.lastHint < 0.1 then
 		return
@@ -817,6 +827,9 @@ function Client.UpdateAutomationViews(self: Client, snapshot: Types.Snapshot?): 
 	ClientAutomationController.UpdateAutomationViews(AutomationHost(self), snapshot)
 	if self.customerView then
 		self.customerView:ApplySnapshot(snapshot)
+	end
+	if self.overflowCountView then
+		self.overflowCountView:ApplySnapshot(snapshot, os.clock())
 	end
 end
 function Client.BindBruteNameplates(self: Client): ()
@@ -1071,7 +1084,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		SyncHiddenCarriedItems(self)
 		self:UpdateAltar(now)
 		if self.presentation.model then
-			if self.paintId then
+			if self.paintId and not player:GetAttribute("NightFilmActive") then
 				self:StepPaintRotation(dt)
 				self.presentation.targetOrientation=self.orientation
 			end
@@ -1111,6 +1124,9 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		self.potionShelf:Step(os.clock())
 		if self.autoPotionShelf then
 			self.autoPotionShelf:Step(os.clock())
+		end
+		if self.overflowCountView then
+			self.overflowCountView:Step(os.clock(), self.paintId ~= nil or self.ui:IsHorrorSuppressed())
 		end
 		if self.automationView then
 			self.automationView:Step(self.snapshot, self.items, os.clock(), workspace:GetServerTimeNow())
@@ -1230,6 +1246,10 @@ function Client.Destroy(self: Client): ()
 	self.potionShelf:Destroy()
 	if self.autoPotionShelf then
 		self.autoPotionShelf:Destroy()
+	end
+	if self.overflowCountView then
+		self.overflowCountView:Destroy()
+		self.overflowCountView = nil
 	end
 	if self.automationView then
 		self.automationView:Destroy()

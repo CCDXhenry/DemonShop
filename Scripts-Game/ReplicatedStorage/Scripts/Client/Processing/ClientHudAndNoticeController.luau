@@ -761,7 +761,11 @@ function ClientHudAndNoticeController.RefreshCombatAndActionHud(state: HudState,
 		touch = UserInputService.TouchEnabled,
 	})
 	state.ui:Refresh({ painting = state.paintId ~= nil, hasTarget = false, windowOpen = windowOpen, canAttack = canAttack, canAutoShoot = canAttack and not isMelee, canThrow = canThrow })
-	RefreshCarryHud(state, #carried)
+	local rawCarryCount = player:GetAttribute("CarryBodyCount")
+	local actualCarryCount = if typeof(rawCarryCount) == "number" and rawCarryCount >= 0
+		then math.floor(rawCarryCount)
+		else #carried
+	RefreshCarryHud(state, actualCarryCount)
 	return {
 		carried = carried,
 		held = held,

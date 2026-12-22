@@ -13,9 +13,14 @@ type MeshEntry = {
 	baseSize: Vector3,
 	localCf: CFrame,
 	baseAngleRad: number,
+	cosBase: number,
+	sinBase: number,
 	baseRadius: number,
 	baseColor: Color3,
 	baseTrans: number,
+	lastSize: Vector3,
+	lastTrans: number,
+	lastColor: Color3,
 	seed: number,
 }
 
@@ -28,6 +33,8 @@ export type Controller = typeof(setmetatable({} :: {
 	shockwaveRing: MeshEntry?,
 	tentacles: { MeshEntry },
 	chains: { MeshEntry },
+	moveParts: { BasePart },
+	moveCFrames: { CFrame },
 	emitterPart: BasePart?,
 	viscousMist: ParticleEmitter?,
 	collapseVortex: ParticleEmitter?,
@@ -44,6 +51,34 @@ local RIM_BASE_COLOR = Color3.fromRGB(92, 5, 12)
 local RIM_HIGH_COLOR = Color3.fromRGB(155, 10, 20)
 local RIM_COLLAPSE_COLOR = Color3.fromRGB(205, 22, 32)
 
+local function SetPartSizeIfChanged(entry: MeshEntry, targetSize: Vector3): ()
+	if (targetSize - entry.lastSize).Magnitude > 0.015 then
+		entry.lastSize = targetSize
+		entry.part.Size = targetSize
+	end
+end
+
+local function SetPartTransIfChanged(entry: MeshEntry, targetTrans: number): ()
+	if math.abs(targetTrans - entry.lastTrans) > 0.005 then
+		entry.lastTrans = targetTrans
+		entry.part.Transparency = targetTrans
+	end
+end
+
+local function SetPartColorIfChanged(entry: MeshEntry, targetColor: Color3): ()
+	local lc = entry.lastColor
+	if math.abs(targetColor.R - lc.R) + math.abs(targetColor.G - lc.G) + math.abs(targetColor.B - lc.B) > 0.008 then
+		entry.lastColor = targetColor
+		entry.part.Color = targetColor
+	end
+end
+
+local function QueuePartMove(parts: { BasePart }, cframes: { CFrame }, part: BasePart, cf: CFrame): ()
+	local n = #parts + 1
+	parts[n] = part
+	cframes[n] = cf
+end
+
 local function CaptureMeshEntry(inst: Instance?, seed: number): MeshEntry?
 	if not inst or not inst:IsA("MeshPart") then
 		return nil
@@ -52,14 +87,20 @@ local function CaptureMeshEntry(inst: Instance?, seed: number): MeshEntry?
 	local attrCf = inst:GetAttribute("LocalCFrame")
 	local attrAng = inst:GetAttribute("BaseAngleRad")
 	local attrRad = inst:GetAttribute("BaseRadius")
+	local baseAngleRad = if typeof(attrAng) == "number" then attrAng else 0
 	return {
 		part = inst,
 		baseSize = if typeof(attrSize) == "Vector3" then attrSize else inst.Size,
 		localCf = if typeof(attrCf) == "CFrame" then attrCf else CFrame.identity,
-		baseAngleRad = if typeof(attrAng) == "number" then attrAng else 0,
+		baseAngleRad = baseAngleRad,
+		cosBase = math.cos(baseAngleRad),
+		sinBase = math.sin(baseAngleRad),
 		baseRadius = if typeof(attrRad) == "number" then attrRad else 3.8,
 		baseColor = inst.Color,
 		baseTrans = inst.Transparency,
+		lastSize = inst.Size,
+		lastTrans = inst.Transparency,
+		lastColor = inst.Color,
 		seed = seed,
 	}
 end
@@ -106,7 +147,7 @@ function AbyssalRiftVfx.new(surface: BasePart): Controller?
 		for idx, child in tentFolder:GetChildren() do
 			local entry = CaptureMeshEntry(child, idx * 1.73)
 			if entry then
-				entry.part.Transparency = 1
+				SetPartTransIfChanged(entry, 1)
 				table.insert(tentacles, entry)
 			end
 		end
@@ -118,7 +159,7 @@ function AbyssalRiftVfx.new(surface: BasePart): Controller?
 		for idx, child in chainFolder:GetChildren() do
 			local entry = CaptureMeshEntry(child, idx * 2.41 + 0.9)
 			if entry then
-				entry.part.Transparency = 1
+				SetPartTransIfChanged(entry, 1)
 				table.insert(chains, entry)
 			end
 		end
@@ -129,15 +170,15 @@ function AbyssalRiftVfx.new(surface: BasePart): Controller?
 	local shockwaveRing = CaptureMeshEntry(clone:FindFirstChild("ShockwaveRing"), 0.3)
 
 	if riftCore then
-		riftCore.part.Size = riftCore.baseSize * Vector3.new(0.15 * worldScale, worldScale, 0.15 * worldScale)
-		riftCore.part.CFrame = rootCf * CFrame.new(0, riftCore.part.Size.Y * 0.35, 0)
+		SetPartSizeIfChanged(riftCore, riftCore.baseSize * Vector3.new(0.15 * worldScale, worldScale, 0.15 * worldScale))
+		riftCore.part.CFrame = rootCf * CFrame.new(0, riftCore.lastSize.Y * 0.35, 0)
 	end
 	if riftRim then
-		riftRim.part.Size = riftRim.baseSize * Vector3.new(0.16 * worldScale, worldScale, 0.16 * worldScale)
-		riftRim.part.CFrame = rootCf * CFrame.new(0, riftRim.part.Size.Y * 0.45 + 0.02, 0)
+		SetPartSizeIfChanged(riftRim, riftRim.baseSize * Vector3.new(0.16 * worldScale, worldScale, 0.16 * worldScale))
+		riftRim.part.CFrame = rootCf * CFrame.new(0, riftRim.lastSize.Y * 0.45 + 0.02, 0)
 	end
 	if shockwaveRing then
-		shockwaveRing.part.Transparency = 1
+		SetPartTransIfChanged(shockwaveRing, 1)
 		shockwaveRing.part.CFrame = rootCf
 	end
 
@@ -176,6 +217,8 @@ function AbyssalRiftVfx.new(surface: BasePart): Controller?
 		shockwaveRing = shockwaveRing,
 		tentacles = tentacles,
 		chains = chains,
+		moveParts = {},
+		moveCFrames = {},
 		emitterPart = emitterPart,
 		viscousMist = viscousMist,
 		collapseVortex = collapseVortex,
@@ -221,27 +264,34 @@ function AbyssalRiftVfx.UpdateActive(
 		coreSpan = 0.88 + 0.18 * u + 0.04 * heartbeat
 	end
 
+	local moveParts = self.moveParts
+	local moveCFrames = self.moveCFrames
+	table.clear(moveParts)
+	table.clear(moveCFrames)
+
 	-- 锁定俯拍时轻微收缩核心裂隙上方遮挡感，保持周围红纹可擦
 	local coreTrans = if locked then math.clamp(0.22 + 0.35 * brushAvoid, 0.15, 0.72) else 0.02
 	if self.riftCore then
 		local rc = self.riftCore
-		rc.part.Size = rc.baseSize * Vector3.new(coreSpan * ws, ws * (0.7 + 0.35 * p), coreSpan * ws)
-		rc.part.CFrame = self.rootCf * CFrame.new(0, rc.part.Size.Y * 0.40, 0)
-		rc.part.Color = CORE_LOW_COLOR
-		rc.part.Transparency = coreTrans
+		local targetSize = rc.baseSize * Vector3.new(coreSpan * ws, ws * (0.7 + 0.35 * p), coreSpan * ws)
+		SetPartSizeIfChanged(rc, targetSize)
+		QueuePartMove(moveParts, moveCFrames, rc.part, self.rootCf * CFrame.new(0, targetSize.Y * 0.40, 0))
+		SetPartColorIfChanged(rc, CORE_LOW_COLOR)
+		SetPartTransIfChanged(rc, coreTrans)
 	end
 
 	if self.riftRim then
 		local rr = self.riftRim
 		local rimSpan = coreSpan * (1.02 + 0.03 * heartbeat)
-		rr.part.Size = rr.baseSize * Vector3.new(rimSpan * ws, ws * (0.8 + 0.4 * p), rimSpan * ws)
-		rr.part.CFrame = self.rootCf * CFrame.new(0, rr.part.Size.Y * 0.50 + 0.03, 0)
+		local targetSize = rr.baseSize * Vector3.new(rimSpan * ws, ws * (0.8 + 0.4 * p), rimSpan * ws)
+		SetPartSizeIfChanged(rr, targetSize)
+		QueuePartMove(moveParts, moveCFrames, rr.part, self.rootCf * CFrame.new(0, targetSize.Y * 0.50 + 0.03, 0))
 		if p >= t3 then
-			rr.part.Color = RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, math.min(1, 0.45 + 0.55 * heartbeat + 0.25 * vPulse))
-			rr.part.Transparency = math.clamp(0.08 + 0.18 * (1 - heartbeat) - 0.06 * vPulse + (if locked then 0.20 * brushAvoid else 0), 0.04, 0.65)
+			SetPartColorIfChanged(rr, RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, math.min(1, 0.45 + 0.55 * heartbeat + 0.25 * vPulse)))
+			SetPartTransIfChanged(rr, math.clamp(0.08 + 0.18 * (1 - heartbeat) - 0.06 * vPulse + (if locked then 0.20 * brushAvoid else 0), 0.04, 0.65))
 		else
-			rr.part.Color = RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, math.min(1, p * 0.45 + 0.32 * vPulse))
-			rr.part.Transparency = math.clamp(0.32 - 0.16 * p - 0.08 * vPulse + (if locked then 0.18 * brushAvoid else 0), 0.06, 0.70)
+			SetPartColorIfChanged(rr, RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, math.min(1, p * 0.45 + 0.32 * vPulse)))
+			SetPartTransIfChanged(rr, math.clamp(0.32 - 0.16 * p - 0.08 * vPulse + (if locked then 0.18 * brushAvoid else 0), 0.06, 0.70))
 		end
 	end
 
@@ -250,7 +300,7 @@ function AbyssalRiftVfx.UpdateActive(
 	local dangerFactor = if p >= t3 then math.clamp((p - t3) / math.max(0.01, 1 - t3), 0, 1) else 0
 	for _, entry in self.tentacles do
 		if tentGrowth <= 0.01 then
-			entry.part.Transparency = 1
+			SetPartTransIfChanged(entry, 1)
 		else
 			local swayFreq = 2.4 + dangerFactor * 5.2
 			local swayAmp = math.rad(6 + dangerFactor * 9)
@@ -262,40 +312,47 @@ function AbyssalRiftVfx.UpdateActive(
 			local lockLeanDeg = if locked then 34 else 12
 			local scaleXZ = (0.35 + 0.65 * tentGrowth) * ws
 			local scaleY = (0.18 + 0.85 * (tentGrowth ^ 0.8)) * (if locked then 0.72 else 1.0) * ws
-			entry.part.Size = entry.baseSize * Vector3.new(scaleXZ, scaleY, scaleXZ)
+			local targetSize = entry.baseSize * Vector3.new(scaleXZ, scaleY, scaleXZ)
+			SetPartSizeIfChanged(entry, targetSize)
 
 			local rad = entry.baseRadius * (0.65 + 0.35 * coreSpan) * ws + (if locked then 0.85 * ws else 0)
 			local ang = entry.baseAngleRad + sway * 0.25
-			local basePos = Vector3.new(math.cos(ang) * rad, -0.15 * (1 - tentGrowth) * ws, math.sin(ang) * rad)
-			local lookOut = CFrame.lookAt(basePos, basePos + Vector3.new(math.cos(ang), 0, math.sin(ang)))
+			local cosA = math.cos(ang)
+			local sinA = math.sin(ang)
+			local basePos = Vector3.new(cosA * rad, -0.15 * (1 - tentGrowth) * ws, sinA * rad)
+			local lookOut = CFrame.lookAt(basePos, basePos + Vector3.new(cosA, 0, sinA))
 			local localCf = lookOut
 				* CFrame.Angles(math.rad(-lockLeanDeg) + sway, 0, rollSway)
-				* CFrame.new(0, entry.part.Size.Y * 0.44, 0)
-			entry.part.CFrame = self.rootCf * localCf
+				* CFrame.new(0, targetSize.Y * 0.44, 0)
+			QueuePartMove(moveParts, moveCFrames, entry.part, self.rootCf * localCf)
 			local targetTrans = 0.08 + (1 - tentGrowth) * 0.45 + (if locked then 0.32 + 0.38 * brushAvoid else 0)
-			entry.part.Transparency = math.clamp(targetTrans, 0.05, 0.94)
+			SetPartTransIfChanged(entry, math.clamp(targetTrans, 0.05, 0.94))
 		end
 	end
 
 	for _, entry in self.chains do
 		if tentGrowth <= 0.05 then
-			entry.part.Transparency = 1
+			SetPartTransIfChanged(entry, 1)
 		else
 			local jitter = dangerFactor * 0.06 * math.sin(self.timeAccum * 34 + entry.seed)
 			local rad = entry.baseRadius * (0.72 + 0.28 * coreSpan) * ws
-			local ang = entry.baseAngleRad
-			local basePos = Vector3.new(math.cos(ang) * rad, (-0.35 * (1 - tentGrowth) + jitter) * ws, math.sin(ang) * rad)
+			local basePos = Vector3.new(entry.cosBase * rad, (-0.35 * (1 - tentGrowth) + jitter) * ws, entry.sinBase * rad)
 			local lookIn = CFrame.lookAt(basePos, Vector3.new(0, basePos.Y, 0))
 			local chainScale = (0.40 + 0.60 * tentGrowth) * ws
-			entry.part.Size = entry.baseSize * Vector3.new(chainScale, chainScale * (if locked then 0.68 else 1.0), chainScale)
-			entry.part.CFrame = self.rootCf * (lookIn * CFrame.new(0, entry.part.Size.Y * 0.38, -entry.part.Size.Z * 0.38))
+			local targetSize = entry.baseSize * Vector3.new(chainScale, chainScale * (if locked then 0.68 else 1.0), chainScale)
+			SetPartSizeIfChanged(entry, targetSize)
+			QueuePartMove(moveParts, moveCFrames, entry.part, self.rootCf * (lookIn * CFrame.new(0, targetSize.Y * 0.38, -targetSize.Z * 0.38)))
 			local targetTrans = 0.14 + (1 - tentGrowth) * 0.45 + (if locked then 0.38 + 0.32 * brushAvoid else 0)
-			entry.part.Transparency = math.clamp(targetTrans, 0.08, 0.94)
+			SetPartTransIfChanged(entry, math.clamp(targetTrans, 0.08, 0.94))
 		end
 	end
 
+	if #moveParts > 0 then
+		workspace:BulkMoveTo(moveParts, moveCFrames, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+
 	if self.shockwaveRing then
-		self.shockwaveRing.part.Transparency = 1
+		SetPartTransIfChanged(self.shockwaveRing, 1)
 	end
 
 	local mistRate = 3 + p * 7 + dangerFactor * 4
@@ -348,6 +405,11 @@ function AbyssalRiftVfx.UpdateSummoned(
 	local ws = self.worldScale
 	local burstEnd = collapseSec + burstSec
 
+	local moveParts = self.moveParts
+	local moveCFrames = self.moveCFrames
+	table.clear(moveParts)
+	table.clear(moveCFrames)
+
 	if elapsed < collapseSec then
 		-- 0.00s~0.25s 吸光坍缩：裂隙与触须向中心紧缩聚拢，边缘极暗红高亮
 		local u = math.clamp(elapsed / math.max(0.01, collapseSec), 0, 1)
@@ -355,34 +417,39 @@ function AbyssalRiftVfx.UpdateSummoned(
 		local shrink = 1.04 - 0.58 * ease
 		if self.riftCore then
 			local rc = self.riftCore
-			rc.part.Size = rc.baseSize * Vector3.new(shrink * ws, ws, shrink * ws)
-			rc.part.CFrame = self.rootCf * CFrame.new(0, rc.part.Size.Y * 0.40, 0)
-			rc.part.Transparency = 0
+			local targetSize = rc.baseSize * Vector3.new(shrink * ws, ws, shrink * ws)
+			SetPartSizeIfChanged(rc, targetSize)
+			QueuePartMove(moveParts, moveCFrames, rc.part, self.rootCf * CFrame.new(0, targetSize.Y * 0.40, 0))
+			SetPartTransIfChanged(rc, 0)
 		end
 		if self.riftRim then
 			local rr = self.riftRim
-			rr.part.Size = rr.baseSize * Vector3.new(shrink * 1.02 * ws, ws * (1 + 0.6 * ease), shrink * 1.02 * ws)
-			rr.part.CFrame = self.rootCf * CFrame.new(0, rr.part.Size.Y * 0.50 + 0.04, 0)
-			rr.part.Color = RIM_HIGH_COLOR:Lerp(RIM_COLLAPSE_COLOR, ease)
-			rr.part.Transparency = 0.05
+			local targetSize = rr.baseSize * Vector3.new(shrink * 1.02 * ws, ws * (1 + 0.6 * ease), shrink * 1.02 * ws)
+			SetPartSizeIfChanged(rr, targetSize)
+			QueuePartMove(moveParts, moveCFrames, rr.part, self.rootCf * CFrame.new(0, targetSize.Y * 0.50 + 0.04, 0))
+			SetPartColorIfChanged(rr, RIM_HIGH_COLOR:Lerp(RIM_COLLAPSE_COLOR, ease))
+			SetPartTransIfChanged(rr, 0.05)
 		end
 		for _, entry in self.tentacles do
-			local ang = entry.baseAngleRad
 			local rad = entry.baseRadius * (1 - 0.35 * ease) * ws
-			local pos = Vector3.new(math.cos(ang) * rad, 0, math.sin(ang) * rad)
-			local lookOut = CFrame.lookAt(pos, pos + Vector3.new(math.cos(ang), 0, math.sin(ang)))
-			entry.part.Size = entry.baseSize * Vector3.new(ws, ws * 1.05, ws)
-			entry.part.CFrame = self.rootCf * (lookOut * CFrame.Angles(math.rad(-4), 0, 0) * CFrame.new(0, entry.part.Size.Y * 0.44, 0))
-			entry.part.Transparency = 0.08
+			local pos = Vector3.new(entry.cosBase * rad, 0, entry.sinBase * rad)
+			local lookOut = CFrame.lookAt(pos, pos + Vector3.new(entry.cosBase, 0, entry.sinBase))
+			local targetSize = entry.baseSize * Vector3.new(ws, ws * 1.05, ws)
+			SetPartSizeIfChanged(entry, targetSize)
+			QueuePartMove(moveParts, moveCFrames, entry.part, self.rootCf * (lookOut * CFrame.Angles(math.rad(-4), 0, 0) * CFrame.new(0, targetSize.Y * 0.44, 0)))
+			SetPartTransIfChanged(entry, 0.08)
 		end
 		for _, entry in self.chains do
-			local ang = entry.baseAngleRad
 			local rad = entry.baseRadius * (1 - 0.25 * ease) * ws
-			local pos = Vector3.new(math.cos(ang) * rad, 0, math.sin(ang) * rad)
+			local pos = Vector3.new(entry.cosBase * rad, 0, entry.sinBase * rad)
 			local lookIn = CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0))
-			entry.part.Size = entry.baseSize * ws
-			entry.part.CFrame = self.rootCf * (lookIn * CFrame.new(0, entry.part.Size.Y * 0.40, -entry.part.Size.Z * 0.38))
-			entry.part.Transparency = 0.10
+			local targetSize = entry.baseSize * ws
+			SetPartSizeIfChanged(entry, targetSize)
+			QueuePartMove(moveParts, moveCFrames, entry.part, self.rootCf * (lookIn * CFrame.new(0, targetSize.Y * 0.40, -targetSize.Z * 0.38)))
+			SetPartTransIfChanged(entry, 0.10)
+		end
+		if #moveParts > 0 then
+			workspace:BulkMoveTo(moveParts, moveCFrames, Enum.BulkMoveMode.FireCFrameChanged)
 		end
 		if self.abyssLight then
 			self.abyssLight.Color = RIM_COLLAPSE_COLOR
@@ -397,45 +464,51 @@ function AbyssalRiftVfx.UpdateSummoned(
 		if self.riftCore then
 			local rc = self.riftCore
 			local s = 0.55 + 0.72 * pop
-			rc.part.Size = rc.baseSize * Vector3.new(s * ws, ws * 1.15, s * ws)
-			rc.part.CFrame = self.rootCf * CFrame.new(0, rc.part.Size.Y * 0.40, 0)
-			rc.part.Transparency = 0.05 + 0.15 * u
+			local targetSize = rc.baseSize * Vector3.new(s * ws, ws * 1.15, s * ws)
+			SetPartSizeIfChanged(rc, targetSize)
+			QueuePartMove(moveParts, moveCFrames, rc.part, self.rootCf * CFrame.new(0, targetSize.Y * 0.40, 0))
+			SetPartTransIfChanged(rc, 0.05 + 0.15 * u)
 		end
 		if self.riftRim then
 			local rr = self.riftRim
 			local s = 0.58 + 0.78 * pop
-			rr.part.Size = rr.baseSize * Vector3.new(s * ws, ws * (1.4 - 0.5 * u), s * ws)
-			rr.part.CFrame = self.rootCf * CFrame.new(0, rr.part.Size.Y * 0.50 + 0.04, 0)
-			rr.part.Color = RIM_COLLAPSE_COLOR:Lerp(RIM_BASE_COLOR, u)
-			rr.part.Transparency = 0.05 + 0.35 * u
+			local targetSize = rr.baseSize * Vector3.new(s * ws, ws * (1.4 - 0.5 * u), s * ws)
+			SetPartSizeIfChanged(rr, targetSize)
+			QueuePartMove(moveParts, moveCFrames, rr.part, self.rootCf * CFrame.new(0, targetSize.Y * 0.50 + 0.04, 0))
+			SetPartColorIfChanged(rr, RIM_COLLAPSE_COLOR:Lerp(RIM_BASE_COLOR, u))
+			SetPartTransIfChanged(rr, 0.05 + 0.35 * u)
 		end
 		if self.shockwaveRing then
 			local sr = self.shockwaveRing
 			local ringScale = (0.45 + 1.85 * pop) * ws
-			sr.part.Size = sr.baseSize * Vector3.new(ringScale, (1.35 - 0.8 * u) * ws, ringScale)
-			sr.part.CFrame = self.rootCf * CFrame.Angles(0, u * 0.9, 0) * CFrame.new(0, sr.part.Size.Y * 0.45, 0)
-			sr.part.Color = RIM_HIGH_COLOR:Lerp(CORE_LOW_COLOR, u * 0.65)
-			sr.part.Transparency = math.clamp(0.08 + 0.92 * (u ^ 1.3), 0, 1)
+			local targetSize = sr.baseSize * Vector3.new(ringScale, (1.35 - 0.8 * u) * ws, ringScale)
+			SetPartSizeIfChanged(sr, targetSize)
+			QueuePartMove(moveParts, moveCFrames, sr.part, self.rootCf * CFrame.Angles(0, u * 0.9, 0) * CFrame.new(0, targetSize.Y * 0.45, 0))
+			SetPartColorIfChanged(sr, RIM_HIGH_COLOR:Lerp(CORE_LOW_COLOR, u * 0.65))
+			SetPartTransIfChanged(sr, math.clamp(0.08 + 0.92 * (u ^ 1.3), 0, 1))
 		end
 		for _, entry in self.tentacles do
-			local ang = entry.baseAngleRad
 			local fling = pop * 3.8 * ws
 			local rad = (entry.baseRadius * 0.85 + fling) * ws
-			local pos = Vector3.new(math.cos(ang) * rad, pop * 1.2 * ws, math.sin(ang) * rad)
-			local lookOut = CFrame.lookAt(pos, pos + Vector3.new(math.cos(ang), 0, math.sin(ang)))
-			entry.part.Size = entry.baseSize * Vector3.new((1 - 0.3 * u) * ws, (1 - 0.2 * u) * ws, (1 - 0.3 * u) * ws)
-			entry.part.CFrame = self.rootCf * (lookOut * CFrame.Angles(math.rad(-10 - 65 * pop), 0, 0) * CFrame.new(0, entry.part.Size.Y * 0.42, 0))
-			entry.part.Transparency = math.clamp(0.12 + 0.88 * (u ^ 1.4), 0, 1)
+			local pos = Vector3.new(entry.cosBase * rad, pop * 1.2 * ws, entry.sinBase * rad)
+			local lookOut = CFrame.lookAt(pos, pos + Vector3.new(entry.cosBase, 0, entry.sinBase))
+			local targetSize = entry.baseSize * Vector3.new((1 - 0.3 * u) * ws, (1 - 0.2 * u) * ws, (1 - 0.3 * u) * ws)
+			SetPartSizeIfChanged(entry, targetSize)
+			QueuePartMove(moveParts, moveCFrames, entry.part, self.rootCf * (lookOut * CFrame.Angles(math.rad(-10 - 65 * pop), 0, 0) * CFrame.new(0, targetSize.Y * 0.42, 0)))
+			SetPartTransIfChanged(entry, math.clamp(0.12 + 0.88 * (u ^ 1.4), 0, 1))
 		end
 		for _, entry in self.chains do
-			local ang = entry.baseAngleRad
 			local fling = pop * 4.5 * ws
 			local rad = (entry.baseRadius + fling) * ws
-			local pos = Vector3.new(math.cos(ang) * rad, pop * 1.8 * ws, math.sin(ang) * rad)
+			local pos = Vector3.new(entry.cosBase * rad, pop * 1.8 * ws, entry.sinBase * rad)
 			local lookIn = CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0))
-			entry.part.Size = entry.baseSize * (1 - 0.35 * u) * ws
-			entry.part.CFrame = self.rootCf * (lookIn * CFrame.Angles(math.rad(48 * pop), 0, math.rad(25 * pop)) * CFrame.new(0, entry.part.Size.Y * 0.35, 0))
-			entry.part.Transparency = math.clamp(0.15 + 0.85 * (u ^ 1.2), 0, 1)
+			local targetSize = entry.baseSize * (1 - 0.35 * u) * ws
+			SetPartSizeIfChanged(entry, targetSize)
+			QueuePartMove(moveParts, moveCFrames, entry.part, self.rootCf * (lookIn * CFrame.Angles(math.rad(48 * pop), 0, math.rad(25 * pop)) * CFrame.new(0, targetSize.Y * 0.35, 0)))
+			SetPartTransIfChanged(entry, math.clamp(0.15 + 0.85 * (u ^ 1.2), 0, 1))
+		end
+		if #moveParts > 0 then
+			workspace:BulkMoveTo(moveParts, moveCFrames, Enum.BulkMoveMode.FireCFrameChanged)
 		end
 		if self.abyssLight then
 			self.abyssLight.Color = RIM_HIGH_COLOR
@@ -448,19 +521,19 @@ function AbyssalRiftVfx.UpdateSummoned(
 		local u = math.clamp((elapsed - burstEnd) / remDur, 0, 1)
 		local fade = u * u
 		if self.riftCore then
-			self.riftCore.part.Transparency = math.clamp(0.20 + 0.80 * fade, 0, 1)
+			SetPartTransIfChanged(self.riftCore, math.clamp(0.20 + 0.80 * fade, 0, 1))
 		end
 		if self.riftRim then
-			self.riftRim.part.Transparency = math.clamp(0.40 + 0.60 * fade, 0, 1)
+			SetPartTransIfChanged(self.riftRim, math.clamp(0.40 + 0.60 * fade, 0, 1))
 		end
 		if self.shockwaveRing then
-			self.shockwaveRing.part.Transparency = 1
+			SetPartTransIfChanged(self.shockwaveRing, 1)
 		end
 		for _, entry in self.tentacles do
-			entry.part.Transparency = 1
+			SetPartTransIfChanged(entry, 1)
 		end
 		for _, entry in self.chains do
-			entry.part.Transparency = 1
+			SetPartTransIfChanged(entry, 1)
 		end
 		if self.abyssLight then
 			self.abyssLight.Brightness = 2.4 * (1 - u)
@@ -475,16 +548,16 @@ function AbyssalRiftVfx.UpdateCleared(self: Controller, elapsed: number, totalSe
 	SetParticlesEnabled(self, 0, false)
 	local u = math.clamp(elapsed / math.max(0.05, totalSec), 0, 1)
 	if self.riftCore then
-		self.riftCore.part.Transparency = math.clamp(0.15 + 0.85 * u, 0, 1)
+		SetPartTransIfChanged(self.riftCore, math.clamp(0.15 + 0.85 * u, 0, 1))
 	end
 	if self.riftRim then
-		self.riftRim.part.Transparency = math.clamp(0.30 + 0.70 * u, 0, 1)
+		SetPartTransIfChanged(self.riftRim, math.clamp(0.30 + 0.70 * u, 0, 1))
 	end
 	for _, entry in self.tentacles do
-		entry.part.Transparency = math.clamp(entry.part.Transparency + u * 0.85, 0, 1)
+		SetPartTransIfChanged(entry, math.clamp(entry.lastTrans + u * 0.85, 0, 1))
 	end
 	for _, entry in self.chains do
-		entry.part.Transparency = math.clamp(entry.part.Transparency + u * 0.85, 0, 1)
+		SetPartTransIfChanged(entry, math.clamp(entry.lastTrans + u * 0.85, 0, 1))
 	end
 	if self.abyssLight then
 		self.abyssLight.Brightness = 0

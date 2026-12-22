@@ -1,5 +1,6 @@
 -- 浓雾追猎事件模块：入夜自动起雾并激活怪物 A，独立跟踪玩家一楼危险与地下室 10s 重置，支持击杀清雾
 --!strict
+local NightFilm = require(script.Parent.NightFilm)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
@@ -20,6 +21,7 @@ export type Event = typeof(setmetatable({} :: {
 	fogClearedByKill: boolean,
 	monsterId: string?,
 	playerStates: { [Player]: HorrorTypes.FogPlayerState },
+	activeFogConfig: HorrorRules.FogConfig,
 	nextSampleAt: number,
 	aggroTarget: Player?,
 	aggroUntil: number,
@@ -43,6 +45,12 @@ function FogHuntEvent.new(
 		fogClearedByKill = false,
 		monsterId = nil,
 		playerStates = {},
+		activeFogConfig = {
+			WarnSeconds = Config.Horror.FogHunt.WarnSeconds,
+			ApproachSeconds = Config.Horror.FogHunt.ApproachSeconds,
+			ChaseSeconds = Config.Horror.FogHunt.ChaseSeconds,
+			BasementResetSeconds = Config.Horror.FogHunt.BasementResetSeconds,
+		},
 		nextSampleAt = 0,
 		aggroTarget = nil,
 		aggroUntil = 0,
@@ -137,18 +145,25 @@ end
 
 function FogHuntEvent.StartNight(self: Event, dayIndex: number, playerCount: number): ()
 	self:StopNight(false)
+	NightFilm.Begin("Fog")
 	self.fogActive = true
 	self.fogClearedByKill = false
 	table.clear(self.playerStates)
 
 	local pts = HorrorZoneService.GetPatrolPoints("Fog")
 	local spawnPos = pts[#pts] or Vector3.new(25, 20.2, -64)
-	local scaledHp = HorrorRules.ComputeScaledHp(
+	local dayCfg = HorrorRules.ResolveHorrorDayConfig(dayIndex, Config.HorrorDayData, Config.Horror)
+	self.activeFogConfig = {
+		WarnSeconds = dayCfg.fogWarnSeconds,
+		ApproachSeconds = dayCfg.fogApproachSeconds,
+		ChaseSeconds = dayCfg.fogChaseSeconds,
+		BasementResetSeconds = Config.Horror.FogHunt.BasementResetSeconds,
+	}
+	local scaledHp = HorrorRules.ComputeScaledHpWithDayMultiplier(
 		Config.Horror.Monsters.MonsterA.BaseHp,
 		playerCount,
-		dayIndex,
 		Config.Horror.Monsters.PlayerCountHpScale,
-		Config.Horror.Monsters.DayIndexHpScale
+		dayCfg.hpDayMultiplier
 	)
 	local entity = self.monsterCore:Spawn({
 		kind = "MonsterA",
@@ -269,7 +284,7 @@ function FogHuntEvent.AddDebugDanger(self: Event, delta: number): ()
 		local updated: HorrorTypes.FogPlayerState = {
 			dangerSeconds = nextDanger,
 			safeHideSeconds = 0,
-			stage = HorrorRules.ResolveFogStage(nextDanger, Config.Horror.FogHunt),
+			stage = HorrorRules.ResolveFogStage(nextDanger, self.activeFogConfig),
 		}
 		self.playerStates[player] = updated
 		FireFogStateToTargets(self, player, updated, nil)
@@ -365,13 +380,7 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 
 		local rateMult = if canSee or currentTarget == player then Config.Horror.FogHunt.VisionDangerRateMultiplier else 1
 		local prev = self:GetPlayerState(player)
-		local fogCfg: HorrorRules.FogConfig = {
-			WarnSeconds = Config.Horror.FogHunt.WarnSeconds,
-			ApproachSeconds = Config.Horror.FogHunt.ApproachSeconds,
-			ChaseSeconds = Config.Horror.FogHunt.ChaseSeconds,
-			BasementResetSeconds = Config.Horror.FogHunt.BasementResetSeconds,
-		}
-		local nextState = HorrorRules.StepFogPlayerWithRate(prev, zone, dt, fogCfg, rateMult)
+		local nextState = HorrorRules.StepFogPlayerWithRate(prev, zone, dt, self.activeFogConfig, rateMult)
 		self.playerStates[player] = nextState
 
 		local triggerVisionAlert = false

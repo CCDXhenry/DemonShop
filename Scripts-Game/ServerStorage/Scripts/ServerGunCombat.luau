@@ -290,6 +290,22 @@ local function PruneExpiredBullets(bucket: { [number]: PendingBullet }, cutoff: 
 	end
 end
 
+local ApplyVerifiedHit: (
+	self: Controller,
+	player: Player,
+	root: BasePart,
+	tier: GameData.WeaponConfig,
+	weaponLevel: number,
+	origin: Vector3,
+	direction: Vector3,
+	scatterIndex: number,
+	pierceHitIndex: number,
+	targetId: string,
+	requestHitPosition: Vector3?,
+	now: number,
+	allowExplosion: boolean
+) -> (boolean, boolean)
+
 function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request: Types.Request): ()
 	if self.host.isClosing() or not self.host.isPlayerActive(player) then
 		return
@@ -331,12 +347,15 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 	local pierceRemaining = BulletPassiveRules.GetPierceCount(tier)
 	local bucket = self.pendingBulletsByUser[userId]
 	local cutoff = now - Config.Combat.Gun.PendingLifetime
+	local isHitscan = PersonalRules.IsHitscanWeapon(level)
+	local seenBulletIds: { [number]: boolean } = {}
 	local pendingBatch: { [number]: PendingBullet } = {}
 	local scatterIndices: { [number]: boolean } = {}
 	local sanitized: { Types.FireBulletNetInfo } = {}
+	local maxEndRange = tier.range + Config.Combat.Gun.ServerRangeBuffer
 	for _, info in bullets do
 		local bulletId, scatterIndex = info.bulletId, info.scatterIndex
-		if bulletId <= 0 or bulletId % 1 ~= 0 or pendingBatch[bulletId] then
+		if bulletId <= 0 or bulletId % 1 ~= 0 or seenBulletIds[bulletId] then
 			return
 		end
 		local existing = if bucket then bucket[bulletId] else nil
@@ -353,33 +372,49 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 			return
 		end
 		local unitDir = info.direction.Unit
-		pendingBatch[bulletId] = {
-			weaponLevel = level,
-			origin = info.origin,
-			direction = unitDir,
-			scatterIndex = scatterIndex,
-			firedAt = now,
-			pierceRemaining = pierceRemaining,
-			hitCount = 0,
-			hitTargets = {},
-			consumed = false,
-		}
+		seenBulletIds[bulletId] = true
 		scatterIndices[scatterIndex] = true
-		table.insert(sanitized, {
-			bulletId = bulletId,
-			origin = info.origin,
-			direction = unitDir,
-			scatterIndex = scatterIndex,
-		})
+		if isHitscan then
+			local endPos = if info.endPosition and (info.endPosition - info.origin).Magnitude <= maxEndRange
+				then info.endPosition
+				else info.origin + unitDir * tier.range
+			table.insert(sanitized, {
+				bulletId = bulletId,
+				origin = info.origin,
+				direction = unitDir,
+				scatterIndex = scatterIndex,
+				endPosition = endPos,
+			})
+		else
+			pendingBatch[bulletId] = {
+				weaponLevel = level,
+				origin = info.origin,
+				direction = unitDir,
+				scatterIndex = scatterIndex,
+				firedAt = now,
+				pierceRemaining = pierceRemaining,
+				hitCount = 0,
+				hitTargets = {},
+				consumed = false,
+			}
+			table.insert(sanitized, {
+				bulletId = bulletId,
+				origin = info.origin,
+				direction = unitDir,
+				scatterIndex = scatterIndex,
+			})
+		end
 	end
 
-	if bucket then
-		PruneExpiredBullets(bucket, cutoff)
-		for bulletId, info in pendingBatch do
-			bucket[bulletId] = info
+	if not isHitscan then
+		if bucket then
+			PruneExpiredBullets(bucket, cutoff)
+			for bulletId, info in pendingBatch do
+				bucket[bulletId] = info
+			end
+		else
+			self.pendingBulletsByUser[userId] = pendingBatch
 		end
-	else
-		self.pendingBulletsByUser[userId] = pendingBatch
 	end
 	self.lastFireTimeByUser[userId] = now
 	Net.Broadcast({
@@ -389,6 +424,54 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 		started = now,
 		bullets = sanitized,
 	})
+
+	if isHitscan then
+		local maxHitsPerBullet = if pierceRemaining < 0 then Config.Combat.Melee.MaxTargets else (1 + pierceRemaining)
+		local anyItemChanged = false
+		for _, info in bullets do
+			local hitList = info.hits
+			if not hitList or #hitList == 0 then
+				continue
+			end
+			local unitDir = info.direction.Unit
+			local hitTargets: { [string]: boolean } = {}
+			local acceptedCount = 0
+			for _, hitEntry in hitList do
+				if acceptedCount >= maxHitsPerBullet then
+					break
+				end
+				local targetId = hitEntry.target
+				if hitTargets[targetId] then
+					continue
+				end
+				local accepted, itemChanged = ApplyVerifiedHit(
+					self,
+					player,
+					root,
+					tier,
+					level,
+					info.origin,
+					unitDir,
+					info.scatterIndex,
+					acceptedCount,
+					targetId,
+					hitEntry.hitPosition,
+					now,
+					false
+				)
+				if accepted then
+					hitTargets[targetId] = true
+					acceptedCount += 1
+					if itemChanged then
+						anyItemChanged = true
+					end
+				end
+			end
+		end
+		if anyItemChanged then
+			self.host.changed()
+		end
+	end
 end
 
 local function ApplyHitToItem(
@@ -563,92 +646,80 @@ local function ApplyHitPassives(
 	end
 end
 
-function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: Types.Request): ()
-	if self.host.isClosing() or not self.host.isPlayerActive(player) then
-		return
-	end
-	if self.host.isPainting(player) or self.host.isShoulderOccupied(player) then
-		return
-	end
-	local root = self.host.getRoot(player)
-	local character = player.Character
-	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
-	local bulletId = request.bulletId
-	local targetId = request.target
-	if not root or not character or not humanoid or humanoid.Health <= 0 or not bulletId or not targetId then
-		return
-	end
-	local bucket = self.pendingBulletsByUser[player.UserId]
-	local pending = if bucket then bucket[bulletId] else nil
-	if not pending or pending.consumed or pending.hitTargets[targetId] then
-		return
-	end
-	if pending.pierceRemaining >= 0 and pending.hitCount > pending.pierceRemaining then
-		pending.consumed = true
-		return
-	end
-	local now = workspace:GetServerTimeNow()
-	if now - pending.firedAt > Config.Combat.Gun.PendingLifetime then
-		if bucket then
-			bucket[bulletId] = nil
-		end
-		return
-	end
+ApplyVerifiedHit = function(
+	self: Controller,
+	player: Player,
+	root: BasePart,
+	tier: GameData.WeaponConfig,
+	weaponLevel: number,
+	origin: Vector3,
+	direction: Vector3,
+	scatterIndex: number,
+	pierceHitIndex: number,
+	targetId: string,
+	requestHitPosition: Vector3?,
+	now: number,
+	allowExplosion: boolean
+): (boolean, boolean)
 	local item = self.host.items[targetId]
 	local horrorTarget = if not item and self.host.getHorrorTarget then self.host.getHorrorTarget(targetId) else nil
 	local targetPos: Vector3? = nil
 	if item then
 		if not NPC.IsTargetable(item) then
-			return
+			return false, false
 		end
 		targetPos = TargetPosition(item)
 	elseif horrorTarget and horrorTarget.alive then
 		targetPos = horrorTarget.position
 	else
-		return
+		return false, false
 	end
 	if not targetPos then
-		return
+		return false, false
 	end
-	local tier = PersonalRules.GetWeaponTier(pending.weaponLevel)
 	local targetRadius = if horrorTarget and horrorTarget.radius then horrorTarget.radius else 0
 	local targetHalfHeight = if horrorTarget and horrorTarget.halfHeight then horrorTarget.halfHeight else 0
-	if math.max(0, (targetPos - pending.origin).Magnitude - targetRadius) > tier.range + Config.Combat.Gun.ServerRangeBuffer then
-		return
+	if math.max(0, (targetPos - origin).Magnitude - targetRadius) > tier.range + Config.Combat.Gun.ServerRangeBuffer then
+		return false, false
+	end
+	if not allowExplosion then
+		local toTarget = targetPos - origin
+		local proj = toTarget:Dot(direction)
+		if proj < -targetRadius - 4 then
+			return false, false
+		end
+		local clampedProj = math.max(0, proj)
+		local perpDist = (toTarget - direction * clampedProj).Magnitude
+		if perpDist > math.max(14, targetRadius + targetHalfHeight + 8) then
+			return false, false
+		end
 	end
 	local hitTolerance = math.max(12, targetRadius + targetHalfHeight + 6)
-	local validRequestHit = if request.hitPosition and (request.hitPosition - targetPos).Magnitude <= hitTolerance
-		then request.hitPosition
+	local validRequestHit = if requestHitPosition and (requestHitPosition - targetPos).Magnitude <= hitTolerance
+		then requestHitPosition
 		else nil
-	local losStart = if HasClearLineOfSight(root.Position + Vector3.new(0, 1.5, 0), pending.origin, self.host.runtime)
-		then pending.origin
+	local losStart = if HasClearLineOfSight(root.Position + Vector3.new(0, 1.5, 0), origin, self.host.runtime)
+		then origin
 		else root.Position + Vector3.new(0, 1.5, 0)
 	local losTarget = validRequestHit or targetPos
 	if not HasClearLineOfSight(losStart, losTarget, self.host.runtime) then
 		if losTarget == targetPos or not HasClearLineOfSight(losStart, targetPos, self.host.runtime) then
-			return
+			return false, false
 		end
 	end
 
-	local pierceHitIndex = pending.hitCount
-	pending.hitTargets[targetId] = true
-	pending.hitCount += 1
-	if pending.pierceRemaining >= 0 and pending.hitCount > pending.pierceRemaining then
-		pending.consumed = true
-	end
-
-	local damage = ScalePlayerDirectDamage(player, BulletPassiveRules.GetBulletHitDamage(tier, pending.scatterIndex, pierceHitIndex))
+	local damage = ScalePlayerDirectDamage(player, BulletPassiveRules.GetBulletHitDamage(tier, scatterIndex, pierceHitIndex))
 	local hitPos = validRequestHit or targetPos
 	if item then
 		local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage, item.maxHp) <= 0
-		ApplyHitToItem(self, player, player.UserId, item, pending.direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
+		ApplyHitToItem(self, player, player.UserId, item, direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
 	elseif self.host.damageHorrorTarget then
-		self.host.damageHorrorTarget(player, targetId, damage, hitPos, pending.weaponLevel)
+		self.host.damageHorrorTarget(player, targetId, damage, hitPos, weaponLevel)
 	end
 
 	ApplyHitPassives(self, player, player.UserId, tier, targetId, item, hitPos, now)
 
-	if tier.explosionRadius > 0 then
+	if allowExplosion and tier.explosionRadius > 0 then
 		local explosionCenter = hitPos
 		Net.Broadcast({
 			kind = "BulletExplosion",
@@ -681,13 +752,72 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 			local horrorAoe = self.host.getHorrorTargetsInRadius(explosionCenter, tier.explosionRadius, Config.Combat.Gun.HitboxHeight)
 			for _, hCandidate in horrorAoe do
 				if hCandidate.id ~= targetId and HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), hCandidate.position, self.host.runtime) then
-					self.host.damageHorrorTarget(player, hCandidate.id, explosionDamage, hCandidate.position, pending.weaponLevel)
+					self.host.damageHorrorTarget(player, hCandidate.id, explosionDamage, hCandidate.position, weaponLevel)
 				end
 			end
 		end
 	end
 
-	if item then
+	return true, item ~= nil
+end
+
+function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: Types.Request): ()
+	if self.host.isClosing() or not self.host.isPlayerActive(player) then
+		return
+	end
+	if self.host.isPainting(player) or self.host.isShoulderOccupied(player) then
+		return
+	end
+	local root = self.host.getRoot(player)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local bulletId = request.bulletId
+	local targetId = request.target
+	if not root or not character or not humanoid or humanoid.Health <= 0 or not bulletId or not targetId then
+		return
+	end
+	local bucket = self.pendingBulletsByUser[player.UserId]
+	local pending = if bucket then bucket[bulletId] else nil
+	if not pending or pending.consumed or pending.hitTargets[targetId] then
+		return
+	end
+	if pending.pierceRemaining >= 0 and pending.hitCount > pending.pierceRemaining then
+		pending.consumed = true
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	if now - pending.firedAt > Config.Combat.Gun.PendingLifetime then
+		if bucket then
+			bucket[bulletId] = nil
+		end
+		return
+	end
+	local tier = PersonalRules.GetWeaponTier(pending.weaponLevel)
+	local pierceHitIndex = pending.hitCount
+	local accepted, itemChanged = ApplyVerifiedHit(
+		self,
+		player,
+		root,
+		tier,
+		pending.weaponLevel,
+		pending.origin,
+		pending.direction,
+		pending.scatterIndex,
+		pierceHitIndex,
+		targetId,
+		request.hitPosition,
+		now,
+		true
+	)
+	if not accepted then
+		return
+	end
+	pending.hitTargets[targetId] = true
+	pending.hitCount += 1
+	if pending.pierceRemaining >= 0 and pending.hitCount > pending.pierceRemaining then
+		pending.consumed = true
+	end
+	if itemChanged then
 		self.host.changed()
 	end
 end

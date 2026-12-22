@@ -189,6 +189,13 @@ function CarryThrowController.CarryCount(ctx: Context, player: Player, overflowO
 	return count
 end
 
+local function CarryFullNotice(carryLevel: number): GameTexts.TextId
+	if carryLevel < GameData.GetMaxUpgradeLevel("carryTool") then
+		return "CarryLimitUpgrade"
+	end
+	return "HandsFull"
+end
+
 function CarryThrowController.HasCarrySpace(ctx: Context, player: Player, count: number): boolean
 	local capacity = PersonalRules.GetCarryTier(ctx.getPlayerCarryToolLevel(player)).capacity
 	return count < capacity and not ctx.shoulderOccupied(player)
@@ -201,7 +208,7 @@ function CarryThrowController.TakeBody(ctx: Context, player: Player, item: Types
 	local count = #stack + carryOverflowCount
 	local carryLevel = ctx.getPlayerCarryToolLevel(player)
 	if not CarryThrowController.HasCarrySpace(ctx, player, count) then
-		ctx.tell(player, "HandsFull")
+		ctx.tell(player, if ctx.shoulderOccupied(player) then "HandsFull" else CarryFullNotice(carryLevel))
 		return false
 	end
 	if #stack < Config.Player.Interaction.CarryVisibleLimit then
@@ -215,11 +222,13 @@ function CarryThrowController.TakeBody(ctx: Context, player: Player, item: Types
 		return false
 	end
 	local bodyQuality = item.quality or 1
-	Carry.Detach(item, false)
-	NPC.StopMotion(item)
-	ctx.items[item.id] = nil
-	item.model:Destroy()
 	ctx.pushPlayerCarryOverflow(player, bodyQuality)
+	if not Carry.BeginPlayerOverflowPickup(item, player, carryLevel, #stack, workspace:GetServerTimeNow()) then
+		Carry.Detach(item, false)
+		NPC.StopMotion(item)
+		ctx.items[item.id] = nil
+		item.model:Destroy()
+	end
 	return true
 end
 
@@ -313,7 +322,6 @@ end
 function CarryThrowController.PickUpItem(ctx: Context, player: Player, id: string, version: number?): boolean
 	local item = ctx.items[id]
 	if not item or item.version ~= version then
-		ctx.tell(player, "ItemChanged")
 		return false
 	end
 	local isBody = item.kind == "Body"
@@ -420,29 +428,10 @@ function CarryThrowController.LaunchNextDeposit(ctx: Context, player: Player, no
 			break
 		end
 	end
-	local overflowCount = ctx.getPlayerCarryOverflowCount(player)
-	if not chosen and batch.overflowRemaining > 0 and overflowCount > 0 then
-		local root = ctx.root(player)
-		local originPose = if root then root.CFrame
-			elseif batch.kind == "Chute" and Scene.ChutePrompt then Scene.ChutePrompt.CFrame
-			else Scene.PoolPickup.CFrame
-		local quality = ctx.popPlayerCarryOverflow(player)
-		local spawned = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", originPose, quality)
-		overflowCount -= 1
-		batch.overflowRemaining -= 1
-		if spawned then
-			chosen = spawned
-		elseif batch.kind == "Chute" then
-			ctx.pushChuteOverflow(quality)
-		else
-			ctx.pushPoolOverflow(quality)
-		end
-	end
 	local launched = false
 	if chosen then
 		launched = true
-		local willReplenish = batch.overflowRemaining > 0 and overflowCount > 0
-		local hasMore = willReplenish or HasValidBatchItem(ctx, player, batch) or ctx.hasOtherBodies(player, chosen)
+		local hasMore = HasValidBatchItem(ctx, player, batch) or ctx.hasOtherBodies(player, chosen)
 		local restore = not hasMore
 		if Config.Processing.Storage.KinematicCageEnabled then
 			local from = ResolveCarryLaunchFrom(ctx, player, chosen)
@@ -470,34 +459,15 @@ function CarryThrowController.LaunchNextDeposit(ctx: Context, player: Player, no
 				chosen.cageEnteredAt = now
 			end
 		end
-		if willReplenish then
-			local root = ctx.root(player)
-			local stack = ctx.carried(player)
-			if root and #stack < Config.Player.Interaction.CarryVisibleLimit then
-				local quality = ctx.popPlayerCarryOverflow(player)
-				local spawned = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", root.CFrame, quality)
-				if spawned and Carry.Take(spawned, player, #stack, ctx.getPlayerCarryToolLevel(player)) then
-					overflowCount -= 1
-					batch.overflowRemaining -= 1
-					table.insert(batch.itemIds, spawned.id)
-				else
-					ctx.pushPlayerCarryOverflowFront(player, quality)
-					if spawned then
-						ctx.items[spawned.id] = nil
-						spawned.model:Destroy()
-					end
-				end
-			end
-		end
-		ctx.restack(player)
 		if batch.kind == "Chute" then
 			ctx.stepAutomation(now)
 		end
 	end
-	if not HasValidBatchItem(ctx, player, batch) and (batch.overflowRemaining <= 0 or overflowCount <= 0) then
+	if not HasValidBatchItem(ctx, player, batch) then
 		ctx.setPlayerDepositQueue(player, nil)
+		ctx.restack(player)
 	else
-		batch.nextAt += batch.interval
+		batch.nextAt = now + batch.interval
 	end
 	return launched
 end
@@ -560,25 +530,46 @@ local function EnqueueDeposit(ctx: Context, player: Player, kind: "Pool" | "Chut
 		end
 		return true
 	end
+	-- 批丢时溢出份额直接批量转入目标溢出队列，避免额外克隆补位进拖车造成卡顿。
+	local transferredOverflow = false
+	while ctx.getPlayerCarryOverflowCount(player) > 0 do
+		local quality = ctx.popPlayerCarryOverflow(player)
+		if kind == "Chute" then
+			ctx.pushChuteOverflow(quality)
+		else
+			ctx.pushPoolOverflow(quality)
+		end
+		transferredOverflow = true
+	end
+	if transferredOverflow and kind == "Chute" then
+		ctx.stepAutomation(now)
+	end
+	if #depositIds == 0 then
+		if existing then
+			existing.kind = kind
+			existing.overflowRemaining = 0
+		end
+		return transferredOverflow
+	end
 	local intervalScale = if player:GetAttribute("Perm_PERM04") == true then Config.PermanentTuning.MagnetDepositIntervalScale else 1
 	if existing then
 		existing.kind = kind
 		for _, id in depositIds do
 			table.insert(existing.itemIds, id)
 		end
-		existing.overflowRemaining += overflow
-		local total = #existing.itemIds + existing.overflowRemaining
-		local baseInterval = math.clamp(Physics.BatchDepositMaxSeconds / math.max(1, total - 1), 0.05, Physics.BatchDepositInterval)
-		existing.interval = math.clamp(baseInterval * intervalScale, 0.025, Physics.BatchDepositInterval)
+		existing.overflowRemaining = 0
+		local total = #existing.itemIds
+		local baseInterval = math.clamp(Physics.BatchDepositMaxSeconds / math.max(1, total - 1), 0.08, Physics.BatchDepositInterval)
+		existing.interval = math.clamp(baseInterval * intervalScale, 0.05, Physics.BatchDepositInterval)
 		return true
 	end
-	local total = #depositIds + overflow
-	local baseInterval = math.clamp(Physics.BatchDepositMaxSeconds / math.max(1, total - 1), 0.05, Physics.BatchDepositInterval)
-	local interval = math.clamp(baseInterval * intervalScale, 0.025, Physics.BatchDepositInterval)
+	local total = #depositIds
+	local baseInterval = math.clamp(Physics.BatchDepositMaxSeconds / math.max(1, total - 1), 0.08, Physics.BatchDepositInterval)
+	local interval = math.clamp(baseInterval * intervalScale, 0.05, Physics.BatchDepositInterval)
 	ctx.setPlayerDepositQueue(player, {
 		kind = kind,
 		itemIds = depositIds,
-		overflowRemaining = overflow,
+		overflowRemaining = 0,
 		nextAt = now,
 		interval = interval,
 	})
@@ -610,7 +601,7 @@ function CarryThrowController.AutoOutput(ctx: Context, player: Player): boolean
 	local carryLevel = ctx.getPlayerCarryToolLevel(player)
 	local remaining = PersonalRules.GetCarryTier(carryLevel).capacity - ctx.carryCount(player)
 	if remaining <= 0 then
-		ctx.tell(player, "HandsFull")
+		ctx.tell(player, CarryFullNotice(carryLevel))
 		return false
 	end
 	local taken = 0
@@ -711,7 +702,6 @@ function CarryThrowController.Throw(ctx: Context, player: Player, request: Types
 	local stack = ctx.carried(player)
 	local top = stack[1]
 	if not top or top.id ~= request.target or top.version ~= request.version then
-		ctx.tell(player, "ItemChanged")
 		return
 	end
 	local requested = request.direction
@@ -762,31 +752,27 @@ function CarryThrowController.ReleasePlayer(ctx: Context, player: Player): ()
 		end
 	end
 	if ctx.hasPlayerRecord(player) then
-		local carryOverflowCount = ctx.getPlayerCarryOverflowCount(player)
-		local activeBodies = 0
-		for _, item in ctx.items do
-			if item.kind == "Body" and item.model.Parent ~= nil and item.location ~= "Pool" and not ctx.isAutomationLocation(item.location) then
-				activeBodies += 1
-			end
-		end
-		local remaining = math.max(0, Config.Npc.Street.MaximumBodies - activeBodies)
-		local spawnCount = math.min(carryOverflowCount, remaining)
-		local overflowToPool = carryOverflowCount - spawnCount
-		for index = 1, spawnCount do
-			local offset = Vector3.new((index - 1) % 5 - 2, 0, math.floor((index - 1) / 5) + 1)
-			local position = origin + offset * Physics.CarryReleaseSpacing
-			local quality = ctx.popPlayerCarryOverflow(player)
-			local body = CarryThrowController.CreateStationBody(ctx.runtime, ctx.items, "Ground", "Unpainted", CFrame.new(position), quality)
-			if body then
-				Carry.Drop(body, position, false)
-			else
-				ctx.pushPoolOverflow(quality)
-			end
-		end
-		for _ = 1, overflowToPool do
+		-- 死亡/离场时只掉落背上可见白膜，溢出份额直接退回存放池计数，避免单帧集中克隆卡顿。
+		while ctx.getPlayerCarryOverflowCount(player) > 0 do
 			ctx.pushPoolOverflow(ctx.popPlayerCarryOverflow(player))
 		end
 		ctx.clearPlayerCarryOverflow(player)
+	end
+	local overflowRecycleIds: { string } = {}
+	for id, item in ctx.items do
+		if item.location == "CarryOverflow" and item.carrySlot and item.carrySlot.holderUserId == player.UserId then
+			table.insert(overflowRecycleIds, id)
+		end
+	end
+	for _, id in overflowRecycleIds do
+		local item = ctx.items[id]
+		if item then
+			Carry.Detach(item, false)
+			ctx.items[id] = nil
+			if item.model.Parent ~= nil then
+				item.model:Destroy()
+			end
+		end
 	end
 	ctx.changed()
 end

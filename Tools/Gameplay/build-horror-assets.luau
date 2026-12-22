@@ -1550,30 +1550,6 @@ ReplaceChild(centerFrame, "DayNightTopFrame", function(): Instance
 	blockedLabel.Text = "BLOCKED: WALL RITUAL"
 	blockedLabel.Parent = blockedBox
 
-	local eventBox = Instance.new("Frame")
-	eventBox.Name = "BasementEventFrame"
-	eventBox.AnchorPoint = Vector2.new(1, 0)
-	eventBox.Position = UDim2.fromOffset(330, 74)
-	eventBox.Size = UDim2.fromOffset(330, 42)
-	eventBox.BackgroundColor3 = Color3.fromRGB(20, 14, 30)
-	eventBox.BackgroundTransparency = 0.25
-	eventBox.BorderSizePixel = 0
-	eventBox.ZIndex = 21
-	eventBox.Visible = false
-	eventBox:SetAttribute("WallRitualIcon", UI_ASSETS.icon_event_wall_ritual)
-	eventBox:SetAttribute("MonsterBIcon", UI_ASSETS.icon_event_monster_b)
-	eventBox:SetAttribute("MutatingCorpseIcon", UI_ASSETS.icon_event_mutating_corpse)
-	eventBox:SetAttribute("MonsterEggIcon", UI_ASSETS.icon_event_monster_egg)
-	eventBox:SetAttribute("MonsterCIcon", UI_ASSETS.icon_event_monster_c)
-	eventBox.Parent = f
-
-	local eventCorner = Instance.new("UICorner")
-	eventCorner.CornerRadius = UDim.new(0, 8)
-	eventCorner.Parent = eventBox
-	local eventStroke = AddContainerStroke(eventBox, 0.04, Color3.fromRGB(235, 65, 95))
-	eventStroke.Name = "CardStroke"
-	eventStroke.Transparency = 0.25
-
 	local function MakeCircleBadge(parentBox: Frame, iconName: string, defaultImg: string, strokeColor: Color3)
 		local badge = Instance.new("Frame")
 		badge.Name = "IconBadge"
@@ -1611,42 +1587,6 @@ ReplaceChild(centerFrame, "DayNightTopFrame", function(): Instance
 		img.ZIndex = 26
 		img.Parent = badge
 	end
-
-	MakeCircleBadge(eventBox, "EventIcon", UI_ASSETS.icon_event_wall_ritual, Color3.fromRGB(245, 85, 115))
-
-	local eventBg = Instance.new("Frame")
-	eventBg.Name = "EventBarBg"
-	eventBg.Position = UDim2.fromOffset(46, 7)
-	eventBg.Size = UDim2.fromOffset(276, 28)
-	eventBg.BackgroundColor3 = Color3.fromRGB(14, 10, 22)
-	eventBg.BackgroundTransparency = 0.2
-	eventBg.BorderSizePixel = 0
-	eventBg.ClipsDescendants = true
-	eventBg.ZIndex = 22
-	eventBg.Parent = eventBox
-
-	local eventBgCorner = Instance.new("UICorner")
-	eventBgCorner.CornerRadius = UDim.new(0, 6)
-	eventBgCorner.Parent = eventBg
-
-	local eventFill = Instance.new("Frame")
-	eventFill.Name = "EventBarFill"
-	eventFill.Size = UDim2.fromScale(0, 1)
-	eventFill.BackgroundColor3 = Color3.fromRGB(235, 65, 95)
-	eventFill.BorderSizePixel = 0
-	eventFill.ZIndex = 23
-	eventFill.Parent = eventBg
-
-	local eventFillCorner = Instance.new("UICorner")
-	eventFillCorner.CornerRadius = UDim.new(0, 6)
-	eventFillCorner.Parent = eventFill
-
-	local eventLabel = MakeSingleLineLabel("EventStatusText", 18, UDim2.fromOffset(268, 26), UDim2.fromOffset(4, 1), Color3.fromRGB(245, 248, 255))
-	eventLabel.TextXAlignment = Enum.TextXAlignment.Center
-	eventLabel.AutoLocalize = false
-	eventLabel.ZIndex = 24
-	eventLabel.Text = ""
-	eventLabel.Parent = eventBg
 
 	local dangerBox = Instance.new("Frame")
 	dangerBox.Name = "FogDangerFrame"
@@ -1885,6 +1825,170 @@ ReplaceChild(centerFrame, "HorrorAlertBanner", function(): Instance
 	txt.ZIndex = 26
 	txt.Parent = f
 	return f
+end)
+
+ReplaceChild(centerFrame, "HorrorPersistentAlerts", function(): Instance
+	local container = Instance.new("Frame")
+	container.AnchorPoint = Vector2.new(0.5, 0)
+	container.Position = UDim2.fromOffset(960, 124)
+	container.Size = UDim2.fromOffset(720, 146)
+	container.BackgroundTransparency = 1
+	container.BorderSizePixel = 0
+	container.ZIndex = 24
+	container.Active = false
+	container.Visible = false
+	container:SetAttribute("WallRitualIcon", UI_ASSETS.icon_event_wall_ritual)
+	container:SetAttribute("MonsterBIcon", UI_ASSETS.icon_event_monster_b)
+	container:SetAttribute("MutatingCorpseIcon", UI_ASSETS.icon_event_mutating_corpse)
+	container:SetAttribute("MonsterEggIcon", UI_ASSETS.icon_event_monster_egg)
+	container:SetAttribute("MonsterCIcon", UI_ASSETS.icon_event_monster_c)
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Vertical
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Top
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 10)
+	layout.Parent = container
+
+	local function MakeEventRow(rowName: string, layoutOrder: number, defaultIcon: string, strokeColor: Color3, previewText: string, previewValue: string): Frame
+		local row = Instance.new("Frame")
+		row.Name = rowName
+		row.LayoutOrder = layoutOrder
+		row.Size = UDim2.fromOffset(680, 68)
+		row.BackgroundTransparency = 1
+		row.BorderSizePixel = 0
+		row.ClipsDescendants = false
+		row.ZIndex = 24
+		row.Active = false
+		row.Visible = false
+
+		local card = Instance.new("Frame")
+		card.Name = "CardFrame"
+		card.AnchorPoint = Vector2.new(0.5, 0.5)
+		card.Position = UDim2.fromScale(0.5, 0.5)
+		card.Size = UDim2.fromOffset(680, 68)
+		card.BackgroundColor3 = Color3.fromRGB(26, 8, 16)
+		card.BackgroundTransparency = 0.08
+		card.BorderSizePixel = 0
+		card.ZIndex = 24
+		card.Active = false
+		card.Parent = row
+
+		local cardScale = Instance.new("UIScale")
+		cardScale.Name = "CardScale"
+		cardScale.Scale = 1
+		cardScale.Parent = card
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 14)
+		corner.Parent = card
+
+		local stroke = AddContainerStroke(card, 0.055, strokeColor)
+		stroke.Name = "RowStroke"
+		stroke.Transparency = 0.06
+
+		local track = Instance.new("Frame")
+		track.Name = "BarTrack"
+		track.Size = UDim2.fromScale(1, 1)
+		track.BackgroundTransparency = 1
+		track.BorderSizePixel = 0
+		track.ClipsDescendants = true
+		track.ZIndex = 24
+		track.Parent = card
+
+		local trackCorner = Instance.new("UICorner")
+		trackCorner.CornerRadius = UDim.new(0, 14)
+		trackCorner.Parent = track
+
+		local fill = Instance.new("Frame")
+		fill.Name = "EventBarFill"
+		fill.Size = UDim2.fromScale(0, 1)
+		fill.BackgroundColor3 = strokeColor
+		fill.BackgroundTransparency = 0.32
+		fill.BorderSizePixel = 0
+		fill.ZIndex = 25
+		fill.Parent = track
+
+		local fillCorner = Instance.new("UICorner")
+		fillCorner.CornerRadius = UDim.new(0, 14)
+		fillCorner.Parent = fill
+
+		local flash = Instance.new("Frame")
+		flash.Name = "DangerFlashOverlay"
+		flash.Size = UDim2.fromScale(1, 1)
+		flash.BackgroundColor3 = Color3.fromRGB(255, 36, 68)
+		flash.BackgroundTransparency = 0.9
+		flash.BorderSizePixel = 0
+		flash.ZIndex = 26
+		flash.Parent = track
+
+		local flashCorner = Instance.new("UICorner")
+		flashCorner.CornerRadius = UDim.new(0, 14)
+		flashCorner.Parent = flash
+
+		local sweep = Instance.new("Frame")
+		sweep.Name = "SweepOverlay"
+		sweep.AnchorPoint = Vector2.new(0.5, 0.5)
+		sweep.Position = UDim2.fromScale(-0.25, 0.5)
+		sweep.Size = UDim2.new(0, 140, 1.4, 0)
+		sweep.Rotation = 16
+		sweep.BackgroundColor3 = Color3.fromRGB(255, 220, 232)
+		sweep.BackgroundTransparency = 0
+		sweep.BorderSizePixel = 0
+		sweep.ZIndex = 26
+		sweep.Visible = false
+		sweep.Parent = track
+
+		local sweepGrad = Instance.new("UIGradient")
+		sweepGrad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.5, 0.52),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		sweepGrad.Parent = sweep
+
+		local icon = Instance.new("ImageLabel")
+		icon.Name = "EventIcon"
+		icon.AnchorPoint = Vector2.new(0.5, 0.5)
+		icon.Position = UDim2.fromOffset(38, 34)
+		icon.Size = UDim2.fromOffset(46, 46)
+		icon.BackgroundTransparency = 1
+		icon.Image = defaultIcon
+		icon.ScaleType = Enum.ScaleType.Fit
+		icon.AutoLocalize = false
+		icon.ZIndex = 27
+		icon.Parent = card
+
+		local label = MakeSingleLineLabel("AlertText", 36, UDim2.fromOffset(486, 54), UDim2.fromOffset(72, 7), Color3.fromRGB(255, 244, 246))
+		label.TextXAlignment = Enum.TextXAlignment.Center
+		label.AutoLocalize = false
+		label.ZIndex = 27
+		label.Text = previewText
+		local labelStroke = label:FindFirstChildOfClass("UIStroke")
+		if labelStroke then
+			labelStroke.Thickness = 0.075
+		end
+		label.Parent = card
+
+		local valueLabel = MakeSingleLineLabel("ValueText", 32, UDim2.fromOffset(104, 54), UDim2.fromOffset(562, 7), Color3.fromRGB(255, 232, 168))
+		valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+		valueLabel.AutoLocalize = false
+		valueLabel.ZIndex = 27
+		valueLabel.Text = previewValue
+		local valueStroke = valueLabel:FindFirstChildOfClass("UIStroke")
+		if valueStroke then
+			valueStroke.Thickness = 0.075
+		end
+		valueLabel.Parent = card
+
+		return row
+	end
+
+	MakeEventRow("EventRow1", 1, UI_ASSETS.icon_event_wall_ritual, Color3.fromRGB(255, 85, 120), "Clear the Sigil Now!", "0%").Parent = container
+	MakeEventRow("EventRow2", 2, UI_ASSETS.icon_event_monster_egg, Color3.fromRGB(255, 95, 195), "Destroy the Monster Egg!", "0s").Parent = container
+
+	return container
 end)
 
 ReplaceChild(centerFrame, "SurvivalDawnBanner", function(): Instance

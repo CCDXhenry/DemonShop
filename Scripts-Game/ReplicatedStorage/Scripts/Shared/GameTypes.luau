@@ -32,11 +32,17 @@ export type VisualSegment = {
 	totemId: string?,
 }
 export type VisualState = { segments: { [string]: VisualSegment }, count: number, revision: number }
+export type FireBulletHitNetInfo = {
+	target: string,
+	hitPosition: Vector3?,
+}
 export type FireBulletNetInfo = {
 	bulletId: number,
 	origin: Vector3,
 	direction: Vector3,
 	scatterIndex: number,
+	endPosition: Vector3?,
+	hits: { FireBulletHitNetInfo }?,
 }
 export type Request = { assistIndex: number?, assistCoverage: number?, action: string, category: string?, expectedNextLevel: number?, bruteVariant: number?, facilityId: number?, sprint: boolean?, attackSequence: number?, target: string?, targets: { string }?, attackPose: CFrame?, version: number?, session: string?, samples: { Sample }?, orientation: CFrame?, sequence: number?, segments: { VisualSegment }?, started: number?, bodyPose: BodyPose?, direction: Vector3?, continuePaint: boolean?, bullets: { FireBulletNetInfo }?, bulletId: number?, hitPosition: Vector3?, shooting: boolean?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
 export type GroundFall = {target: CFrame, started: number, velocity: Vector3}
@@ -121,7 +127,7 @@ export type CarryTransition = { kind: "Lift" | "Restack", from: CFrame, started:
 export type PaintArrival = { from: CFrame, target: CFrame, started: number, ends: number }
 export type CarrySlot = {
 	level: number, layer: number, brute: string?, offset: CFrame, from: CFrame, started: number, duration: number,
-	drop: Vector3?, lift: boolean,
+	drop: Vector3?, lift: boolean, overflowRecycle: boolean?, holderUserId: number?,
 }
 export type Item = {
 	pair: Item?,
@@ -263,6 +269,7 @@ export type Item = {
 	poolToss: PoolToss?,
 	cageState: CageState?,
 	pendingCageCollide: boolean?,
+	carryOverflowRecycleAt: number?,
 	altarToss: AltarToss?,
 	poolRecoverAt: number?,
 	cageEnteredAt: number?,

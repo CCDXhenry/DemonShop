@@ -1380,7 +1380,7 @@ function CorpseEggView.Update(self: View, dt: number): ()
 	end
 
 	-- 轨道 B（孵化进度 -> 动态加速心跳脉动、内部胚胎顶撞与最后 3 秒临近破壳前兆）
-	self.localHatchElapsed = math.min(snap.hatchDuration, math.max(self.localHatchElapsed + dt, snap.hatchElapsed))
+	self.localHatchElapsed = math.min(snap.hatchDuration, math.max(self.localHatchElapsed + (if workspace:GetAttribute("NightFilmKind") == "Egg" then 0 else dt), snap.hatchElapsed))
 	local hatchRatio = if snap.hatchDuration > 0 then math.clamp(self.localHatchElapsed / snap.hatchDuration, 0, 1) else 0
 	local remaining = math.max(0, snap.hatchDuration - self.localHatchElapsed)
 	local imminentWindow = Config.Horror.CorpseEgg.PreHatchImminentSeconds or 3.0

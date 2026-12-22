@@ -730,6 +730,14 @@ function GameData.IsMeleeWeapon(tier: WeaponConfig): boolean
 	return tier.weaponType == "Melee"
 end
 
+function GameData.IsProjectileWeapon(tier: WeaponConfig): boolean
+	return tier.weaponType == "GrenadeLauncher" or tier.explosionRadius > 0
+end
+
+function GameData.IsHitscanWeapon(tier: WeaponConfig): boolean
+	return not GameData.IsMeleeWeapon(tier) and not GameData.IsProjectileWeapon(tier)
+end
+
 function GameData.GetBulletPassive(passiveType: string, level: number): BulletPassiveConfig?
 	local byLevel = bulletPassivesByType[passiveType]
 	if not byLevel then

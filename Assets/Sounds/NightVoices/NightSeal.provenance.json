@@ -1,0 +1,19 @@
+{
+  "line": {
+    "name": "NightSeal",
+    "text": "That seal is summoning a monster!",
+    "style": "Angry, increasingly alarmed",
+    "seed": 823,
+    "max_seconds": 3.7
+  },
+  "seconds": 3.068888888888889,
+  "sha256": "8c6e22497de8e023cb5310bdf5e67aa51deb61fb3a60484537e70f6812295426",
+  "raw_sha256": "09c18624856ff2759130b2e8c36d923d6071f63a1188182424d2b19a21d2b808",
+  "reference_sha256": "506b33908761b29ac358e255193fe3340e00d663f073f1d7af4cab788a590023",
+  "over_budget": false,
+  "model": "https://huggingface.co/openbmb/VoxCPM2",
+  "license": "Apache-2.0",
+  "version": "2.0.3",
+  "cfg": 2.2,
+  "steps": 10
+}

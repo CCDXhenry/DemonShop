@@ -4,6 +4,7 @@
 # Junction linked skills from Roblox-Development-Kit
 /.agents/skills/rdk-capture/
 /.agents/skills/rdk-reuse/
+/.agents/skills/roblox-excel-table-workflow/
 /.agents/skills/roblox-localization-workflow/
 /.agents/skills/voxcpm2-voice/
 /Tools/excel2json/

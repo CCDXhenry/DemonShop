@@ -1,5 +1,6 @@
 -- 特殊恐怖事件服务端总控：装配昼夜时钟、浓雾追猎、墙壁法阵、尸体变异/怪物蛋、共用怪物框架与调试入口
 --!strict
+local NightFilm = require(script.Parent.NightFilm)
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -111,6 +112,7 @@ local function BuildDebugPlayers(self: Manager): { HorrorTypes.DebugMonitorEntry
 end
 
 local function StopActiveThreats(self: Manager): ()
+	NightFilm.Stop(true)
 	self.fog:StopNight(true)
 	self.ritual:ClearAll(true)
 	self.egg:ClearAll(true)
@@ -457,13 +459,15 @@ function HorrorManager.new(host: Host): Manager
 			return BuildBlockedReasons(self)
 		end,
 		onEnterNight = function(dayIndex: number, now: number): ()
+			local dayCfg = HorrorRules.ResolveHorrorDayConfig(dayIndex, Config.HorrorDayData, Config.Horror)
 			self.nightCrisisCount = 0
 			self.wasActiveCrisis = false
-			self.cooldownUntil = now + Config.Horror.Schedule.InitialNightDelay
+			self.cooldownUntil = now + dayCfg.initialNightDelay
 			self.nextScheduleCheckAt = self.cooldownUntil
 			self.fog:StartNight(dayIndex, #host.getActivePlayers())
 		end,
 		onEnterDay = function(dayIndex: number, now: number): ()
+			NightFilm.Stop(false)
 			self.fog:StopNight(true)
 			self.ritual:ClearAll(true)
 			self.egg:ClearAll(true)
@@ -524,12 +528,12 @@ function HorrorManager.new(host: Host): Manager
 		end,
 		spawnRitual = function(wallId: string?): string
 			self.egg:ClearAll()
-			local ok = self.ritual:Start(wallId)
+			local ok = self.ritual:Start(wallId, self.clock.dayIndex)
 			return if ok then "已召唤墙面法阵" else "召唤墙面法阵失败"
 		end,
 		spawnEgg = function(): string
 			self.ritual:ClearAll()
-			local ok = self.egg:TryStart(workspace:GetServerTimeNow(), true)
+			local ok = self.egg:TryStart(workspace:GetServerTimeNow(), true, self.clock.dayIndex)
 			return if ok then "已生成尸蛋（进入变异）" else "无法启动尸蛋事件（已有事件或白膜生成失败）"
 		end,
 		setProgress = function(pct01: number): string
@@ -901,20 +905,39 @@ function HorrorManager.Step(self: Manager, dt: number, now: number): ()
 
 	local activePlayers = self.host.getActivePlayers()
 	local playerCount = #activePlayers
+	-- 保留昼夜与生产时钟，演出时暂停危险采样和攻击，允许菌丝结茧完成。
+	if NightFilm.Step(self.fog.fogActive, self.ritual.activeRitual ~= nil, self.egg.mutating ~= nil or self.egg.activeEgg ~= nil) then
+		self.fog.nextSampleAt = 0
+		if self.egg.mutating then
+			-- 仅首遇结茧放慢到 2.7 秒，后续孵化和正常事件仍使用原有时长。
+			local scale = if self.egg.mutating.phase == "Cocooning" then Config.Horror.CorpseEgg.CocoonDurationSeconds / 2.7 else 1
+			self.egg:Step(dt * scale, now, self.clock.dayIndex, playerCount)
+		end
+		return
+	end
 	self.fog:Step(now)
 	self.ritual:Step(dt, now, self.clock.dayIndex, playerCount)
 	self.egg:Step(dt, now, self.clock.dayIndex, playerCount)
+	if NightFilm.Active() then return end
 	self.monsterCore:Step(dt, now)
 
 	-- 夜间互斥调度检查
+	local dayCfg = HorrorRules.ResolveHorrorDayConfig(self.clock.dayIndex, Config.HorrorDayData, Config.Horror)
 	local hasCrisis = self.ritual:IsActiveOrMonsterAlive() or self.egg:IsActiveOrMonsterAlive()
 	if self.wasActiveCrisis and not hasCrisis then
-		self.cooldownUntil = now + Config.Horror.Schedule.CooldownAfterCrisis
+		self.cooldownUntil = now + dayCfg.cooldownAfterCrisis
 	end
 	self.wasActiveCrisis = hasCrisis
 
 	if self.clock.phase == "Night" and now >= self.nextScheduleCheckAt then
 		self.nextScheduleCheckAt = now + Config.Horror.Schedule.CheckInterval
+		local scheduleCfg: HorrorRules.ScheduleConfig = {
+			FirstCrisisNight = Config.Horror.Schedule.FirstCrisisNight,
+			MaxCrisesPerNight = dayCfg.maxCrisesPerNight,
+			MinRemainingSecondsToTrigger = Config.Horror.Schedule.MinRemainingSecondsToTrigger,
+			WallRitualWeight = dayCfg.wallRitualWeight,
+			CorpseEggWeight = dayCfg.corpseEggWeight,
+		}
 		local canTrigger = HorrorRules.CanScheduleCrisis({
 			phase = self.clock.phase,
 			dayIndex = self.clock.dayIndex,
@@ -923,22 +946,22 @@ function HorrorManager.Step(self: Manager, dt: number, now: number): ()
 			hasActiveCrisis = hasCrisis,
 			now = now,
 			nextAllowedAt = self.cooldownUntil,
-		}, Config.Horror.Schedule)
-		if canTrigger and math.random() <= Config.Horror.Schedule.TriggerChancePerCheck then
+		}, scheduleCfg)
+		if canTrigger and math.random() <= dayCfg.triggerChancePerCheck then
 			local picked = HorrorRules.PickCrisisKind(
 				math.random(),
-				Config.Horror.Schedule.WallRitualWeight,
-				Config.Horror.Schedule.CorpseEggWeight,
+				dayCfg.wallRitualWeight,
+				dayCfg.corpseEggWeight,
 				true
 			)
 			local started = false
 			if picked == "CorpseEgg" then
-				started = self.egg:TryStart(now)
+				started = self.egg:TryStart(now, nil, self.clock.dayIndex)
 				if not started then
-					started = self.ritual:Start(nil)
+					started = self.ritual:Start(nil, self.clock.dayIndex)
 				end
 			else
-				started = self.ritual:Start(nil)
+				started = self.ritual:Start(nil, self.clock.dayIndex)
 			end
 			if started then
 				self.nightCrisisCount += 1

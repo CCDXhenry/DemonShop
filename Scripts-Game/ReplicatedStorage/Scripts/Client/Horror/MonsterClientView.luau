@@ -64,6 +64,7 @@ type MonsterRuntime = {
 	emergeLanded: boolean?,
 	emergeBaseScale: number?,
 	liveGroundLift: number?,
+	filmJoints: {[Motor6D]: CFrame}?,
 	triggerVolumeLocalCF: CFrame?,
 	hitVolumeLocalCF: CFrame?,
 	templateRootSize: Vector3?,
@@ -761,6 +762,10 @@ local function UpdateMonsterAGlow(entry: MonsterRuntime, model: Model, now: numb
 		rate = 14
 	end
 
+	if entry.filmJoints then
+		brightness *= 0.24
+		rate = 2
+	end
 	local host = ResolveGlowHost(model)
 	if host then
 		local light = host:FindFirstChild("MonsterGlow")
@@ -981,7 +986,7 @@ function MonsterClientView.ApplyMonsterState(
 	if not silent then
 		local template = ResolveMonsterTemplate(entry.modelName, view.kind)
 		if not previous then
-			if not (view.kind == "MonsterB" and view.summonRitual ~= nil) then
+			if not (view.kind == "MonsterB" and view.summonRitual ~= nil) and not (view.kind == "MonsterA" and workspace:GetAttribute("NightFilmKind") == "Fog") then
 				Audio.PlayModelCue(template, "Roar", view.cframe.Position, nil, entry.lastSoundPicked)
 			end
 		elseif (view.state == "Chase" and previous.state ~= "Chase" and previous.state ~= "Attack")
@@ -1177,6 +1182,53 @@ function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.Cor
 		})
 	end
 	return out
+end
+
+-- 叠加在本地步行动画之上，回望先于转肩，离镜时恢复绑定姿态。
+local function PoseFogHunter(entry: MonsterRuntime, model: Model, t: number): ()
+	local joints = entry.filmJoints
+	if t < 1.3 or t >= 7.15 then
+		if joints then
+			for motor, original in joints do
+				if motor.Parent then motor.C0 = original end
+			end
+			entry.filmJoints = nil
+		end
+		return
+	end
+	if not joints then
+		local bindings: {[Motor6D]: CFrame} = {}
+		for _, motor in model:GetDescendants() do
+			if motor:IsA("Motor6D") then
+				bindings[motor] = motor.C0
+			end
+		end
+		entry.filmJoints = bindings
+		joints = bindings
+	end
+	local function ramp(start: number, duration: number): number
+		local x = math.clamp((t - start) / duration, 0, 1)
+		return x * x * (3 - 2 * x)
+	end
+	local walk = ramp(1.3, 3)
+	local listen = ramp(3.4, 1.1)
+	local glance = ramp(4.95, 0.65)
+	local turn = ramp(4.35, 2.45)
+	local breath = math.sin(t * 3.1)
+	local yaw = math.rad(106 - 35 * walk - 48 * turn)
+	local root = model:GetPivot() * CFrame.new(4 * (1 - walk), 0, 0) * CFrame.Angles(0, yaw, 0)
+	model:PivotTo(root)
+	for motor, original in (joints :: {[Motor6D]: CFrame}) do
+		if motor.Name == "Head" then
+			motor.C0 = original * CFrame.Angles(-0.32 + 0.22 * listen + 0.04 * breath,
+				-0.2 * listen - 0.65 * glance + 0.34 * turn, 0.31 * listen - 0.5 * glance + 0.05 * breath)
+		elseif motor.Name == "Torso" then
+			motor.C0 = original * CFrame.Angles(-0.08 - 0.08 * glance + 0.035 * breath, -0.1 * listen, 0.045 * math.sin(t * 2))
+		elseif motor.Name == "LeftArm" or motor.Name == "RightArm" then
+			local side = if motor.Name == "LeftArm" then 1 else -1
+			motor.C0 = original * CFrame.Angles(side * (0.14 * breath + 0.32 * listen), 0, side * 0.12 * turn)
+		end
+	end
 end
 
 function MonsterClientView.Update(self: View, dt: number?): ()
@@ -1412,6 +1464,19 @@ function MonsterClientView.Update(self: View, dt: number?): ()
 		end
 		local position = entry.renderCFrame.Position
 		local kind = entry.view.kind
+		if kind == "MonsterA" then
+			local startTime = workspace:GetAttribute("NightFilmStart")
+			local playing = workspace:GetAttribute("NightFilmKind") == "Fog" and Players.LocalPlayer
+				and Players.LocalPlayer:GetAttribute("NightFilmActive")
+			local elapsed = if playing and typeof(startTime) == "number" then serverNow - startTime else -1
+			PoseFogHunter(entry, model, elapsed)
+			if elapsed >= 0 then
+				local animator = ResolveAnimator(model)
+				if animator then
+					PlayLocomotionAnim(entry, model, animator, if elapsed < 4.1 then "Patrol" else "PatrolPause")
+				end
+			end
+		end
 		local modelTemplate = ResolveMonsterTemplate(entry.modelName, kind)
 		entry.breathing = Audio.SyncModelLoop(entry.breathing, modelTemplate, "Breathing", position)
 		local previous = entry.lastFootPosition

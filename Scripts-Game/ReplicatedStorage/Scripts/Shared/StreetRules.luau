@@ -206,4 +206,48 @@ function Rules.EvaluateOvertake(
 	return if lateral >= 0 then -1 else 1
 end
 
+export type ActorCapability = {
+	weapon: number?,
+	carryTool: number?,
+}
+
+export type PopulationScalingConfig = {
+	MinPopulation: number?,
+	Population: number,
+	DynamicBaseCount: number?,
+	PlayerBaseWeight: number?,
+	PlayerWeaponStep: number?,
+	PlayerCarryStep: number?,
+	BruteBaseWeight: number?,
+	BruteWeaponStep: number?,
+	BruteCarryStep: number?,
+}
+
+function Rules.ComputeTargetPopulation(
+	players: { ActorCapability },
+	unlockedBrutes: { ActorCapability },
+	cfg: PopulationScalingConfig
+): number
+	local maxPop = math.max(1, math.floor(cfg.Population))
+	local minPop = math.clamp(math.floor(cfg.MinPopulation or 1), 1, maxPop)
+	local total = cfg.DynamicBaseCount or 0
+	local pBase = cfg.PlayerBaseWeight or 0
+	local pWeapon = cfg.PlayerWeaponStep or 0
+	local pCarry = cfg.PlayerCarryStep or 0
+	for _, actor in players do
+		local w = math.max(1, math.floor(actor.weapon or 1))
+		local c = math.max(1, math.floor(actor.carryTool or 1))
+		total += pBase + (w - 1) * pWeapon + (c - 1) * pCarry
+	end
+	local bBase = cfg.BruteBaseWeight or 0
+	local bWeapon = cfg.BruteWeaponStep or 0
+	local bCarry = cfg.BruteCarryStep or 0
+	for _, actor in unlockedBrutes do
+		local w = math.max(1, math.floor(actor.weapon or 1))
+		local c = math.max(1, math.floor(actor.carryTool or 1))
+		total += bBase + (w - 1) * bWeapon + (c - 1) * bCarry
+	end
+	return math.clamp(math.floor(total + 0.5), minPop, maxPop)
+end
+
 return Rules

@@ -643,4 +643,135 @@ equipped = false
 directController:Update(B.now)
 Check(directController.input == nil, "direct throw Update is safe without preview")
 
+-- Hitscan 3D cylinder intersection tests
+local BulletHitbox = require("./BulletHitbox")
+local cands = {
+	{ id = "Far", position = R.Vector3.new(0, 2, -20), radius = 1.6, halfHeight = 3.0 },
+	{ id = "Near", position = R.Vector3.new(0, 2, -10), radius = 1.6, halfHeight = 3.0 },
+	{ id = "High", position = R.Vector3.new(0, 12, -10), radius = 1.6, halfHeight = 3.0 },
+}
+local rayHits = BulletHitbox.QueryRayTargets3D(R.Vector3.new(0, 10, 0), R.Vector3.new(0, 1, -25), 0.2, 6, cands)
+Check(#rayHits == 1 and rayHits[1].id == "Far", "3D angled ray passes over Near (y=6.4>5) and hits Far (y=2.8)")
+local lowRayHits = BulletHitbox.QueryRayTargets3D(R.Vector3.new(0, 4, 0), R.Vector3.new(0, 1, -25), 0.2, 6, cands)
+Check(#lowRayHits == 2 and lowRayHits[1].id == "Near" and lowRayHits[2].id == "Far", "3D low ray hits Near before Far")
+local missHits = BulletHitbox.QueryRayTargets3D(R.Vector3.new(10, 10, 0), R.Vector3.new(10, 1, -25), 0.2, 6, cands)
+Check(#missHits == 0, "3D ray misses cylinders outside radius")
+local vertHits = BulletHitbox.QueryRayTargets3D(R.Vector3.new(0, 10, -10), R.Vector3.new(0, -2, -10), 0.1, 6, { cands[2] })
+Check(#vertHits == 1 and vertHits[1].hitNormal.Y > 0.9, "near-vertical ray hits cylinder top cap")
+
+-- ProcessingNet hitscan FireBullets validation
+local NetValidate = require("./VisualProtocol").Validate
+Check(NetValidate({
+	action = "FireBullets",
+	bullets = {
+		{
+			bulletId = 1,
+			origin = R.Vector3.new(0, 2, 0),
+			direction = R.Vector3.new(0, 0, -1),
+			scatterIndex = 0,
+			endPosition = R.Vector3.new(0, 2, -15),
+			hits = { { target = "T1", hitPosition = R.Vector3.new(0, 2, -10) } },
+		},
+	},
+}), "valid hitscan FireBullets payload passes net validation")
+Check(not NetValidate({
+	action = "FireBullets",
+	bullets = {
+		{
+			bulletId = 1,
+			origin = R.Vector3.new(0, 2, 0),
+			direction = R.Vector3.new(0, 0, -1),
+			scatterIndex = 0,
+			hits = {},
+		},
+	},
+}), "empty hits array fails net validation")
+Check(not NetValidate({
+	action = "FireBullets",
+	bullets = {
+		{
+			bulletId = 1,
+			origin = R.Vector3.new(0, 2, 0),
+			direction = R.Vector3.new(0, 0, -1),
+			scatterIndex = 0,
+			endPosition = R.Vector3.new(0 / 0, 0, 0),
+		},
+	},
+}), "non-finite endPosition fails net validation")
+
+-- ServerGunCombat hitscan instant damage, duplicate BulletHit ignored, wall LOS blocking, and rocket launcher unchanged
+B.NPC.IsTargetable = function(item) return item.kind == "Body" and item.location == "Street" and item.hits < Config.Npc.Street.StunHits end
+local hitTarget = Body("HT1", R.Vector3.new(0, 2, -12))
+hitTarget.kind, hitTarget.location, hitTarget.hits, hitTarget.hp, hitTarget.maxHp, hitTarget.version = "Body", "Street", 0, 30, 30, 1
+record.levels.weapon = 2
+tool.Name = "Gun4_0"
+tool.Parent = character
+SetItems({ HT1 = hitTarget })
+server.gunCombat = nil
+B.raycastResult = nil
+B.broadcasts = {}
+B.now = 40
+server:FireBullets(B.player, {
+	bullets = {
+		{
+			bulletId = 101,
+			origin = R.Vector3.new(0, 2, -1),
+			direction = R.Vector3.new(0, 0, -1),
+			scatterIndex = 0,
+			endPosition = R.Vector3.new(0, 2, -12),
+			hits = { { target = "HT1", hitPosition = R.Vector3.new(0, 2, -12) } },
+		},
+	},
+})
+Check(hitTarget.hp == 15 and #B.broadcasts >= 2 and B.broadcasts[1].kind == "RemoteBulletsFired" and B.broadcasts[1].bullets[1].endPosition ~= nil, "hitscan FireBullets deals damage immediately and broadcasts endPosition")
+local hpAfterHitscan = hitTarget.hp
+server:BulletHit(B.player, { bulletId = 101, target = "HT1", hitPosition = R.Vector3.new(0, 2, -12) })
+Check(hitTarget.hp == hpAfterHitscan, "forged BulletHit for hitscan bulletId is ignored")
+
+-- Wall LOS blocks hitscan damage
+B.raycastResult = { Distance = 3, Position = R.Vector3.new(0, 2, -4), Normal = R.Vector3.new(0, 0, 1) }
+B.now = 42
+server:FireBullets(B.player, {
+	bullets = {
+		{
+			bulletId = 102,
+			origin = R.Vector3.new(0, 2, -1),
+			direction = R.Vector3.new(0, 0, -1),
+			scatterIndex = 0,
+			endPosition = R.Vector3.new(0, 2, -12),
+			hits = { { target = "HT1", hitPosition = R.Vector3.new(0, 2, -12) } },
+		},
+	},
+})
+Check(hitTarget.hp == hpAfterHitscan, "wall obstruction blocks hitscan damage")
+B.raycastResult = nil
+
+-- Rocket launcher (Lv5 GrenadeLauncher) keeps two-stage projectile flow + explosion AOE
+local rTarget1 = Body("RT1", R.Vector3.new(0, 2, -15))
+rTarget1.kind, rTarget1.location, rTarget1.hits, rTarget1.hp, rTarget1.maxHp, rTarget1.version = "Body", "Street", 0, 30, 30, 1
+local rTarget2 = Body("RT2", R.Vector3.new(4, 2, -15))
+rTarget2.kind, rTarget2.location, rTarget2.hits, rTarget2.hp, rTarget2.maxHp, rTarget2.version = "Body", "Street", 0, 30, 30, 1
+record.levels.weapon = 5
+tool.Name = "Gun19_1"
+SetItems({ RT1 = rTarget1, RT2 = rTarget2 })
+B.broadcasts = {}
+B.now = 45
+server:FireBullets(B.player, {
+	bullets = {
+		{
+			bulletId = 201,
+			origin = R.Vector3.new(0, 2, -1),
+			direction = R.Vector3.new(0, 0, -1),
+			scatterIndex = 0,
+		},
+	},
+})
+Check(rTarget1.hp == 30 and rTarget2.hp == 30 and B.broadcasts[1].kind == "RemoteBulletsFired" and B.broadcasts[1].bullets[1].endPosition == nil, "rocket launcher FireBullets stays pending without instant hit")
+server:BulletHit(B.player, { bulletId = 201, target = "RT1", hitPosition = R.Vector3.new(0, 2, -15) })
+local sawExplosion = false
+for _, b in B.broadcasts do
+	if b.kind == "BulletExplosion" then sawExplosion = true end
+end
+Check(rTarget1.hp == 0 and rTarget2.hp == 0 and sawExplosion, "rocket launcher BulletHit triggers damage and AOE explosion")
+
 print(string.format("PASS: %d melee, gun combat and hit feedback assertions (production methods; network/clock/physics mocked)", checks))

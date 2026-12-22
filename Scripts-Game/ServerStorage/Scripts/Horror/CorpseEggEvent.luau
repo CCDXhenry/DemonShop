@@ -1,5 +1,6 @@
 -- 尸体变异与怪物蛋事件模块：地下白膜变异路线、蛋耐久与孵化裁决及怪物 C 地下/楼梯区追杀
 --!strict
+local NightFilm = require(script.Parent.NightFilm)
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -59,6 +60,7 @@ type MutatingBodySession = {
 	waypoints: { Vector3 },
 	waypointIndex: number,
 	targetEggPos: Vector3,
+	hatchDuration: number,
 	startedAt: number,
 	deadlineAt: number,
 	escapeAnnounced: boolean?,
@@ -78,6 +80,7 @@ type ActiveEggSession = {
 	pendingDamage: number,
 	hatchElapsed: number,
 	hatchDuration: number,
+	highDangerRemainingSeconds: number,
 	warningSent: boolean,
 	resolved: boolean,
 	lastBroadcastAt: number,
@@ -166,7 +169,7 @@ function CorpseEggEvent.GetSnapshot(self: Event): HorrorTypes.CorpseEggSnapshot?
 			hp = 0,
 			maxHp = 0,
 			hatchElapsed = 0,
-			hatchDuration = cfg.HatchDuration,
+			hatchDuration = mut.hatchDuration,
 			warning = false,
 			mutatingPhase = mut.phase,
 			mutatingProgress = progress,
@@ -217,7 +220,7 @@ local function PrepareEscapingBody(item: Types.Item): (Vector3, Vector3, Kinemat
 	return uprightPos, facing, mover
 end
 
-function CorpseEggEvent.TryStart(self: Event, now: number, allowFallbackBody: boolean?): boolean
+function CorpseEggEvent.TryStart(self: Event, now: number, allowFallbackBody: boolean?, dayIndex: number?): boolean
 	if self:IsActiveOrMonsterAlive() then
 		return false
 	end
@@ -241,6 +244,7 @@ function CorpseEggEvent.TryStart(self: Event, now: number, allowFallbackBody: bo
 
 	local eggId = "EGG_" .. HttpService:GenerateGUID(false)
 	local cfg = Config.Horror.CorpseEgg
+	local dayCfg = HorrorRules.ResolveHorrorDayConfig(dayIndex or 1, Config.HorrorDayData, Config.Horror)
 	self.mutating = {
 		eggId = eggId,
 		item = item,
@@ -252,6 +256,7 @@ function CorpseEggEvent.TryStart(self: Event, now: number, allowFallbackBody: bo
 		waypoints = if exitNode then { exitNode, bestEgg } else { bestEgg },
 		waypointIndex = 1,
 		targetEggPos = bestEgg,
+		hatchDuration = dayCfg.eggHatchSeconds,
 		startedAt = now,
 		deadlineAt = now + cfg.AwakenRiseSeconds + cfg.EscapeDurationMax,
 		lastBroadcastAt = now,
@@ -266,7 +271,7 @@ function CorpseEggEvent.TryStart(self: Event, now: number, allowFallbackBody: bo
 		hp = 0,
 		maxHp = 0,
 		hatchElapsed = 0,
-		hatchDuration = cfg.HatchDuration,
+		hatchDuration = dayCfg.eggHatchSeconds,
 		warning = false,
 		mutatingPhase = "Awakening",
 		mutatingProgress = 0,
@@ -488,12 +493,12 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 	)
 	model.Parent = self.runtime
 
-	local maxHp = HorrorRules.ComputeScaledHp(
-		Config.Horror.CorpseEgg.EggBaseHp,
+	local dayCfg = HorrorRules.ResolveHorrorDayConfig(dayIndex, Config.HorrorDayData, Config.Horror)
+	local maxHp = HorrorRules.ComputeScaledHpWithDayMultiplier(
+		dayCfg.eggBaseHp,
 		playerCount,
-		dayIndex,
 		Config.Horror.Monsters.PlayerCountHpScale,
-		Config.Horror.Monsters.DayIndexHpScale
+		dayCfg.hpDayMultiplier
 	)
 	local egg: ActiveEggSession = {
 		eggId = eggId,
@@ -507,7 +512,8 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 		maxHp = maxHp,
 		pendingDamage = 0,
 		hatchElapsed = 0,
-		hatchDuration = Config.Horror.CorpseEgg.HatchDuration,
+		hatchDuration = dayCfg.eggHatchSeconds,
+		highDangerRemainingSeconds = dayCfg.eggHighDangerSeconds,
 		warningSent = false,
 		resolved = false,
 		lastBroadcastAt = workspace:GetServerTimeNow(),
@@ -534,7 +540,7 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 			return not egg.resolved and self.activeEgg == egg
 		end,
 		onDamaged = function(attacker: Player?, damage: number, hitPos: Vector3, _weaponLevel: number): boolean
-			if egg.resolved or self.activeEgg ~= egg then
+			if NightFilm.Active() or egg.resolved or self.activeEgg ~= egg then
 				return false
 			end
 			egg.pendingDamage += math.max(0, damage)
@@ -649,12 +655,12 @@ end
 
 local function SpawnMonsterC(self: Event, spawnPos: Vector3, dayIndex: number, playerCount: number): ()
 	local pts = HorrorZoneService.GetPatrolPoints("Basement")
-	local scaledHp = HorrorRules.ComputeScaledHp(
+	local dayCfg = HorrorRules.ResolveHorrorDayConfig(dayIndex, Config.HorrorDayData, Config.Horror)
+	local scaledHp = HorrorRules.ComputeScaledHpWithDayMultiplier(
 		Config.Horror.Monsters.MonsterC.BaseHp,
 		playerCount,
-		dayIndex,
 		Config.Horror.Monsters.PlayerCountHpScale,
-		Config.Horror.Monsters.DayIndexHpScale
+		dayCfg.hpDayMultiplier
 	)
 	local cfg = Config.Horror.CorpseEgg
 	local floorCenter = Vector3.new(spawnPos.X, 0.4, spawnPos.Z)
@@ -725,7 +731,7 @@ function CorpseEggEvent.SetDebugEggRemaining(self: Event, seconds: number): bool
 		return false
 	end
 	egg.hatchElapsed = math.clamp(egg.hatchDuration - math.max(0, seconds), 0, egg.hatchDuration)
-	egg.warningSent = (egg.hatchDuration - egg.hatchElapsed) <= Config.Horror.CorpseEgg.HighDangerRemainingSeconds
+	egg.warningSent = (egg.hatchDuration - egg.hatchElapsed) <= egg.highDangerRemainingSeconds
 	HorrorNet.Broadcast({
 		kind = "CorpseEggState",
 		eggId = egg.eggId,
@@ -829,7 +835,7 @@ function CorpseEggEvent.Step(self: Event, dt: number, now: number, dayIndex: num
 				eggState = "Mutating",
 				sourceItemId = mut.item.id,
 				position = pos,
-				hatchDuration = cfg.HatchDuration,
+				hatchDuration = mut.hatchDuration,
 				mutatingPhase = phase,
 				mutatingProgress = progress,
 				cocoonDuration = cfg.CocoonDurationSeconds,
@@ -859,6 +865,7 @@ function CorpseEggEvent.Step(self: Event, dt: number, now: number, dayIndex: num
 				else
 					model:PivotTo(cf)
 				end
+				NightFilm.Begin("Egg")
 				mut.phase = "Cocooning"
 				mut.phaseElapsed = 0
 				BroadcastMutating(mut.targetEggPos, "Cocooning", 0, false)
@@ -933,7 +940,7 @@ function CorpseEggEvent.Step(self: Event, dt: number, now: number, dayIndex: num
 		end
 
 		local rem = egg.hatchDuration - egg.hatchElapsed
-		local isWarn = rem <= Config.Horror.CorpseEgg.HighDangerRemainingSeconds
+		local isWarn = rem <= egg.highDangerRemainingSeconds
 		local newlyWarned = isWarn and not egg.warningSent
 		if isWarn then
 			egg.warningSent = true

@@ -102,13 +102,26 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 		return nil
 	end
 	if step == Step.StunNpc then
+		if input.poolCount > 0 then
+			return {
+				step = step,
+				textId = "TutorialStepPoolPickUp",
+				targetKind = "Pool",
+			}
+		end
 		return {
 			step = step,
 			textId = "TutorialStep1Stun",
 			targetKind = "NearestStreetNpc",
 		}
 	elseif step == Step.PickUpBody then
-		if input.hasStunnedBody then
+		if input.poolCount > 0 then
+			return {
+				step = step,
+				textId = "TutorialStepPoolPickUp",
+				targetKind = "Pool",
+			}
+		elseif input.hasStunnedBody then
 			return {
 				step = step,
 				textId = "TutorialStep2PickUp",

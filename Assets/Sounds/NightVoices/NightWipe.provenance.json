@@ -1,0 +1,19 @@
+{
+  "line": {
+    "name": "NightWipe",
+    "text": "Wipe it off!",
+    "style": "Short furious shout",
+    "seed": 824,
+    "max_seconds": 1.8
+  },
+  "seconds": 1.0127210884353741,
+  "sha256": "4d9f07f208738f2877e3dde597f0c182de70f8a8035fab8d39353dae2b112f1b",
+  "raw_sha256": "cd4110bf12de90e5a85cef9fe29cc17183220c30a6f4aef172b30b5291b07aae",
+  "reference_sha256": "506b33908761b29ac358e255193fe3340e00d663f073f1d7af4cab788a590023",
+  "over_budget": false,
+  "model": "https://huggingface.co/openbmb/VoxCPM2",
+  "license": "Apache-2.0",
+  "version": "2.0.3",
+  "cfg": 2.2,
+  "steps": 10
+}

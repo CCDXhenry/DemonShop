@@ -83,7 +83,7 @@ shared=ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Shared"
 server=ROOT/"Scripts-Game/ServerStorage/Scripts"
 (OUT/"FoundationDateBoundary.luau").write_text((ROOT/"Tools/Gameplay/FoundationDateBoundary.luau").read_text(encoding="utf-8"),encoding="utf-8")
 (OUT/"GameConfig").mkdir(parents=True,exist_ok=True)
-for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","PermanentItemData","BulletPassiveData","PermanentUpgradeData","SettlementDiamondData","WhiteBodyData"):
+for data_name in ("WeaponData","CarryToolData","BruteWeaponData","BruteCarryToolData","PersonalAbilityData","AutomationFacilityData","PermanentItemData","BulletPassiveData","PermanentUpgradeData","SettlementDiamondData","WhiteBodyData","HorrorDayData"):
     (OUT/"GameConfig"/(data_name+".luau")).write_text((shared/"GameConfig"/(data_name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
 for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules","PlayerProfileRules","PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneGlyphData","RuneStampRules","ThrowArc","AutomationRules","WorldInteractionRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","RuneTotemMaskData","GunStrafeRules","BulletPassiveRules"):
     src_path=(shared/"GameConfig"/"init.luau") if name == "GameConfig" else (shared/(name+".luau"))
@@ -100,7 +100,7 @@ for name in ("GameConfig","GameData","GameTexts","GameTypes","Hints","SaveRules"
         start=text.index('local replicatedStorage:')
         end=text.index('--游戏版本')
         text=text[:start]+"local D=require('./FoundationDateBoundary')\nlocal DateTimeExtension,DateTime=D.DateTimeExtension,D.DateTime\n"+text[end:]
-        for data_name in ("PermanentItemData","PermanentUpgradeData","SettlementDiamondData"):
+        for data_name in ("PermanentItemData","PermanentUpgradeData","SettlementDiamondData","HorrorDayData"):
             text=text.replace(f"require(script.{data_name})", f"require('./GameConfig/{data_name}')")
         text="local Color3=require('@lune/roblox').Color3\nlocal Vector3=require('@lune/roblox').Vector3\nlocal game={GameId=0,PlaceId=0}\n"+text
     if name in ("PaintSurface","StrokePath","VisualRules","CurvedSurface","BodySurfaceData","PhysicsConfig","CarryLayoutRules","PaintBodyPose","PaintRotation","BodyPlacementMarkers","RuneStampRules","ThrowArc","AutomationRules","AutoRunePattern","RuneStudioStore","RuneTotemConfig","GunStrafeRules"):
@@ -210,10 +210,16 @@ local B = require('./AttackFeedbackBoundary')
 local Players, workspace, RaycastParams = B.Players, B.workspace, B.RaycastParams
 local NumberExtension = require('./NumberExtension')
 local Config = require('./GameConfig')
+local GameData = require('./GameData')
 local Types = require('./GameTypes')
 local Net = B.Net
 local PersonalRules = require('./PersonalUpgradeRules')
+local BulletPassiveRules = require('./BulletPassiveRules')
+local ProfileRules = require('./PlayerProfileRules')
 local NPC = B.NPC
+local function ScalePlayerDirectDamage(_actorPlayer, baseDamage)
+	return baseDamage
+end
 """
     (OUT / "ServerGunCombat.luau").write_text(
         gun_combat_prefix + gun_combat_src[gun_combat_src.index("local ServerGunCombat = {}"):],
@@ -285,11 +291,21 @@ local Manager = {}
     gun_view_prefix = """local R = require('@lune/roblox')
 local B = require('./AttackFeedbackBoundary')
 local Players, localPlayer, workspace = B.Players, B.player, B.workspace
-local Vector3, Enum = R.Vector3, R.Enum
+local Vector3, CFrame, Enum, UDim2 = R.Vector3, R.CFrame, R.Enum, R.UDim2
 local Config = require('./GameConfig')
 local PersonalRules = require('./PersonalUpgradeRules')
+local CenterPosition = UDim2.fromScale(0.5, 0.5)
 local function IsTouchPreferred() return true end
 local function IsKeyboardAndMousePreferred() return false end
+local function GetHorizontalDirection(x, z)
+	local d = Vector3.new(x, 0, z)
+	return if d.Magnitude < 0.0001 then Vector3.new(0, 0, -1) else d.Unit
+end
+local function GetAimDirectionFromViewport() return Vector3.new(0, 0, -1) end
+local function GetAimDirectionFromCamera() return Vector3.new(0, 0, -1) end
+local function GetEnvironmentRayParams() return {} end
+local function ResolveHitscanAim() return { aimDirection = Vector3.new(0, 0, -1), facingDir = Vector3.new(0, 0, -1), lockedTargetId = nil } end
+local function UpdateLoopedSounds() end
 local ClientGunController = {}
 """
     (OUT / "AttackFeedbackGunView.luau").write_text(
@@ -1387,3 +1403,198 @@ subprocess.run(["lune", "run", str(OUT / "test_settlement_rules.luau")], cwd=ROO
 
 (OUT / "test_diamond_upgrades.luau").write_bytes((ROOT / "Tools/Gameplay/test_diamond_upgrades.luau").read_bytes())
 subprocess.run(["lune", "run", str(OUT / "test_diamond_upgrades.luau")], cwd=ROOT, check=True)
+
+
+def check_street_population_scaling() -> None:
+    (OUT / "StreetRules.luau").write_text((shared / "StreetRules.luau").read_text(encoding="utf-8"), encoding="utf-8")
+    (OUT / "test_street_population_scaling.luau").write_text(
+        """local Config = require('./GameConfig')
+local StreetRules = require('./StreetRules')
+
+local cfg = Config.Npc.Street
+assert(StreetRules.ComputeTargetPopulation({}, {}, cfg) == 4, '0 players, 0 brutes must clamp to 4')
+assert(StreetRules.ComputeTargetPopulation({ { weapon = 1, carryTool = 1 } }, {}, cfg) == 4, '1 Lv1 player must be 4')
+assert(StreetRules.ComputeTargetPopulation({ { weapon = 3, carryTool = 3 } }, {}, cfg) == 6, '1 Lv3/3 player must be 6')
+assert(StreetRules.ComputeTargetPopulation({ { weapon = 5, carryTool = 5 } }, {}, cfg) == 8, '1 Lv5/5 player must be 8')
+assert(
+	StreetRules.ComputeTargetPopulation({ { weapon = 3, carryTool = 3 } }, { { weapon = 1, carryTool = 1 } }, cfg) == 9,
+	'1 Lv3/3 player + 1 Lv1/1 brute must round 8.5 to 9'
+)
+assert(
+	StreetRules.ComputeTargetPopulation(
+		{ { weapon = 4, carryTool = 4 } },
+		{ { weapon = 3, carryTool = 3 }, { weapon = 3, carryTool = 3 } },
+		cfg
+	) == 18,
+	'1 Lv4/4 player + 2 Lv3/3 brutes must round 17.5 to 18'
+)
+assert(
+	StreetRules.ComputeTargetPopulation(
+		{
+			{ weapon = 1, carryTool = 1 },
+			{ weapon = 1, carryTool = 1 },
+			{ weapon = 1, carryTool = 1 },
+			{ weapon = 1, carryTool = 1 },
+		},
+		{},
+		cfg
+	) == 10,
+	'4 Lv1/1 players must be 10'
+)
+assert(
+	StreetRules.ComputeTargetPopulation(
+		{
+			{ weapon = 3, carryTool = 3 },
+			{ weapon = 3, carryTool = 3 },
+			{ weapon = 3, carryTool = 3 },
+			{ weapon = 3, carryTool = 3 },
+		},
+		{},
+		cfg
+	) == 18,
+	'4 Lv3/3 players must be 18'
+)
+assert(
+	StreetRules.ComputeTargetPopulation(
+		{
+			{ weapon = 5, carryTool = 5 },
+			{ weapon = 5, carryTool = 5 },
+			{ weapon = 5, carryTool = 5 },
+			{ weapon = 5, carryTool = 5 },
+		},
+		{ { weapon = 5, carryTool = 5 }, { weapon = 5, carryTool = 5 } },
+		cfg
+	) == 18,
+	'Maxed 4 players + 2 brutes must clamp to 18'
+)
+assert(
+	StreetRules.ComputeTargetPopulation(
+		{ { weapon = 1, carryTool = 1 }, { weapon = 1, carryTool = 1 } },
+		{},
+		cfg
+	) == 6,
+	'Dropping from 4 Lv1/1 players to 2 must reduce target from 10 to 6'
+)
+
+print('PASS: Street population scaling checks')
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(["lune", "run", str(OUT / "test_street_population_scaling.luau")], cwd=ROOT, check=True)
+
+
+check_street_population_scaling()
+
+
+def check_horror_day_config() -> None:
+    (OUT / "test_horror_day_config.luau").write_text(
+        """local Config = require('./GameConfig')
+local HorrorRules = require('./HorrorRules')
+
+assert(Config.MaxHorrorDayIndex == 7, 'MaxHorrorDayIndex must be 7')
+assert(Config.HorrorDayData[1].eggHatchSeconds == 52, 'Day 1 eggHatchSeconds must be 52')
+assert(Config.HorrorDayData[1].ritualFormSeconds == 42, 'Day 1 ritualFormSeconds must be 42')
+assert(Config.HorrorDayData[7].hpDayMultiplier == 1.6, 'Day 7 hpDayMultiplier must be 1.6')
+
+-- 42s with 0.30 initial lit ratio -> 60s full grow seconds
+local fullGrow = HorrorRules.ComputeRitualFullGrowSeconds(42, 0.30)
+assert(math.abs(fullGrow - 60) < 1e-6, '42s @ 0.30 must convert to 60s fullGrowSeconds, got ' .. tostring(fullGrow))
+
+-- Scaled HP with day multiplier
+assert(HorrorRules.ComputeScaledHpWithDayMultiplier(100, 1, 0.35, 1.0) == 100, '1p day1 mult 1.0 -> 100')
+assert(HorrorRules.ComputeScaledHpWithDayMultiplier(100, 2, 0.35, 1.5) == 203, '2p day6 mult 1.5 -> ceil(100*1.35*1.5)=203')
+
+-- Exact match, clamp above max, clamp below min, fallback when gap exists
+local sparse = {
+	[2] = { dayIndex = 2, eggHatchSeconds = 48, ritualFormSeconds = 35, ritualInitialLitRatio = 0.25, hpDayMultiplier = 1.2 },
+	[5] = { dayIndex = 5, eggHatchSeconds = 36, ritualFormSeconds = 28, ritualInitialLitRatio = 0.35, hpDayMultiplier = 1.8 },
+}
+local belowMin = HorrorRules.ResolveHorrorDayConfig(1, sparse, Config.Horror)
+assert(belowMin.fromTable and belowMin.eggHatchSeconds == 48, 'Below min day clamps to first row')
+local exact2 = HorrorRules.ResolveHorrorDayConfig(2, sparse, Config.Horror)
+assert(exact2.fromTable and exact2.eggHatchSeconds == 48 and exact2.ritualFormSeconds == 35, 'Exact match day 2')
+local gap4 = HorrorRules.ResolveHorrorDayConfig(4, sparse, Config.Horror)
+assert(gap4.fromTable and gap4.eggHatchSeconds == 48 and gap4.hpDayMultiplier == 1.2, 'Gap day 4 falls back to <= 4 (day 2)')
+local aboveMax = HorrorRules.ResolveHorrorDayConfig(9, sparse, Config.Horror)
+assert(aboveMax.fromTable and aboveMax.eggHatchSeconds == 36 and aboveMax.hpDayMultiplier == 1.8, 'Above max day clamps to day 5')
+
+-- Empty table fallback to GameConfig.Horror defaults
+local emptyFallback = HorrorRules.ResolveHorrorDayConfig(3, nil, Config.Horror)
+assert(not emptyFallback.fromTable, 'Nil table must set fromTable=false')
+assert(emptyFallback.eggHatchSeconds == Config.Horror.CorpseEgg.HatchDuration, 'Fallback eggHatchSeconds')
+assert(math.abs(emptyFallback.ritualFormSeconds - Config.Horror.WallRitual.FullGrowSeconds * (1 - Config.Horror.WallRitual.InitialLitRatio)) < 1e-6, 'Fallback ritualFormSeconds')
+assert(math.abs(emptyFallback.hpDayMultiplier - (1 + 2 * Config.Horror.Monsters.DayIndexHpScale)) < 1e-6, 'Fallback hpDayMultiplier')
+
+-- Production table sanity
+local day1 = HorrorRules.ResolveHorrorDayConfig(1, Config.HorrorDayData, Config.Horror)
+local day7 = HorrorRules.ResolveHorrorDayConfig(7, Config.HorrorDayData, Config.Horror)
+local day10 = HorrorRules.ResolveHorrorDayConfig(10, Config.HorrorDayData, Config.Horror)
+assert(day1.fromTable and day1.fogChaseSeconds == 50, 'Day 1 fogChaseSeconds')
+assert(day7.fromTable and day7.hpDayMultiplier == 1.6, 'Day 7 hpDayMultiplier')
+assert(day10.fromTable and day10.hpDayMultiplier == 1.6, 'Day 10 clamps to Day 7')
+
+print('PASS: HorrorDayData resolution and scaling checks')
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(["lune", "run", str(OUT / "test_horror_day_config.luau")], cwd=ROOT, check=True)
+
+
+check_horror_day_config()
+
+
+def check_horror_day_config():
+    (OUT / "test_horror_day_config.luau").write_text(
+        """local Config = require('./GameConfig')
+local HorrorRules = require('./HorrorRules')
+
+assert(Config.MaxHorrorDayIndex == 7, 'MaxHorrorDayIndex must be 7')
+assert(Config.HorrorDayData[1].eggHatchSeconds == 52, 'Day 1 eggHatchSeconds must be 52')
+assert(Config.HorrorDayData[1].ritualFormSeconds == 42, 'Day 1 ritualFormSeconds must be 42')
+assert(Config.HorrorDayData[7].hpDayMultiplier == 1.6, 'Day 7 hpDayMultiplier must be 1.6')
+
+-- 42s with 0.30 initial lit ratio -> 60s full grow seconds
+local fullGrow = HorrorRules.ComputeRitualFullGrowSeconds(42, 0.30)
+assert(math.abs(fullGrow - 60) < 1e-6, '42s @ 0.30 must convert to 60s fullGrowSeconds, got ' .. tostring(fullGrow))
+
+-- Scaled HP with day multiplier
+assert(HorrorRules.ComputeScaledHpWithDayMultiplier(100, 1, 0.35, 1.0) == 100, '1p day1 mult 1.0 -> 100')
+assert(HorrorRules.ComputeScaledHpWithDayMultiplier(100, 2, 0.35, 1.5) == 203, '2p day6 mult 1.5 -> ceil(100*1.35*1.5)=203')
+
+-- Exact match, clamp above max, clamp below min, fallback when gap exists
+local sparse = {
+	[2] = { dayIndex = 2, eggHatchSeconds = 48, ritualFormSeconds = 35, ritualInitialLitRatio = 0.25, hpDayMultiplier = 1.2 },
+	[5] = { dayIndex = 5, eggHatchSeconds = 36, ritualFormSeconds = 28, ritualInitialLitRatio = 0.35, hpDayMultiplier = 1.8 },
+}
+local belowMin = HorrorRules.ResolveHorrorDayConfig(1, sparse, Config.Horror)
+assert(belowMin.fromTable and belowMin.eggHatchSeconds == 48, 'Below min day clamps to first row')
+local exact2 = HorrorRules.ResolveHorrorDayConfig(2, sparse, Config.Horror)
+assert(exact2.fromTable and exact2.eggHatchSeconds == 48 and exact2.ritualFormSeconds == 35, 'Exact match day 2')
+local gap4 = HorrorRules.ResolveHorrorDayConfig(4, sparse, Config.Horror)
+assert(gap4.fromTable and gap4.eggHatchSeconds == 48 and gap4.hpDayMultiplier == 1.2, 'Gap day 4 falls back to <= 4 (day 2)')
+local aboveMax = HorrorRules.ResolveHorrorDayConfig(9, sparse, Config.Horror)
+assert(aboveMax.fromTable and aboveMax.eggHatchSeconds == 36 and aboveMax.hpDayMultiplier == 1.8, 'Above max day clamps to day 5')
+
+-- Empty table fallback to GameConfig.Horror defaults
+local emptyFallback = HorrorRules.ResolveHorrorDayConfig(3, nil, Config.Horror)
+assert(not emptyFallback.fromTable, 'Nil table must set fromTable=false')
+assert(emptyFallback.eggHatchSeconds == Config.Horror.CorpseEgg.HatchDuration, 'Fallback eggHatchSeconds')
+assert(math.abs(emptyFallback.ritualFormSeconds - Config.Horror.WallRitual.FullGrowSeconds * (1 - Config.Horror.WallRitual.InitialLitRatio)) < 1e-6, 'Fallback ritualFormSeconds')
+assert(math.abs(emptyFallback.hpDayMultiplier - (1 + 2 * Config.Horror.Monsters.DayIndexHpScale)) < 1e-6, 'Fallback hpDayMultiplier')
+
+-- Production table sanity
+local day1 = HorrorRules.ResolveHorrorDayConfig(1, Config.HorrorDayData, Config.Horror)
+local day7 = HorrorRules.ResolveHorrorDayConfig(7, Config.HorrorDayData, Config.Horror)
+local day10 = HorrorRules.ResolveHorrorDayConfig(10, Config.HorrorDayData, Config.Horror)
+assert(day1.fromTable and day1.fogChaseSeconds == 50, 'Day 1 fogChaseSeconds')
+assert(day7.fromTable and day7.hpDayMultiplier == 1.6, 'Day 7 hpDayMultiplier')
+assert(day10.fromTable and day10.hpDayMultiplier == 1.6, 'Day 10 clamps to Day 7')
+
+print('PASS: HorrorDayData resolution and scaling checks')
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(["lune", "run", str(OUT / "test_horror_day_config.luau")], cwd=ROOT, check=True)
+
+
+check_horror_day_config()

@@ -36,6 +36,8 @@ export type Host = {
 	isCustomerReady: () -> boolean,
 	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?) -> boolean,
 	pushChuteItem: (item: Types.Item) -> (),
+	pushChuteOverflow: (quality: number) -> (),
+	replenishChuteVisible: () -> (),
 	stepAutomation: (now: number) -> boolean,
 	applyBruteGunPassives: ((bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, now: number) -> ())?,
 	changed: () -> (),
@@ -65,6 +67,7 @@ export type BruteAgent = {
 	state: BrutePhase,
 	targetId: string?,
 	carryingIds: { string },
+	carryingOverflowQualities: { number },
 	liftingId: string?,
 	nextHitAt: number,
 	pickupReadyAt: number,
@@ -777,6 +780,23 @@ local function UpdateBruteCarryRig(agent: BruteAgent, dt: number): ()
 	end
 end
 
+local function BruteCarryCount(agent: BruteAgent): number
+	return #agent.carryingIds + #agent.carryingOverflowQualities
+end
+
+local function SyncBruteCarryAttributes(agent: BruteAgent): ()
+	local count = BruteCarryCount(agent)
+	local capacity = BruteRules.GetCarryTier(agent.carryLevel).capacity
+	agent.model:SetAttribute("BruteCarryId", agent.id)
+	agent.model:SetAttribute("CarryBodyCount", count)
+	agent.model:SetAttribute("CarryCapacity", capacity)
+	if agent.carryRig and agent.carryRig.Parent ~= nil then
+		agent.carryRig:SetAttribute("BruteCarryId", agent.id)
+		agent.carryRig:SetAttribute("CarryBodyCount", count)
+		agent.carryRig:SetAttribute("CarryCapacity", capacity)
+	end
+end
+
 local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: number): ()
 	if agent.carryRigMover then
 		agent.carryRigMover:Destroy()
@@ -790,6 +810,7 @@ local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: nu
 	agent.carryLevel = carryLevel
 	local tier = BruteRules.GetCarryTier(carryLevel)
 	if tier.model == "" then
+		SyncBruteCarryAttributes(agent)
 		if agent.mover then
 			agent.mover:RefreshGravity()
 		end
@@ -797,6 +818,7 @@ local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: nu
 	end
 	local template = ModelTemplates.FindCarryRig(tier.model)
 	if not template or not template.PrimaryPart then
+		SyncBruteCarryAttributes(agent)
 		if agent.mover then
 			agent.mover:RefreshGravity()
 		end
@@ -828,6 +850,7 @@ local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: nu
 		local torso = agent.model:FindFirstChild("UpperTorso") or agent.model:FindFirstChild("Torso")
 		local offset = template:GetAttribute("MountOffset")
 		if not torso or not torso:IsA("BasePart") or typeof(offset) ~= "CFrame" then
+			SyncBruteCarryAttributes(agent)
 			if agent.mover then
 				agent.mover:RefreshGravity()
 			end
@@ -855,12 +878,50 @@ local function SyncBruteCarryRig(state: State, agent: BruteAgent, carryLevel: nu
 		agent.carryRig = rig
 		agent.carryRigMode = "Back"
 	end
+	SyncBruteCarryAttributes(agent)
 	if agent.mover then
 		agent.mover:RefreshGravity()
 	end
 end
 
 local function BrutePickupBody(state: State, agent: BruteAgent, item: Types.Item, now: number): ()
+	if #agent.carryingIds >= Config.Player.Interaction.CarryVisibleLimit then
+		local host = state.host
+		local quality = item.quality or 1
+		table.insert(agent.carryingOverflowQualities, quality)
+		AutomationAgents.ClearBruteCarryAttributes(item.model)
+		if state.targetLocks[item.id] == agent.id then
+			state.targetLocks[item.id] = nil
+		end
+		local support, scale, effectiveLevel = ResolveBruteCarrySupport(agent)
+		if Physics.ClientCarry.Enabled and support then
+			Carry.BeginOverflowPickup(item, support, scale, effectiveLevel, #agent.carryingIds, now, nil, agent.id)
+		else
+			Carry.Detach(item, false)
+			NPC.StopMotion(item)
+			host.items[item.id] = nil
+			if item.model.Parent ~= nil then
+				item.model:Destroy()
+			end
+		end
+		agent.targetId = nil
+		agent.liftingId = nil
+		agent.lift = nil
+		local slash = agent.tracks.slash
+		if slash and slash.IsPlaying then slash:Stop(Config.Npc.Movement.MotionFadeSeconds) end
+		StopBruteShootTrack(agent)
+		SyncBruteCarryAttributes(agent)
+		host.changed()
+		local capacity = BruteRules.GetCarryTier(agent.carryLevel).capacity
+		if BruteCarryCount(agent) < capacity and AcquireNearestTarget(host, state, agent) then
+			EnterSeekTarget(agent)
+		else
+			agent.state = "CarryToChute"
+			agent.waypoints = BuildInwardWaypoints(agent.floorPos)
+			agent.waypointIndex = 1
+		end
+		return
+	end
 	local from = item.model:GetPivot()
 	Carry.Detach(item, false)
 	NPC.StopMotion(item)
@@ -902,6 +963,7 @@ local function BrutePickupBody(state: State, agent: BruteAgent, item: Types.Item
 	local slash = agent.tracks.slash
 	if slash and slash.IsPlaying then slash:Stop(Config.Npc.Movement.MotionFadeSeconds) end
 	StopBruteShootTrack(agent)
+	SyncBruteCarryAttributes(agent)
 end
 
 local BruteReachFraction = 0.30
@@ -914,14 +976,17 @@ local function SmoothStep(t: number): number
 end
 
 local function BruteDepositAllBodies(host: Host, state: State, agent: BruteAgent, now: number): boolean
-	if #agent.carryingIds == 0 then
+	if BruteCarryCount(agent) == 0 then
 		return false
 	end
 	local ids = table.clone(agent.carryingIds)
 	table.clear(agent.carryingIds)
+	local overflowQualities = table.clone(agent.carryingOverflowQualities)
+	table.clear(agent.carryingOverflowQualities)
 	agent.liftingId = nil
 	agent.lift = nil
 	table.clear(agent.dropStartPoses)
+	local fastChuteUnlocked = host.isUnlocked(GameData.FacilityId.FastChute)
 	local deposited = false
 	for _, itemId in ids do
 		if state.targetLocks[itemId] == agent.id then
@@ -941,7 +1006,7 @@ local function BruteDepositAllBodies(host: Host, state: State, agent: BruteAgent
 					part.CanQuery = part.Name ~= "HumanoidRootPart" and part:GetAttribute("Paintable") == true
 				end
 			end
-			if host.isUnlocked(GameData.FacilityId.FastChute) then
+			if fastChuteUnlocked then
 				host.pushChuteItem(item)
 			else
 				Carry.Drop(item, agent.floorPos, false)
@@ -949,7 +1014,15 @@ local function BruteDepositAllBodies(host: Host, state: State, agent: BruteAgent
 			deposited = true
 		end
 	end
-	if deposited and host.isUnlocked(GameData.FacilityId.FastChute) then
+	if fastChuteUnlocked then
+		for _, quality in overflowQualities do
+			host.pushChuteOverflow(quality)
+			deposited = true
+		end
+	end
+	SyncBruteCarryAttributes(agent)
+	if deposited and fastChuteUnlocked then
+		host.replenishChuteVisible()
 		host.stepAutomation(now)
 	end
 	return deposited
@@ -1038,6 +1111,7 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 		state = "IdleAtPost",
 		targetId = nil,
 		carryingIds = {},
+		carryingOverflowQualities = {},
 		liftingId = nil,
 		nextHitAt = now,
 		pickupReadyAt = 0,
@@ -1362,19 +1436,32 @@ local function FireBruteWeapon(
 	local pierceCount = BulletPassiveRules.GetPierceCount(tier)
 	local maxHitsPerRay = if pierceCount < 0 then -1 else (1 + pierceCount)
 	local radiusBonus = BulletPassiveRules.GetBulletRadiusBonus(tier)
+	local isHitscan = BruteRules.IsHitscanWeapon(agent.weaponLevel)
+	local rayParams = if isHitscan then GetSharedRayParams(host, state) else nil
 	local bullets: { Types.FireBulletNetInfo } = {}
 	local scatterIndex = 0
 	for offset = -halfCount, halfCount do
 		nextBruteBulletId += 1
 		local dir = if offset == 0 then baseDir else PersonalRules.RotateDirectionYaw(baseDir, offset * spreadRadians)
+		local preferred = if offset == 0 then targetItem else nil
+		local rayHits = CollectRayTargets(host, state, muzzlePos, dir, tier.range, maxHitsPerRay, radiusBonus, preferred)
+		local endPos: Vector3? = nil
+		if isHitscan then
+			local wallHit = if rayParams then workspace:Raycast(muzzlePos, dir * tier.range, rayParams) else nil
+			local maxEnd = if wallHit then wallHit.Position else muzzlePos + dir * tier.range
+			if pierceCount >= 0 and #rayHits > pierceCount then
+				endPos = rayHits[#rayHits].pos
+			else
+				endPos = maxEnd
+			end
+		end
 		table.insert(bullets, {
 			bulletId = nextBruteBulletId,
 			origin = muzzlePos,
 			direction = dir,
 			scatterIndex = scatterIndex,
+			endPosition = endPos,
 		})
-		local preferred = if offset == 0 then targetItem else nil
-		local rayHits = CollectRayTargets(host, state, muzzlePos, dir, tier.range, maxHitsPerRay, radiusBonus, preferred)
 		for hitIdx, entry in rayHits do
 			local hitTarget = entry.item
 			local damage = BulletPassiveRules.GetBulletHitDamage(tier, scatterIndex, hitIdx - 1)
@@ -1456,7 +1543,12 @@ local function ValidateCarryingIds(host: Host, state: State, agent: BruteAgent):
 			end
 		end
 	end
+	local removedAny = #kept ~= #agent.carryingIds
 	agent.carryingIds = kept
+	if removedAny then
+		SyncBruteCarryAttributes(agent)
+		changed = true
+	end
 	return changed
 end
 
@@ -1503,7 +1595,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 	elseif agent.state == "LiftBody" or agent.state == "CarryToChute" then
 		agent.isShootingTarget = false
 		if ValidateCarryingIds(host, state, agent) then changed = true end
-		if #agent.carryingIds == 0 then
+		if BruteCarryCount(agent) == 0 then
 			agent.targetId = nil
 			agent.liftingId = nil
 			agent.lift = nil
@@ -1533,7 +1625,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 					agent.lift = nil
 					agent.liftingId = nil
 					local capacity = BruteRules.GetCarryTier(agent.carryLevel).capacity
-					if #agent.carryingIds < capacity and AcquireNearestTarget(host, state, agent) then
+					if BruteCarryCount(agent) < capacity and AcquireNearestTarget(host, state, agent) then
 						EnterSeekTarget(agent)
 					else
 						agent.state = "CarryToChute"
@@ -1617,7 +1709,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 			ReleaseTargetLock(state, agent)
 			targetItem = AcquireNearestTarget(host, state, agent)
 			if not targetItem then
-				if #agent.carryingIds > 0 then
+				if BruteCarryCount(agent) > 0 then
 					agent.state = "CarryToChute"
 					agent.waypoints = BuildInwardWaypoints(agent.floorPos)
 					agent.waypointIndex = 1
@@ -1964,6 +2056,8 @@ function AutomationAgents.Destroy(state: State): ()
 		end
 		brute.mover:Destroy()
 		table.clear(brute.carryingIds)
+		table.clear(brute.carryingOverflowQualities)
+		SyncBruteCarryAttributes(brute)
 		if brute.model.Parent ~= nil then
 			brute.model:Destroy()
 		end
@@ -1975,6 +2069,22 @@ function AutomationAgents.Destroy(state: State): ()
 			state.clerk.model:Destroy()
 		end
 		state.clerk = nil
+	end
+	local overflowRecycleIds: { string } = {}
+	for id, item in state.host.items do
+		if item.location == "CarryOverflow" and item.carrySlot and item.carrySlot.brute ~= nil then
+			table.insert(overflowRecycleIds, id)
+		end
+	end
+	for _, id in overflowRecycleIds do
+		local item = state.host.items[id]
+		if item then
+			Carry.Detach(item, false)
+			state.host.items[id] = nil
+			if item.model.Parent ~= nil then
+				item.model:Destroy()
+			end
+		end
 	end
 	table.clear(state.targetLocks)
 	if state.folder.Parent ~= nil then

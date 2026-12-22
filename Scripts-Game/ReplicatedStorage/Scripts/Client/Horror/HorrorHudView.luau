@@ -35,6 +35,22 @@ type CityPopDiamondSlot = {
 	pulse: number,
 }
 
+type PersistentEventSlot = {
+	row: Frame,
+	cardFrame: Frame?,
+	cardScale: UIScale?,
+	stroke: UIStroke?,
+	barFill: Frame?,
+	flashOverlay: Frame?,
+	sweepOverlay: Frame?,
+	icon: ImageLabel?,
+	alertText: TextLabel?,
+	valueText: TextLabel?,
+	lastTextId: GameTexts.TextId?,
+	lastValueText: string?,
+	lastHasValue: boolean?,
+}
+
 export type View = typeof(setmetatable({} :: {
 	gui: ScreenGui,
 	texts: ProcessingText.Controller,
@@ -48,14 +64,11 @@ export type View = typeof(setmetatable({} :: {
 	fogBadgeStroke: UIStroke?,
 	dangerBarFill: Frame?,
 	dangerStatusText: TextLabel?,
-	basementEventFrame: GuiObject?,
-	basementEventStroke: UIStroke?,
-	basementBadgeStroke: UIStroke?,
-	basementEventIcon: ImageLabel?,
-	basementEventBarFill: Frame?,
-	basementEventStatusText: TextLabel?,
 	alertBanner: ImageLabel?,
 	alertText: TextLabel?,
+	persistentAlertsFrame: Frame?,
+	persistentEventSlots: { PersistentEventSlot },
+	visiblePersistentCount: number,
 	fogBackdrop: ImageLabel?,
 	respawnBackdrop: GuiObject?,
 	respawnOverlay: Frame?,
@@ -121,7 +134,7 @@ export type View = typeof(setmetatable({} :: {
 	lastCityPopFormatted: string?,
 	alertEndsAt: number,
 	alertTextId: GameTexts.TextId?,
-	lastBannerPaintState: boolean?,
+	lastAlertBannerY: number?,
 	pulsePhase: number,
 	fogRedIntensity: number,
 	fogPulsePhase: number,
@@ -172,58 +185,17 @@ local function FormatEntryText(label: TextLabel, entry: GameTexts.Entry, args: {
 	return TranslationTool.Translate(label, entry.source)
 end
 
-local function BindBasementEventText(
-	texts: ProcessingText.Controller,
-	label: TextLabel,
-	eventState: HorrorTypes.BasementEventHudState,
-	isDawnBlocked: boolean
-): ()
-	local kind = eventState.kind
-	if isDawnBlocked then
-		local entry: GameTexts.Entry
-		local args: { string }? = nil
-		if kind == "WallRitual" then
-			entry = GameTexts.Horror.HorrorHudWallRitual
-			args = { eventState.valueText or "0" }
-		elseif kind == "MonsterB" then
-			entry = GameTexts.Horror.HorrorHudMonsterB
-			args = { eventState.valueText or "100" }
-		elseif kind == "MutatingCorpse" then
-			if eventState.mutatingPhase == "Cocooning" then
-				entry = GameTexts.Horror.HorrorHudCocooning
-				args = { eventState.valueText or "0" }
-			else
-				entry = GameTexts.Horror.HorrorHudMutating
-			end
-		elseif kind == "MonsterEgg" then
-			entry = GameTexts.Horror.HorrorHudMonsterEgg
-			args = { eventState.valueText or "0" }
-		else
-			entry = GameTexts.Horror.HorrorHudMonsterC
-			args = { eventState.valueText or "100" }
-		end
-		texts:Bind(label, {
-			textId = "HorrorHudDawnBlockedWrap",
-			args = { FormatEntryText(label, entry, args) },
-		})
-		return
-	end
-
+local function PersistentEventTextId(kind: HorrorTypes.BasementEventKind): GameTexts.TextId
 	if kind == "WallRitual" then
-		texts:Bind(label, { textId = "HorrorHudWallRitual", args = { eventState.valueText or "0" } })
-	elseif kind == "MonsterB" then
-		texts:Bind(label, { textId = "HorrorHudMonsterB", args = { eventState.valueText or "100" } })
-	elseif kind == "MutatingCorpse" then
-		if eventState.mutatingPhase == "Cocooning" then
-			texts:Bind(label, { textId = "HorrorHudCocooning", args = { eventState.valueText or "0" } })
-		else
-			texts:Bind(label, { textId = "HorrorHudMutating" })
-		end
+		return "HorrorWallPersistentAlert"
 	elseif kind == "MonsterEgg" then
-		texts:Bind(label, { textId = "HorrorHudMonsterEgg", args = { eventState.valueText or "0" } })
-	else
-		texts:Bind(label, { textId = "HorrorHudMonsterC", args = { eventState.valueText or "100" } })
+		return "HorrorEggPersistentAlert"
+	elseif kind == "MonsterB" then
+		return "HorrorMonsterB"
+	elseif kind == "MonsterC" then
+		return "HorrorMonsterC"
 	end
+	return "HorrorHudMutating"
 end
 
 local function ResolveBasementEventColors(
@@ -256,65 +228,177 @@ local function ResolveBasementEventColors(
 	return barColor, Color3.fromRGB(255, 70, 115)
 end
 
-local function UpdateBasementEventCard(
+local function SampleHeartbeatPulse(phase: number): number
+	local f = phase % 1
+	local b1 = math.exp(-((f - 0.14) / 0.07) ^ 2)
+	local b2 = 0.65 * math.exp(-((f - 0.34) / 0.08) ^ 2)
+	return math.clamp(b1 + b2, 0, 1)
+end
+
+local function ResetPersistentSlotVisuals(slot: PersistentEventSlot): ()
+	slot.row.Visible = false
+	if slot.barFill then
+		slot.barFill.Size = UDim2.fromScale(0, 1)
+	end
+	if slot.cardScale then
+		slot.cardScale.Scale = 1
+	end
+	if slot.cardFrame then
+		slot.cardFrame.Position = UDim2.fromScale(0.5, 0.5)
+	end
+	if slot.icon then
+		slot.icon.Rotation = 0
+	end
+	if slot.flashOverlay then
+		slot.flashOverlay.BackgroundTransparency = 1
+	end
+	if slot.sweepOverlay then
+		slot.sweepOverlay.Visible = false
+	end
+end
+
+local function HidePersistentEvents(self: View): ()
+	for _, slot in self.persistentEventSlots do
+		ResetPersistentSlotVisuals(slot)
+	end
+	if self.persistentAlertsFrame then
+		self.persistentAlertsFrame.Visible = false
+	end
+	self.visiblePersistentCount = 0
+end
+
+local function UpdatePersistentEvents(
 	self: View,
-	basementEvent: HorrorTypes.BasementEventHudState?,
+	phase: HorrorTypes.PhaseKind,
 	isDawnBlocked: boolean,
-	showBasementEvent: boolean,
-	nextY: number
+	basementEvents: { HorrorTypes.BasementEventHudState }?
 ): number
-	local frame = self.basementEventFrame
-	if not frame then
-		return nextY
-	end
-	frame.Visible = showBasementEvent
-	if not showBasementEvent or not basementEvent then
-		return nextY
+	local frame = self.persistentAlertsFrame
+	if not frame or phase == "WipeResetting" or phase == "Settling" or not basementEvents then
+		HidePersistentEvents(self)
+		return 0
 	end
 
-	frame.Position = UDim2.fromOffset(330, nextY)
-	if self.basementEventIcon then
-		local iconAsset = frame:GetAttribute(BasementEventIconAttr(basementEvent.kind))
-		if typeof(iconAsset) == "string" and iconAsset ~= "" and self.basementEventIcon.Image ~= iconAsset then
-			self.basementEventIcon.Image = iconAsset
-		end
-	end
+	local visibleCount = 0
+	for i, slot in self.persistentEventSlots do
+		local ev = basementEvents[i]
+		if ev then
+			visibleCount += 1
+			slot.row.Visible = true
+			if slot.icon then
+				local iconAsset = frame:GetAttribute(BasementEventIconAttr(ev.kind))
+				if typeof(iconAsset) == "string" and iconAsset ~= "" and slot.icon.Image ~= iconAsset then
+					slot.icon.Image = iconAsset
+				end
+			end
 
-	local barColor, strokeColor = ResolveBasementEventColors(basementEvent, self.pulsePhase)
-	if self.basementEventBarFill then
-		self.basementEventBarFill.Size = UDim2.fromScale(math.clamp(basementEvent.ratio, 0, 1), 1)
-		self.basementEventBarFill.BackgroundColor3 = barColor
-	end
+			local highDanger = isDawnBlocked or ev.urgent == true
+			local barColor, strokeColor = ResolveBasementEventColors(ev, self.pulsePhase)
+			if slot.barFill then
+				slot.barFill.Size = UDim2.fromScale(math.clamp(ev.ratio, 0, 1), 1)
+				slot.barFill.BackgroundColor3 = barColor
+			end
 
-	if self.basementEventStroke then
-		if isDawnBlocked then
-			local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase * 1.8)
-			self.basementEventStroke.Color = Color3.fromRGB(255, 70, 95):Lerp(Color3.fromRGB(255, 145, 160), pulse)
-			self.basementEventStroke.Transparency = 0.05 + 0.30 * (1 - pulse)
+			local flashPulse = 0.5 + 0.5 * math.sin(self.pulsePhase * 2.6)
+			local slowPulse = 0.5 + 0.5 * math.sin(self.pulsePhase * 1.15)
+			if slot.cardScale then
+				if highDanger then
+					local hb = SampleHeartbeatPulse(self.pulsePhase * 0.24)
+					slot.cardScale.Scale = 1 + 0.055 * hb
+				else
+					slot.cardScale.Scale = 1 + 0.022 * slowPulse
+				end
+			end
+			if slot.cardFrame then
+				if highDanger then
+					slot.cardFrame.Position = UDim2.new(
+						0.5,
+						math.sin(self.pulsePhase * 11.5) * 2.5,
+						0.5,
+						math.cos(self.pulsePhase * 15.0) * 1.5
+					)
+				else
+					slot.cardFrame.Position = UDim2.fromScale(0.5, 0.5)
+				end
+			end
+			if slot.icon then
+				if highDanger then
+					slot.icon.Rotation = math.sin(self.pulsePhase * 4.2) * 7
+				else
+					slot.icon.Rotation = math.sin(self.pulsePhase * 1.6) * 2.5
+				end
+			end
+			if slot.flashOverlay then
+				if highDanger then
+					slot.flashOverlay.BackgroundTransparency = 0.66 + 0.26 * (1 - flashPulse)
+				else
+					slot.flashOverlay.BackgroundTransparency = 0.84 + 0.12 * (1 - slowPulse)
+				end
+			end
+			if slot.sweepOverlay then
+				local sweepSpeed = if highDanger then 0.22 else 0.13
+				local sweepT = (self.pulsePhase * sweepSpeed + (i - 1) * 0.35) % 1.4
+				if sweepT <= 1 then
+					slot.sweepOverlay.Visible = true
+					slot.sweepOverlay.Position = UDim2.new(sweepT * 1.35 - 0.25, 0, 0.5, 0)
+				else
+					slot.sweepOverlay.Visible = false
+				end
+			end
+
+			if slot.stroke then
+				if isDawnBlocked then
+					slot.stroke.Color = Color3.fromRGB(255, 58, 86):Lerp(Color3.fromRGB(255, 224, 232), flashPulse)
+					slot.stroke.Transparency = 0.01 + 0.22 * (1 - flashPulse)
+				elseif ev.urgent then
+					slot.stroke.Color = strokeColor:Lerp(Color3.fromRGB(255, 220, 230), flashPulse * 0.8)
+					slot.stroke.Transparency = 0.02 + 0.24 * (1 - flashPulse)
+				else
+					slot.stroke.Color = strokeColor:Lerp(Color3.fromRGB(255, 200, 218), slowPulse * 0.4)
+					slot.stroke.Transparency = 0.06 + 0.16 * (1 - slowPulse)
+				end
+			end
+
+			local targetTextId: GameTexts.TextId = PersistentEventTextId(ev.kind)
+			if slot.alertText then
+				if slot.lastTextId ~= targetTextId then
+					slot.lastTextId = targetTextId
+					self.texts:Bind(slot.alertText, { textId = targetTextId })
+				end
+				slot.alertText.TextColor3 = if highDanger
+					then Color3.fromRGB(255, 248, 250):Lerp(Color3.fromRGB(255, 148, 168), flashPulse)
+					else Color3.fromRGB(255, 244, 246)
+			end
+
+			local valText = ev.valueText
+			local hasValue = valText ~= nil and valText ~= ""
+			if slot.valueText then
+				slot.valueText.Visible = hasValue
+				if hasValue and valText then
+					if slot.lastValueText ~= valText then
+						slot.lastValueText = valText
+						slot.valueText.Text = valText
+						TextFitting.FitTextLabel(slot.valueText)
+					end
+					slot.valueText.TextColor3 = if highDanger
+						then Color3.fromRGB(255, 232, 136):Lerp(Color3.fromRGB(255, 92, 114), flashPulse)
+						else Color3.fromRGB(255, 232, 168)
+				elseif not hasValue then
+					slot.lastValueText = nil
+				end
+			end
+			if slot.alertText and slot.lastHasValue ~= hasValue then
+				slot.lastHasValue = hasValue
+				slot.alertText.Size = if hasValue then UDim2.fromOffset(486, 54) else UDim2.fromOffset(588, 54)
+			end
 		else
-			self.basementEventStroke.Color = strokeColor
-			self.basementEventStroke.Transparency = 0.25
+			ResetPersistentSlotVisuals(slot)
 		end
 	end
 
-	if self.basementBadgeStroke then
-		if isDawnBlocked or basementEvent.urgent then
-			local pulse = 0.5 + 0.5 * math.sin(self.pulsePhase * 2.0)
-			local baseCol = if isDawnBlocked then Color3.fromRGB(255, 70, 95) else strokeColor
-			self.basementBadgeStroke.Color = baseCol:Lerp(Color3.fromRGB(255, 228, 234), pulse * 0.45)
-			self.basementBadgeStroke.Transparency = 0.02 + 0.30 * (1 - pulse)
-		else
-			self.basementBadgeStroke.Color = strokeColor
-			self.basementBadgeStroke.Transparency = 0.08
-		end
-	end
-
-	local statusText = self.basementEventStatusText
-	if statusText then
-		BindBasementEventText(self.texts, statusText, basementEvent, isDawnBlocked)
-	end
-
-	return nextY + 54
+	self.visiblePersistentCount = visibleCount
+	frame.Visible = visibleCount > 0
+	return visibleCount
 end
 
 local function FindDescendantOfType(root: Instance?, name: string, className: string): Instance?
@@ -328,28 +412,29 @@ local function FindDescendantOfType(root: Instance?, name: string, className: st
 	return nil
 end
 
-local function SampleHeartbeatPulse(phase: number): number
-	local f = phase % 1
-	local b1 = math.exp(-((f - 0.14) / 0.07) ^ 2)
-	local b2 = 0.65 * math.exp(-((f - 0.34) / 0.08) ^ 2)
-	return math.clamp(b1 + b2, 0, 1)
-end
-
 local function SyncAlertBannerPosition(self: View): ()
 	local banner = self.alertBanner
 	if not banner then
 		return
 	end
 	local painting = self.paintFrame ~= nil and self.paintFrame.Visible
-	if self.lastBannerPaintState == painting then
+	local y: number
+	if painting then
+		local visibleCount = self.visiblePersistentCount
+		if visibleCount > 0 then
+			y = 124 + visibleCount * 68 + math.max(0, visibleCount - 1) * 10 + 12
+		else
+			local avoidY = banner:GetAttribute("PaintAvoidY")
+			y = if typeof(avoidY) == "number" then avoidY else 118
+		end
+	else
+		local defaultY = banner:GetAttribute("DefaultY")
+		y = if typeof(defaultY) == "number" then defaultY else 28
+	end
+	if self.lastAlertBannerY == y then
 		return
 	end
-	self.lastBannerPaintState = painting
-	local defaultY = banner:GetAttribute("DefaultY")
-	local avoidY = banner:GetAttribute("PaintAvoidY")
-	local y = if painting
-		then (if typeof(avoidY) == "number" then avoidY else 118)
-		else (if typeof(defaultY) == "number" then defaultY else 28)
+	self.lastAlertBannerY = y
 	banner.Position = UDim2.fromOffset(960, y)
 end
 
@@ -368,14 +453,46 @@ function HorrorHudView.new(gui: ScreenGui): View
 	local fogBadgeStroke = FindDescendantOfType(fogDangerFrame, "BadgeStroke", "UIStroke") :: UIStroke?
 	local dangerBarFill = FindDescendantOfType(fogDangerFrame, "DangerBarFill", "Frame") :: Frame?
 	local dangerStatusText = FindDescendantOfType(fogDangerFrame, "DangerStatusText", "TextLabel") :: TextLabel?
-	local basementEventFrame = if topFrame then topFrame:FindFirstChild("BasementEventFrame") else nil
-	local basementEventStroke = if basementEventFrame then basementEventFrame:FindFirstChild("CardStroke") else nil
-	local basementBadgeStroke = FindDescendantOfType(basementEventFrame, "BadgeStroke", "UIStroke") :: UIStroke?
-	local basementEventIcon = FindDescendantOfType(basementEventFrame, "EventIcon", "ImageLabel") :: ImageLabel?
-	local basementEventBarFill = FindDescendantOfType(basementEventFrame, "EventBarFill", "Frame") :: Frame?
-	local basementEventStatusText = FindDescendantOfType(basementEventFrame, "EventStatusText", "TextLabel") :: TextLabel?
 	local alertBanner = if center then center:FindFirstChild("HorrorAlertBanner") else nil
 	local alertText = FindDescendantOfType(alertBanner, "AlertText", "TextLabel") :: TextLabel?
+	local persistentAlertsInst = if center then center:FindFirstChild("HorrorPersistentAlerts") else nil
+	local persistentAlertsFrame = if persistentAlertsInst and persistentAlertsInst:IsA("Frame") then persistentAlertsInst else nil
+	local persistentEventSlots: { PersistentEventSlot } = {}
+	if persistentAlertsFrame then
+		persistentAlertsFrame.Visible = false
+		for _, rowName in { "EventRow1", "EventRow2" } do
+			local rowInst = persistentAlertsFrame:FindFirstChild(rowName)
+			if rowInst and rowInst:IsA("Frame") then
+				rowInst.Visible = false
+				local strokeInst = rowInst:FindFirstChild("RowStroke")
+				local barFillInst = FindDescendantOfType(rowInst, "EventBarFill", "Frame") :: Frame?
+				if barFillInst then
+					barFillInst.Size = UDim2.fromScale(0, 1)
+				end
+				local cardInst = rowInst:FindFirstChild("CardFrame")
+				local cardFrame = if cardInst and cardInst:IsA("Frame") then cardInst else nil
+				local cardScaleInst = if cardFrame then cardFrame:FindFirstChild("CardScale") else nil
+				local slotStrokeInst = if cardFrame then cardFrame:FindFirstChild("RowStroke") else rowInst:FindFirstChild("RowStroke")
+				local slot: PersistentEventSlot = {
+					row = rowInst,
+					cardFrame = cardFrame,
+					cardScale = if cardScaleInst and cardScaleInst:IsA("UIScale") then cardScaleInst else nil,
+					stroke = if slotStrokeInst and slotStrokeInst:IsA("UIStroke") then slotStrokeInst else nil,
+					barFill = barFillInst,
+					flashOverlay = FindDescendantOfType(rowInst, "DangerFlashOverlay", "Frame") :: Frame?,
+					sweepOverlay = FindDescendantOfType(rowInst, "SweepOverlay", "Frame") :: Frame?,
+					icon = FindDescendantOfType(rowInst, "EventIcon", "ImageLabel") :: ImageLabel?,
+					alertText = FindDescendantOfType(rowInst, "AlertText", "TextLabel") :: TextLabel?,
+					valueText = FindDescendantOfType(rowInst, "ValueText", "TextLabel") :: TextLabel?,
+					lastTextId = nil :: GameTexts.TextId?,
+					lastValueText = nil :: string?,
+					lastHasValue = nil :: boolean?,
+				}
+				ResetPersistentSlotVisuals(slot)
+				table.insert(persistentEventSlots, slot)
+			end
+		end
+	end
 
 	local fogBackdrop = gui:FindFirstChild("FogVignetteBackdrop")
 	local respawnBackdrop = gui:FindFirstChild("RespawnBackdrop")
@@ -524,14 +641,11 @@ function HorrorHudView.new(gui: ScreenGui): View
 		fogBadgeStroke = fogBadgeStroke,
 		dangerBarFill = dangerBarFill,
 		dangerStatusText = dangerStatusText,
-		basementEventFrame = if basementEventFrame and basementEventFrame:IsA("GuiObject") then basementEventFrame else nil,
-		basementEventStroke = if basementEventStroke and basementEventStroke:IsA("UIStroke") then basementEventStroke else nil,
-		basementBadgeStroke = basementBadgeStroke,
-		basementEventIcon = basementEventIcon,
-		basementEventBarFill = basementEventBarFill,
-		basementEventStatusText = basementEventStatusText,
 		alertBanner = if alertBanner and alertBanner:IsA("ImageLabel") then alertBanner else nil,
 		alertText = alertText,
+		persistentAlertsFrame = persistentAlertsFrame,
+		persistentEventSlots = persistentEventSlots,
+		visiblePersistentCount = 0,
 		fogBackdrop = if fogBackdrop and fogBackdrop:IsA("ImageLabel") then fogBackdrop else nil,
 		respawnBackdrop = if respawnBackdrop and respawnBackdrop:IsA("GuiObject") then respawnBackdrop else nil,
 		respawnOverlay = if respawnOverlay and respawnOverlay:IsA("Frame") then respawnOverlay else nil,
@@ -597,7 +711,7 @@ function HorrorHudView.new(gui: ScreenGui): View
 		lastCityPopFormatted = nil,
 		alertEndsAt = 0,
 		alertTextId = nil,
-		lastBannerPaintState = nil,
+		lastAlertBannerY = nil,
 		pulsePhase = 0,
 		fogRedIntensity = 0,
 		fogPulsePhase = 0,
@@ -792,22 +906,28 @@ local function UpdateCityPopulation(
 
 	local paintOpen = self.paintFrame ~= nil and self.paintFrame.Visible
 	local alertOpen = self.alertBanner ~= nil and self.alertBanner.Visible
+	local persistentOpen = self.visiblePersistentCount > 0
 	local dawnOpen = self.dawnActive or (self.dawnBanner ~= nil and self.dawnBanner.Visible)
 	local roundEnded = phase == "WipeResetting" or phase == "Settling"
 	local shouldShow = isFirstFloor == true
 		and not paintOpen
 		and not alertOpen
+		and not persistentOpen
 		and not dawnOpen
 		and not roundEnded
 		and self.lastCityPop ~= nil
 
-	local targetAlpha = if shouldShow then 1 else 0
-	local fadeSeconds = if shouldShow then 0.22 else 0.18
-	local step = math.max(0, dt) / fadeSeconds
-	if self.cityPopAlpha < targetAlpha then
-		self.cityPopAlpha = math.min(targetAlpha, self.cityPopAlpha + step)
-	elseif self.cityPopAlpha > targetAlpha then
-		self.cityPopAlpha = math.max(targetAlpha, self.cityPopAlpha - step)
+	if persistentOpen then
+		self.cityPopAlpha = 0
+	else
+		local targetAlpha = if shouldShow then 1 else 0
+		local fadeSeconds = if shouldShow then 0.22 else 0.18
+		local step = math.max(0, dt) / fadeSeconds
+		if self.cityPopAlpha < targetAlpha then
+			self.cityPopAlpha = math.min(targetAlpha, self.cityPopAlpha + step)
+		elseif self.cityPopAlpha > targetAlpha then
+			self.cityPopAlpha = math.max(targetAlpha, self.cityPopAlpha - step)
+		end
 	end
 
 	local alpha = self.cityPopAlpha
@@ -1189,6 +1309,7 @@ end
 function HorrorHudView.ClearTransientAlerts(self: View): ()
 	self.alertEndsAt = 0
 	self.alertTextId = nil
+	self.lastAlertBannerY = nil
 	self.fogRedIntensity = 0
 	self.fogPulsePhase = 0
 	ResetDawnBanner(self)
@@ -1196,6 +1317,7 @@ function HorrorHudView.ClearTransientAlerts(self: View): ()
 	if self.alertBanner then
 		self.alertBanner.Visible = false
 	end
+	HidePersistentEvents(self)
 	if self.blockedBannerFrame then
 		self.blockedBannerFrame.Visible = false
 	end
@@ -1204,12 +1326,6 @@ function HorrorHudView.ClearTransientAlerts(self: View): ()
 	end
 	if self.dangerBarFill then
 		self.dangerBarFill.Size = UDim2.fromScale(0, 1)
-	end
-	if self.basementEventFrame then
-		self.basementEventFrame.Visible = false
-	end
-	if self.basementEventBarFill then
-		self.basementEventBarFill.Size = UDim2.fromScale(0, 1)
 	end
 	if self.fogBackdrop then
 		self.fogBackdrop.Visible = false
@@ -1237,7 +1353,7 @@ function HorrorHudView.Update(
 	suppressRespawnOverlay: boolean?,
 	ritualPressure: number?,
 	horrorTension: number?,
-	basementEvent: HorrorTypes.BasementEventHudState?,
+	basementEvents: { HorrorTypes.BasementEventHudState }?,
 	isFirstFloor: boolean?,
 	cityPopulation: number?,
 	cityPopulationMax: number?
@@ -1272,8 +1388,8 @@ function HorrorHudView.Update(
 	end
 
 	local isDawnBlocked = phase == "DawnBlocked"
-	local showBasementEvent = basementEvent ~= nil and phase ~= "WipeResetting" and phase ~= "Settling" and self.basementEventFrame ~= nil
-	local showBlocked = isDawnBlocked and #blockedReasons > 0 and not showBasementEvent
+	local visiblePersistent = UpdatePersistentEvents(self, phase, isDawnBlocked, basementEvents)
+	local showBlocked = isDawnBlocked and #blockedReasons > 0 and visiblePersistent == 0
 	local nextY = 74
 
 	if self.blockedBannerFrame then
@@ -1300,8 +1416,6 @@ function HorrorHudView.Update(
 		self.blockedBannerText.TextTransparency = 0.05 + 0.25 * (0.5 + 0.5 * math.sin(self.pulsePhase * 1.4))
 	end
 
-	nextY = UpdateBasementEventCard(self, basementEvent, isDawnBlocked, showBasementEvent, nextY)
-
 	if self.fogDangerFrame then
 		local showFogDangerCard = ShowFogDangerCard and fogActive
 		self.fogDangerFrame.Visible = showFogDangerCard
@@ -1324,7 +1438,8 @@ function HorrorHudView.Update(
 					self.fogBadgeStroke.Transparency = 0.08
 				end
 			else
-				local ratio = HorrorRules.ComputeFogDangerRatio(fogState.dangerSeconds, Config.Horror.FogHunt.ChaseSeconds)
+				local dayCfg = HorrorRules.ResolveHorrorDayConfig(dayIndex, Config.HorrorDayData, Config.Horror)
+				local ratio = HorrorRules.ComputeFogDangerRatio(fogState.dangerSeconds, dayCfg.fogChaseSeconds)
 				local pct = math.clamp(math.round(ratio * 100), 0, 100)
 				local fillColor = Color3.fromRGB(80, 165, 255)
 				local badgeColor = Color3.fromRGB(255, 130, 82)
@@ -1380,9 +1495,10 @@ function HorrorHudView.Update(
 		if horrorTension ~= nil then
 			targetFogRed = math.clamp(horrorTension, 0, 1)
 		elseif fogActive then
+			local dayCfg = HorrorRules.ResolveHorrorDayConfig(dayIndex, Config.HorrorDayData, Config.Horror)
 			local _, curved = HorrorRules.ComputeFogTension(
 				fogState.dangerSeconds,
-				cfg.ChaseSeconds,
+				dayCfg.fogChaseSeconds,
 				fogState.safeHideSeconds,
 				cfg.HeartbeatCurveExponent
 			)
@@ -1441,19 +1557,18 @@ end
 function HorrorHudView.Destroy(self: View): ()
 	self.fogRedIntensity = 0
 	self.fogPulsePhase = 0
+	self.lastAlertBannerY = nil
 	ResetDawnBanner(self)
 	ResetCityPopulation(self)
 	if self.alertBanner then
 		self.alertBanner.Visible = false
 	end
+	HidePersistentEvents(self)
 	if self.blockedBannerFrame then
 		self.blockedBannerFrame.Visible = false
 	end
 	if self.fogDangerFrame then
 		self.fogDangerFrame.Visible = false
-	end
-	if self.basementEventFrame then
-		self.basementEventFrame.Visible = false
 	end
 	if self.fogBackdrop then
 		self.fogBackdrop.Visible = false

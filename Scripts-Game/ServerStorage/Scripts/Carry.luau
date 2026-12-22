@@ -149,6 +149,55 @@ function Carry.SetSlot(item: Types.Item, support: BasePart, scale: Vector3, leve
 	return true
 end
 
+function Carry.BeginOverflowPickup(
+	item: Types.Item,
+	support: BasePart,
+	scale: Vector3,
+	level: number,
+	layer: number,
+	now: number,
+	holderUserId: number?,
+	bruteId: string?
+): number
+	Carry.Detach(item, false)
+	NPC.StopMotion(item)
+	Carry.SetSlot(item, support, scale, level, layer, now, bruteId)
+	local slot = item.carrySlot
+	local duration = if slot then slot.duration else Config.Presentation.Carry.LiftSeconds
+	if slot then
+		slot.overflowRecycle = true
+		slot.holderUserId = holderUserId
+	end
+	item.location = "CarryOverflow"
+	item.holder = nil
+	item.streetSlot = false
+	item.motionState = "Carried"
+	item.model:SetAttribute("MotionState", "Carried")
+	local recycleAt = now + duration + 0.08
+	item.carryOverflowRecycleAt = recycleAt
+	item.version += 1
+	return recycleAt
+end
+
+function Carry.BeginPlayerOverflowPickup(
+	item: Types.Item,
+	player: Player,
+	carryLevel: number,
+	layer: number,
+	now: number
+): boolean
+	local character = player.Character
+	if not character then
+		return false
+	end
+	local support, scale, effectiveLevel = ResolveCarrySupport(character, carryLevel)
+	if not support then
+		return false
+	end
+	Carry.BeginOverflowPickup(item, support, scale, effectiveLevel, layer, now, player.UserId, nil)
+	return true
+end
+
 function Carry.Detach(item: Types.Item, restoreTool: boolean?): ()
 	if item.carrySlot then
 		if item.model.Parent then
@@ -165,6 +214,7 @@ function Carry.Detach(item: Types.Item, restoreTool: boolean?): ()
 	item.poolToss=nil
 	item.cageState = nil
 	item.pendingCageCollide = nil
+	item.carryOverflowRecycleAt = nil
 	item.altarToss = nil
 	item.paintArrival = nil
 	if item.carryTween then item.carryTween:Cancel(); item.carryTween:Destroy(); item.carryTween = nil end

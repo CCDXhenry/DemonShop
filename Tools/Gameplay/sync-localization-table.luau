@@ -1526,6 +1526,13 @@ local entries: { Entry } = {
 	},
 	{
 		Key = "",
+		Source = "Upgrade to carry more ragdolls!",
+		Context = "",
+		Example = "",
+		Values = {["ar"] = "قم بالترقية لحمل المزيد من الدمى!", ["de"] = "Verbessere dich, um mehr Puppen zu tragen!", ["es"] = "¡Mejora para llevar más muñecos!", ["fr"] = "Améliorez pour porter plus de pantins !", ["id"] = "Tingkatkan untuk membawa lebih banyak boneka!", ["it"] = "Potenzia per portare più bambolotti!", ["ja"] = "もっと多くのラグドールを運ぶにはアップグレード！", ["ko"] = "더 많은 인형을 들려면 업그레이드하세요!", ["pl"] = "Ulepsz, aby nieść więcej lalek!", ["pt"] = "Melhore para carregar mais bonecos!", ["ru"] = "Улучшите, чтобы нести больше кукол!", ["th"] = "อัปเกรดเพื่อแบกตุ๊กตาได้มากขึ้น!", ["tr"] = "Daha fazla bebek taşımak için yükselt!", ["vi"] = "Nâng cấp để vác thêm búp bê!", ["zh-cn"] = "需要升级才能扛更多人", ["zh-hans"] = "需要升级才能扛更多人", ["zh-hant"] = "需要升級才能扛更多人", ["zh-tw"] = "需要升級才能扛更多人"},
+	},
+	{
+		Key = "",
 		Source = "No potions are ready.",
 		Context = "",
 		Example = "",

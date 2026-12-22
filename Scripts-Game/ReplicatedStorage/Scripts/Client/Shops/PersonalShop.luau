@@ -501,6 +501,9 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	local seenAffordable: {[string]: number} = {}
 	local ready = false
 	local refreshWindow: (() -> ())? = nil
+	local activeCards: { [string]: ImageLabel }? = nil
+	local activeWindowScope: Lifecycle.Lifecycle? = nil
+	local pendingUpgrades: { [string]: { expectedLevel: number, expireAt: number } } = {}
 
 	local function SetupBillboard(): ()
 		local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
@@ -665,9 +668,11 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 					return
 				end
 				if Rules.IsAffordable(levels, category, Coins()) then
+					pendingUpgrades[category] = { expectedLevel = nextLevel, expireAt = os.clock() + 3.0 }
 					Net.RequestPersonalUpgrade(category, nextLevel)
 				else
 					UIManager.ShowFloatingToast({ textId = "ShopNotEnoughCash" })
+					UIManager.PlayUpgradeFail({ button = UIManager.GetButtonVisual(buy), scope = window.scope })
 				end
 			end))
 		end
@@ -794,9 +799,15 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 		end))
 		window.onClosed = function(): ()
 			refreshWindow = nil
+			activeCards = nil
+			activeWindowScope = nil
+			table.clear(pendingUpgrades)
+			UIManager.ClearUpgradeFeedback()
 			weaponBuyGuide.Destroy()
 			windowText:Destroy()
 		end
+		activeCards = cards
+		activeWindowScope = window.scope
 		refreshWindow = RefreshWindow
 		RefreshWindow()
 		return window
@@ -827,22 +838,53 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	end
 	local function OnNotice(notice: Types.Notice): ()
 		if notice.kind == "PersonalUpgrades" and notice.personalLevels then
+			local prevLevels = levels
+			local confirmedFeedback: { { category: string, level: number, maxLevel: number, isMax: boolean } } = {}
 			if ready then
+				local now = os.clock()
 				-- 重开新局重置时全项不会有等级上升，借此清空单局已读记录
 				local hasUpgrade = false
 				for category, newLevel in notice.personalLevels do
-					if newLevel > (levels[category] or 0) then
+					local prevLevel = prevLevels[category] or 0
+					if newLevel > prevLevel then
 						hasUpgrade = true
-						break
+						local pending = pendingUpgrades[category]
+						if pending and now <= pending.expireAt and newLevel >= pending.expectedLevel then
+							pendingUpgrades[category] = nil
+							local maxLevel = GameData.GetMaxUpgradeLevel(category)
+							local isMax = Rules.GetPurchaseCost(notice.personalLevels, category, newLevel + 1) == nil
+							table.insert(confirmedFeedback, {
+								category = category,
+								level = newLevel,
+								maxLevel = maxLevel,
+								isMax = isMax,
+							})
+						end
 					end
 				end
 				if not hasUpgrade then
 					table.clear(seenAffordable)
+					table.clear(pendingUpgrades)
 				end
 			end
 			levels = notice.personalLevels
 			ready = true
 			Refresh()
+			for _, item in confirmedFeedback do
+				local card = if activeCards then activeCards[item.category] else nil
+				local buyInst = if card then card:FindFirstChild("BuyButton") else nil
+				local iconInst = if card then card:FindFirstChild("IconImage") else nil
+				UIManager.PlayUpgradeSuccess({
+					tier = if item.isMax then "Max" else "Normal",
+					theme = "Coin",
+					level = item.level,
+					maxLevel = item.maxLevel,
+					button = if buyInst and buyInst:IsA("GuiObject") then buyInst else nil,
+					focus = if iconInst and iconInst:IsA("GuiObject") then iconInst else nil,
+					card = card,
+					scope = activeWindowScope,
+				})
+			end
 		end
 	end
 

@@ -22,6 +22,9 @@ local UIActions = require(script:FindFirstChild("UIActions"))
 type UIActions = UIActions.UIActions
 local TextFitting = require(script:WaitForChild("TextFitting"))
 local GameSoundTool = require(script.Parent.Parent.Shared.GameSoundTool)
+local UpgradeFeedback = require(script:WaitForChild("UpgradeFeedback"))
+export type UpgradeSuccessOptions = UpgradeFeedback.SuccessOptions
+export type UpgradeFailOptions = UpgradeFeedback.FailOptions
 local windowOrder: { string } = {}
 local viewportScope: LifecycleTool.Lifecycle? = nil
 
@@ -609,6 +612,15 @@ end
 function UIManager.ShowFloatingToast(description: GameTexts.Description): ()
 	screenManager:ShowFloatingToast(description)
 end
+function UIManager.PlayUpgradeSuccess(options: UpgradeSuccessOptions): ()
+	UpgradeFeedback.PlaySuccess(gameScreenGui, options)
+end
+function UIManager.PlayUpgradeFail(options: UpgradeFailOptions): ()
+	UpgradeFeedback.PlayFail(options)
+end
+function UIManager.ClearUpgradeFeedback(): ()
+	UpgradeFeedback.Clear()
+end
 function UIManager.GetTargetGuiManager(): TargetGuiManager.Manager
 	return targetManager
 end
@@ -625,6 +637,7 @@ end
 function UIManager.Destroy(): ()
 	screenManager:UnbindActions()
 	UIManager.CloseAllWindow()
+	UpgradeFeedback.Clear()
 	if mouseUnlockButton then
 		mouseUnlockButton.Visible = false
 		if mouseUnlockButton.Parent then

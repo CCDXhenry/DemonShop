@@ -52,7 +52,7 @@ SFX_GROUPS = {
     "Altar": ("AltarComplete", "AltarLoop", "AltarPlace"),
     "Potions": ("PotionPickup",),
     "Rewards": ("CoinReward",),
-    "UI": ("UIClick", "UIClose", "UIOpen"),
+    "UI": ("UIClick", "UIClose", "UIOpen", "UIUpgradeFail", "UIUpgradeMax", "UIUpgradeSuccess"),
     "Horror": (*_HORROR_NAMES, "MonsterBDeathFX", "MonsterCDeathFX"),
 }
 SFX_CATEGORIES = {name: group for group, names in SFX_GROUPS.items() for name in names}

@@ -767,7 +767,7 @@ end
 
 local function Mode(item: Types.ItemView, source: Model, enabled: boolean): string
 	-- 以服务端同一版本的槽位和载体为准，忽略迟到的物理属性。
-	if item.carrySlot and (item.location=="Carried" or item.location=="BruteCarried") then return "ClientCarry" end
+	if item.carrySlot and (item.location=="Carried" or item.location=="BruteCarried" or item.location=="CarryOverflow") then return "ClientCarry" end
 	if item.toss and not item.toss.kinematic then
 		return "Authority"
 	end

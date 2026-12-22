@@ -1,0 +1,19 @@
+{
+  "line": {
+    "name": "NightFog",
+    "text": "It hunts in the fog.",
+    "style": "Grim low warning",
+    "seed": 820,
+    "max_seconds": 2.9
+  },
+  "seconds": 2.08,
+  "sha256": "326a6ce2a223227902f306c9d23a39e5cb5fb259fb3c3a1be06f503e39bbc468",
+  "raw_sha256": "9b2f4c4544f2957b5ca47479516527e3b876ac21ac98c67e9cd82d7c7a4221ba",
+  "reference_sha256": "506b33908761b29ac358e255193fe3340e00d663f073f1d7af4cab788a590023",
+  "over_budget": false,
+  "model": "https://huggingface.co/openbmb/VoxCPM2",
+  "license": "Apache-2.0",
+  "version": "2.0.3",
+  "cfg": 2.2,
+  "steps": 10
+}

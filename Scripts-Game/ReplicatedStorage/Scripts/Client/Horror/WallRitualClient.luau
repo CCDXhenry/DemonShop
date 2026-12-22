@@ -1,7 +1,6 @@
 -- 客户端墙阵视图：EditableImage 暗黑焦痕与高对比血红法阵、全员角色防遮挡隐藏、白模同款画笔擦拭阻力、心跳脉动与收敛红光
 --!strict
 local AssetService = game:GetService("AssetService")
-local Debris = game:GetService("Debris")
 local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -50,30 +49,14 @@ type DirtyBox = {
 	maxY: number,
 }
 
-type ScorchCache = {
-	count: number,
-	offsets: { number },
-	alphas: { number },
-	centerWeights: { number },
+type SparkPoolEntry = {
+	att: Attachment,
+	emitter: ParticleEmitter,
 }
 
 type ActivePixelCache = {
 	count: number,
-	offsets: { number },
-	xs: { number },
-	ys: { number },
-	n0: { number },
-	n1: { number },
-	n2: { number },
-	n3: { number },
-	w0: { number },
-	w1: { number },
-	w2: { number },
-	w3: { number },
-	localOrders: { number },
-	radialDists: { number },
-	coreWeights: { number },
-	srcA: { number },
+	pixelData: buffer,
 	cellPixels: { [number]: { number } },
 	eyeCells: { number },
 	isRealTexture: boolean,
@@ -109,12 +92,14 @@ export type View = typeof(setmetatable({} :: {
 	ritualSize: Vector3?,
 	surfaceGui: SurfaceGui?,
 	scorchImageLabel: ImageLabel?,
-	scorchEditable: EditableImage?,
-	scorchBuffer: buffer?,
+	scorchGlowImageLabel: ImageLabel?,
 	baseSigilImageLabel: ImageLabel?,
 	sigilImageLabel: ImageLabel?,
 	editableImage: EditableImage?,
+	reusableSigilEditable: EditableImage?,
 	pixelBuffer: buffer?,
+	reusablePixelBuffer: buffer?,
+	chunkBuffersBySize: { [number]: buffer },
 	pixelCache: ActivePixelCache?,
 	cacheKey: string?,
 	template: WallRitualPatternData.Template?,
@@ -126,6 +111,8 @@ export type View = typeof(setmetatable({} :: {
 	ambientMist: ParticleEmitter?,
 	emberRise: ParticleEmitter?,
 	dangerPulse: ParticleEmitter?,
+	sparkPool: { SparkPoolEntry },
+	sparkPoolCursor: number,
 	worldTrail: WorldTrail?,
 	litCells: { [number]: boolean },
 	cellCharge: { number },
@@ -135,11 +122,15 @@ export type View = typeof(setmetatable({} :: {
 	dirtyCells: { [number]: boolean },
 	dirtyBoxes: { [number]: DirtyBox },
 	fullDirty: boolean,
-	pixelVisitStamp: { number },
+	pixelVisitStamp: buffer?,
 	visitEpoch: number,
-	lastScorchUpdateAt: number,
+	lastSigilRenderAt: number,
 	lastEyePulseAt: number,
 	lastResiduePulseAt: number,
+	lastFarLodUpdateAt: number,
+	lastMidRiftUpdateAt: number,
+	lastRiftUpdateAccumDt: number,
+	lastFarLodAccumDt: number,
 	progress: number,
 	introTime: number,
 	heartbeatPhase: number,
@@ -164,16 +155,35 @@ export type View = typeof(setmetatable({} :: {
 	occludedDecals: { [Decal]: number },
 	occludedTextures: { [Texture]: number },
 	occludedEffects: { [Instance]: boolean },
+	precomputedOccludedParts: { [BasePart]: boolean },
+	precomputedOccludedEffects: { [Instance]: boolean },
+	targetGroundCamPos: Vector3?,
 	sceneEffectsCache: { CachedSceneEffect }?,
 	occlusionRayParams: RaycastParams,
 	occlusionOverlapParams: OverlapParams,
 	nextOcclusionUpdateAt: number,
+	lastOcclusionCamCf: CFrame?,
 	lastLocalPointerUV: Vector2?,
 	monsterPreviewModel: Model?,
 	monsterPreviewTrack: AnimationTrack?,
 	monsterPreviewHighlight: Highlight?,
 	monsterPreviewParts: { PreviewPartEntry },
 	monsterPreviewDecals: { PreviewDecalEntry },
+	lastPreviewAppliedTrans: number,
+	lastPreviewHlEnabled: boolean,
+	lastPreviewHlFill: number,
+	lastPreviewHlOutline: number,
+	lastPreviewSeekProgress: number,
+	demoCells: {[number]: boolean},
+	demoErase: number,
+	demoPoint: Vector3?,
+	demoVisualProgress: number?,
+	demoFlatRift: boolean,
+	demoOcclude: boolean,
+	demoArcStartAngle: number?,
+	demoArcEndAngle: number?,
+	demoArcRadius: number?,
+	demoLastSparkAt: number,
 	displayEmergeProgress: number,
 	displayPreviewAlpha: number,
 	pulseTime: number,
@@ -204,15 +214,29 @@ export type View = typeof(setmetatable({} :: {
 	destroyed: boolean,
 }, WallRitualClient))
 
-local SCORCH_RES = 256
+local IS_MOBILE_TOUCH = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+local SCORCH_RES = 128
 local SCORCH_BYTES = SCORCH_RES * SCORCH_RES * 4
-local SIGIL_RES = 1024
+local SCORCH_GLOW_RES = 64
+local SCORCH_GLOW_BYTES = SCORCH_GLOW_RES * SCORCH_GLOW_RES * 4
+local SIGIL_RES = if IS_MOBILE_TOUCH then 256 else 512
 local SIGIL_BYTES = SIGIL_RES * SIGIL_RES * 4
+local CANVAS_BASE_RES = 512
+local CANVAS_MAX_RES = 768
+local PIXEL_RECORD_BYTES = 24
 local DIRTY_CHUNK_SIZE = 64
 local CHUNK_GRID = SIGIL_RES // DIRTY_CHUNK_SIZE
-local SCORCH_UPDATE_INTERVAL = 0.05
-local EYE_PULSE_INTERVAL = 0.05
-local RESIDUE_PULSE_INTERVAL = 0.05
+local SPARK_POOL_SIZE = 6
+local EYE_PULSE_INTERVAL = 0.10
+local RESIDUE_PULSE_INTERVAL = 0.10
+local SIGIL_RENDER_INTERVAL_LOCKED = 1 / 30
+local SIGIL_RENDER_INTERVAL_NEAR = 1 / 20
+local SIGIL_RENDER_INTERVAL_FAR = 1 / 8
+local MID_RIFT_UPDATE_INTERVAL = 1 / 20
+local FAR_LOD_UPDATE_INTERVAL = 0.25
+local LOD_NEAR_DIST = 65
+local LOD_FAR_DIST = 115
+local INV_255 = 1 / 255
 local INTRO_DURATION = Config.Horror.WallRitual.IntroVisualSeconds
 local CLEARED_HOLD_SECONDS = 1.25
 local SUMMONED_FLASH_SECONDS = 0.28
@@ -246,12 +270,18 @@ local BRUSH_STYLE_REMOTE: Config.RuneTotemBrush = {
 	pulseSeconds = 0.16,
 }
 
-local sharedScorchCache: ScorchCache? = nil
+local sharedScorchEditable: EditableImage? = nil
+local sharedScorchGlowEditable: EditableImage? = nil
+local sharedScorchBakeFailed = false
 local realCachesByKey: { [string]: ActivePixelCache } = {}
 local fallbackCachesByKey: { [string]: ActivePixelCache } = {}
 local sourceLoadStartedByKey: { [string]: boolean } = {}
 local sourceLoadFailedAtByKey: { [string]: number } = {}
 local instanceSerial = 0
+
+local function SafeWritePixels(img: EditableImage, pos: Vector2, size: Vector2, buf: buffer): ()
+	img:WritePixelsBuffer(pos, size, buf)
+end
 
 local function GetActiveSigil(self: View): WallRitualPatternData.SigilTopology
 	local tpl = self.template
@@ -322,6 +352,18 @@ local function GetBrushVisualScaleForUser(self: View, uid: number?): number
 	return base * ProfileRules.ComputeWallRitualRadiusScale(ResolveBrushSkinIdByUser(uid))
 end
 
+local function GetDemoBrushDistanceScale(self: View, camPos: Vector3, normal: Vector3): number
+	if not self.isGroundRitual or not self.wallSurface then
+		return 1
+	end
+	local normalCamHeight = Config.Horror.WallRitual.BaseCameraDistance * GetGroundVisualScale(self)
+	local surfaceTop = self.wallSurface.Position + normal * (self.wallSurface.Size.Z * 0.5)
+	local rawCamDist = math.abs((camPos - surfaceTop):Dot(normal))
+	-- 按 0.5 stud 量化，防止镜头震动微漂移触发 PaintBrush3DView 反复销毁重建模型
+	local snappedDist = math.floor(rawCamDist * 2 + 0.5) * 0.5
+	return math.clamp(snappedDist / math.max(1, normalCamHeight), 0.45, 1.0)
+end
+
 local function FindWallModel(wallId: string): Model?
 	local district = workspace:FindFirstChild("NeonContractDistrict")
 	local markers = if district then district:FindFirstChild("HorrorMarkers") else nil
@@ -331,48 +373,81 @@ local function FindWallModel(wallId: string): Model?
 	return if wall and wall:IsA("Model") then wall else nil
 end
 
-local function GetSharedScorchCache(): ScorchCache
-	if sharedScorchCache then
-		return sharedScorchCache
+local function EnsureSharedScorchTextures(): (EditableImage?, EditableImage?)
+	if sharedScorchEditable and sharedScorchGlowEditable then
+		return sharedScorchEditable, sharedScorchGlowEditable
 	end
-	local offsets: { number } = {}
-	local alphas: { number } = {}
-	local centerWeights: { number } = {}
-	local count = 0
-	for y = 0, SCORCH_RES - 1 do
-		local rowOff = y * SCORCH_RES
-		local dy = (y + 0.5) / SCORCH_RES - 0.5
-		for x = 0, SCORCH_RES - 1 do
-			local dx = (x + 0.5) / SCORCH_RES - 0.5
-			local radial = math.sqrt(dx * dx + dy * dy) / 0.5
-			if radial <= SCORCH_MAX_RADIUS then
-				local ang = math.atan2(dy, dx)
-				local organic = 0.88 + 0.12 * math.sin(ang * 7 + radial * 14) * math.cos(ang * 5 - radial * 9)
-				local edgeT = math.clamp((SCORCH_MAX_RADIUS - radial) / (SCORCH_MAX_RADIUS - 0.68), 0, 1)
-				local feather = edgeT * edgeT * (3 - 2 * edgeT)
-				local sAlpha = feather * 0.72 * organic
-				if sAlpha > 0.015 then
-					count += 1
-					offsets[count] = (rowOff + x) * 4
-					alphas[count] = sAlpha
-					if radial <= 0.38 then
-						local swirl = 0.72 + 0.28 * math.sin(ang * 4 - radial * 18)
-						centerWeights[count] = math.clamp((0.38 - radial) / 0.38, 0, 1) * swirl
-					else
-						centerWeights[count] = 0
+	if sharedScorchBakeFailed then
+		return nil, nil
+	end
+
+	if not sharedScorchEditable then
+		local okImg, scorchImg = pcall(function(): EditableImage
+			return AssetService:CreateEditableImage({ Size = Vector2.new(SCORCH_RES, SCORCH_RES) })
+		end)
+		if not okImg or not scorchImg then
+			sharedScorchBakeFailed = true
+			return nil, nil
+		end
+		local buf = buffer.create(SCORCH_BYTES)
+		for y = 0, SCORCH_RES - 1 do
+			local rowOff = y * SCORCH_RES
+			local dy = (y + 0.5) / SCORCH_RES - 0.5
+			for x = 0, SCORCH_RES - 1 do
+				local dx = (x + 0.5) / SCORCH_RES - 0.5
+				local radial = math.sqrt(dx * dx + dy * dy) / 0.5
+				if radial <= SCORCH_MAX_RADIUS then
+					local ang = math.atan2(dy, dx)
+					local organic = 0.88 + 0.12 * math.sin(ang * 7 + radial * 14) * math.cos(ang * 5 - radial * 9)
+					local edgeT = math.clamp((SCORCH_MAX_RADIUS - radial) / (SCORCH_MAX_RADIUS - 0.68), 0, 1)
+					local feather = edgeT * edgeT * (3 - 2 * edgeT)
+					local sAlpha = feather * 0.72 * organic
+					if sAlpha > 0.015 then
+						local off = (rowOff + x) * 4
+						buffer.writeu8(buf, off, 255)
+						buffer.writeu8(buf, off + 1, 255)
+						buffer.writeu8(buf, off + 2, 255)
+						buffer.writeu8(buf, off + 3, math.clamp(math.floor(sAlpha * 255 + 0.5), 0, 255))
 					end
 				end
 			end
 		end
+		pcall(SafeWritePixels, scorchImg, Vector2.zero, Vector2.new(SCORCH_RES, SCORCH_RES), buf)
+		sharedScorchEditable = scorchImg
 	end
-	local built: ScorchCache = {
-		count = count,
-		offsets = offsets,
-		alphas = alphas,
-		centerWeights = centerWeights,
-	}
-	sharedScorchCache = built
-	return built
+
+	if not sharedScorchGlowEditable then
+		local okGlow, glowImg = pcall(function(): EditableImage
+			return AssetService:CreateEditableImage({ Size = Vector2.new(SCORCH_GLOW_RES, SCORCH_GLOW_RES) })
+		end)
+		if okGlow and glowImg then
+			local gBuf = buffer.create(SCORCH_GLOW_BYTES)
+			for y = 0, SCORCH_GLOW_RES - 1 do
+				local rowOff = y * SCORCH_GLOW_RES
+				local dy = (y + 0.5) / SCORCH_GLOW_RES - 0.5
+				for x = 0, SCORCH_GLOW_RES - 1 do
+					local dx = (x + 0.5) / SCORCH_GLOW_RES - 0.5
+					local radial = math.sqrt(dx * dx + dy * dy) / 0.5
+					if radial <= 0.38 then
+						local ang = math.atan2(dy, dx)
+						local swirl = 0.72 + 0.28 * math.sin(ang * 4 - radial * 18)
+						local w = math.clamp((0.38 - radial) / 0.38, 0, 1) * swirl
+						if w > 0.01 then
+							local off = (rowOff + x) * 4
+							buffer.writeu8(gBuf, off, 255)
+							buffer.writeu8(gBuf, off + 1, 255)
+							buffer.writeu8(gBuf, off + 2, 255)
+							buffer.writeu8(gBuf, off + 3, math.clamp(math.floor(w * 255 + 0.5), 0, 255))
+						end
+					end
+				end
+			end
+			pcall(SafeWritePixels, glowImg, Vector2.zero, Vector2.new(SCORCH_GLOW_RES, SCORCH_GLOW_RES), gBuf)
+			sharedScorchGlowEditable = glowImg
+		end
+	end
+
+	return sharedScorchEditable, sharedScorchGlowEditable
 end
 
 local function BuildPixelCacheFromBuffer(
@@ -385,21 +460,8 @@ local function BuildPixelCacheFromBuffer(
 	local microGridSize = sigil.MicroGridSize
 	local microMap = sigil.MicroMap
 
-	local offsets: { number } = {}
-	local xs: { number } = {}
-	local ys: { number } = {}
-	local n0: { number } = {}
-	local n1: { number } = {}
-	local n2: { number } = {}
-	local n3: { number } = {}
-	local w0: { number } = {}
-	local w1: { number } = {}
-	local w2: { number } = {}
-	local w3: { number } = {}
-	local localOrders: { number } = {}
-	local radialDists: { number } = {}
-	local coreWeights: { number } = {}
-	local srcA: { number } = {}
+	local capacity = 8192
+	local pixelData = buffer.create(capacity * PIXEL_RECORD_BYTES)
 	local cellPixels: { [number]: { number } } = {}
 	local eyeCellSet: { [number]: boolean } = {}
 	local count = 0
@@ -503,27 +565,39 @@ local function BuildPixelCacheFromBuffer(
 					wD *= invW
 
 					count += 1
+					if count > capacity then
+						local nextCap = capacity * 2
+						local grown = buffer.create(nextCap * PIXEL_RECORD_BYTES)
+						buffer.copy(grown, 0, pixelData, 0, capacity * PIXEL_RECORD_BYTES)
+						pixelData = grown
+						capacity = nextCap
+					end
+
 					local dx = uNorm - 0.5
 					local radial = math.min(1, math.sqrt(dx * dx + dy * dy) / 0.5)
 					local sgx = math.clamp(math.floor(uNorm * spreadGridSize), 0, spreadGridSize - 1)
 					local sg = buffer.readu8(rgbaBuf, off + 1)
 					local sb = buffer.readu8(rgbaBuf, off + 2)
+					local orderByte = buffer.readu8(spreadMap, spreadRow + sgx)
+					local coreByte = math.clamp(math.floor((sg + sb) / 420 * 255 + 0.5), 0, 255)
+					local radByte = math.clamp(math.floor(radial * 255 + 0.5), 0, 255)
 
-					offsets[count] = off
-					xs[count] = x
-					ys[count] = y
-					n0[count] = idA
-					n1[count] = idB
-					n2[count] = idC
-					n3[count] = idD
-					w0[count] = wA
-					w1[count] = wB
-					w2[count] = wC
-					w3[count] = wD
-					localOrders[count] = buffer.readu8(spreadMap, spreadRow + sgx) / 255
-					radialDists[count] = radial
-					coreWeights[count] = math.clamp((sg + sb) / 420, 0, 1)
-					srcA[count] = a
+					local base = (count - 1) * PIXEL_RECORD_BYTES
+					buffer.writeu32(pixelData, base, off)
+					buffer.writeu16(pixelData, base + 4, x)
+					buffer.writeu16(pixelData, base + 6, y)
+					buffer.writeu16(pixelData, base + 8, idA)
+					buffer.writeu16(pixelData, base + 10, idB)
+					buffer.writeu16(pixelData, base + 12, idC)
+					buffer.writeu16(pixelData, base + 14, idD)
+					buffer.writeu8(pixelData, base + 16, math.clamp(math.floor(wA * 255 + 0.5), 0, 255))
+					buffer.writeu8(pixelData, base + 17, math.clamp(math.floor(wB * 255 + 0.5), 0, 255))
+					buffer.writeu8(pixelData, base + 18, math.clamp(math.floor(wC * 255 + 0.5), 0, 255))
+					buffer.writeu8(pixelData, base + 19, math.clamp(math.floor(wD * 255 + 0.5), 0, 255))
+					buffer.writeu8(pixelData, base + 20, orderByte)
+					buffer.writeu8(pixelData, base + 21, radByte)
+					buffer.writeu8(pixelData, base + 22, coreByte)
+					buffer.writeu8(pixelData, base + 23, a)
 
 					local isEye = radial <= EYE_CORE_RADIUS
 					local function RegisterPixel(cid: number): ()
@@ -548,8 +622,16 @@ local function BuildPixelCacheFromBuffer(
 			end
 		end
 
-		if isRealTexture and y % 128 == 127 then
+		if isRealTexture and y % 32 == 31 then
 			task.wait()
+		end
+	end
+
+	local finalData = pixelData
+	if count < capacity then
+		finalData = buffer.create(count * PIXEL_RECORD_BYTES)
+		if count > 0 then
+			buffer.copy(finalData, 0, pixelData, 0, count * PIXEL_RECORD_BYTES)
 		end
 	end
 
@@ -560,21 +642,7 @@ local function BuildPixelCacheFromBuffer(
 
 	return {
 		count = count,
-		offsets = offsets,
-		xs = xs,
-		ys = ys,
-		n0 = n0,
-		n1 = n1,
-		n2 = n2,
-		n3 = n3,
-		w0 = w0,
-		w1 = w1,
-		w2 = w2,
-		w3 = w3,
-		localOrders = localOrders,
-		radialDists = radialDists,
-		coreWeights = coreWeights,
-		srcA = srcA,
+		pixelData = finalData,
 		cellPixels = cellPixels,
 		eyeCells = eyeCells,
 		isRealTexture = isRealTexture,
@@ -654,6 +722,9 @@ local function DownsampleRGBA(raw: buffer, srcW: number, srcH: number, dstSize: 
 				buffer.writeu8(out, outOff + 2, 0)
 			end
 			buffer.writeu8(out, outOff + 3, avgA)
+		end
+		if dy % 32 == 31 then
+			task.wait()
 		end
 	end
 	return out
@@ -799,6 +870,102 @@ local function UVToWorld(surface: BasePart, u: number, v: number): (Vector3, Vec
 	return worldPos, surface.CFrame.LookVector
 end
 
+-- 教学沿外圈真实发光弧段大幅扫擦（12 扇区滑动窗口取最密集 90° 弧段），带净化火花与画笔发光，不影响真实格子和网络请求。
+local function ResolveDemoArc(self: View): (number, number, number)
+	if self.demoArcStartAngle and self.demoArcEndAngle and self.demoArcRadius then
+		return self.demoArcStartAngle, self.demoArcEndAngle, self.demoArcRadius
+	end
+	local sigil = GetActiveSigil(self)
+	local grid = sigil.MicroGridSize
+	local bins = 12
+	local binCounts = table.create(bins, 0)
+	local binRadSum = table.create(bins, 0)
+	local stepRad = (math.pi * 2) / bins
+	for id = 1, sigil.MicroTotal do
+		if self.litCells[id] then
+			local off = (id - 1) * 2
+			local px = (buffer.readu8(sigil.MicroCoords, off) + 0.5) / grid
+			local py = (buffer.readu8(sigil.MicroCoords, off + 1) + 0.5) / grid
+			local dx = px - 0.5
+			local dy = py - 0.5
+			local r = math.sqrt(dx * dx + dy * dy)
+			if r >= 0.34 and r <= 0.47 then
+				local ang = math.atan2(dy, dx)
+				if ang < 0 then
+					ang += math.pi * 2
+				end
+				local idx = math.clamp(math.floor(ang / stepRad) + 1, 1, bins)
+				binCounts[idx] += 1
+				binRadSum[idx] += r
+			end
+		end
+	end
+	local bestScore = -1
+	local bestDistBottom = math.huge
+	local bestCenter = math.pi * 0.5
+	local bestRadius = 0.41
+	for i = 1, bins do
+		local iPrev = ((i - 2) % bins) + 1
+		local iNext = (i % bins) + 1
+		local score = binCounts[iPrev] + binCounts[i] + binCounts[iNext]
+		local centerAng = (i - 0.5) * stepRad
+		local distBottom = math.abs(math.atan2(math.sin(centerAng - math.pi * 0.5), math.cos(centerAng - math.pi * 0.5)))
+		if score > bestScore or (score == bestScore and distBottom < bestDistBottom) then
+			bestScore = score
+			bestDistBottom = distBottom
+			bestCenter = centerAng
+			if score > 0 then
+				bestRadius = math.clamp((binRadSum[iPrev] + binRadSum[i] + binRadSum[iNext]) / score, 0.36, 0.45)
+			end
+		end
+	end
+	local halfSpan = math.rad(46)
+	self.demoArcStartAngle = bestCenter - halfSpan
+	self.demoArcEndAngle = bestCenter + halfSpan
+	self.demoArcRadius = bestRadius
+	return bestCenter - halfSpan, bestCenter + halfSpan, bestRadius
+end
+
+function WallRitualClient.DemoStroke(self: View, progress: number): Vector3?
+	local surface = self.wallSurface
+	if not surface then return nil end
+	local sigil = GetActiveSigil(self)
+	local grid = sigil.MicroGridSize
+	local a0, a1, radius = ResolveDemoArc(self)
+	local theta = a0 + (a1 - a0) * math.clamp(progress, 0, 1)
+	local point = Vector2.new(
+		math.clamp(0.5 + math.cos(theta) * radius, 0, 1),
+		math.clamp(0.5 + math.sin(theta) * radius, 0, 1)
+	)
+	local uv = WallRitualPatternData.ToSurfaceUV(point, surface.Size.X, surface.Size.Y)
+	local worldPoint, normal = UVToWorld(surface, uv.X, uv.Y)
+	local erasedAny = false
+	if progress > self.demoErase then
+		for _, mid in HorrorRules.FindMicroCellsInRadius(point.X, point.Y, 0.072, grid, sigil.MicroMap) do
+			if self.litCells[mid] and not self.demoCells[mid] then
+				self.demoCells[mid] = true
+				self.cellPurify[mid] = 1
+				erasedAny = true
+			end
+		end
+	end
+	self.demoErase = progress
+	if erasedAny then
+		local now = os.clock()
+		if now - self.demoLastSparkAt >= 0.06 and #self.sparkPool > 0 then
+			self.demoLastSparkAt = now
+			self.sparkPoolCursor = (self.sparkPoolCursor % #self.sparkPool) + 1
+			local entry = self.sparkPool[self.sparkPoolCursor]
+			if entry.att.Parent and entry.emitter.Parent then
+				entry.att.WorldPosition = worldPoint + normal * 0.06
+				entry.emitter:Emit(6)
+			end
+		end
+		self.localBrush:TriggerGlow()
+	end
+	return worldPoint
+end
+
 local function ScreenToSurfaceUV(surface: BasePart, screenPos: Vector2): (number?, number?, Vector3?)
 	local cam = workspace.CurrentCamera
 	if not cam then
@@ -900,7 +1067,7 @@ local function DestroyWorldTrail(self: View): ()
 	end
 end
 
-local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?): ()
+local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?, scaleFactor: number?): ()
 	if not worldPos then
 		return
 	end
@@ -910,6 +1077,7 @@ local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?
 	end
 	local scale = GetGroundVisualScale(self)
 	local trailScale = GetBrushVisualScaleForUser(self, if Players.LocalPlayer then Players.LocalPlayer.UserId else nil)
+	local factor = math.clamp(scaleFactor or 1, 0.25, 2.0)
 	local now = os.clock()
 	local needClear = not wt.lastPos
 		or (worldPos - (wt.lastPos :: Vector3)).Magnitude > WORLD_TRAIL_MAX_JUMP * scale
@@ -920,9 +1088,9 @@ local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?
 		end)
 	end
 	local n = if normal and normal.Magnitude > 1e-4 then normal.Unit else Vector3.zAxis
-	local lifted = worldPos + n * (0.06 * scale)
+	local lifted = worldPos + n * (0.06 * scale * factor)
 	local ref = if math.abs(n.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
-	local side = n:Cross(ref).Unit * (0.075 * trailScale)
+	local side = n:Cross(ref).Unit * (0.075 * trailScale * factor)
 	wt.att0.WorldPosition = lifted + side
 	wt.att1.WorldPosition = lifted - side
 	wt.trail.Enabled = true
@@ -1043,7 +1211,7 @@ local function SyncWorldSpaceVfx(self: View): ()
 		return
 	end
 
-	local p = self.progress
+	local p = self.demoVisualProgress or self.progress
 	local highThreshold = Config.Horror.WallRitual.HighDangerThreshold
 	local introScale = math.clamp(self.introTime / INTRO_DURATION, 0, 1)
 	local heart = SampleHeartbeat(self.heartbeatPhase)
@@ -1087,67 +1255,9 @@ local function SyncWorldSpaceVfx(self: View): ()
 	end
 end
 
-local function RenderScorchLayer(self: View, now: number): ()
-	local img = self.scorchEditable
-	local buf = self.scorchBuffer
-	if not img or not buf then
-		return
-	end
-	if now - self.lastScorchUpdateAt < SCORCH_UPDATE_INTERVAL then
-		return
-	end
-	self.lastScorchUpdateAt = now
-
-	local scorch = GetSharedScorchCache()
-	local scorchCount = scorch.count
-	local scorchOffsets = scorch.offsets
-	local scorchAlphas = scorch.alphas
-	local scorchCenterWeights = scorch.centerWeights
-
-	local introProgress = math.clamp(self.introTime / INTRO_DURATION, 0, 1)
-	local p = self.progress
-	local highThreshold = Config.Horror.WallRitual.HighDangerThreshold
-	local highStage = if p >= highThreshold then math.clamp((p - highThreshold) / math.max(0.01, 1 - highThreshold), 0, 1) else 0
-	local heart = SampleHeartbeat(self.heartbeatPhase)
-
-	local visual = if self.template then self.template.visual else nil
-	local scorchR = if visual then visual.scorchColor.R * 255 else 10
-	local scorchG = if visual then visual.scorchColor.G * 255 else 2
-	local scorchB = if visual then visual.scorchColor.B * 255 else 4
-
-	local scorchHeatR = math.clamp(math.floor(scorchR + 10 * p + 12 * highStage * heart + 0.5), 0, 255)
-	local scorchHeatG = math.clamp(math.floor(scorchG + 0.5), 0, 255)
-	local scorchHeatB = math.clamp(math.floor(scorchB + 0.5), 0, 255)
-	local scorchAlphaMul = introProgress * (0.86 + 0.14 * p) * 255
-	local centerAbyssBoost = if p > 0.08 then math.clamp((p - 0.08) / 0.92, 0, 1) * (0.55 + 0.45 * heart) else 0
-
-	for i = 1, scorchCount do
-		local off = scorchOffsets[i]
-		local cwCenter = scorchCenterWeights[i]
-		local rOut = scorchHeatR
-		local gOut = scorchHeatG
-		local bOut = scorchHeatB
-		local aOut = scorchAlphas[i] * scorchAlphaMul
-		if centerAbyssBoost > 0.01 and cwCenter > 0.01 then
-			local glow = cwCenter * centerAbyssBoost
-			rOut = math.min(255, rOut + 145 * glow)
-			gOut = math.min(255, gOut + 12 * glow)
-			bOut = math.min(255, bOut + 16 * glow)
-			aOut = math.min(255, aOut + 85 * glow * introProgress)
-		end
-		buffer.writeu8(buf, off, math.clamp(math.floor(rOut + 0.5), 0, 255))
-		buffer.writeu8(buf, off + 1, math.clamp(math.floor(gOut + 0.5), 0, 255))
-		buffer.writeu8(buf, off + 2, math.clamp(math.floor(bOut + 0.5), 0, 255))
-		buffer.writeu8(buf, off + 3, math.clamp(math.floor(aOut + 0.5), 0, 255))
-	end
-
-	pcall(function(): ()
-		img:WritePixelsBuffer(Vector2.zero, Vector2.new(SCORCH_RES, SCORCH_RES), buf)
-	end)
-end
-
 local function UpdateNativeLayerEffects(self: View): ()
 	local scorchLbl = self.scorchImageLabel
+	local scorchGlowLbl = self.scorchGlowImageLabel
 	local baseLbl = self.baseSigilImageLabel
 	local sigilLbl = self.sigilImageLabel
 	local outcome = self.outcome
@@ -1159,6 +1269,9 @@ local function UpdateNativeLayerEffects(self: View): ()
 		if scorchLbl then
 			scorchLbl.ImageColor3 = Color3.new(1, 1, 1)
 			scorchLbl.ImageTransparency = 1 - globalFade
+		end
+		if scorchGlowLbl then
+			scorchGlowLbl.ImageTransparency = 1
 		end
 		if baseLbl then
 			baseLbl.ImageColor3 = Color3.fromRGB(76, 80, 94):Lerp(CLEARED_COLOR, waveAlpha)
@@ -1178,8 +1291,12 @@ local function UpdateNativeLayerEffects(self: View): ()
 			else math.clamp(1 - (outcomeTime - SUMMONED_FLASH_SECONDS) / (SUMMONED_TOTAL_SECONDS - SUMMONED_FLASH_SECONDS), 0, 1)
 		local flashColor = SUMMONED_COLOR:Lerp(Color3.fromRGB(255, 210, 210), flashBoost * 0.75)
 		if scorchLbl then
-			scorchLbl.ImageColor3 = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(255, 110, 110), flashBoost * 0.5)
+			scorchLbl.ImageColor3 = Color3.fromRGB(20, 4, 8):Lerp(Color3.fromRGB(255, 110, 110), flashBoost * 0.5)
 			scorchLbl.ImageTransparency = 1 - fadeOut
+		end
+		if scorchGlowLbl then
+			scorchGlowLbl.ImageColor3 = Color3.fromRGB(255, 65, 58)
+			scorchGlowLbl.ImageTransparency = 1 - fadeOut * (0.45 + 0.50 * flashBoost)
 		end
 		if baseLbl then
 			baseLbl.ImageColor3 = flashColor
@@ -1193,14 +1310,28 @@ local function UpdateNativeLayerEffects(self: View): ()
 	end
 
 	local introProgress = math.clamp(self.introTime / INTRO_DURATION, 0, 1)
-	local p = self.progress
+	local p = self.demoVisualProgress or self.progress
 	local highThreshold = Config.Horror.WallRitual.HighDangerThreshold
 	local highStage = if p >= highThreshold then math.clamp((p - highThreshold) / math.max(0.01, 1 - highThreshold), 0, 1) else 0
 	local heart = SampleHeartbeat(self.heartbeatPhase)
 
 	if scorchLbl then
-		scorchLbl.ImageColor3 = Color3.new(1, 1, 1)
-		scorchLbl.ImageTransparency = 0
+		local visual = if self.template then self.template.visual else nil
+		local scorchR = if visual then visual.scorchColor.R else 10 / 255
+		local scorchG = if visual then visual.scorchColor.G else 2 / 255
+		local scorchB = if visual then visual.scorchColor.B else 4 / 255
+		local heatR = math.clamp(scorchR + (10 * p + 12 * highStage * heart) * INV_255, 0, 1)
+		scorchLbl.ImageColor3 = Color3.new(heatR, scorchG, scorchB)
+		scorchLbl.ImageTransparency = 1 - introProgress * (0.86 + 0.14 * p)
+	end
+	if scorchGlowLbl then
+		local centerAbyssBoost = if p > 0.08 then math.clamp((p - 0.08) / 0.92, 0, 1) * (0.55 + 0.45 * heart) else 0
+		if centerAbyssBoost > 0.01 then
+			scorchGlowLbl.ImageColor3 = Color3.fromRGB(165, 16, 22)
+			scorchGlowLbl.ImageTransparency = math.clamp(1 - centerAbyssBoost * introProgress * 0.72, 0.20, 1)
+		else
+			scorchGlowLbl.ImageTransparency = 1
+		end
 	end
 	if baseLbl then
 		baseLbl.ImageColor3 = Color3.fromRGB(76, 80, 94)
@@ -1213,20 +1344,49 @@ local function UpdateNativeLayerEffects(self: View): ()
 	end
 end
 
+local function EnsureVisitStamp(self: View, count: number): buffer
+	local stamp = self.pixelVisitStamp
+	local neededBytes = math.max(4, count * 4)
+	if not stamp or buffer.len(stamp) < neededBytes then
+		local created = buffer.create(neededBytes)
+		self.pixelVisitStamp = created
+		self.visitEpoch = 0
+		return created
+	end
+	return stamp
+end
+
+local function GetReusableChunkBuffer(self: View, byteLen: number): buffer
+	local existing = self.chunkBuffersBySize[byteLen]
+	if existing then
+		return existing
+	end
+	if byteLen <= 65536 then
+		local created = buffer.create(byteLen)
+		self.chunkBuffersBySize[byteLen] = created
+		return created
+	end
+	return buffer.create(byteLen)
+end
+
 local function ExpandDirtyBox(boxes: { [number]: DirtyBox }, x: number, y: number): ()
-	local chunkKey = math.floor(y / DIRTY_CHUNK_SIZE) * CHUNK_GRID + math.floor(x / DIRTY_CHUNK_SIZE)
+	local chunkX = math.floor(x / DIRTY_CHUNK_SIZE)
+	local chunkY = math.floor(y / DIRTY_CHUNK_SIZE)
+	local chunkKey = chunkY * CHUNK_GRID + chunkX
 	local box = boxes[chunkKey]
-	if box then
-		if x < box.minX then box.minX = x end
-		if y < box.minY then box.minY = y end
-		if x > box.maxX then box.maxX = x end
-		if y > box.maxY then box.maxY = y end
-	else
-		boxes[chunkKey] = { minX = x, minY = y, maxX = x, maxY = y }
+	if not box then
+		local minX = chunkX * DIRTY_CHUNK_SIZE
+		local minY = chunkY * DIRTY_CHUNK_SIZE
+		boxes[chunkKey] = {
+			minX = minX,
+			minY = minY,
+			maxX = math.min(SIGIL_RES - 1, minX + DIRTY_CHUNK_SIZE - 1),
+			maxY = math.min(SIGIL_RES - 1, minY + DIRTY_CHUNK_SIZE - 1),
+		}
 	end
 end
 
-local function RenderSigilPixels(self: View, now: number): ()
+local function RenderSigilPixels(self: View, now: number, allowPulse: boolean): ()
 	local img = self.editableImage
 	local buf = self.pixelBuffer
 	local cache = self.pixelCache
@@ -1260,7 +1420,7 @@ local function RenderSigilPixels(self: View, now: number): ()
 
 	local p = self.progress
 	local isResidueHint = not self.outcome and p > 0 and p <= Config.Horror.WallRitual.ResidueHintThreshold
-	if isResidueHint and now - self.lastResiduePulseAt >= RESIDUE_PULSE_INTERVAL then
+	if allowPulse and isResidueHint and now - self.lastResiduePulseAt >= RESIDUE_PULSE_INTERVAL then
 		self.lastResiduePulseAt = now
 		for cid = 1, totalCells do
 			if (cellCharge[cid] or 0) > 0.002 then
@@ -1270,7 +1430,7 @@ local function RenderSigilPixels(self: View, now: number): ()
 		end
 	end
 
-	if not self.outcome and now - self.lastEyePulseAt >= EYE_PULSE_INTERVAL then
+	if allowPulse and not self.outcome and now - self.lastEyePulseAt >= EYE_PULSE_INTERVAL then
 		self.lastEyePulseAt = now
 		for _, cid in cache.eyeCells do
 			if (cellCharge[cid] or 0) > 0.002 then
@@ -1298,49 +1458,41 @@ local function RenderSigilPixels(self: View, now: number): ()
 	local coreG = if visual then visual.coreColor.G * 255 else 220
 	local coreB = if visual then visual.coreColor.B * 255 else 210
 
-	local offsets = cache.offsets
-	local xs = cache.xs
-	local ys = cache.ys
-	local n0 = cache.n0
-	local n1 = cache.n1
-	local n2 = cache.n2
-	local n3 = cache.n3
-	local w0 = cache.w0
-	local w1 = cache.w1
-	local w2 = cache.w2
-	local w3 = cache.w3
-	local localOrders = cache.localOrders
-	local radialDists = cache.radialDists
-	local coreWeights = cache.coreWeights
-	local srcA = cache.srcA
+	local pixelData = cache.pixelData
 	local cellPixels = cache.cellPixels
 
 	local function ShadePixel(pIdx: number): ()
-		local c0 = n0[pIdx]
-		local c1 = n1[pIdx]
-		local c2 = n2[pIdx]
-		local c3 = n3[pIdx]
+		local base = (pIdx - 1) * PIXEL_RECORD_BYTES
+		local c0 = buffer.readu16(pixelData, base + 8)
+		local c1 = buffer.readu16(pixelData, base + 10)
+		local c2 = buffer.readu16(pixelData, base + 12)
+		local c3 = buffer.readu16(pixelData, base + 14)
 
-		local charge = if c0 > 0 then (cellCharge[c0] or 0) * w0[pIdx] else 0
-		if c1 > 0 then charge += (cellCharge[c1] or 0) * w1[pIdx] end
-		if c2 > 0 then charge += (cellCharge[c2] or 0) * w2[pIdx] end
-		if c3 > 0 then charge += (cellCharge[c3] or 0) * w3[pIdx] end
+		local wt0 = buffer.readu8(pixelData, base + 16) * INV_255
+		local wt1 = buffer.readu8(pixelData, base + 17) * INV_255
+		local wt2 = buffer.readu8(pixelData, base + 18) * INV_255
+		local wt3 = buffer.readu8(pixelData, base + 19) * INV_255
 
-		local purify = if c0 > 0 then (cellPurify[c0] or 0) * w0[pIdx] else 0
-		if c1 > 0 then purify += (cellPurify[c1] or 0) * w1[pIdx] end
-		if c2 > 0 then purify += (cellPurify[c2] or 0) * w2[pIdx] end
-		if c3 > 0 then purify += (cellPurify[c3] or 0) * w3[pIdx] end
+		local charge = if c0 > 0 then (cellCharge[c0] or 0) * wt0 else 0
+		if c1 > 0 then charge += (cellCharge[c1] or 0) * wt1 end
+		if c2 > 0 then charge += (cellCharge[c2] or 0) * wt2 end
+		if c3 > 0 then charge += (cellCharge[c3] or 0) * wt3 end
 
-		local off = offsets[pIdx]
+		local purify = if c0 > 0 then (cellPurify[c0] or 0) * wt0 else 0
+		if c1 > 0 then purify += (cellPurify[c1] or 0) * wt1 end
+		if c2 > 0 then purify += (cellPurify[c2] or 0) * wt2 end
+		if c3 > 0 then purify += (cellPurify[c3] or 0) * wt3 end
+
+		local off = buffer.readu32(pixelData, base)
 		if charge <= 0.002 and purify <= 0.002 then
 			buffer.writeu32(buf, off, 0)
 			return
 		end
 
-		local order = localOrders[pIdx]
-		local dist = radialDists[pIdx]
-		local cw = coreWeights[pIdx]
-		local sa = srcA[pIdx]
+		local order = buffer.readu8(pixelData, base + 20) * INV_255
+		local dist = buffer.readu8(pixelData, base + 21) * INV_255
+		local cw = buffer.readu8(pixelData, base + 22) * INV_255
+		local sa = buffer.readu8(pixelData, base + 23)
 
 		local r, g, b, a = 56 + 34 * cw, 58 + 34 * cw, 68 + 38 * cw, 0
 
@@ -1398,17 +1550,18 @@ local function RenderSigilPixels(self: View, now: number): ()
 	local boxes = self.dirtyBoxes
 	table.clear(boxes)
 
+	local stamp = EnsureVisitStamp(self, cache.count)
+	if self.visitEpoch >= 1000000000 then
+		self.visitEpoch = 0
+		buffer.fill(stamp, 0, 0)
+	end
+	self.visitEpoch += 1
+	local epoch = self.visitEpoch
+
 	if self.fullDirty then
 		self.fullDirty = false
 		table.clear(dirtyCells)
 		buffer.fill(buf, 0, 0)
-		if self.visitEpoch >= 1000000000 then
-			self.visitEpoch = 0
-			table.clear(self.pixelVisitStamp)
-		end
-		self.visitEpoch += 1
-		local epoch = self.visitEpoch
-		local stamp = self.pixelVisitStamp
 		for cid = 1, totalCells do
 			local c = cellCharge[cid] or 0
 			local pu = cellPurify[cid] or 0
@@ -1418,36 +1571,29 @@ local function RenderSigilPixels(self: View, now: number): ()
 				local pList = cellPixels[cid]
 				if pList then
 					for _, pIdx in pList do
-						if stamp[pIdx] ~= epoch then
-							stamp[pIdx] = epoch
+						local sOff = (pIdx - 1) * 4
+						if buffer.readu32(stamp, sOff) ~= epoch then
+							buffer.writeu32(stamp, sOff, epoch)
 							ShadePixel(pIdx)
 						end
 					end
 				end
 			end
 		end
-		pcall(function(): ()
-			img:WritePixelsBuffer(Vector2.zero, Vector2.new(SIGIL_RES, SIGIL_RES), buf)
-		end)
+		pcall(SafeWritePixels, img, Vector2.zero, Vector2.new(SIGIL_RES, SIGIL_RES), buf)
 		return
 	end
-
-	if self.visitEpoch >= 1000000000 then
-		self.visitEpoch = 0
-		table.clear(self.pixelVisitStamp)
-	end
-	self.visitEpoch += 1
-	local epoch = self.visitEpoch
-	local stamp = self.pixelVisitStamp
 
 	for cid in dirtyCells do
 		local pList = cellPixels[cid]
 		if pList then
 			for _, pIdx in pList do
-				if stamp[pIdx] ~= epoch then
-					stamp[pIdx] = epoch
+				local sOff = (pIdx - 1) * 4
+				if buffer.readu32(stamp, sOff) ~= epoch then
+					buffer.writeu32(stamp, sOff, epoch)
 					ShadePixel(pIdx)
-					ExpandDirtyBox(boxes, xs[pIdx], ys[pIdx])
+					local base = (pIdx - 1) * PIXEL_RECORD_BYTES
+					ExpandDirtyBox(boxes, buffer.readu16(pixelData, base + 4), buffer.readu16(pixelData, base + 6))
 				end
 			end
 		end
@@ -1457,15 +1603,13 @@ local function RenderSigilPixels(self: View, now: number): ()
 	for _, box in boxes do
 		local w = box.maxX - box.minX + 1
 		local h = box.maxY - box.minY + 1
-		local chunkBuf = buffer.create(w * h * 4)
 		local rowBytes = w * 4
+		local chunkBuf = GetReusableChunkBuffer(self, rowBytes * h)
 		for row = 0, h - 1 do
 			local srcOff = ((box.minY + row) * SIGIL_RES + box.minX) * 4
 			buffer.copy(chunkBuf, row * rowBytes, buf, srcOff, rowBytes)
 		end
-		pcall(function(): ()
-			img:WritePixelsBuffer(Vector2.new(box.minX, box.minY), Vector2.new(w, h), chunkBuf)
-		end)
+		pcall(SafeWritePixels, img, Vector2.new(box.minX, box.minY), Vector2.new(w, h), chunkBuf)
 	end
 end
 
@@ -1560,37 +1704,22 @@ local function RestoreCameraOcclusion(self: View): ()
 	end
 	table.clear(self.occludedEffects)
 	self.nextOcclusionUpdateAt = 0
+	self.lastOcclusionCamCf = nil
 end
 
-local function UpdateCameraOcclusion(self: View, force: boolean?): ()
-	if not self.locked or not self.isGroundRitual or not self.wallSurface or not self.wallSurface.Parent then
-		RestoreCameraOcclusion(self)
-		return
+local function ComputeGroundCameraPose(self: View): (CFrame?, Vector3?, number?)
+	local surf = self.wallSurface
+	if not self.isGroundRitual or not surf or not surf.Parent then
+		return nil, nil, nil
 	end
-	local now = os.clock()
-	if not force and now < self.nextOcclusionUpdateAt then
-		return
-	end
-	self.nextOcclusionUpdateAt = now + OCCLUSION_UPDATE_INTERVAL
-	local cam = workspace.CurrentCamera
-	if not cam then
-		return
-	end
+	local camHeight = Config.Horror.WallRitual.BaseCameraDistance * GetGroundVisualScale(self)
+	local topCenter = surf.Position + surf.CFrame.LookVector * (surf.Size.Z * 0.5)
+	local camPos = topCenter + surf.CFrame.LookVector * camHeight
+	local camPose = CFrame.lookAt(camPos, topCenter, surf.CFrame.UpVector)
+	return camPose, camPos, camHeight
+end
 
-	local surface = self.wallSurface
-	local halfX = surface.Size.X * 0.46
-	local halfY = surface.Size.Y * 0.46
-	local localZ = -surface.Size.Z * 0.5
-	local surfaceTopY = surface.Position.Y + surface.Size.Z * 0.5
-
-	local targetPoints: { Vector3 } = {}
-	for iy = -1, 1 do
-		for ix = -1, 1 do
-			local pt = surface.CFrame:PointToWorldSpace(Vector3.new(ix * halfX, iy * halfY, localZ))
-			table.insert(targetPoints, pt)
-		end
-	end
-
+local function BuildOcclusionIgnoreList(self: View, surface: BasePart): { Instance }
 	local ignoreList: { Instance } = { surface }
 	if self.vfxPart then
 		table.insert(ignoreList, self.vfxPart)
@@ -1615,71 +1744,243 @@ local function UpdateCameraOcclusion(self: View, force: boolean?): ()
 			end
 		end
 	end
+	return ignoreList
+end
 
-	local nextOccluded: { [BasePart]: boolean } = {}
-	local obscureHits = cam:GetPartsObscuringTarget(targetPoints, ignoreList)
-	for _, inst in obscureHits do
-		if inst:IsA("BasePart") and inst.Transparency < 0.99 then
-			local topExtentY = inst.Position.Y + inst.Size.Y * 0.5
-			if topExtentY > surfaceTopY + 0.35 then
-				nextOccluded[inst] = true
+local function CollectTargetPoints(surface: BasePart): ({ Vector3 }, number)
+	local halfX = surface.Size.X * 0.46
+	local halfY = surface.Size.Y * 0.46
+	local localZ = -surface.Size.Z * 0.5
+	local surfaceTopY = surface.Position.Y + surface.Size.Z * 0.5
+	local targetPoints: { Vector3 } = {}
+	for iy = -1, 1 do
+		for ix = -1, 1 do
+			local pt = surface.CFrame:PointToWorldSpace(Vector3.new(ix * halfX, iy * halfY, localZ))
+			table.insert(targetPoints, pt)
+		end
+	end
+	return targetPoints, surfaceTopY
+end
+
+local function CollectOcclusionForCameraPos(
+	self: View,
+	surface: BasePart,
+	refCamPos: Vector3,
+	camHeight: number,
+	includeCurrentCameraFrustum: boolean,
+	ignoreList: { Instance },
+	targetPoints: { Vector3 },
+	surfaceTopY: number,
+	outParts: { [BasePart]: boolean },
+	outEffects: { [Instance]: boolean }
+): ()
+	local cam = workspace.CurrentCamera
+	if includeCurrentCameraFrustum and cam then
+		local obscureHits = cam:GetPartsObscuringTarget(targetPoints, ignoreList)
+		for _, inst in obscureHits do
+			if inst:IsA("BasePart") and inst.Transparency < 0.99 then
+				local topExtentY = inst.Position.Y + inst.Size.Y * 0.5
+				if topExtentY > surfaceTopY + 0.35 then
+					outParts[inst] = true
+				end
 			end
 		end
 	end
 
 	-- 穿透射线补充捕获多层天花板与斜梁（仅遮蔽高出阵法表面 0.35 studs 以上的实体）
-	local camPos = cam.CFrame.Position
-	local rayFilter: { Instance } = {}
-	table.move(ignoreList, 1, #ignoreList, 1, rayFilter)
 	local rayParams = self.occlusionRayParams
 	local perRayExclude: { Instance } = {}
 
 	for _, pt in targetPoints do
-		local dir = pt - camPos
+		local dir = pt - refCamPos
 		local dist = dir.Magnitude
 		if dist > 0.2 then
 			table.clear(perRayExclude)
-			table.move(rayFilter, 1, #rayFilter, 1, perRayExclude)
-			for _ = 1, 6 do
+			table.move(ignoreList, 1, #ignoreList, 1, perRayExclude)
+			for _ = 1, 8 do
 				rayParams.FilterDescendantsInstances = perRayExclude
-				local hit = workspace:Raycast(camPos, dir, rayParams)
+				local hit = workspace:Raycast(refCamPos, dir, rayParams)
 				if not hit then
 					break
 				end
 				local hitPart = hit.Instance
 				table.insert(perRayExclude, hitPart)
 				if hitPart:IsA("BasePart") and hit.Position.Y > surfaceTopY + 0.35 and hitPart.Transparency < 0.99 then
-					nextOccluded[hitPart] = true
+					outParts[hitPart] = true
 				end
 			end
 		end
 	end
 
-	-- 空间盒体覆盖整个上方相机视锥，清除吊灯(SM_Chandelier_02w 等)与高层挂件
+	-- 依据目标 FOV 与超宽屏比例动态计算上方视锥覆盖盒体，清除吊灯与高层挂件
+	local fovRad = math.rad(Config.Horror.WallRitual.GroundCameraFov)
+	local halfV = math.max(surface.Size.Y * 0.65, camHeight * math.tan(fovRad * 0.5) * 1.15)
+	local halfH = math.max(surface.Size.X * 1.3, halfV * 2.2)
 	local boxMinY = surfaceTopY + 7.5
-	local boxMaxY = math.max(boxMinY + 2.0, camPos.Y + 4.0)
-	local boxSize = Vector3.new(surface.Size.X * 2.6, boxMaxY - boxMinY, surface.Size.Y * 1.7)
+	local boxMaxY = math.max(boxMinY + 2.0, refCamPos.Y + 4.0)
+	local boxSize = Vector3.new(halfH * 2, boxMaxY - boxMinY, halfV * 2)
 	local boxCenter = Vector3.new(surface.Position.X, (boxMinY + boxMaxY) * 0.5, surface.Position.Z)
 	local overlapParams = self.occlusionOverlapParams
 	overlapParams.FilterDescendantsInstances = ignoreList
 	for _, boxPart in workspace:GetPartBoundsInBox(CFrame.new(boxCenter), boxSize, overlapParams) do
 		if boxPart:IsA("BasePart") and boxPart.Transparency < 0.99 then
-			nextOccluded[boxPart] = true
+			outParts[boxPart] = true
 		end
 	end
 
 	-- 收集上方视锥内(含 CanQuery=false 的 BasementScene.fire 火源)粒子与特效并临时关停
-	local nextEffects: { [Instance]: boolean } = {}
-	local halfBoxX = boxSize.X * 0.5
-	local halfBoxZ = boxSize.Z * 0.5
 	for _, cached in EnsureSceneEffectsCache(self) do
 		if cached.inst.Parent then
 			local p = cached.pos
 			if p.Y >= boxMinY and p.Y <= boxMaxY
-				and math.abs(p.X - boxCenter.X) <= halfBoxX
-				and math.abs(p.Z - boxCenter.Z) <= halfBoxZ
+				and math.abs(p.X - boxCenter.X) <= halfH
+				and math.abs(p.Z - boxCenter.Z) <= halfV
 			then
-				nextEffects[cached.inst] = true
+				outEffects[cached.inst] = true
+			end
+		end
+	end
+end
+
+local function PrecomputeGroundOcclusion(self: View): ()
+	table.clear(self.precomputedOccludedParts)
+	table.clear(self.precomputedOccludedEffects)
+	self.targetGroundCamPos = nil
+	local surface = self.wallSurface
+	if not self.isGroundRitual or not surface or not surface.Parent then
+		return
+	end
+	local _, camPos, camHeight = ComputeGroundCameraPose(self)
+	if not camPos or not camHeight then
+		return
+	end
+	self.targetGroundCamPos = camPos
+	local ignoreList = BuildOcclusionIgnoreList(self, surface)
+	local targetPoints, surfaceTopY = CollectTargetPoints(surface)
+	CollectOcclusionForCameraPos(
+		self,
+		surface,
+		camPos,
+		camHeight,
+		false,
+		ignoreList,
+		targetPoints,
+		surfaceTopY,
+		self.precomputedOccludedParts,
+		self.precomputedOccludedEffects
+	)
+end
+
+local function UpdateCameraOcclusion(self: View, force: boolean?, additiveOnly: boolean?): ()
+	if not self.locked and not self.demoOcclude then
+		if self.camera.saved == nil then
+			RestoreCameraOcclusion(self)
+		end
+		return
+	end
+	if not self.isGroundRitual or not self.wallSurface or not self.wallSurface.Parent then
+		RestoreCameraOcclusion(self)
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	if self.demoOcclude then
+		if next(self.precomputedOccludedParts) == nil and next(self.precomputedOccludedEffects) == nil then
+			PrecomputeGroundOcclusion(self)
+		end
+		if next(self.occludedParts) == nil and next(self.occludedEffects) == nil then
+			force = true
+		end
+	end
+	local isTransitioning = self.locked and not self.camera.ready
+	local useAdditive = additiveOnly == true or isTransitioning
+	local now = os.clock()
+	if not force and not isTransitioning then
+		local prevCf = self.lastOcclusionCamCf
+		if prevCf then
+			local camCf = cam.CFrame
+			if (camCf.Position - prevCf.Position).Magnitude < 0.25 and camCf.LookVector:Dot(prevCf.LookVector) > 0.999 then
+				return
+			end
+		end
+		if now < self.nextOcclusionUpdateAt then
+			return
+		end
+	end
+	if not isTransitioning then
+		self.nextOcclusionUpdateAt = now + OCCLUSION_UPDATE_INTERVAL
+		self.lastOcclusionCamCf = cam.CFrame
+	end
+
+	local surface = self.wallSurface
+	local ignoreList = BuildOcclusionIgnoreList(self, surface)
+	local targetPoints, surfaceTopY = CollectTargetPoints(surface)
+	local camHeight = Config.Horror.WallRitual.BaseCameraDistance * GetGroundVisualScale(self)
+
+	local nextOccluded: { [BasePart]: boolean } = {}
+	local nextEffects: { [Instance]: boolean } = {}
+
+	-- 先合并法阵生成时基于目标机位预算的静态遮挡集合
+	for part in self.precomputedOccludedParts do
+		if part.Parent then
+			nextOccluded[part] = true
+		end
+	end
+	for fx in self.precomputedOccludedEffects do
+		if fx.Parent then
+			nextEffects[fx] = true
+		end
+	end
+
+	-- 过渡/强制增量模式下保留已有隐藏件，避免飞行途中反复显隐闪烁
+	if useAdditive then
+		for part in self.occludedParts do
+			if part.Parent then
+				nextOccluded[part] = true
+			end
+		end
+		for fx in self.occludedEffects do
+			if fx.Parent then
+				nextEffects[fx] = true
+			end
+		end
+	end
+
+	local curCamPos = cam.CFrame.Position
+	CollectOcclusionForCameraPos(
+		self,
+		surface,
+		curCamPos,
+		camHeight,
+		true,
+		ignoreList,
+		targetPoints,
+		surfaceTopY,
+		nextOccluded,
+		nextEffects
+	)
+
+	-- 首次进入时额外补扫起飞点到目标机位的路径，提前隐藏途中斜梁/吊灯/顶板
+	local targetCamPos = self.targetGroundCamPos
+	if force and targetCamPos then
+		local flightDir = targetCamPos - curCamPos
+		if flightDir.Magnitude > 0.5 then
+			local rayParams = self.occlusionRayParams
+			local flightExclude: { Instance } = {}
+			table.move(ignoreList, 1, #ignoreList, 1, flightExclude)
+			for _ = 1, 6 do
+				rayParams.FilterDescendantsInstances = flightExclude
+				local hit = workspace:Raycast(curCamPos, flightDir, rayParams)
+				if not hit then
+					break
+				end
+				local hitPart = hit.Instance
+				table.insert(flightExclude, hitPart)
+				if hitPart:IsA("BasePart") and hit.Position.Y > surfaceTopY + 0.35 and hitPart.Transparency < 0.99 then
+					nextOccluded[hitPart] = true
+				end
 			end
 		end
 	end
@@ -1773,6 +2074,11 @@ local function DestroyMonsterPreview(self: View): ()
 	end
 	table.clear(self.monsterPreviewParts)
 	table.clear(self.monsterPreviewDecals)
+	self.lastPreviewAppliedTrans = -1
+	self.lastPreviewHlEnabled = false
+	self.lastPreviewHlFill = -1
+	self.lastPreviewHlOutline = -1
+	self.lastPreviewSeekProgress = -1
 	self.displayEmergeProgress = 0
 end
 
@@ -1801,28 +2107,40 @@ local function ApplyMonsterPreviewVisual(
 	hlFillTrans: number,
 	hlOutlineTrans: number
 ): ()
-	for _, entry in self.monsterPreviewParts do
-		if entry.part.Parent then
-			entry.part.Transparency = math.clamp(math.max(entry.origTrans, trans), 0, 1)
+	if math.abs(trans - self.lastPreviewAppliedTrans) > 0.005 then
+		self.lastPreviewAppliedTrans = trans
+		for _, entry in self.monsterPreviewParts do
+			if entry.part.Parent then
+				entry.part.Transparency = math.clamp(math.max(entry.origTrans, trans), 0, 1)
+			end
 		end
-	end
-	for _, entry in self.monsterPreviewDecals do
-		local inst: Instance = entry.inst
-		if inst.Parent then
-			local nextTrans = math.clamp(math.max(entry.origTrans, trans), 0, 1)
-			if inst:IsA("Decal") then
-				inst.Transparency = nextTrans
-			elseif inst:IsA("Texture") then
-				inst.Transparency = nextTrans
+		for _, entry in self.monsterPreviewDecals do
+			local inst: Instance = entry.inst
+			if inst.Parent then
+				local nextTrans = math.clamp(math.max(entry.origTrans, trans), 0, 1)
+				if inst:IsA("Decal") then
+					inst.Transparency = nextTrans
+				elseif inst:IsA("Texture") then
+					inst.Transparency = nextTrans
+				end
 			end
 		end
 	end
 	local hl = self.monsterPreviewHighlight
 	if hl and hl.Parent then
-		hl.Enabled = showHighlight
+		if showHighlight ~= self.lastPreviewHlEnabled then
+			self.lastPreviewHlEnabled = showHighlight
+			hl.Enabled = showHighlight
+		end
 		if showHighlight then
-			hl.FillTransparency = hlFillTrans
-			hl.OutlineTransparency = hlOutlineTrans
+			if math.abs(hlFillTrans - self.lastPreviewHlFill) > 0.005 then
+				self.lastPreviewHlFill = hlFillTrans
+				hl.FillTransparency = hlFillTrans
+			end
+			if math.abs(hlOutlineTrans - self.lastPreviewHlOutline) > 0.005 then
+				self.lastPreviewHlOutline = hlOutlineTrans
+				hl.OutlineTransparency = hlOutlineTrans
+			end
 		end
 	end
 end
@@ -1982,6 +2300,29 @@ local function TryPlayRitualMonsterVocal(self: View, now: number, position: Vect
 	return true
 end
 
+function WallRitualClient.TriggerDemoVocal(self: View, isResist: boolean): ()
+	TryPlayRitualMonsterVocal(self, os.clock(), self:GetSoundPosition(), isResist)
+end
+
+function WallRitualClient.ClearDemoEffects(self: View): ()
+	self.demoPoint = nil
+	self.demoErase = 0
+	self.demoVisualProgress = nil
+	self.demoFlatRift = false
+	self.demoOcclude = false
+	self.demoArcStartAngle = nil
+	self.demoArcEndAngle = nil
+	self.demoArcRadius = nil
+	self.demoLastSparkAt = 0
+	table.clear(self.demoCells)
+	self.localBrush:Hide()
+	HideWorldTrail(self)
+	if not self.locked then
+		RestoreCameraOcclusion(self)
+	end
+	self.textureNeedsRedraw = true
+end
+
 local function UpdateMonsterPreview(self: View, dt: number, vocalPulse: number): ()
 	local model = self.monsterPreviewModel
 	local surface = self.wallSurface
@@ -1995,7 +2336,8 @@ local function UpdateMonsterPreview(self: View, dt: number, vocalPulse: number):
 			return
 		end
 		local track = self.monsterPreviewTrack
-		if track then
+		if track and math.abs(1 - self.lastPreviewSeekProgress) > 0.002 then
+			self.lastPreviewSeekProgress = 1
 			MonsterBRitualPose.Seek(track, 1)
 		end
 		local collapseSec = Config.Horror.WallRitual.MonsterBSummon.CollapseSeconds or 0.25
@@ -2005,12 +2347,23 @@ local function UpdateMonsterPreview(self: View, dt: number, vocalPulse: number):
 		return
 	end
 
-	self.displayEmergeProgress = HorrorRules.StepRitualSummonProgress(
-		self.displayEmergeProgress, self.progress, dt, self.outcome
-	)
+	local effProgress = self.demoVisualProgress or self.progress
+	if self.demoVisualProgress ~= nil then
+		self.displayEmergeProgress += (effProgress - self.displayEmergeProgress) * math.clamp(dt * 10, 0, 1)
+	else
+		self.displayEmergeProgress = HorrorRules.StepRitualSummonProgress(
+			self.displayEmergeProgress, self.progress, dt, self.outcome
+		)
+	end
 	local track = self.monsterPreviewTrack
-	if not track or not MonsterBRitualPose.Seek(track, self.displayEmergeProgress) then
+	if not track then
 		return
+	end
+	if math.abs(self.displayEmergeProgress - self.lastPreviewSeekProgress) > 0.002 then
+		if not MonsterBRitualPose.Seek(track, self.displayEmergeProgress) then
+			return
+		end
+		self.lastPreviewSeekProgress = self.displayEmergeProgress
 	end
 
 	local emergeCurve = math.clamp(self.displayEmergeProgress ^ 0.85, 0, 1)
@@ -2018,7 +2371,9 @@ local function UpdateMonsterPreview(self: View, dt: number, vocalPulse: number):
 	local brushAvoid = GetBrushAvoidFactor(self)
 
 	local targetTrans: number
-	if self.locked then
+	if self.demoVisualProgress ~= nil then
+		targetTrans = 0.40 - 0.12 * emergeCurve
+	elseif self.locked then
 		local startT = Config.Horror.WallRitual.MonsterPreviewLockedStartTransparency
 		local peakT = Config.Horror.WallRitual.MonsterPreviewLockedPeakTransparency
 		targetTrans = startT + (peakT - startT) * emergeCurve
@@ -2153,13 +2508,23 @@ local function ClearWallVisual(self: View): ()
 	self.shakeIntensity = 0
 	self.summonShakeUntil = 0
 	RestoreCameraShake(self)
+	self.demoOcclude = false
 	RestoreCameraOcclusion(self)
+	table.clear(self.precomputedOccludedParts)
+	table.clear(self.precomputedOccludedEffects)
+	self.targetGroundCamPos = nil
 	RestoreAllPlayers(self)
 	DestroyMonsterPreview(self)
 	if self.abyssVfx then
 		self.abyssVfx:Destroy()
 		self.abyssVfx = nil
 	end
+	if self.reusableSigilEditable then
+		self.reusableSigilEditable:Destroy()
+		self.reusableSigilEditable = nil
+	end
+	self.reusablePixelBuffer = nil
+	table.clear(self.chunkBuffersBySize)
 	if self.abyssCC then
 		self.abyssCC.Enabled = false
 		self.abyssCC.Saturation = 0
@@ -2185,14 +2550,8 @@ local function ClearWallVisual(self: View): ()
 		self.prompt:Destroy()
 		self.prompt = nil
 	end
-	if self.scorchEditable then
-		self.scorchEditable:Destroy()
-		self.scorchEditable = nil
-	end
-	if self.editableImage then
-		self.editableImage:Destroy()
-		self.editableImage = nil
-	end
+	self.editableImage = nil
+	self.pixelBuffer = nil
 	if self.surfaceGui then
 		self.surfaceGui:Destroy()
 		self.surfaceGui = nil
@@ -2201,15 +2560,16 @@ local function ClearWallVisual(self: View): ()
 		self.vfxPart:Destroy()
 		self.vfxPart = nil
 	end
+	table.clear(self.sparkPool)
+	self.sparkPoolCursor = 0
 	if self.dynamicSurface then
 		self.dynamicSurface:Destroy()
 		self.dynamicSurface = nil
 	end
 	self.scorchImageLabel = nil
-	self.scorchBuffer = nil
+	self.scorchGlowImageLabel = nil
 	self.baseSigilImageLabel = nil
 	self.sigilImageLabel = nil
-	self.pixelBuffer = nil
 	self.pixelCache = nil
 	self.cacheKey = nil
 	self.glowLight = nil
@@ -2221,12 +2581,18 @@ local function ClearWallVisual(self: View): ()
 	table.clear(self.pendingEraseDots)
 	table.clear(self.dirtyCells)
 	table.clear(self.dirtyBoxes)
-	table.clear(self.pixelVisitStamp)
+	if self.pixelVisitStamp then
+		buffer.fill(self.pixelVisitStamp, 0, 0)
+	end
 	self.fullDirty = false
 	self.visitEpoch = 0
-	self.lastScorchUpdateAt = 0
+	self.lastSigilRenderAt = 0
 	self.lastEyePulseAt = 0
 	self.lastResiduePulseAt = 0
+	self.lastFarLodUpdateAt = 0
+	self.lastMidRiftUpdateAt = 0
+	self.lastRiftUpdateAccumDt = 0
+	self.lastFarLodAccumDt = 0
 	self.lastQueuedDot = nil
 	for i = 1, #self.cellCharge do
 		self.cellCharge[i] = 0
@@ -2272,9 +2638,15 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 	occlusionRayParams.IgnoreWater = true
 	local occlusionOverlapParams = OverlapParams.new()
 	occlusionOverlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	local viewHolder: { owner: View? } = { owner = nil }
 	local self = setmetatable({
 		ui = ui,
-		camera = PaintCamera.new(),
+		camera = PaintCamera.new(function(): ()
+			local owner = viewHolder.owner
+			if owner and not owner.locked then
+				RestoreCameraOcclusion(owner)
+			end
+		end),
 		localBrush = PaintBrush3DView.new("WallRitualLocalBrush", BRUSH_STYLE_LOCAL),
 		remoteBrushes = {},
 		ritualId = nil,
@@ -2287,12 +2659,14 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		ritualSize = nil,
 		surfaceGui = nil,
 		scorchImageLabel = nil,
-		scorchEditable = nil,
-		scorchBuffer = nil,
+		scorchGlowImageLabel = nil,
 		baseSigilImageLabel = nil,
 		sigilImageLabel = nil,
 		editableImage = nil,
+		reusableSigilEditable = nil :: EditableImage?,
 		pixelBuffer = nil,
+		reusablePixelBuffer = nil :: buffer?,
+		chunkBuffersBySize = {},
 		pixelCache = nil,
 		cellFrames = {},
 		percentLabel = nil,
@@ -2302,6 +2676,8 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		ambientMist = nil,
 		emberRise = nil,
 		dangerPulse = nil,
+		sparkPool = {},
+		sparkPoolCursor = 0,
 		worldTrail = nil,
 		litCells = {},
 		cellCharge = cellCharge,
@@ -2311,11 +2687,15 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		dirtyCells = {},
 		dirtyBoxes = {},
 		fullDirty = false,
-		pixelVisitStamp = {},
+		pixelVisitStamp = nil,
 		visitEpoch = 0,
-		lastScorchUpdateAt = 0,
+		lastSigilRenderAt = 0,
 		lastEyePulseAt = 0,
 		lastResiduePulseAt = 0,
+		lastFarLodUpdateAt = 0,
+		lastMidRiftUpdateAt = 0,
+		lastRiftUpdateAccumDt = 0,
+		lastFarLodAccumDt = 0,
 		progress = 0,
 		introTime = 0,
 		heartbeatPhase = 0,
@@ -2340,16 +2720,34 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		occludedDecals = {},
 		occludedTextures = {},
 		occludedEffects = {},
+		precomputedOccludedParts = {},
+		precomputedOccludedEffects = {},
+		targetGroundCamPos = nil,
 		sceneEffectsCache = nil,
 		occlusionRayParams = occlusionRayParams,
 		occlusionOverlapParams = occlusionOverlapParams,
 		nextOcclusionUpdateAt = 0,
+		lastOcclusionCamCf = nil,
 		lastLocalPointerUV = nil,
 		monsterPreviewModel = nil,
 		monsterPreviewTrack = nil,
 		monsterPreviewHighlight = nil,
 		monsterPreviewParts = {},
 		monsterPreviewDecals = {},
+		lastPreviewAppliedTrans = -1,
+		lastPreviewHlEnabled = false,
+		lastPreviewHlFill = -1,
+		lastPreviewHlOutline = -1,
+		lastPreviewSeekProgress = -1,
+		demoCells = {},
+		demoErase = 0,
+		demoVisualProgress = nil,
+		demoFlatRift = false,
+		demoOcclude = false,
+		demoArcStartAngle = nil,
+		demoArcEndAngle = nil,
+		demoArcRadius = nil,
+		demoLastSparkAt = 0,
 		displayEmergeProgress = 0,
 		displayPreviewAlpha = Config.Horror.WallRitual.MonsterPreviewExteriorTransparency,
 		pulseTime = 0,
@@ -2377,12 +2775,39 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		summonShakeUntil = 0,
 		destroyed = false,
 	}, WallRitualClient)
+	viewHolder.owner = self
 
 	RunService:BindToRenderStep(self.shakeRenderKeyRestore, Enum.RenderPriority.Camera.Value - 2, function(): ()
 		RestoreCameraShake(self)
 	end)
 	RunService:BindToRenderStep(self.shakeRenderKeyApply, Enum.RenderPriority.Last.Value - 1, function(): ()
 		ApplyCameraShake(self)
+	end)
+
+	-- 异步预热静态焦痕贴图与可复用主法阵缓冲，避免首次法阵生成单帧卡顿
+	task.defer(function(): ()
+		if self.destroyed then
+			return
+		end
+		EnsureSharedScorchTextures()
+		if self.destroyed then
+			return
+		end
+		if not self.reusableSigilEditable then
+			local okImg, editable = pcall(function(): EditableImage
+				return AssetService:CreateEditableImage({ Size = Vector2.new(SIGIL_RES, SIGIL_RES) })
+			end)
+			if okImg and editable then
+				if self.destroyed then
+					editable:Destroy()
+					return
+				end
+				self.reusableSigilEditable = editable
+			end
+		end
+		if not self.reusablePixelBuffer then
+			self.reusablePixelBuffer = buffer.create(SIGIL_BYTES)
+		end
 	end)
 
 	return self
@@ -2467,9 +2892,9 @@ local function EnsureWallSurface(
 		local aspect = surface.Size.X / math.max(0.1, surface.Size.Y)
 		sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
 		if aspect >= 1 then
-			sg.CanvasSize = Vector2.new(math.clamp(math.round(SIGIL_RES * aspect), SIGIL_RES, 1536), SIGIL_RES)
+			sg.CanvasSize = Vector2.new(math.clamp(math.round(CANVAS_BASE_RES * aspect), CANVAS_BASE_RES, CANVAS_MAX_RES), CANVAS_BASE_RES)
 		else
-			sg.CanvasSize = Vector2.new(SIGIL_RES, math.clamp(math.round(SIGIL_RES / aspect), SIGIL_RES, 1536))
+			sg.CanvasSize = Vector2.new(CANVAS_BASE_RES, math.clamp(math.round(CANVAS_BASE_RES / aspect), CANVAS_BASE_RES, CANVAS_MAX_RES))
 		end
 		sg.Adornee = surface
 		sg.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
@@ -2489,14 +2914,36 @@ local function EnsureWallSurface(
 
 		if scorchImg and scorchImg:IsA("ImageLabel") then
 			self.scorchImageLabel = scorchImg
-			local okScorch, scorchEditable = pcall(function(): EditableImage
-				return AssetService:CreateEditableImage({ Size = Vector2.new(SCORCH_RES, SCORCH_RES) })
-			end)
-			if okScorch and scorchEditable then
-				self.scorchEditable = scorchEditable
-				self.scorchBuffer = buffer.create(SCORCH_BYTES)
-				scorchImg.ImageContent = Content.fromObject(scorchEditable)
+			local scorchTex, scorchGlowTex = EnsureSharedScorchTextures()
+			if scorchTex then
+				scorchImg.ImageContent = Content.fromObject(scorchTex)
+				scorchImg.ImageColor3 = Color3.fromRGB(10, 2, 4)
+				scorchImg.ImageTransparency = 1
 				scorchImg.Visible = true
+				if scorchGlowTex and rootFrame then
+					local glowLbl = rootFrame:FindFirstChild("ScorchGlowImage")
+					if not glowLbl or not glowLbl:IsA("ImageLabel") then
+						local created = Instance.new("ImageLabel")
+						created.Name = "ScorchGlowImage"
+						created.AnchorPoint = scorchImg.AnchorPoint
+						created.Position = scorchImg.Position
+						created.Size = scorchImg.Size
+						created.BackgroundTransparency = 1
+						created.ScaleType = scorchImg.ScaleType
+						created.ZIndex = scorchImg.ZIndex
+						created.ImageContent = Content.fromObject(scorchGlowTex)
+						created.ImageColor3 = Color3.fromRGB(165, 16, 22)
+						created.ImageTransparency = 1
+						created.Visible = true
+						created.Parent = rootFrame
+						self.scorchGlowImageLabel = created
+					else
+						glowLbl.ImageContent = Content.fromObject(scorchGlowTex)
+						glowLbl.ImageTransparency = 1
+						glowLbl.Visible = true
+						self.scorchGlowImageLabel = glowLbl
+					end
+				end
 			else
 				scorchImg.Visible = false
 			end
@@ -2519,21 +2966,34 @@ local function EnsureWallSurface(
 			if cellsLayer and cellsLayer:IsA("GuiObject") then
 				cellsLayer.Visible = false
 			end
-			local okImg, editable = pcall(function(): EditableImage
-				return AssetService:CreateEditableImage({ Size = Vector2.new(SIGIL_RES, SIGIL_RES) })
-			end)
-			if okImg and editable then
+			local editable = self.reusableSigilEditable
+			if not editable then
+				local okImg, created = pcall(function(): EditableImage
+					return AssetService:CreateEditableImage({ Size = Vector2.new(SIGIL_RES, SIGIL_RES) })
+				end)
+				if okImg and created then
+					editable = created
+					self.reusableSigilEditable = created
+				end
+			end
+			if editable then
 				self.editableImage = editable
-				self.pixelBuffer = buffer.create(SIGIL_BYTES)
+				local pBuf: buffer = if self.reusablePixelBuffer and buffer.len(self.reusablePixelBuffer) == SIGIL_BYTES
+					then self.reusablePixelBuffer
+					else buffer.create(SIGIL_BYTES)
+				self.reusablePixelBuffer = pBuf
+				buffer.fill(pBuf, 0, 0)
+				self.pixelBuffer = pBuf
+				pcall(SafeWritePixels, editable, Vector2.zero, Vector2.new(SIGIL_RES, SIGIL_RES), pBuf)
 				local readyCache = realCachesByKey[cacheKey]
 				if readyCache then
 					self.pixelCache = readyCache
-					self.pixelVisitStamp = table.create(readyCache.count, 0)
+					EnsureVisitStamp(self, readyCache.count)
 					self.fullDirty = true
 				elseif sigil.TextureUri == "" then
 					local fallback = GetFallbackPixelCache(cacheKey, sigil)
 					self.pixelCache = fallback
-					self.pixelVisitStamp = table.create(fallback.count, 0)
+					EnsureVisitStamp(self, fallback.count)
 					self.fullDirty = true
 				end
 				self.visitEpoch = 0
@@ -2599,6 +3059,25 @@ local function EnsureWallSurface(
 		self.emberRise = if ember and ember:IsA("ParticleEmitter") then ember else nil
 		local pulse = vfx:FindFirstChild("DangerPulse")
 		self.dangerPulse = if pulse and pulse:IsA("ParticleEmitter") then pulse else nil
+
+		-- 预创建固定大小擦除火花对象池，避免每次擦除 Clone / Debris 抖动
+		table.clear(self.sparkPool)
+		self.sparkPoolCursor = 0
+		local sparkSrc = vfx:FindFirstChild("BanishSparks")
+		if sparkSrc and sparkSrc:IsA("ParticleEmitter") then
+			local sparkColor = ColorSequence.new(Color3.fromRGB(225, 251, 255), Color3.fromRGB(70, 175, 255))
+			for i = 1, SPARK_POOL_SIZE do
+				local att = Instance.new("Attachment")
+				att.Name = "BanishSparkPool_" .. tostring(i)
+				att.Parent = vfx
+				local em = sparkSrc:Clone()
+				em.Color = sparkColor
+				em.LightEmission = 0.9
+				em.Enabled = false
+				em.Parent = att
+				table.insert(self.sparkPool, { att = att, emitter = em })
+			end
+		end
 	end
 
 	self.introTime = if ritualStartedAt
@@ -2622,7 +3101,14 @@ local function EnsureWallSurface(
 	self.lastVocalCue = nil
 	if isGround then
 		self.abyssVfx = AbyssalRiftVfx.new(surface)
-		CreateMonsterPreview(self, surface)
+		PrecomputeGroundOcclusion(self)
+		-- 错峰延后 1 帧创建怪物预览模型，平滑生成瞬间帧耗时
+		task.defer(function(): ()
+			if self.destroyed or self.ritualId ~= ritualId or self.wallSurface ~= surface or self.outcome ~= nil then
+				return
+			end
+			CreateMonsterPreview(self, surface)
+		end)
 	end
 end
 
@@ -2756,9 +3242,10 @@ function WallRitualClient.ApplyState(self: View, notice: HorrorTypes.HorrorNotif
 end
 
 local function EmitEraseSparksForDots(self: View, dots: { HorrorTypes.WallRitualEraseDot }): ()
-	local holder, surface = self.vfxPart, self.wallSurface
-	local source = if holder then holder:FindFirstChild("BanishSparks") else nil
-	if not holder or not surface or not source or not source:IsA("ParticleEmitter") then
+	local surface = self.wallSurface
+	local pool = self.sparkPool
+	local poolSize = #pool
+	if not surface or poolSize == 0 then
 		return
 	end
 	local step = math.max(1, math.floor(#dots / SPARK_CELLS_PER_DELTA))
@@ -2770,15 +3257,12 @@ local function EmitEraseSparksForDots(self: View, dots: { HorrorTypes.WallRitual
 		local dot = dots[i]
 		local uv = WallRitualPatternData.ToSurfaceUV(Vector2.new(dot.u, dot.v), surface.Size.X, surface.Size.Y)
 		local position, normal = UVToWorld(surface, uv.X, uv.Y)
-		local attachment = Instance.new("Attachment")
-		attachment.Parent = holder
-		attachment.WorldPosition = position + normal * 0.05
-		local sparks = source:Clone()
-		sparks.Color = ColorSequence.new(Color3.fromRGB(225, 251, 255), Color3.fromRGB(70, 175, 255))
-		sparks.LightEmission = 0.9
-		sparks.Parent = attachment
-		sparks:Emit(5)
-		Debris:AddItem(attachment, sparks.Lifetime.Max + 0.1)
+		self.sparkPoolCursor = (self.sparkPoolCursor % poolSize) + 1
+		local entry = pool[self.sparkPoolCursor]
+		if entry.att.Parent and entry.emitter.Parent then
+			entry.att.WorldPosition = position + normal * 0.05
+			entry.emitter:Emit(5)
+		end
 		emitted += 1
 	end
 end
@@ -2873,13 +3357,15 @@ function WallRitualClient.SetLocked(self: View, locked: boolean): ()
 	if locked then
 		HideAllPlayers(self)
 		if self.isGroundRitual and self.wallSurface then
-			local surf = self.wallSurface
-			local camHeight = Config.Horror.WallRitual.BaseCameraDistance * GetGroundVisualScale(self)
-			local topCenter = surf.Position + surf.CFrame.LookVector * (surf.Size.Z * 0.5)
-			local camPos = topCenter + surf.CFrame.LookVector * camHeight
-			local camPose = CFrame.lookAt(camPos, topCenter, surf.CFrame.UpVector)
-			self.camera:Enter(camPose, Config.Horror.WallRitual.GroundCameraFov)
-			UpdateCameraOcclusion(self, true)
+			local camPose = ComputeGroundCameraPose(self)
+			if camPose then
+				if next(self.precomputedOccludedParts) == nil then
+					PrecomputeGroundOcclusion(self)
+				end
+				-- 在相机起飞前先执行 0ms 隐藏（self.locked 已置为 true，Enter 内部 Restore 回调不会误恢复）
+				UpdateCameraOcclusion(self, true, true)
+				self.camera:Enter(camPose, Config.Horror.WallRitual.GroundCameraFov)
+			end
 		elseif self.wallModel then
 			self.camera:EnterMarker(self.wallModel, nil, 54)
 		end
@@ -2894,9 +3380,11 @@ function WallRitualClient.SetLocked(self: View, locked: boolean): ()
 		end)
 	else
 		HideWorldTrail(self)
-		RestoreCameraOcclusion(self)
 		self.ui:SetHorrorState(false, false, nil)
 		self.camera:Exit(false)
+		if self.camera.saved == nil then
+			RestoreCameraOcclusion(self)
+		end
 		RestoreAllPlayers(self)
 		self.localBrush:Hide()
 	end
@@ -3065,7 +3553,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	local realCache = if self.cacheKey then realCachesByKey[self.cacheKey] else nil
 	if realCache and (not self.pixelCache or not self.pixelCache.isRealTexture) then
 		self.pixelCache = realCache
-		self.pixelVisitStamp = table.create(realCache.count, 0)
+		EnsureVisitStamp(self, realCache.count)
 		self.visitEpoch = 0
 		self.fullDirty = true
 		self.textureNeedsRedraw = true
@@ -3140,7 +3628,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	local sigil = GetActiveSigil(self)
 	local totalCells = sigil.MicroTotal
 	for i = 1, totalCells do
-		local target = if self.litCells[i] then 1 else 0
+		local target = if self.litCells[i] and not self.demoCells[i] then 1 else 0
 		local cur = self.cellCharge[i] or 0
 		if cur ~= target then
 			if introActive then
@@ -3159,7 +3647,18 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	end
 
 	-- 2. 驱动本地画符输入（复用白模 StepPointer 减速阻力）与世界拖尾
-	if self.locked and self.wallSurface then
+	local demoCam = workspace.CurrentCamera
+	if self.demoPoint and self.wallSurface and demoCam then
+		-- 只驱动画笔模型与拖尾，教学不经过输入采样与联网擦除。
+		local uid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
+		local normal = self.wallSurface.CFrame.LookVector
+		local demoScale = GetDemoBrushDistanceScale(self, demoCam.CFrame.Position, normal)
+		self.localBrush:SetTemplateName(ResolveBrushTemplateByUser(uid))
+		self.localBrush:SetScaleMultiplier(GetBrushVisualScaleForUser(self, uid) * demoScale)
+		self.localBrush:SetLocalState(self.demoPoint, normal, true, true,
+			demoCam.CFrame.RightVector, demoCam.CFrame.UpVector, true)
+		UpdateWorldTrail(self, self.demoPoint, normal, demoScale)
+	elseif self.locked and self.wallSurface then
 		local surface = self.wallSurface
 		local screenPt = self.pointerScreen
 		if not screenPt and UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
@@ -3273,20 +3772,62 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	else
 		self.lastLocalPointerUV = nil
 		self.localBrush:Hide()
+		HideWorldTrail(self)
 	end
 
-	-- 3. 刷入纹理、世界空间 VFX、深渊立体裂隙、召唤期怪物压迫发声与危险提示
+	-- 3. 距离 LOD + 刷入纹理、世界空间 VFX、深渊立体裂隙、召唤期怪物压迫发声与危险提示
+	local distToSurface = math.huge
+	if self.wallSurface and self.wallSurface.Parent then
+		local lp = Players.LocalPlayer
+		local char = if lp then lp.Character else nil
+		local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		local cam = workspace.CurrentCamera
+		local refPos = if root and root:IsA("BasePart")
+			then root.Position
+			elseif cam then cam.CFrame.Position
+			else nil
+		if refPos then
+			distToSurface = (refPos - self.wallSurface.Position).Magnitude
+		end
+	end
+	local isNearLod = self.locked or distToSurface <= LOD_NEAR_DIST
+	local isFarLod = not self.locked and workspace:GetAttribute("NightFilmKind") ~= "Seal" and distToSurface > LOD_FAR_DIST
+
 	if introActive then
 		self.introTime = math.min(INTRO_DURATION, self.introTime + dt)
 	end
-	UpdateNativeLayerEffects(self)
-	RenderScorchLayer(self, now)
-	if animating or self.textureNeedsRedraw or self.fullDirty then
-		self.textureNeedsRedraw = false
-		RenderSigilPixels(self, now)
+
+	local allowFarStep = true
+	local farStepDt = dt
+	if isFarLod then
+		self.lastFarLodAccumDt += dt
+		if now - self.lastFarLodUpdateAt >= FAR_LOD_UPDATE_INTERVAL then
+			self.lastFarLodUpdateAt = now
+			farStepDt = self.lastFarLodAccumDt
+			self.lastFarLodAccumDt = 0
+		else
+			allowFarStep = false
+		end
+	else
+		self.lastFarLodAccumDt = 0
 	end
-	RefreshPercentText(self)
-	SyncWorldSpaceVfx(self)
+
+	if allowFarStep or introActive or self.fullDirty then
+		UpdateNativeLayerEffects(self)
+		RefreshPercentText(self)
+		SyncWorldSpaceVfx(self)
+	end
+
+	local sigilInterval = if self.locked
+		then SIGIL_RENDER_INTERVAL_LOCKED
+		elseif isNearLod then SIGIL_RENDER_INTERVAL_NEAR
+		else SIGIL_RENDER_INTERVAL_FAR
+	local shouldRenderSigil = self.fullDirty or (not isFarLod and (now - self.lastSigilRenderAt >= sigilInterval))
+	if shouldRenderSigil and (animating or self.textureNeedsRedraw or self.fullDirty) then
+		self.lastSigilRenderAt = now
+		self.textureNeedsRedraw = false
+		RenderSigilPixels(self, now, isNearLod)
+	end
 
 	local summonCfg = Config.Horror.WallRitual.MonsterBSummon
 	local vocalsCfg = summonCfg.RitualVocals
@@ -3317,7 +3858,9 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		then math.clamp((self.vocalPulseUntil - now) / pulseDur, 0, 1)
 		else 0
 
-	UpdateMonsterPreview(self, dt, vocalPulse)
+	if allowFarStep then
+		UpdateMonsterPreview(self, farStepDt, vocalPulse)
+	end
 	if self.abyssVfx then
 		local t2 = summonCfg.Stage2Threshold or 0.45
 		local t3 = summonCfg.Stage3Threshold or 0.80
@@ -3329,7 +3872,24 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		elseif stage < self.lastAudioStage then
 			self.lastAudioStage = stage
 		end
-		self.abyssVfx:UpdateActive(dt, self.progress, SampleHeartbeat(self.heartbeatPhase), self.locked, GetBrushAvoidFactor(self), vocalPulse)
+		local effProgress = self.demoVisualProgress or self.progress
+		local riftLocked = if self.demoVisualProgress ~= nil then self.demoFlatRift else self.locked
+		if isNearLod or self.demoVisualProgress ~= nil then
+			self.lastRiftUpdateAccumDt = 0
+			self.abyssVfx:UpdateActive(dt, effProgress, SampleHeartbeat(self.heartbeatPhase), riftLocked, GetBrushAvoidFactor(self), vocalPulse)
+		elseif isFarLod then
+			if allowFarStep then
+				self.abyssVfx:UpdateActive(farStepDt, effProgress, SampleHeartbeat(self.heartbeatPhase), riftLocked, 0, vocalPulse)
+			end
+		else
+			self.lastRiftUpdateAccumDt += dt
+			if now - self.lastMidRiftUpdateAt >= MID_RIFT_UPDATE_INTERVAL then
+				self.lastMidRiftUpdateAt = now
+				local accumDt = self.lastRiftUpdateAccumDt
+				self.lastRiftUpdateAccumDt = 0
+				self.abyssVfx:UpdateActive(accumDt, effProgress, SampleHeartbeat(self.heartbeatPhase), riftLocked, 0, vocalPulse)
+			end
+		end
 	end
 	self.shakeIntensity = ComputeDesiredShake(self)
 
@@ -3352,6 +3912,12 @@ end
 function WallRitualClient.Destroy(self: View): ()
 	self.destroyed = true
 	self:ResetForRound()
+	if self.reusableSigilEditable then
+		self.reusableSigilEditable:Destroy()
+		self.reusableSigilEditable = nil
+	end
+	self.reusablePixelBuffer = nil
+	table.clear(self.chunkBuffersBySize)
 	if self.abyssCC then
 		self.abyssCC:Destroy()
 		self.abyssCC = nil

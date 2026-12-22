@@ -1,0 +1,19 @@
+{
+  "line": {
+    "name": "NightSmash",
+    "text": "Smash it before it hatches!",
+    "style": "Bark this command quickly in urgent rage",
+    "seed": 826,
+    "max_seconds": 3.3
+  },
+  "seconds": 1.704331065759637,
+  "sha256": "938bd1111bebb79b28fe9bfe1e7450defe28928b1cfcc5d641bb8c3dc9ad764e",
+  "raw_sha256": "09de4c8931835174a00a89b947735e985f2654d3cacef1be4a33a7ac3986c1fd",
+  "reference_sha256": "506b33908761b29ac358e255193fe3340e00d663f073f1d7af4cab788a590023",
+  "over_budget": false,
+  "model": "https://huggingface.co/openbmb/VoxCPM2",
+  "license": "Apache-2.0",
+  "version": "2.0.3",
+  "cfg": 2.2,
+  "steps": 10
+}

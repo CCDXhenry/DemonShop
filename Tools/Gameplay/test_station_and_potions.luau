@@ -1356,7 +1356,31 @@ do
 		check(body == unfinished or (body.stage == 'Painted' and body.progress == 1), 'AutoOutput carries completed rune bodies')
 	end
 	sendRequest(player, { action = 'Interact', target = 'AutoOutput', version = manager.stationVersions.AutoOutput })
-	check(manager:AutoPaintedCount() == 2 and B.notices[1].notice.textId == 'HandsFull', 'full load leaves output stock intact')
+	check(manager:AutoPaintedCount() == 2 and B.notices[1].notice.textId == 'CarryLimitUpgrade', 'full load below max tier prompts upgrade and leaves output stock intact')
+	do
+		local maxPlayer, _, _, maxRoot = B.CreatePlayer(504, Scene.AutoRuneOutputPrompt.Position)
+		manager:AddPlayer(maxPlayer)
+		manager.players[maxPlayer].levels.carryTool = 5 -- 满级 20 具
+		for index = 1, 20 do
+			local body = makeBodyItem('max-carry-body-' .. tostring(index), 'Unpainted', 'Carried')
+			body.holder = maxPlayer
+		end
+		local extraBody = makeBodyItem('max-carry-extra', 'Unpainted', 'Ground')
+		movePlayer(maxRoot, extraBody.model:GetPivot().Position)
+		table.clear(B.notices)
+		local taken = manager:TakeBody(maxPlayer, extraBody)
+		check(not taken and B.notices[1] and B.notices[1].notice.textId == 'HandsFull', 'full load at max carry tier keeps HandsFull notice')
+		manager.items[extraBody.id] = nil
+		extraBody.model:Destroy()
+		for index = 1, 20 do
+			local id = 'max-carry-body-' .. tostring(index)
+			local item = manager.items[id]
+			if item then
+				manager.items[id] = nil
+				item.model:Destroy()
+			end
+		end
+	end
 	movePlayer(root, Scene.Altar.Position)
 	sendRequest(player, { action = 'Interact', target = 'Altar', version = manager.stationVersions.Altar })
 	check(manager:CarryCount(player) == 1 and unfinished.holder == player, 'Altar takes all painted bodies from a mixed load')

@@ -75,7 +75,7 @@ local function RestorePaintExposure(self: Controller, immediate: boolean): ()
 	tween:Play()
 end
 
-function Controller.new(): Controller
+function Controller.new(onRestored: (() -> ())?): Controller
 	local holder: { owner: Controller? } = { owner = nil }
 	local core = FixedCamera.CreateController({
 		defaultFov = 45,
@@ -91,6 +91,9 @@ function Controller.new(): Controller
 				holder.owner.saved = nil
 				holder.owner.ready = false
 				RestorePaintExposure(holder.owner, true)
+			end
+			if onRestored then
+				onRestored()
 			end
 		end,
 	})

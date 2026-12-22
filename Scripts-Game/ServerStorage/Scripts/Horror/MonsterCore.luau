@@ -1,5 +1,6 @@
 -- 怪物核心框架与统一战斗目标注册表：驱动怪物 A/B/C 混合寻路、区域硬约束、防卡死与武器受击结算
 --!strict
+local NightFilm = require(script.Parent.NightFilm)
 local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -950,6 +951,7 @@ local function ApplyProtectedPlayerHit(humanoid: Humanoid, lethal: boolean, atta
 end
 
 local function ResolveActiveAttackHits(self: Core, entity: MonsterEntity): ()
+	if NightFilm.Protected() then return end
 	local hitVol = entity.attackHitVolume
 	if not hitVol then
 		return

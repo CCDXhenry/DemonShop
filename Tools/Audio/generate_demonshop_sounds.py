@@ -318,10 +318,103 @@ def synth_coinreward(sr=SAMPLE_RATE) -> tuple[np.ndarray, int]:
     return apply_adsr(sig, sr, attack=0.003, decay=0.10, sustain=0.5, release=0.22), 2
 
 
+def synth_uiupgradesuccess(sr=SAMPLE_RATE) -> tuple[np.ndarray, int]:
+    duration = 0.40
+    t = np.linspace(0, duration, int(sr * duration), endpoint=False)
+    # Crisp ascending two-note crystal/chime arpeggio (B5 -> E6 with soft G#6 sparkle)
+    sig = np.zeros_like(t)
+    notes = [
+        (0.00, 987.77, 0.72, 11.0, 0.25),   # B5
+        (0.085, 1318.51, 0.85, 7.5, 0.30),  # E6
+        (0.14, 1661.22, 0.42, 9.0, 0.20),   # G#6 shimmer
+    ]
+    for onset, freq, amp, decay, harm in notes:
+        idx = int(onset * sr)
+        sub_t = t[idx:] - onset
+        env = (1.0 - np.exp(-320.0 * sub_t)) * np.exp(-decay * sub_t)
+        tone = np.sin(2 * np.pi * freq * sub_t) + harm * np.sin(2 * np.pi * freq * 2.0 * sub_t)
+        sig[idx:] += tone * env * amp
+    # Gentle metallic sparkle tail
+    np.random.seed(61)
+    for onset, freq in [(0.16, 3951.07), (0.21, 5274.04)]:
+        idx = int(onset * sr)
+        if idx < len(t):
+            sub_t = t[idx:] - onset
+            sig[idx:] += np.sin(2 * np.pi * freq * sub_t) * np.exp(-38.0 * sub_t) * 0.12
+    peak = np.max(np.abs(sig))
+    if peak > 0:
+        sig = sig / peak * 0.82
+    return apply_adsr(sig, sr, attack=0.003, decay=0.06, sustain=0.75, release=0.12), 2
+
+
+def synth_uiupgrademax(sr=SAMPLE_RATE) -> tuple[np.ndarray, int]:
+    duration = 0.72
+    t = np.linspace(0, duration, int(sr * duration), endpoint=False)
+    # Bright C major ascending chord fanfare (C6 -> E6 -> G6 -> C7) + shimmer tail
+    sig = np.zeros_like(t)
+    notes = [
+        (0.00, 1046.50, 0.62, 6.2, 0.22),  # C6
+        (0.065, 1318.51, 0.68, 5.5, 0.24), # E6
+        (0.13, 1567.98, 0.74, 4.8, 0.26),  # G6
+        (0.195, 2093.00, 0.90, 3.8, 0.28), # C7
+    ]
+    for onset, freq, amp, decay, harm in notes:
+        idx = int(onset * sr)
+        sub_t = t[idx:] - onset
+        env = (1.0 - np.exp(-300.0 * sub_t)) * np.exp(-decay * sub_t)
+        tone = (
+            np.sin(2 * np.pi * freq * sub_t)
+            + harm * np.sin(2 * np.pi * freq * 2.0 * sub_t)
+            + 0.10 * np.sin(2 * np.pi * freq * 3.0 * sub_t)
+        )
+        sig[idx:] += tone * env * amp
+    # Subtle resonant pad (C6 + G6) for fullness
+    pad_idx = int(0.16 * sr)
+    pad_t = t[pad_idx:] - 0.16
+    pad_env = (1.0 - np.exp(-24.0 * pad_t)) * np.exp(-4.2 * pad_t)
+    sig[pad_idx:] += (np.sin(2 * np.pi * 1046.50 * pad_t) + 0.6 * np.sin(2 * np.pi * 1567.98 * pad_t)) * pad_env * 0.20
+    # Fine metallic glints
+    for onset, freq in [(0.26, 4186.01), (0.33, 5274.04), (0.40, 6271.93)]:
+        idx = int(onset * sr)
+        if idx < len(t):
+            sub_t = t[idx:] - onset
+            sig[idx:] += np.sin(2 * np.pi * freq * sub_t) * np.exp(-26.0 * sub_t) * 0.10
+    peak = np.max(np.abs(sig))
+    if peak > 0:
+        sig = sig / peak * 0.84
+    return apply_adsr(sig, sr, attack=0.004, decay=0.08, sustain=0.72, release=0.20), 2
+
+
+def synth_uiupgradefail(sr=SAMPLE_RATE) -> tuple[np.ndarray, int]:
+    duration = 0.24
+    t = np.linspace(0, duration, int(sr * duration), endpoint=False)
+    # Soft short low-frequency double thud (240Hz -> 175Hz), non-harsh
+    sig = np.zeros_like(t)
+    notes = [
+        (0.00, 240.0, 200.0, 0.80, 28.0),
+        (0.09, 185.0, 148.0, 0.90, 22.0),
+    ]
+    for onset, f_start, f_end, amp, decay in notes:
+        idx = int(onset * sr)
+        sub_t = t[idx:] - onset
+        freq = f_end + (f_start - f_end) * np.exp(-28.0 * sub_t)
+        phase = 2 * np.pi * np.cumsum(freq) / sr
+        env = (1.0 - np.exp(-260.0 * sub_t)) * np.exp(-decay * sub_t)
+        tone = np.sin(phase) + 0.18 * np.sin(2.0 * phase)
+        sig[idx:] += tone * env * amp
+    peak = np.max(np.abs(sig))
+    if peak > 0:
+        sig = sig / peak * 0.72
+    return apply_adsr(sig, sr, attack=0.003, decay=0.04, sustain=0.60, release=0.06), 2
+
+
 SYNTHESIZERS = {
     "UIClick": synth_uiclick,
     "UIOpen": synth_uiopen,
     "UIClose": synth_uiclose,
+    "UIUpgradeSuccess": synth_uiupgradesuccess,
+    "UIUpgradeMax": synth_uiupgrademax,
+    "UIUpgradeFail": synth_uiupgradefail,
     "AttackSwing": synth_attackswing,
     "HitImpact": synth_hitimpact,
     "BodyStun": synth_bodystun,
@@ -340,18 +433,32 @@ SYNTHESIZERS = {
 
 
 def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Synthesize DemonShop sound effects to Assets/Sounds")
+    parser.add_argument("--names", nargs="+", help="Optional subset of sound names to synthesize")
+    args = parser.parse_args()
+
+    if args.names:
+        missing = [n for n in args.names if n not in SYNTHESIZERS]
+        if missing:
+            raise SystemExit(f"Unknown sound names: {', '.join(missing)}")
+        selected = {n: SYNTHESIZERS[n] for n in args.names}
+    else:
+        selected = SYNTHESIZERS
+
     root = Path(__file__).resolve().parents[2]
     out_dir = root / "Assets" / "Sounds"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"Synthesizing {len(SYNTHESIZERS)} DemonShop sound effects to {out_dir}...")
-    for name, func in SYNTHESIZERS.items():
+    print(f"Synthesizing {len(selected)} DemonShop sound effects to {out_dir}...")
+    for name, func in selected.items():
         data, channels = func()
         out_path = out_dir / f"{name}.mp3"
         export_mp3(data, SAMPLE_RATE, channels, out_path)
         peak = np.max(np.abs(data))
         duration = len(data) / SAMPLE_RATE
-        print(f"  [OK] {name:<14} -> {out_path.name:<18} (channels={channels}, duration={duration:.2f}s, size={out_path.stat().st_size} bytes)")
+        print(f"  [OK] {name:<18} -> {out_path.name:<22} (channels={channels}, duration={duration:.2f}s, peak={peak:.2f}, size={out_path.stat().st_size} bytes)")
 
     print("All sound effects synthesized successfully!")
 

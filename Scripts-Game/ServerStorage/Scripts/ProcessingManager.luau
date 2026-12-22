@@ -43,6 +43,7 @@ local ModelTemplates = require(Shared.ModelTemplates)
 local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
 local ServerGunCombat = require(script.Parent.ServerGunCombat)
 local HorrorRules = require(Shared.HorrorRules)
+local StreetRules = require(Shared.StreetRules)
 local HorrorManager = require(script.Parent.Horror.HorrorManager)
 local HorrorZoneService = require(script.Parent.Horror.HorrorZoneService)
 local StorageCageController = require(script.Parent.Processing.StorageCageController)
@@ -348,6 +349,27 @@ end
 function Manager.SpawnPoolBody(self: Manager, quality: number?): Types.Item?
 	return StorageCageController.SpawnPoolBody(CageCtx(self), quality)
 end
+local function SpawnInitialPoolBodies(self: Manager): ()
+	local storage = Config.Processing.Storage
+	local count = math.max(0, math.floor(storage.InitialPoolBodyCount or 0))
+	if count <= 0 then
+		return
+	end
+	local quality = storage.InitialPoolBodyQuality or 1
+	local maxVisible = if storage.KinematicCageEnabled then storage.PoolVisibleLimit else math.huge
+	for _ = 1, count do
+		if #self.pool < maxVisible then
+			local item = self:SpawnPoolBody(quality)
+			if item then
+				table.insert(self.pool, item.id)
+			else
+				table.insert(self.poolOverflowQualities, quality)
+			end
+		else
+			table.insert(self.poolOverflowQualities, quality)
+		end
+	end
+end
 function Manager.ReplenishPoolVisible(self: Manager): ()
 	StorageCageController.ReplenishPoolVisible(CageCtx(self))
 end
@@ -383,6 +405,29 @@ function Manager.PushAutoPaintedItem(self: Manager, item: Types.Item, now: numbe
 end
 function Manager.IsFacilityUnlocked(self: Manager, facilityId: number): boolean
 	return AutomationController.IsFacilityUnlocked(AutomationCtx(self), facilityId)
+end
+function Manager.GetStreetTargetPopulation(self: Manager): number
+	local playerCaps: { StreetRules.ActorCapability } = {}
+	for _, record in self.players do
+		if record.closing then
+			continue
+		end
+		table.insert(playerCaps, {
+			weapon = record.levels.weapon,
+			carryTool = record.levels.carryTool,
+		})
+	end
+	local bruteCaps: { StreetRules.ActorCapability } = {}
+	for variant, facilityId in { FacilityId.Brute1, FacilityId.Brute2 } do
+		if self:IsFacilityUnlocked(facilityId) then
+			local levels = self.bruteUpgrades[variant]
+			table.insert(bruteCaps, {
+				weapon = if levels then levels.weapon else 1,
+				carryTool = if levels then levels.carryTool else 1,
+			})
+		end
+	end
+	return StreetRules.ComputeTargetPopulation(playerCaps, bruteCaps, Config.Npc.Street)
 end
 function Manager.IsNearPad(self: Manager, player: Player, facilityId: number): boolean
 	return AutomationController.IsNearPad(AutomationCtx(self), player, facilityId)
@@ -1429,13 +1474,15 @@ function Manager.ResetSession(self: Manager): ()
 	if NPC and NPC.ResetCrowd then
 		NPC.ResetCrowd()
 	end
-	local initialCount = math.min(Config.Npc.Street.InitialStreetCount or Config.Npc.Street.Population, Config.Npc.Street.Population)
+	local targetPopulation = self:GetStreetTargetPopulation()
+	local initialCount = math.min(Config.Npc.Street.InitialStreetCount or targetPopulation, targetPopulation)
 	for _ = 1, initialCount do
 		local item = NPC.Spawn(self.runtime, self.items, { fromTunnel = false })
 		if item then
 			self.items[item.id] = item
 		end
 	end
+	SpawnInitialPoolBodies(self)
 	self.nextSpawn = workspace:GetServerTimeNow() + 0.5
 	for player, record in self.players do
 		self:SyncPersonal(player, record)
@@ -1705,7 +1752,7 @@ function Manager.Update(self: Manager): ()
 	local changedMotion = false
 	if self.players then
 		for player, record in self.players do
-			while record.depositQueue and now >= record.depositQueue.nextAt do
+			if record.depositQueue and now >= record.depositQueue.nextAt then
 				if CarryThrowController.LaunchNextDeposit(CarryCtx(self), player, now) then
 					changedMotion = true
 				end
@@ -1870,6 +1917,33 @@ function Manager.Update(self: Manager): ()
 	if StorageCageController.StepKinematicCages(CageCtx(self), now) then
 		changed = true
 	end
+	local carryOverflowExpired: { string } = {}
+	for id, item in self.items do
+		if item.location == "CarryOverflow" and now >= (item.carryOverflowRecycleAt or 0) then
+			table.insert(carryOverflowExpired, id)
+		end
+	end
+	for _, id in carryOverflowExpired do
+		local item = self.items[id]
+		if item then
+			Carry.Detach(item, false)
+			self.items[id] = nil
+			if item.model.Parent ~= nil then
+				item.model:Destroy()
+			end
+			changed = true
+		end
+	end
+	if #self.poolOverflowQualities > 0 and #self.pool < Config.Processing.Storage.PoolVisibleLimit then
+		if StorageCageController.ReplenishPoolVisible(CageCtx(self), 2) then
+			changed = true
+		end
+	end
+	if #self.chuteOverflowQualities > 0 and #self.chuteVisible < Config.Processing.Storage.ChuteVisibleLimit then
+		if StorageCageController.ReplenishChuteVisible(CageCtx(self), 2) then
+			changed = true
+		end
+	end
 	local count, bodies = 0, 0
 	for _, item in self.items do
 		local carrier = item.holder
@@ -1882,7 +1956,7 @@ function Manager.Update(self: Manager): ()
 		if item.streetSlot then
 			count += 1
 		end
-		if item.kind == "Body" and item.model.Parent ~= nil and item.location ~= "Pool" and not AutomationController.IsAutomationLocation(item.location) then
+		if item.kind == "Body" and item.model.Parent ~= nil and item.location ~= "Pool" and item.location ~= "CarryOverflow" and not AutomationController.IsAutomationLocation(item.location) then
 			bodies += 1
 		end
 		if item.kind == "Body" then
@@ -1924,7 +1998,8 @@ function Manager.Update(self: Manager): ()
 			changed = true
 		end
 	end
-	if count < Config.Npc.Street.Population and bodies < Config.Npc.Street.MaximumBodies and now >= self.nextSpawn then
+	local targetPopulation = self:GetStreetTargetPopulation()
+	if count < targetPopulation and bodies < Config.Npc.Street.MaximumBodies and now >= self.nextSpawn then
 		local item = NPC.Spawn(self.runtime, self.items)
 		if item then
 			self.items[item.id] = item
@@ -2143,13 +2218,15 @@ function Manager.Init(self: Manager): ()
 			end))
 		end
 	end
-	local initialCount = math.min(Config.Npc.Street.InitialStreetCount or Config.Npc.Street.Population, Config.Npc.Street.Population)
+	local targetPopulation = self:GetStreetTargetPopulation()
+	local initialCount = math.min(Config.Npc.Street.InitialStreetCount or targetPopulation, targetPopulation)
 	for _ = 1, initialCount do
 		local item = NPC.Spawn(self.runtime, self.items, { fromTunnel = false })
 		if item then
 			self.items[item.id] = item
 		end
 	end
+	SpawnInitialPoolBodies(self)
 	self.nextSpawn = workspace:GetServerTimeNow() + 0.5
 	self:Changed()
 	QuickCommandService.RegisterHandler("carrybody", function(player: Player, args: { string }): (boolean, string)
@@ -2352,6 +2429,9 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		end,
 		getChuteOverflowCount = function(): number
 			return #self.chuteOverflowQualities
+		end,
+		pushChuteOverflow = function(quality: number): ()
+			PushOverflow(self.chuteOverflowQualities, quality)
 		end,
 		popChuteOverflow = function(): number
 			return PopOverflow(self.chuteOverflowQualities)

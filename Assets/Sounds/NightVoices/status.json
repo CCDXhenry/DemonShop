@@ -1,0 +1,52 @@
+{
+  "placeId": 91202462830255,
+  "creator": {
+    "groupId": "33977495"
+  },
+  "manifest": "manifest.json",
+  "checkedAt": "2026-12-21T07:46:18.026673+00:00",
+  "sounds": {
+    "NightFog": {
+      "assetId": "83097467247860",
+      "sha256": "326a6ce2a223227902f306c9d23a39e5cb5fb259fb3c3a1be06f503e39bbc468",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "NightInside": {
+      "assetId": "102971020157346",
+      "sha256": "c7593c8b24b07e57717e3d0b7c364e9b4d6de4e456bfe70aabea603b987a44ae",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "NightStay": {
+      "assetId": "108699696502608",
+      "sha256": "4b5b9cefb754f42902fd5487120973a000f31d013783b327141947b9d5528b60",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "NightSeal": {
+      "assetId": "93005670670375",
+      "sha256": "8c6e22497de8e023cb5310bdf5e67aa51deb61fb3a60484537e70f6812295426",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "NightWipe": {
+      "assetId": "107263230215299",
+      "sha256": "4d9f07f208738f2877e3dde597f0c182de70f8a8035fab8d39353dae2b112f1b",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "NightAlive": {
+      "assetId": "127205279678537",
+      "sha256": "89fc15bcb93c7324588ceeed9d3836157cb7f467d2516323c0083deb906871ef",
+      "status": "approved",
+      "moderationState": "Approved"
+    },
+    "NightSmash": {
+      "assetId": "78777502253117",
+      "sha256": "938bd1111bebb79b28fe9bfe1e7450defe28928b1cfcc5d641bb8c3dc9ad764e",
+      "status": "approved",
+      "moderationState": "Approved"
+    }
+  }
+}

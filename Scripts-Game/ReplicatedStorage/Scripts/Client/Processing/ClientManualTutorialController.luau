@@ -95,6 +95,7 @@ export type Controller = typeof(setmetatable(
 		lastDebugAttrCompleted: boolean?,
 		lockedStreetNpcId: string?,
 		lockedStunnedBodyId: string?,
+		lockedPoolBodyId: string?,
 		lockedShopPos: Vector3?,
 		cachedShopPositions: { Vector3 },
 		nextShopScanAt: number,
@@ -537,7 +538,7 @@ local function ResolveTargetAndInput(
 	self: Controller,
 	input: StepInput,
 	playerPos: Vector3
-): (ManualTutorialRules.ResolveInput, Vector3?, Vector3?)
+): (ManualTutorialRules.ResolveInput, Vector3?, Vector3?, Vector3?)
 	local nearestStreetId: string? = nil
 	local nearestStreetPos: Vector3? = nil
 	local nearestStreetDist = math.huge
@@ -550,6 +551,12 @@ local function ResolveTargetAndInput(
 	local nearestStunnedDist = math.huge
 	local lockedStunnedPos: Vector3? = nil
 	local lockedStunnedDist = math.huge
+
+	local nearestPoolId: string? = nil
+	local nearestPoolPos: Vector3? = nil
+	local nearestPoolDist = math.huge
+	local lockedPoolPos: Vector3? = nil
+	local lockedPoolDist = math.huge
 
 	for id, item in input.items do
 		if item.kind ~= "Body" or item.holder ~= nil or item.stage == "Mutating" then
@@ -568,6 +575,20 @@ local function ResolveTargetAndInput(
 					lockedStreetItem = item
 					lockedStreetPos = pos
 					lockedStreetDist = dist
+				end
+			end
+		elseif item.stage ~= "Painted" and item.location == "Pool" and item.toss == nil then
+			local pos = ItemWorldPosition(item)
+			if pos then
+				local dist = (pos - playerPos).Magnitude
+				if dist < nearestPoolDist then
+					nearestPoolDist = dist
+					nearestPoolPos = pos
+					nearestPoolId = id
+				end
+				if id == self.lockedPoolBodyId then
+					lockedPoolPos = pos
+					lockedPoolDist = dist
 				end
 			end
 		elseif item.stage ~= "Painted" and (item.location == "Ground" or (item.location == "Street" and item.hits >= Config.Npc.Street.StunHits)) then
@@ -611,6 +632,18 @@ local function ResolveTargetAndInput(
 		self.lockedStunnedBodyId = nearestStunnedId
 	end
 
+	-- 存放池白膜锁定防抖
+	local chosenPoolBodyPos = nearestPoolPos
+	if lockedPoolPos and lockedPoolDist <= LOCK_MAX_RANGE then
+		if not nearestPoolPos or nearestPoolDist + BODY_SWITCH_HYSTERESIS >= lockedPoolDist then
+			chosenPoolBodyPos = lockedPoolPos
+		else
+			self.lockedPoolBodyId = nearestPoolId
+		end
+	else
+		self.lockedPoolBodyId = nearestPoolId
+	end
+
 	local carryingUnfinished = false
 	for _, item in input.carried do
 		if item.kind == "Body" and item.stage ~= "Painted" then
@@ -638,7 +671,7 @@ local function ResolveTargetAndInput(
 		shelfCount = if snapshot then snapshot.shelf else 0,
 		playerPotionCount = input.potions.stored,
 	}
-	return resolveInput, chosenStreetPos, chosenStunnedPos
+	return resolveInput, chosenStreetPos, chosenStunnedPos, chosenPoolBodyPos
 end
 
 local function HideGuide(self: Controller, clearText: boolean): ()
@@ -659,6 +692,7 @@ local function HideGuide(self: Controller, clearText: boolean): ()
 		self.lastTextId = nil
 		self.lockedStreetNpcId = nil
 		self.lockedStunnedBodyId = nil
+		self.lockedPoolBodyId = nil
 		self.lockedShopPos = nil
 	end
 	if guideScale then
@@ -677,6 +711,7 @@ function ClientManualTutorialController.Reset(self: Controller): ()
 	self.lastPotionCount = 0
 	self.lockedStreetNpcId = nil
 	self.lockedStunnedBodyId = nil
+	self.lockedPoolBodyId = nil
 	self.lockedShopPos = nil
 	table.clear(self.cachedShopPositions)
 	self.nextShopScanAt = 0
@@ -704,6 +739,7 @@ function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): C
 		lastDebugAttrCompleted = if type(rawDebugAttr) == "boolean" then rawDebugAttr else nil,
 		lockedStreetNpcId = nil,
 		lockedStunnedBodyId = nil,
+		lockedPoolBodyId = nil,
 		lockedShopPos = nil,
 		cachedShopPositions = {},
 		nextShopScanAt = 0,
@@ -767,6 +803,7 @@ function ClientManualTutorialController.OnAction(self: Controller, action: Manua
 			self.lockedStreetNpcId = nil
 		elseif action == "PickUpBody" then
 			self.lockedStunnedBodyId = nil
+			self.lockedPoolBodyId = nil
 		end
 	end
 end
@@ -810,12 +847,22 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	local character = player.Character
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	local probePos = if root and root:IsA("BasePart") then root.Position else Vector3.zero
-	local resolveInput, nearestStreetPos, nearestStunnedPos = ResolveTargetAndInput(self, input, probePos)
+	local resolveInput, nearestStreetPos, nearestStunnedPos, nearestPoolPos = ResolveTargetAndInput(self, input, probePos)
 
 	-- 客户端实时状态驱动里程碑推进（零延迟）
-	if self.currentStep == ManualTutorialRules.Step.PickUpBody and resolveInput.carryingUnfinishedBody then
+	if
+		(self.currentStep == ManualTutorialRules.Step.StunNpc or self.currentStep == ManualTutorialRules.Step.PickUpBody)
+		and resolveInput.carryingUnfinishedBody
+	then
 		self:OnAction("PickUpBody")
-	elseif self.currentStep == ManualTutorialRules.Step.GoToTable and input.isPainting then
+	elseif
+		(
+			self.currentStep == ManualTutorialRules.Step.StunNpc
+			or self.currentStep == ManualTutorialRules.Step.PickUpBody
+			or self.currentStep == ManualTutorialRules.Step.GoToTable
+		)
+		and input.isPainting
+	then
 		self:OnAction("BeginPaint")
 	elseif self.currentStep == ManualTutorialRules.Step.CollectPotion and input.potions.stored > self.lastPotionCount then
 		self:OnAction("CollectPotion")
@@ -855,14 +902,16 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 		return
 	end
 
-	-- 顶部无底框大号高亮引导条与 Tween 丝滑缩放（黎明横幅弹出期间仅隐藏顶部引导文本，保留地面 3D 指引）
+	-- 顶部无底框大号高亮引导条与 Tween 丝滑缩放（黎明横幅或常驻危机提醒条显示期间仅隐藏顶部引导文本，保留地面 3D 指引）
 	local guideFrame, guideScale, sweepGradient = self.ui:GetTutorialGuideElements()
 	if guideFrame then
 		local parent = guideFrame.Parent
 		local dawnBanner = if parent then parent:FindFirstChild("SurvivalDawnBanner") else nil
-		local dawnVisible = input.dawnBannerBlocking == true
+		local persistentAlerts = if parent then parent:FindFirstChild("HorrorPersistentAlerts") else nil
+		local topBannerBlocking = input.dawnBannerBlocking == true
 			or (dawnBanner ~= nil and dawnBanner:IsA("GuiObject") and dawnBanner.Visible)
-		if dawnVisible then
+			or (persistentAlerts ~= nil and persistentAlerts:IsA("GuiObject") and persistentAlerts.Visible)
+		if topBannerBlocking then
 			self.wasGuideVisible = false
 			CancelActiveTweens(self)
 			guideFrame.Visible = false
@@ -947,6 +996,8 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 			targetWorldPos = nearestStreetPos
 		elseif objective.targetKind == "NearestStunnedBody" then
 			targetWorldPos = nearestStunnedPos
+		elseif objective.targetKind == "Pool" then
+			targetWorldPos = nearestPoolPos or input.positions.Pool
 		else
 			local baseStationPos = input.positions[objective.targetKind]
 			if baseStationPos then

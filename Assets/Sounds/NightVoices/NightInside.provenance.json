@@ -1,0 +1,19 @@
+{
+  "line": {
+    "name": "NightInside",
+    "text": "Get inside! Now!",
+    "style": "Urgent explosive order",
+    "seed": 821,
+    "max_seconds": 2.1
+  },
+  "seconds": 2.08,
+  "sha256": "c7593c8b24b07e57717e3d0b7c364e9b4d6de4e456bfe70aabea603b987a44ae",
+  "raw_sha256": "3eded9160e36fc72c941bee801b373e08a6843f4562dab5fcfea5d017ba06834",
+  "reference_sha256": "506b33908761b29ac358e255193fe3340e00d663f073f1d7af4cab788a590023",
+  "over_budget": false,
+  "model": "https://huggingface.co/openbmb/VoxCPM2",
+  "license": "Apache-2.0",
+  "version": "2.0.3",
+  "cfg": 2.2,
+  "steps": 10
+}

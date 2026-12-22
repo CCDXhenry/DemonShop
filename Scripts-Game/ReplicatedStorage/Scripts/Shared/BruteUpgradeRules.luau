@@ -73,6 +73,14 @@ function BruteUpgradeRules.IsMeleeWeapon(level: number): boolean
 	return GameData.IsMeleeWeapon(BruteUpgradeRules.GetWeaponTier(level))
 end
 
+function BruteUpgradeRules.IsProjectileWeapon(level: number): boolean
+	return GameData.IsProjectileWeapon(BruteUpgradeRules.GetWeaponTier(level))
+end
+
+function BruteUpgradeRules.IsHitscanWeapon(level: number): boolean
+	return GameData.IsHitscanWeapon(BruteUpgradeRules.GetWeaponTier(level))
+end
+
 function BruteUpgradeRules.GetCarryTier(level: number): GameData.CarryToolConfig
 	return GameData.GetBruteCarryToolByLevel(level)
 end

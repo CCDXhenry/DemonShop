@@ -16,6 +16,7 @@ local Client = script.Parent.Parent
 local ClientGameInfo = require(Client.ClientGameInfo)
 local ClientMsg = require(Client.ClientMsg)
 local UIManagerDir = Client.UIManager
+local UIManager = require(UIManagerDir)
 local TextFitting = require(UIManagerDir.TextFitting)
 local UIActions = require(UIManagerDir.UIActions)
 local WindowBase = require(UIManagerDir.WindowBase)
@@ -44,6 +45,7 @@ export type PermanentUpgradeWindow = WindowBase & {
 	closeButton: ImageButton?,
 	cards: { [string]: UpgradeCardRefs },
 	pendingRequestId: string?,
+	pendingKey: Config.PermanentUpgradeKey?,
 	pendingStartedAt: number,
 	feedbackToken: number,
 	destroyed: boolean,
@@ -212,6 +214,13 @@ local function OnCardClicked(self: PermanentUpgradeWindow, key: Config.Permanent
 	if not canBuy then
 		if errCode == "InsufficientDiamonds" and shortage and shortage > 0 then
 			ShowFeedback(self, GameTexts.DiamondUpgrade.PermUpgradeNeedMore, { tostring(shortage) }, COLOR_FEEDBACK_WARN)
+			local card = self.cards[key]
+			if card then
+				UIManager.PlayUpgradeFail({
+					button = card.actionVisual or card.actionButton,
+					scope = self.scope,
+				})
+			end
 		elseif errCode == "MaxLevel" then
 			RefreshAll(self)
 		end
@@ -220,6 +229,7 @@ local function OnCardClicked(self: PermanentUpgradeWindow, key: Config.Permanent
 
 	local requestId = HttpService:GenerateGUID(false)
 	self.pendingRequestId = requestId
+	self.pendingKey = key
 	self.pendingStartedAt = os.clock()
 	RefreshAll(self)
 
@@ -227,9 +237,16 @@ local function OnCardClicked(self: PermanentUpgradeWindow, key: Config.Permanent
 
 	self.scope:Delay(REQUEST_TIMEOUT_SEC, function(): ()
 		if not self.destroyed and self.pendingRequestId == requestId then
+			local targetKey = self.pendingKey
 			self.pendingRequestId = nil
+			self.pendingKey = nil
 			RefreshAll(self)
 			ShowFeedback(self, GameTexts.DiamondUpgrade.PermUpgradeErrorGeneric, nil, COLOR_FEEDBACK_ERR)
+			local card = if targetKey then self.cards[targetKey] else nil
+			UIManager.PlayUpgradeFail({
+				button = if card then (card.actionVisual or card.actionButton) else nil,
+				scope = self.scope,
+			})
 		end
 	end)
 end
@@ -247,6 +264,7 @@ function PermanentUpgradeWindow.new(frame: Frame, windowId: string, uiActions: U
 	self.closeButton = if closeBtn and closeBtn:IsA("ImageButton") then closeBtn else nil
 	self.cards = {} :: { [string]: UpgradeCardRefs }
 	self.pendingRequestId = nil
+	self.pendingKey = nil
 	self.pendingStartedAt = 0
 	self.feedbackToken = 0
 	self.destroyed = false
@@ -306,8 +324,13 @@ function PermanentUpgradeWindow.OnInit(self: PermanentUpgradeWindow): ()
 
 	self.scope:Connect(ClientMsg.ConnectLocalDiamondDataChanged(function(): ()
 		local res = ClientGameInfo.GetLastUpgradeResult()
+		local targetKey: Config.PermanentUpgradeKey? = nil
+		local matchedOk: boolean? = nil
 		if res and self.pendingRequestId and res.requestId == self.pendingRequestId then
+			targetKey = self.pendingKey
 			self.pendingRequestId = nil
+			self.pendingKey = nil
+			matchedOk = res.ok
 			if res.ok then
 				ShowFeedback(self, GameTexts.DiamondUpgrade.PermUpgradeSuccess, nil, COLOR_FEEDBACK_OK)
 			elseif res.errorCode == "InsufficientDiamonds" and res.shortage and res.shortage > 0 then
@@ -317,6 +340,30 @@ function PermanentUpgradeWindow.OnInit(self: PermanentUpgradeWindow): ()
 			end
 		end
 		RefreshAll(self)
+		if matchedOk == true and targetKey then
+			local card = self.cards[targetKey]
+			local cfg = Config.PermanentUpgrades[targetKey]
+			local newLevel = ProfileRules.GetPermanentUpgradeLevel(ClientGameInfo.GetDiamondData(), targetKey)
+			local maxLevel = if cfg then cfg.maxLevel else 5
+			local isMax = newLevel >= maxLevel
+			local focusDot = if card then card.dots[newLevel] else nil
+			UIManager.PlayUpgradeSuccess({
+				tier = if isMax then "Max" else "Normal",
+				theme = "Diamond",
+				level = newLevel,
+				maxLevel = maxLevel,
+				button = if card then card.actionButton else nil,
+				focus = focusDot or (if card then card.frame else nil),
+				card = if card then card.frame else nil,
+				scope = self.scope,
+			})
+		elseif matchedOk == false then
+			local card = if targetKey then self.cards[targetKey] else nil
+			UIManager.PlayUpgradeFail({
+				button = if card then (card.actionVisual or card.actionButton) else nil,
+				scope = self.scope,
+			})
+		end
 	end))
 
 	local localPlayer = Players.LocalPlayer
@@ -332,6 +379,8 @@ end
 function PermanentUpgradeWindow.OnClose(self: PermanentUpgradeWindow): ()
 	self.destroyed = true
 	self.pendingRequestId = nil
+	self.pendingKey = nil
+	UIManager.ClearUpgradeFeedback()
 	WindowBase.OnClose(self)
 end
 

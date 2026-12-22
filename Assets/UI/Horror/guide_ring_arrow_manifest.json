@@ -1,0 +1,41 @@
+{
+  "icon_guide_ring_arrow": {
+    "sha256": "349ab52121613624471c60641956505ecc3e52ef1a9e3fb4d9b9cc40d8edae9b",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/0eb5388d-723a-42d9-8eba-8b7fa81e24c3",
+    "decalAssetId": "126509653917174",
+    "imageAssetId": "108492612819322",
+    "result": {
+      "path": "operations/0eb5388d-723a-42d9-8eba-8b7fa81e24c3",
+      "operationId": "0eb5388d-723a-42d9-8eba-8b7fa81e24c3",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/724f00f7-5136-4ec1-a4a2-19bd5dd58cbc"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/126509653917174",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-21T09:43:22.282Z",
+        "assetId": "126509653917174",
+        "displayName": "DemonShop_GuideRingArrow_v1",
+        "description": "Pure white tintable outer neon ring with top directional pointer arrow",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

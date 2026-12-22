@@ -652,6 +652,52 @@ function DayNightLightingView.Update(self: View, dt: number, serverNow: number?)
 	end
 
 	local activeOverlay = self.summonFogOverlay or SampleSummoningChamberFogOverlay(self)
+	-- 过场独立灯光与距离雾覆盖，不受玩家所在楼层或夜视镜影响。
+	local filmKind = workspace:GetAttribute("NightFilmKind")
+	local start = workspace:GetAttribute("NightFilmStart")
+	local filmActive = Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("NightFilmActive") == true
+	local filmTime = if filmActive and typeof(start) == "number" then workspace:GetServerTimeNow() - start else -1
+	local reveal = filmKind == "Fog" and filmTime >= 1.5 and filmTime < 7.1
+	local sealFilm = filmKind == "Seal" and filmTime >= 0 and filmTime < 10.0
+	local eggFilm = filmKind == "Egg" and filmTime >= 0 and filmTime < 10.0
+	local filmOverride = reveal or sealFilm or eggFilm
+	if reveal then
+		local u = math.clamp((filmTime - 2.2) / 3.8, 0, 1)
+		activeOverlay = { fogStart = 2 + u * 3, fogEnd = 16 + u * 3, fogColor = Color3.fromRGB(16, 26, 40) }
+		Lighting.Brightness = self.currentBrightness * 0.28
+		Lighting.Ambient = Color3.fromRGB(22, 33, 51)
+		Lighting.OutdoorAmbient = Color3.fromRGB(49, 67, 88)
+	elseif sealFilm then
+		local enterW = math.clamp(filmTime / 0.8, 0, 1)
+		local exitW = math.clamp((10.0 - filmTime) / 0.6, 0, 1)
+		local weight = math.min(enterW, exitW)
+		local wipeWarm = if filmTime >= 6.15 and filmTime <= 8.6
+			then math.sin(((filmTime - 6.15) / 2.45) * math.pi)
+			else 0
+		local targetBright = self.currentBrightness * (0.42 + 0.14 * wipeWarm)
+		local targetAmb = Color3.fromRGB(28, 12, 18):Lerp(Color3.fromRGB(42, 20, 28), wipeWarm)
+		local targetOut = Color3.fromRGB(38, 16, 24):Lerp(Color3.fromRGB(52, 26, 36), wipeWarm)
+		Lighting.Brightness = self.currentBrightness + (targetBright - self.currentBrightness) * weight
+		Lighting.Ambient = self.currentAmbient:Lerp(targetAmb, weight)
+		Lighting.OutdoorAmbient = self.currentOutdoor:Lerp(targetOut, weight)
+		activeOverlay = {
+			fogStart = 12 + 6 * wipeWarm,
+			fogEnd = 52 + 16 * wipeWarm,
+			fogColor = Color3.fromRGB(42, 8, 14):Lerp(Color3.fromRGB(52, 14, 22), wipeWarm),
+		}
+	elseif eggFilm then
+		local enterW = math.clamp(filmTime / 0.6, 0, 1)
+		local exitW = math.clamp((10.0 - filmTime) / 0.6, 0, 1)
+		local weight = math.min(enterW, exitW)
+		Lighting.Brightness = self.currentBrightness + (self.currentBrightness * 0.50 - self.currentBrightness) * weight
+		Lighting.Ambient = self.currentAmbient:Lerp(Color3.fromRGB(24, 14, 38), weight)
+		Lighting.OutdoorAmbient = self.currentOutdoor:Lerp(Color3.fromRGB(34, 18, 52), weight)
+		activeOverlay = {
+			fogStart = 14,
+			fogEnd = 58,
+			fogColor = Color3.fromRGB(26, 10, 44),
+		}
+	end
 	if activeOverlay then
 		if not self.classicFogActive then
 			self.classicFogActive = true
@@ -662,7 +708,7 @@ function DayNightLightingView.Update(self: View, dt: number, serverNow: number?)
 				self.atmosphere.Parent = nil
 			end
 		end
-		local classicAlpha = 1 - math.exp(-math.min(dt, 0.2) * 5.0)
+		local classicAlpha = if filmOverride then (if reveal then 1 else 1 - math.exp(-math.min(dt, 0.2) * 8.0)) else 1 - math.exp(-math.min(dt, 0.2) * 5.0)
 		self.currentFogStart += (activeOverlay.fogStart - self.currentFogStart) * classicAlpha
 		self.currentFogEnd += (activeOverlay.fogEnd - self.currentFogEnd) * classicAlpha
 		self.currentFogColor = self.currentFogColor:Lerp(activeOverlay.fogColor, classicAlpha)

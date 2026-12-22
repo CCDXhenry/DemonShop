@@ -165,6 +165,38 @@ function Net.Validate(value: unknown): boolean
 			if (bullet.direction :: Vector3).Magnitude < 0.0001 then
 				return false
 			end
+			if bullet.endPosition ~= nil and not ValidWorldVector3(bullet.endPosition, 100000) then
+				return false
+			end
+			if bullet.hits ~= nil then
+				if typeof(bullet.hits) ~= "table" then
+					return false
+				end
+				local hitList = bullet.hits :: { unknown }
+				if #hitList < 1 or #hitList > Config.Combat.Melee.MaxTargets then
+					return false
+				end
+				local hitCount = 0
+				for hitIndex, rawHit in hitList do
+					hitCount += 1
+					if hitCount > Config.Combat.Melee.MaxTargets or typeof(hitIndex) ~= "number" or hitIndex % 1 ~= 0 or hitIndex < 1 or hitIndex > #hitList then
+						return false
+					end
+					if typeof(rawHit) ~= "table" then
+						return false
+					end
+					local hitEntry = rawHit :: { [string]: unknown }
+					if typeof(hitEntry.target) ~= "string" or #hitEntry.target == 0 or #hitEntry.target > 80 then
+						return false
+					end
+					if hitEntry.hitPosition ~= nil and not ValidWorldVector3(hitEntry.hitPosition, 100000) then
+						return false
+					end
+				end
+				if hitCount ~= #hitList then
+					return false
+				end
+			end
 		end
 		return count == #list
 	end

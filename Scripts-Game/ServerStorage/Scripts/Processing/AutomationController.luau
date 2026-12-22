@@ -55,6 +55,7 @@ export type Context = {
 	getAgents: () -> AutomationAgents.State?,
 	setAgents: (state: AutomationAgents.State?) -> (),
 	getChuteOverflowCount: () -> number,
+	pushChuteOverflow: (quality: number) -> (),
 	popChuteOverflow: () -> number,
 	getChuteCount: () -> number,
 	getAutoPaintedCount: () -> number,
@@ -912,6 +913,12 @@ function AutomationController.EnsureAgents(ctx: Context): AutomationAgents.State
 		end,
 		pushChuteItem = function(item: Types.Item): ()
 			ctx.pushChuteItem(item, false)
+		end,
+		pushChuteOverflow = function(quality: number): ()
+			ctx.pushChuteOverflow(quality)
+		end,
+		replenishChuteVisible = function(): ()
+			ctx.replenishChuteVisible()
 		end,
 		stepAutomation = function(now: number): boolean
 			return AutomationController.StepAutomation(ctx, now)

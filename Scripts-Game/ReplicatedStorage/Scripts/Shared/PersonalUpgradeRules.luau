@@ -61,6 +61,14 @@ function Rules.IsMeleeWeapon(level: number): boolean
 	return GameData.IsMeleeWeapon(Rules.GetWeaponTier(level))
 end
 
+function Rules.IsProjectileWeapon(level: number): boolean
+	return GameData.IsProjectileWeapon(Rules.GetWeaponTier(level))
+end
+
+function Rules.IsHitscanWeapon(level: number): boolean
+	return GameData.IsHitscanWeapon(Rules.GetWeaponTier(level))
+end
+
 function Rules.WeaponLevel(name: string): number?
 	return GameData.GetWeaponLevelByModel(name)
 end

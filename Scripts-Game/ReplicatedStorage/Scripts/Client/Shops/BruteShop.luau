@@ -147,6 +147,10 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 	local ready = false
 	local refreshWindow: (() -> ())? = nil
 	local shopBillboard: BillboardGui? = nil
+	local activeCards: { [string]: ImageLabel }? = nil
+	local activeWindowScope: Lifecycle.Lifecycle? = nil
+	local getSelectedVariant: (() -> number)? = nil
+	local pendingUpgrades: { [string]: { variant: number, category: string, expectedLevel: number, expireAt: number } } = {}
 
 	local function ClearSeenAffordable(): ()
 		table.clear(seenAffordable[1])
@@ -300,6 +304,7 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 				end
 				if not IsVariantUnlocked(selectedVariant) then
 					UIManager.ShowFloatingToast({ textId = "BruteShopUnlockFirst" })
+					UIManager.PlayUpgradeFail({ button = UIManager.GetButtonVisual(buy), scope = window.scope })
 					return
 				end
 				local levels = bruteUpgrades[selectedVariant]
@@ -312,9 +317,17 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 					return
 				end
 				if BruteRules.IsAffordable(levels, category, Coins()) then
+					local pendingKey = tostring(selectedVariant) .. ":" .. category
+					pendingUpgrades[pendingKey] = {
+						variant = selectedVariant,
+						category = category,
+						expectedLevel = nextLevel,
+						expireAt = os.clock() + 3.0,
+					}
 					Net.RequestBruteUpgrade(selectedVariant, category, nextLevel)
 				else
 					UIManager.ShowFloatingToast({ textId = "ShopNotEnoughCash" })
+					UIManager.PlayUpgradeFail({ button = UIManager.GetButtonVisual(buy), scope = window.scope })
 				end
 			end))
 		end
@@ -372,7 +385,17 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 		end))
 		window.onClosed = function(): ()
 			refreshWindow = nil
+			activeCards = nil
+			activeWindowScope = nil
+			getSelectedVariant = nil
+			table.clear(pendingUpgrades)
+			UIManager.ClearUpgradeFeedback()
 			windowText:Destroy()
+		end
+		activeCards = cards
+		activeWindowScope = window.scope
+		getSelectedVariant = function(): number
+			return selectedVariant
 		end
 		refreshWindow = RefreshWindow
 		RefreshWindow()
@@ -409,9 +432,63 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 		UIManager.OpenWindow(WindowId)
 	end
 
+	local function ConsumeConfirmedFeedback(
+		prevState: BruteRules.BruteUpgradeState,
+		nextState: BruteRules.BruteUpgradeState
+	): { { variant: number, category: string, level: number, maxLevel: number, isMax: boolean } }
+		local confirmed: { { variant: number, category: string, level: number, maxLevel: number, isMax: boolean } } = {}
+		local now = os.clock()
+		for pendingKey, pending in pendingUpgrades do
+			if now > pending.expireAt then
+				pendingUpgrades[pendingKey] = nil
+			else
+				local prevLevels = prevState[pending.variant]
+				local nextLevels = nextState[pending.variant]
+				local prevLevel = if prevLevels then (prevLevels[pending.category] or 1) else 1
+				local newLevel = if nextLevels then (nextLevels[pending.category] or 1) else 1
+				if nextLevels and newLevel >= pending.expectedLevel and newLevel > prevLevel then
+					pendingUpgrades[pendingKey] = nil
+					local maxLevel = GameData.GetBruteMaxUpgradeLevel(pending.category)
+					local isMax = BruteRules.GetPurchaseCost(nextLevels, pending.category, newLevel + 1) == nil
+					table.insert(confirmed, {
+						variant = pending.variant,
+						category = pending.category,
+						level = newLevel,
+						maxLevel = maxLevel,
+						isMax = isMax,
+					})
+				end
+			end
+		end
+		return confirmed
+	end
+
+	local function EmitConfirmedFeedback(
+		confirmed: { { variant: number, category: string, level: number, maxLevel: number, isMax: boolean } }
+	): ()
+		local currentVariant = if getSelectedVariant then getSelectedVariant() else nil
+		for _, item in confirmed do
+			local sameTab = currentVariant == item.variant
+			local card = if sameTab and activeCards then activeCards[item.category] else nil
+			local buyInst = if card then card:FindFirstChild("BuyButton") else nil
+			local iconInst = if card then card:FindFirstChild("IconImage") else nil
+			UIManager.PlayUpgradeSuccess({
+				tier = if item.isMax then "Max" else "Normal",
+				theme = "Coin",
+				level = item.level,
+				maxLevel = item.maxLevel,
+				button = if buyInst and buyInst:IsA("GuiObject") then buyInst else nil,
+				focus = if iconInst and iconInst:IsA("GuiObject") then iconInst else nil,
+				card = card,
+				scope = activeWindowScope,
+			})
+		end
+	end
+
 	local function OnNotice(notice: Types.Notice): ()
 		if (notice.kind == "State" or notice.kind == "Delta") and notice.snapshot then
 			local shouldResetSeen = false
+			local confirmed: { { variant: number, category: string, level: number, maxLevel: number, isMax: boolean } } = {}
 			if ready then
 				if notice.snapshot.unlockedFacilities then
 					for _, facilityId in { GameData.FacilityId.Brute1, GameData.FacilityId.Brute2 } do
@@ -424,9 +501,13 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 				if not shouldResetSeen and notice.snapshot.bruteUpgrades and HasAnyLevelDrop(bruteUpgrades, notice.snapshot.bruteUpgrades) then
 					shouldResetSeen = true
 				end
+				if not shouldResetSeen and notice.snapshot.bruteUpgrades then
+					confirmed = ConsumeConfirmedFeedback(bruteUpgrades, notice.snapshot.bruteUpgrades)
+				end
 			end
 			if shouldResetSeen then
 				ClearSeenAffordable()
+				table.clear(pendingUpgrades)
 			end
 			if notice.snapshot.unlockedFacilities then
 				unlockedFacilities = notice.snapshot.unlockedFacilities
@@ -436,13 +517,21 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 			end
 			ready = true
 			Refresh()
+			EmitConfirmedFeedback(confirmed)
 		elseif notice.kind == "BruteUpgrades" and notice.bruteUpgrades then
-			if ready and HasAnyLevelDrop(bruteUpgrades, notice.bruteUpgrades) then
-				ClearSeenAffordable()
+			local confirmed: { { variant: number, category: string, level: number, maxLevel: number, isMax: boolean } } = {}
+			if ready then
+				if HasAnyLevelDrop(bruteUpgrades, notice.bruteUpgrades) then
+					ClearSeenAffordable()
+					table.clear(pendingUpgrades)
+				else
+					confirmed = ConsumeConfirmedFeedback(bruteUpgrades, notice.bruteUpgrades)
+				end
 			end
 			bruteUpgrades = BruteRules.CloneState(notice.bruteUpgrades)
 			ready = true
 			Refresh()
+			EmitConfirmedFeedback(confirmed)
 		end
 	end
 

@@ -433,9 +433,11 @@ function StorageCageController.SpawnPoolBody(ctx: Context, quality: number?): Ty
 	return item
 end
 
-function StorageCageController.ReplenishPoolVisible(ctx: Context): ()
+function StorageCageController.ReplenishPoolVisible(ctx: Context, maxPerStep: number?): boolean
 	local maxVisible = if Config.Processing.Storage.KinematicCageEnabled then Config.Processing.Storage.PoolVisibleLimit else math.huge
-	while ctx.getPoolOverflowCount() > 0 and #ctx.pool < maxVisible do
+	local spawned = 0
+	local limit = maxPerStep or math.huge
+	while spawned < limit and ctx.getPoolOverflowCount() > 0 and #ctx.pool < maxVisible do
 		local quality = ctx.popPoolOverflow()
 		local item = StorageCageController.SpawnPoolBody(ctx, quality)
 		if not item then
@@ -443,7 +445,9 @@ function StorageCageController.ReplenishPoolVisible(ctx: Context): ()
 			break
 		end
 		table.insert(ctx.pool, item.id)
+		spawned += 1
 	end
+	return spawned > 0
 end
 
 function StorageCageController.ReleaseChuteBody(ctx: Context, item: Types.Item, pose: CFrame, restoreTool: boolean?): ()
@@ -498,14 +502,16 @@ function StorageCageController.SpawnAutoPaintedBody(ctx: Context, quality: numbe
 	return item
 end
 
-function StorageCageController.ReplenishChuteVisible(ctx: Context): ()
+function StorageCageController.ReplenishChuteVisible(ctx: Context, maxPerStep: number?): boolean
 	for index = #ctx.chuteVisible, 1, -1 do
 		if ctx.items[ctx.chuteVisible[index]] == nil then
 			table.remove(ctx.chuteVisible, index)
 		end
 	end
 	local maxVisible = if Config.Processing.Storage.KinematicCageEnabled then Config.Processing.Storage.ChuteVisibleLimit else math.huge
-	while ctx.getChuteOverflowCount() > 0 and #ctx.chuteVisible < maxVisible do
+	local spawned = 0
+	local limit = maxPerStep or math.huge
+	while spawned < limit and ctx.getChuteOverflowCount() > 0 and #ctx.chuteVisible < maxVisible do
 		local quality = ctx.popChuteOverflow()
 		local item = StorageCageController.SpawnChuteBody(ctx, quality)
 		if not item then
@@ -513,7 +519,9 @@ function StorageCageController.ReplenishChuteVisible(ctx: Context): ()
 			break
 		end
 		table.insert(ctx.chuteVisible, item.id)
+		spawned += 1
 	end
+	return spawned > 0
 end
 
 function StorageCageController.TakeAutoPaintedOverflow(ctx: Context): number

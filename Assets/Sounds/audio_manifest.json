@@ -109,7 +109,37 @@
       "sha256": "132275295cd64e86d8941b0b4bce651633b0912dc29e7cb1b54eb6546adebd95",
       "uploadedAt": "2026-11-19T09:03:11.604765+00:00",
       "history": []
+    },
+    "UIUpgradeSuccess": {
+      "name": "UIUpgradeSuccess",
+      "assetId": "128726333546042",
+      "rbxassetid": "rbxassetid://128726333546042",
+      "file": "UIUpgradeSuccess.mp3",
+      "fileSize": 7105,
+      "sha256": "91ef188311355f7e7a8cc3f6b6a2612992c8017e24ae3cc7f677b0be56e18975",
+      "uploadedAt": "2026-12-21T09:24:26.446163+00:00",
+      "history": []
+    },
+    "UIUpgradeMax": {
+      "name": "UIUpgradeMax",
+      "assetId": "109267467722577",
+      "rbxassetid": "rbxassetid://109267467722577",
+      "file": "UIUpgradeMax.mp3",
+      "fileSize": 12120,
+      "sha256": "77082c5799b9d91f1bfb3b91292c8eb9085d2bfcf3212e6c44dce9864dab443b",
+      "uploadedAt": "2026-12-21T09:24:30.054930+00:00",
+      "history": []
+    },
+    "UIUpgradeFail": {
+      "name": "UIUpgradeFail",
+      "assetId": "105044338507039",
+      "rbxassetid": "rbxassetid://105044338507039",
+      "file": "UIUpgradeFail.mp3",
+      "fileSize": 4597,
+      "sha256": "94a30a527f0ddd1214bf1d452bf63eb1f0314d7f4f6fce5f21f26a92eb6ada4e",
+      "uploadedAt": "2026-12-21T09:24:33.608009+00:00",
+      "history": []
     }
   },
-  "updatedAt": "2026-11-19T09:03:11.604894+00:00"
+  "updatedAt": "2026-12-21T09:24:33.608086+00:00"
 }

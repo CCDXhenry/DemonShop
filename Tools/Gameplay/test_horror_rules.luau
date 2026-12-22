@@ -1291,4 +1291,176 @@ do
 	assert(cityPopFrame.Visible == false, "CityPopulationFrame must hide when returning to basement/stair")
 end
 
+-- 15. 整合后的中上方常驻危机进度条：5 类事件槽位、进度填充、数值角标、画符避让、DawnBlocked 联动及清理
+do
+	local roblox = require("@lune/roblox")
+	local Instance, Color3, UDim2 = roblox.Instance, roblox.Color3, roblox.UDim2
+	local HudMod = require("./HorrorHudView")
+
+	local gui = Instance.new("ScreenGui")
+	local center = Instance.new("Frame")
+	center.Name = "CenterFrame"
+	center.Parent = gui
+
+	local topFrame = Instance.new("ImageLabel")
+	topFrame.Name = "DayNightTopFrame"
+	topFrame.Parent = center
+	local blockedBanner = Instance.new("Frame")
+	blockedBanner.Name = "BlockedBannerFrame"
+	blockedBanner.Visible = false
+	blockedBanner.Parent = topFrame
+
+	local paintFrame = Instance.new("Frame")
+	paintFrame.Name = "PaintFrame"
+	paintFrame.Visible = false
+	paintFrame.Parent = center
+
+	local alertBanner = Instance.new("ImageLabel")
+	alertBanner.Name = "HorrorAlertBanner"
+	alertBanner.Position = UDim2.fromOffset(960, 28)
+	alertBanner.Visible = false
+	alertBanner:SetAttribute("DefaultY", 28)
+	alertBanner:SetAttribute("PaintAvoidY", 118)
+	alertBanner.Parent = center
+	local alertText = Instance.new("TextLabel")
+	alertText.Name = "AlertText"
+	alertText.Parent = alertBanner
+
+	local persistent = Instance.new("Frame")
+	persistent.Name = "HorrorPersistentAlerts"
+	persistent.Visible = true
+	persistent:SetAttribute("WallRitualIcon", "icon://wall")
+	persistent:SetAttribute("MonsterBIcon", "icon://monsterb")
+	persistent:SetAttribute("MutatingCorpseIcon", "icon://mutating")
+	persistent:SetAttribute("MonsterEggIcon", "icon://egg")
+	persistent:SetAttribute("MonsterCIcon", "icon://monsterc")
+	persistent.Parent = center
+
+	local function makeRow(name)
+		local row = Instance.new("Frame")
+		row.Name = name
+		row.Visible = true
+		row.Parent = persistent
+		local card = Instance.new("Frame")
+		card.Name = "CardFrame"
+		card.Position = UDim2.fromScale(0.5, 0.5)
+		card.Parent = row
+		local cardScale = Instance.new("UIScale")
+		cardScale.Name = "CardScale"
+		cardScale.Scale = 1
+		cardScale.Parent = card
+		local stroke = Instance.new("UIStroke")
+		stroke.Name = "RowStroke"
+		stroke.Parent = card
+		local track = Instance.new("Frame")
+		track.Name = "BarTrack"
+		track.Parent = card
+		local fill = Instance.new("Frame")
+		fill.Name = "EventBarFill"
+		fill.Size = UDim2.fromScale(0.5, 1)
+		fill.Parent = track
+		local flash = Instance.new("Frame")
+		flash.Name = "DangerFlashOverlay"
+		flash.BackgroundTransparency = 0.9
+		flash.Parent = track
+		local sweep = Instance.new("Frame")
+		sweep.Name = "SweepOverlay"
+		sweep.Visible = false
+		sweep.Parent = track
+		local icon = Instance.new("ImageLabel")
+		icon.Name = "EventIcon"
+		icon.Image = ""
+		icon.Rotation = 0
+		icon.Parent = card
+		local label = Instance.new("TextLabel")
+		label.Name = "AlertText"
+		label.Size = UDim2.fromOffset(486, 54)
+		label.Parent = card
+		local val = Instance.new("TextLabel")
+		val.Name = "ValueText"
+		val.TextSize = 32
+		val.Parent = card
+		return { row = row, card = card, scale = cardScale, stroke = stroke, fill = fill, flash = flash, sweep = sweep, icon = icon, label = label, val = val }
+	end
+
+	local r1 = makeRow("EventRow1")
+	local r2 = makeRow("EventRow2")
+
+	local hud = HudMod.View.new(gui)
+	local safeFog = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" }
+
+	assert(persistent.Visible == false and r1.row.Visible == false and r2.row.Visible == false, "Persistent events must start hidden")
+	assert(r1.fill.Size == UDim2.fromScale(0, 1) and r2.fill.Size == UDim2.fromScale(0, 1), "Bar fills must reset to 0 on init")
+
+	-- 单法阵事件：进度条宽度、数值角标、图标与 DawnBlocked 抑制 BlockedBannerFrame + 危急动效激活
+	hud:Update(0.1, 100, 1, "DawnBlocked", 200, { "WallRitual" }, safeFog, false, nil, false, 0, 0, {
+		{ kind = "WallRitual", ratio = 0.65, valueText = "65%", urgent = false },
+	}, false, 10000, 10000)
+	assert(persistent.Visible == true and r1.row.Visible == true and r2.row.Visible == false, "Only EventRow1 must show for single WallRitual")
+	assert(r1.icon.Image == "icon://wall", "WallRitual icon must bind")
+	assert(math.abs(r1.fill.Size.X.Scale - 0.65) < 1e-4, "WallRitual fill ratio must be 0.65")
+	assert(r1.val.Visible == true and r1.val.Text == "65%", "WallRitual value badge must show 65%")
+	assert(blockedBanner.Visible == false, "BlockedBannerFrame must stay hidden when persistent event row is visible")
+	assert(r1.scale.Scale >= 1 and r1.flash.BackgroundTransparency < 0.95, "High danger visuals must activate on DawnBlocked")
+	assert(r1.card.Position ~= UDim2.fromScale(0.5, 0.5) and r1.icon.Rotation ~= 0, "Shake and icon tilt must activate on DawnBlocked")
+
+	-- 无常驻事件且处于 DawnBlocked 时兜底显示 BlockedBannerFrame
+	hud:Update(0.1, 101, 1, "DawnBlocked", 200, { "WallRitual" }, safeFog, false, nil, false, 0, 0, {}, false, 10000, 10000)
+	assert(persistent.Visible == false and blockedBanner.Visible == true, "BlockedBannerFrame must fall back when no persistent row is visible")
+	assert(r1.scale.Scale == 1 and r1.card.Position == UDim2.fromScale(0.5, 0.5) and r1.icon.Rotation == 0, "Hidden row must reset transforms")
+
+	-- 双事件同时堆叠（MonsterB + MonsterEgg）与画符态临时横幅避让
+	paintFrame.Visible = true
+	hud:ShowAlert("HorrorFogWarn", Color3.fromRGB(255, 195, 85), 5.0)
+	hud:Update(0.1, 102, 1, "Night", 200, {}, safeFog, false, nil, false, 0, 0, {
+		{ kind = "MonsterB", ratio = 0.80, valueText = "80%", urgent = true },
+		{ kind = "MonsterEgg", ratio = 0.40, valueText = "12s", urgent = false },
+	}, false, 10000, 10000)
+	assert(persistent.Visible == true and r1.row.Visible == true and r2.row.Visible == true, "Both slots must show when two events are active")
+	assert(r1.icon.Image == "icon://monsterb" and r1.val.Text == "80%", "Slot 1 must show MonsterB 80%")
+	assert(r2.icon.Image == "icon://egg" and r2.val.Text == "12s", "Slot 2 must show MonsterEgg 12s")
+	assert(alertBanner.Position == UDim2.fromOffset(960, 282), "Alert banner must avoid below 2 rows while painting")
+
+	-- 无数值变异态隐藏 ValueText 并展宽 AlertText；画符态 1 行避让到 204
+	hud:Update(0.1, 103, 1, "Night", 200, {}, safeFog, false, nil, false, 0, 0, {
+		{ kind = "MutatingCorpse", ratio = 1, urgent = true, mutatingPhase = "Escaping" },
+	}, false, 10000, 10000)
+	assert(r1.icon.Image == "icon://mutating" and r1.val.Visible == false, "Mutating without value must hide ValueText")
+	assert(r1.label.Size == UDim2.fromOffset(588, 54), "AlertText must widen to 588px when ValueText is hidden")
+	assert(alertBanner.Position == UDim2.fromOffset(960, 204), "Alert banner must avoid below 1 row while painting")
+
+	-- 切回 MonsterC 恢复 ValueText 与 486px 宽度
+	hud:Update(0.1, 104, 1, "Night", 200, {}, safeFog, false, nil, false, 0, 0, {
+		{ kind = "MonsterC", ratio = 0.50, valueText = "50%", urgent = true },
+	}, false, 10000, 10000)
+	assert(r1.icon.Image == "icon://monsterc" and r1.val.Visible == true and r1.val.Text == "50%", "MonsterC must show icon and 50%")
+	assert(r1.label.Size == UDim2.fromOffset(486, 54), "AlertText must return to 486px when ValueText is visible")
+
+	-- 无常驻条时恢复 PaintAvoidY=118；非画符态恢复 DefaultY=28
+	hud:Update(0.1, 105, 1, "Night", 200, {}, safeFog, false, nil, false, 0, 0, {}, false, 10000, 10000)
+	assert(persistent.Visible == false and alertBanner.Position == UDim2.fromOffset(960, 118), "Alert banner must fall back to PaintAvoidY when no event is active")
+	paintFrame.Visible = false
+	hud:Update(0.1, 106, 1, "Night", 200, {}, safeFog, false, nil, false, 0, 0, {
+		{ kind = "WallRitual", ratio = 0.30, valueText = "30%", urgent = false },
+	}, false, 10000, 10000)
+	assert(alertBanner.Position == UDim2.fromOffset(960, 28), "Alert banner must stay at DefaultY when not painting")
+
+	-- 结算 / 全灭重置 / ClearTransientAlerts 统一隐藏并归零进度条与动效
+	hud:Update(0.1, 107, 1, "Settling", 200, {}, safeFog, false, nil, false, 0, 0, {
+		{ kind = "WallRitual", ratio = 0.50, valueText = "50%", urgent = false },
+	}, false, 10000, 10000)
+	assert(persistent.Visible == false and r1.row.Visible == false, "Persistent events must hide in Settling phase")
+	hud:Update(0.1, 108, 1, "WipeResetting", 200, {}, safeFog, false, nil, false, 0, 0, {
+		{ kind = "WallRitual", ratio = 0.50, valueText = "50%", urgent = false },
+	}, false, 10000, 10000)
+	assert(persistent.Visible == false and r1.row.Visible == false, "Persistent events must hide in WipeResetting phase")
+	hud:Update(0.1, 109, 1, "Night", 200, {}, safeFog, false, nil, false, 0, 0, {
+		{ kind = "WallRitual", ratio = 0.50, valueText = "50%", urgent = true },
+	}, false, 10000, 10000)
+	assert(persistent.Visible == true, "Persistent events must show again in Night phase")
+	hud:ClearTransientAlerts()
+	assert(persistent.Visible == false and r1.row.Visible == false and r1.fill.Size == UDim2.fromScale(0, 1), "ClearTransientAlerts must hide and reset bars")
+	assert(r1.scale.Scale == 1 and r1.card.Position == UDim2.fromScale(0.5, 0.5) and r1.icon.Rotation == 0 and r1.flash.BackgroundTransparency == 1 and r1.sweep.Visible == false, "ClearTransientAlerts must reset all danger animations")
+end
+
 print("PASS: Horror rules unit suite")
