@@ -49,8 +49,55 @@ local function gesture(key:string,age:number): {[string]:CFrame}
 	elseif key=="SitBench" or key=="SitEnter" or key=="SitExit" then
 		local k=if key=="SitBench" then 1 elseif key=="SitEnter" then math.min(1,age/.4) else math.max(0,1-age/.4)
 		return {LeftHip=a(1.5*k,0,0),RightHip=a(1.5*k,0,0),LeftKnee=a((-1.5+.1*w)*k,0,0),RightKnee=a((-1.5-.1*w)*k,0,0),Waist=a(-.1*k,0,0)}
+	elseif key=="HighFive" then
+		local slap=math.sin(math.clamp(age/0.45,0,1)*math.pi)
+		return {RightShoulder=a(.35+1.9*slap,0,.35+.2*w),RightElbow=a(.45-.25*slap,0,0),Waist=a(.06*slap,.14*slap,0),Neck=a(.08*slap,0,0)}
+	elseif key=="Handshake" then
+		local pump=math.sin(age*7.5)
+		return {RightShoulder=a(.92+.14*pump,-.18,0),RightElbow=a(.62+.16*pump,0,0),Waist=a(-.06,0,0),Neck=a(-.06*pump,0,0)}
+	elseif key=="GiveDirections" then
+		return {RightShoulder=a(1.22+.12*w,-.12,.18),RightElbow=a(.18,0,0),LeftShoulder=a(.25,.1,-.12),Neck=a(.04,.16*w,0),Waist=a(0,.12,0)}
+	elseif key=="Apologize" then
+		local bow=math.sin(math.clamp(age/0.6,0,1)*math.pi)
+		return {Waist=a(-.28*bow,0,0),Neck=a(-.22*bow,0,0),RightShoulder=a(.42,0,.38+.15*w),LeftShoulder=a(.42,0,-.38-.15*w),RightElbow=a(.95,0,0),LeftElbow=a(.95,0,0)}
+	elseif key=="SharedObserve" then
+		return {Neck=a(.08,.22*math.sin(age*2.6),0),Waist=a(-.06,.1*math.sin(age*2.6),0),RightShoulder=a(.35,.08,.12),RightElbow=a(.85,0,0)}
+	elseif key=="BenchChat" then
+		return {RightShoulder=a(.35+.16*w,0,.18),RightElbow=a(.78+.18*w,0,0),Neck=a(.06*w,.24*math.sin(age*2.2),0),Waist=a(0,.14*math.sin(age*1.4),0)}
+	elseif key=="WaitCompanion" then
+		return {RightShoulder=a(.32,0,1.65+.25*w),RightElbow=a(.55,0,.3*w),Neck=a(.04,.2*math.sin(age*2.8),0)}
+	elseif key=="NearBumpApology" then
+		local recoil=math.exp(-age*4.5)
+		return {Waist=a(.26*recoil-.12*(1-recoil),0,0),LeftShoulder=a(.55*recoil,0,-.36),RightShoulder=a(.55*recoil,0,.36),RightElbow=a(.85,0,0),LeftElbow=a(.85,0,0)}
+	elseif key=="VendingTap" then
+		local tap=math.max(0,math.sin(age*11))
+		return {RightShoulder=a(1.24+.22*tap,0,.08),RightElbow=a(.32+.28*tap,0,0),Waist=a(-.12+.06*tap,0,0)}
+	elseif key=="BenchDozeWake" then
+		if age < 1.8 then
+			local nod=math.min(1,age/1.2)
+			return {Neck=a(-.36*nod,0,.09*nod),Waist=a(-.12*nod,0,.05*nod)}
+		end
+		local jolt=math.exp(-(age-1.8)*5)
+		return {Neck=a(.22*jolt,.28*math.sin((age-1.8)*5),0),Waist=a(.12*jolt,0,0),LeftShoulder=a(.35*jolt,0,-.22*jolt),RightShoulder=a(.35*jolt,0,.22*jolt)}
+	elseif key=="SharedWitnessCarry" then
+		return {RightShoulder=a(1.18,-.08,.22),RightElbow=a(.22,0,0),Waist=a(-.06,.12,0),Neck=a(.04,.16*math.sin(age*3.5),0)}
+	elseif key=="IdleShrug" then
+		local lift=math.sin(math.clamp(age/0.7,0,1)*math.pi)
+		return {LeftShoulder=a(.28,0,-.72*lift),RightShoulder=a(.28,0,.72*lift),LeftElbow=a(1.15,0,0),RightElbow=a(1.15,0,0),Neck=a(.06,0,.18*lift)}
 	end
 	return {}
+end
+
+local function memoryPostureAccent(posture: string?): { [string]: CFrame }?
+	local a = CFrame.Angles
+	if posture == "Shy" then
+		return { Waist = a(-0.10, 0, 0), LeftShoulder = a(0.10, 0, 0.08), RightShoulder = a(0.10, 0, -0.08), Neck = a(-0.07, 0, 0) }
+	elseif posture == "Wary" then
+		return { Waist = a(-0.05, 0, 0), LeftShoulder = a(0.06, 0, 0.05), RightShoulder = a(0.06, 0, -0.05) }
+	elseif posture == "Yield" then
+		return { Waist = a(-0.04, 0, 0.06), Neck = a(-0.03, 0, 0) }
+	end
+	return nil
 end
 
 local function gaitAccent(gait: string, expr: string, age: number): { [string]: CFrame }?
@@ -81,9 +128,10 @@ end
 function Mixer.Commit(joints: Adapter.Map, sources: Adapter.Map, mask: {[string]: boolean}, root: CFrame,
 	contact: Contact.State?, impacts: {[string]: Vector3}?, shift: Vector3, legacy: ((string)->CFrame?)?, step: number,
 	history: {[string]: CFrame}, dt: number, speedLimit: number, lookYaw: number?, limp: boolean?, variant: string?, age: number?,
-	gaitKey: string?, expressiveness: string?, gaitAge: number?)
+	gaitKey: string?, expressiveness: string?, gaitAge: number?, memoryPosture: string?)
 	local extra=if variant then gesture(variant,age or 0) else nil
 	local accent = if not extra and not limp and gaitKey and expressiveness then gaitAccent(gaitKey, expressiveness, gaitAge or 0) else nil
+	local posture = if not extra and not limp and memoryPosture then memoryPostureAccent(memoryPosture) else nil
 	for _,name in order do
 		local source,joint=sources[name],joints[name]
 		mask[name]=not Adapter.IsKinematic(source)
@@ -99,6 +147,7 @@ function Mixer.Commit(joints: Adapter.Map, sources: Adapter.Map, mask: {[string]
 		end
 		if extra and extra[name] then offset=(offset or CFrame.identity)*extra[name] end
 		if accent and accent[name] then offset=(offset or CFrame.identity)*accent[name] end
+		if posture and posture[name] then offset=(offset or CFrame.identity)*posture[name] end
 		if limp then
 			local guard = if name=="RightElbow" then CFrame.Angles(1.05,0,0)
 				elseif name=="RightShoulder" then CFrame.Angles(0.5,0,-0.35)

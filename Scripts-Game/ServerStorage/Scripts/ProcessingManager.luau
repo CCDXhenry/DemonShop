@@ -394,7 +394,7 @@ end
 function Manager.ReplenishAutoPaintedVisible(self: Manager, now: number?): ()
 	StorageCageController.ReplenishAutoPaintedVisible(CageCtx(self), now)
 end
-function Manager.AltarSummary(self: Manager): (string?, number, string)
+function Manager.AltarSummary(self: Manager): (string?, number, string, number)
 	return PotionEconomyController.AltarSummary(EconomyCtx(self))
 end
 function Manager.PeekChuteItem(self: Manager): Types.Item?
@@ -539,7 +539,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 		})
 	end
 	local body = if self.tableId then self.items[self.tableId] else nil
-	local altarId, altarEnds = self:AltarSummary()
+	local altarId, altarEnds, _, altarCount = self:AltarSummary()
 	self.altarId, self.altarEnds = altarId, altarEnds
 	return {
 		revision = self.revision,
@@ -554,6 +554,7 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 		tableId = self.tableId,
 		altarId = self.altarId,
 		altarEnds = self.altarEnds,
+		altarCount = altarCount,
 		painter = if self.paint then self.paint.player.UserId else nil,
 		session = if self.paint then self.paint.token else nil,
 		unlockedFacilities = (function(): { [number]: boolean }
@@ -696,6 +697,16 @@ end
 function Manager.Near(self: Manager, player: Player, position: Vector3, range: number): boolean
 	local root = self:Root(player)
 	return root ~= nil and (root.Position - position).Magnitude <= range
+end
+function Manager.NearStation(self: Manager, player: Player, target: string): boolean
+	local root = self:Root(player)
+	if not root then
+		return false
+	end
+	local surfaceLimit = (Config.Player.Interaction.SurfaceRange or Config.Player.Interaction.Range)
+		+ (Config.Player.Interaction.ServerStationSurfaceBuffer or 3.0)
+	local allowed = math.max(Scene.StationRange(target), surfaceLimit)
+	return Scene.StationDistance(target, root.Position) <= allowed
 end
 function Manager.ShelfCount(self: Manager): number
 	return PotionEconomyController.ShelfCount(EconomyCtx(self))
@@ -1086,7 +1097,7 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 	end
 	if request.action == "TakeTable" then
 		if not self:Held(player) and not self.paint and self.tableId then
-			if not self:Near(player, Scene.TableInteract.Position, Scene.StationRange("Table")) then
+			if not self:NearStation(player, "Table") then
 				self:Tell(player, "StationTooFar")
 				return
 			end
@@ -1119,7 +1130,7 @@ function Manager.OnRequest(self: Manager, player: Player, request: Types.Request
 				self:Tell(player, "StationChanged")
 				return
 			end
-			if not self:Near(player, position, Scene.StationRange(target)) then
+			if not self:NearStation(player, target) then
 				self:Tell(player, "StationTooFar")
 				return
 			end
@@ -1753,6 +1764,9 @@ function Manager.RemovePlayer(self: Manager, player: Player): ()
 	if self.gunCombat then
 		self.gunCombat:OnPlayerRemoving(player)
 	end
+	if NPC and NPC.RemovePlayerMemory then
+		NPC.RemovePlayerMemory(self.items, player.UserId)
+	end
 	if record.characterScope then
 		record.characterScope:Destroy()
 		record.characterScope = nil
@@ -2247,22 +2261,24 @@ function Manager.Init(self: Manager): ()
 		end
 		self:Update()
 	end))
-	for facilityId, pad in Scene.UnlockPads do
-		local trigger = pad:FindFirstChild("TriggerZone")
-		if trigger and trigger:IsA("BasePart") then
-			self.scope:Connect(trigger.Touched:Connect(function(hit: BasePart): ()
-				if self.closing or self.unlockedFacilities[facilityId] then
-					return
-				end
-				local ancestor: Instance? = hit.Parent
-				while ancestor and not ancestor:IsA("Model") do
-					ancestor = ancestor.Parent
-				end
-				local player = if ancestor and ancestor:IsA("Model") then Players:GetPlayerFromCharacter(ancestor) else nil
-				if player then
-					if not player:GetAttribute("OpeningActive") then self:TryUnlockFacility(player, facilityId) end
-				end
-			end))
+	for facilityId, pads in Scene.UnlockPadsByFacility do
+		for _, pad in pads do
+			local trigger = pad:FindFirstChild("TriggerZone")
+			if trigger and trigger:IsA("BasePart") then
+				self.scope:Connect(trigger.Touched:Connect(function(hit: BasePart): ()
+					if self.closing or self.unlockedFacilities[facilityId] then
+						return
+					end
+					local ancestor: Instance? = hit.Parent
+					while ancestor and not ancestor:IsA("Model") do
+						ancestor = ancestor.Parent
+					end
+					local player = if ancestor and ancestor:IsA("Model") then Players:GetPlayerFromCharacter(ancestor) else nil
+					if player then
+						if not player:GetAttribute("OpeningActive") then self:TryUnlockFacility(player, facilityId) end
+					end
+				end))
+			end
 		end
 	end
 	local targetPopulation = self:GetStreetTargetPopulation()

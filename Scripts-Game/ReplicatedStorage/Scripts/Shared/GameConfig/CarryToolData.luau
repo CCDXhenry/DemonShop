@@ -12,7 +12,7 @@ return {
 	[2] = {
 		["icon"] = "rbxassetid://130502777759310",
 		["capacity"] = 3,
-		["cost"] = 40,
+		["cost"] = 35,
 		["model"] = "CarryRig_T1",
 		["id"] = 2,
 		["level"] = 2,

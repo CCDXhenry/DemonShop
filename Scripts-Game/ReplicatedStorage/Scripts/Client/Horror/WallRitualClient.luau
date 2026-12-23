@@ -24,7 +24,9 @@ local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.Translatio
 local PaintCamera = require(script.Parent.Parent.PaintCamera)
 local PaintBrush3DView = require(script.Parent.Parent.PaintBrush3DView)
 local PaintBrushContact = require(script.Parent.Parent.PaintBrushContact)
+local UIManager = require(script.Parent.Parent.UIManager)
 local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
+local FirstPersonInteractionController = require(script.Parent.Parent.FirstPersonInteractionController)
 
 local WallRitualClient = {}
 WallRitualClient.__index = WallRitualClient
@@ -105,7 +107,9 @@ export type View = typeof(setmetatable({} :: {
 	template: WallRitualPatternData.Template?,
 	cellFrames: { [number]: { Frame } },
 	percentLabel: TextLabel?,
+	hudPercentLabel: TextLabel?,
 	prompt: ProximityPrompt?,
+	unregisterPrompt: (() -> ())?,
 	vfxPart: BasePart?,
 	glowLight: PointLight?,
 	ambientMist: ParticleEmitter?,
@@ -164,6 +168,7 @@ export type View = typeof(setmetatable({} :: {
 	nextOcclusionUpdateAt: number,
 	lastOcclusionCamCf: CFrame?,
 	lastLocalPointerUV: Vector2?,
+	smoothedBrushAvoid: number,
 	monsterPreviewModel: Model?,
 	monsterPreviewTrack: AnimationTrack?,
 	monsterPreviewHighlight: Highlight?,
@@ -1153,29 +1158,90 @@ local function SampleHeartbeat(phase: number): number
 	return math.clamp(math.max(b1, b2), 0, 1)
 end
 
+local function ResolveHudPercentLabel(self: View): TextLabel?
+	local cached = self.hudPercentLabel
+	if cached and cached.Parent then
+		return cached
+	end
+	local root = self.ui.root
+	local found = if root then root:FindFirstChild("WallRitualPercentText") else nil
+	if found and found:IsA("TextLabel") then
+		self.hudPercentLabel = found
+		return found
+	end
+	return nil
+end
+
+local function ApplyPercentFade(label: TextLabel?, fade: number): ()
+	if not label then
+		return
+	end
+	label.TextTransparency = fade
+	local stroke = label:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Transparency = fade
+	end
+end
+
+local function SyncPercentLabelVisibility(self: View): ()
+	local showHud = self.locked and (self.ritualId ~= nil or self.outcome ~= nil)
+	if self.percentLabel then
+		self.percentLabel.Visible = not self.locked
+	end
+	local hudLbl = ResolveHudPercentLabel(self)
+	if hudLbl then
+		hudLbl.Visible = showHud
+	end
+end
+
 local function RefreshPercentText(self: View): ()
-	if not self.percentLabel then
+	local worldLbl = self.percentLabel
+	local hudLbl = ResolveHudPercentLabel(self)
+	if not worldLbl and not hudLbl then
 		return
 	end
+	local text: string
+	local color: Color3
 	if self.outcome == "Cleared" then
-		self.percentLabel.Text = "0% ✓"
-		self.percentLabel.TextColor3 = CLEARED_COLOR
-		return
+		text = "0% ✓"
+		color = CLEARED_COLOR
 	elseif self.outcome == "Summoned" then
-		self.percentLabel.Text = "100% ⚠"
-		self.percentLabel.TextColor3 = SUMMONED_COLOR
-		return
-	end
-	local p = self.progress
-	local pct = math.clamp(math.round(p * 100), 1, 99)
-	self.percentLabel.Text = string.format("%d%%", pct)
-	local heart = SampleHeartbeat(self.heartbeatPhase)
-	if p >= Config.Horror.WallRitual.HighDangerThreshold then
-		self.percentLabel.TextColor3 = TEXT_MID_COLOR:Lerp(TEXT_HIGH_COLOR, heart * 0.72)
-	elseif p >= 0.50 then
-		self.percentLabel.TextColor3 = TEXT_BASE_COLOR:Lerp(TEXT_MID_COLOR, heart * 0.85)
+		text = "100% ⚠"
+		color = SUMMONED_COLOR
 	else
-		self.percentLabel.TextColor3 = TEXT_BASE_COLOR
+		local p = self.progress
+		local pct = math.clamp(math.round(p * 100), 1, 99)
+		text = string.format("%d%%", pct)
+		local heart = SampleHeartbeat(self.heartbeatPhase)
+		if p >= Config.Horror.WallRitual.HighDangerThreshold then
+			color = TEXT_MID_COLOR:Lerp(TEXT_HIGH_COLOR, heart * 0.72)
+		elseif p >= 0.50 then
+			color = TEXT_BASE_COLOR:Lerp(TEXT_MID_COLOR, heart * 0.85)
+		else
+			color = TEXT_BASE_COLOR
+		end
+	end
+	if worldLbl then
+		worldLbl.Text = text
+		worldLbl.TextColor3 = color
+		if self.outcome == nil then
+			ApplyPercentFade(worldLbl, 0.06)
+			local stroke = worldLbl:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Transparency = 0
+			end
+		end
+	end
+	if hudLbl then
+		hudLbl.Text = text
+		hudLbl.TextColor3 = color
+		if self.outcome == nil then
+			ApplyPercentFade(hudLbl, 0.06)
+			local stroke = hudLbl:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Transparency = 0
+			end
+		end
 	end
 end
 
@@ -2145,14 +2211,47 @@ local function ApplyMonsterPreviewVisual(
 	end
 end
 
-local function GetBrushAvoidFactor(self: View): number
-	if self.locked and self.lastLocalPointerUV then
-		local centerDist = (self.lastLocalPointerUV - Vector2.new(0.5, 0.5)).Magnitude
-		if centerDist < 0.24 then
-			return math.clamp((0.24 - centerDist) / 0.16, 0, 1)
-		end
+local function ComputeTargetBrushAvoid(self: View): number
+	if not self.locked or not self.lastLocalPointerUV then
+		return 0
+	end
+	local p = math.clamp(self.demoVisualProgress or self.progress, 0, 1)
+	local summonCfg = Config.Horror.WallRitual.MonsterBSummon
+	local t2 = summonCfg.Stage2Threshold or 0.45
+	local t3 = summonCfg.Stage3Threshold or 0.80
+	local coreSpan: number
+	if p < t2 then
+		local u = p / math.max(0.01, t2)
+		coreSpan = 0.15 + 0.43 * (u ^ 0.85)
+	elseif p < t3 then
+		local u = (p - t2) / math.max(0.01, t3 - t2)
+		coreSpan = 0.58 + 0.30 * u
+	else
+		local u = (p - t3) / math.max(0.01, 1 - t3)
+		coreSpan = 0.88 + 0.18 * u
+	end
+	local outerRadius = math.clamp(0.18 + 0.28 * coreSpan, 0.24, 0.48)
+	local fadeBand = 0.16
+	local centerDist = (self.lastLocalPointerUV - Vector2.new(0.5, 0.5)).Magnitude
+	if centerDist < outerRadius then
+		return math.clamp((outerRadius - centerDist) / fadeBand, 0, 1)
 	end
 	return 0
+end
+
+local function StepBrushAvoidFactor(self: View, dt: number): number
+	local target = ComputeTargetBrushAvoid(self)
+	local rate = if target > self.smoothedBrushAvoid then 14 else 8
+	local nextVal = self.smoothedBrushAvoid + (target - self.smoothedBrushAvoid) * math.clamp(dt * rate, 0, 1)
+	if target == 0 and nextVal < 0.002 then
+		nextVal = 0
+	end
+	self.smoothedBrushAvoid = nextVal
+	return nextVal
+end
+
+local function GetBrushAvoidFactor(self: View): number
+	return self.smoothedBrushAvoid
 end
 
 local function ComputeDistanceImpactFactor(self: View): number
@@ -2545,6 +2644,10 @@ local function ClearWallVisual(self: View): ()
 	self.erasedRollbackAccum = 0
 	self.lastEraseResistAt = 0
 	self.vocalPulseUntil = 0
+	if self.unregisterPrompt then
+		self.unregisterPrompt()
+		self.unregisterPrompt = nil
+	end
 	if self.prompt then
 		TranslationTool.RemoveCustomAutoLocalizeGui(self.prompt)
 		self.prompt:Destroy()
@@ -2605,6 +2708,15 @@ local function ClearWallVisual(self: View): ()
 		self.remoteBrushes[uid] = nil
 	end
 	self.percentLabel = nil
+	local hudLbl = ResolveHudPercentLabel(self)
+	if hudLbl then
+		hudLbl.Visible = false
+		hudLbl.TextTransparency = 0.06
+		local stroke = hudLbl:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Transparency = 0
+		end
+	end
 	self.template = nil
 	self.outcome = nil
 	self.outcomeTime = 0
@@ -2618,6 +2730,7 @@ local function ClearWallVisual(self: View): ()
 	self.ritualCFrame = nil
 	self.ritualSize = nil
 	self.lastLocalPointerUV = nil
+	self.smoothedBrushAvoid = 0
 	self.sceneEffectsCache = nil
 	self.progress = 0
 	self.textureNeedsRedraw = false
@@ -2670,6 +2783,7 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		pixelCache = nil,
 		cellFrames = {},
 		percentLabel = nil,
+		hudPercentLabel = nil,
 		prompt = nil,
 		vfxPart = nil,
 		glowLight = nil,
@@ -2729,6 +2843,7 @@ function WallRitualClient.new(ui: GameScreenGuiManager.Manager): View
 		nextOcclusionUpdateAt = 0,
 		lastOcclusionCamCf = nil,
 		lastLocalPointerUV = nil,
+		smoothedBrushAvoid = 0,
 		monsterPreviewModel = nil,
 		monsterPreviewTrack = nil,
 		monsterPreviewHighlight = nil,
@@ -2907,6 +3022,7 @@ local function EnsureWallSurface(
 		local sigilImg = if rootFrame then rootFrame:FindFirstChild("SigilImage") else nil
 		local pct = if rootFrame then rootFrame:FindFirstChild("PercentText") else nil
 		self.percentLabel = if pct and pct:IsA("TextLabel") then pct else nil
+		SyncPercentLabelVisibility(self)
 		local backdrop = if rootFrame then rootFrame:FindFirstChild("BackdropLayer") else nil
 		if backdrop and backdrop:IsA("GuiObject") then
 			backdrop.Visible = false
@@ -3042,6 +3158,41 @@ local function EnsureWallSurface(
 		end
 	end)
 	self.prompt = prompt
+	if self.unregisterPrompt then
+		self.unregisterPrompt()
+		self.unregisterPrompt = nil
+	end
+	self.unregisterPrompt = FirstPersonInteractionController.RegisterTarget({
+		id = "WallRitual_" .. ritualId,
+		kind = "Ritual",
+		targetInstance = surface,
+		anchorPosition = function(): Vector3
+			return surface.Position
+		end,
+		maxDistance = prompt.MaxActivationDistance,
+		fallbackDistance = math.min(prompt.MaxActivationDistance, if isGround then 7.0 else Config.Player.Interaction.FallbackSurfaceRange or 5.5),
+		getState = function()
+			if self.ritualId ~= ritualId or self.locked or not surface.Parent then
+				return nil
+			end
+			return {
+				signature = "WallRitual:" .. ritualId .. ":" .. prompt.ActionText .. ":" .. prompt.ObjectText,
+				actionText = prompt.ActionText,
+				objectText = prompt.ObjectText,
+				holdDuration = 0,
+				keyCode = prompt.KeyboardKeyCode,
+				gamepadKeyCode = prompt.GamepadKeyCode,
+			}
+		end,
+		onTrigger = function(): ()
+			if self.ritualId == ritualId and not self.locked then
+				HorrorNet.FireRequest({
+					action = "EnterWallRitual",
+					ritualId = ritualId,
+				})
+			end
+		end,
+	})
 
 	local vfxTpl = ModelTemplates.FindEffectInstance("WallRitualVfx")
 	if vfxTpl and vfxTpl:IsA("BasePart") then
@@ -3343,6 +3494,7 @@ function WallRitualClient.SetLocked(self: View, locked: boolean): ()
 		return
 	end
 	self.locked = locked
+	UIManager.SetExternalMouseUnlock("WallRitual", locked, locked)
 	self.drawing = false
 	self.activeTouch = nil
 	self.pointerScreen = nil
@@ -3387,7 +3539,10 @@ function WallRitualClient.SetLocked(self: View, locked: boolean): ()
 		end
 		RestoreAllPlayers(self)
 		self.localBrush:Hide()
+		self.smoothedBrushAvoid = 0
 	end
+	SyncPercentLabelVisibility(self)
+	RefreshPercentText(self)
 end
 
 local function EraseAtScreenPoint(self: View, surface: BasePart, pt: Vector2): boolean
@@ -3598,14 +3753,11 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		elseif self.abyssVfx then
 			self.abyssVfx:UpdateCleared(self.outcomeTime, totalDuration)
 		end
-		if self.percentLabel then
+		if self.percentLabel or ResolveHudPercentLabel(self) then
 			local fadeStart = if self.outcome == "Cleared" then 0.55 else SUMMONED_FLASH_SECONDS
 			local fade = math.clamp((self.outcomeTime - fadeStart) / math.max(0.1, totalDuration - fadeStart), 0, 1)
-			self.percentLabel.TextTransparency = fade
-			local stroke = self.percentLabel:FindFirstChildOfClass("UIStroke")
-			if stroke then
-				stroke.Transparency = fade
-			end
+			ApplyPercentFade(self.percentLabel, fade)
+			ApplyPercentFade(ResolveHudPercentLabel(self), fade)
 		end
 		SyncWorldSpaceVfx(self)
 		UpdateMonsterPreview(self, dt, 0)
@@ -3858,6 +4010,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		then math.clamp((self.vocalPulseUntil - now) / pulseDur, 0, 1)
 		else 0
 
+	StepBrushAvoidFactor(self, dt)
 	if allowFarStep then
 		UpdateMonsterPreview(self, farStepDt, vocalPulse)
 	end
@@ -3912,6 +4065,17 @@ end
 function WallRitualClient.Destroy(self: View): ()
 	self.destroyed = true
 	self:ResetForRound()
+	local hudLbl = ResolveHudPercentLabel(self)
+	if hudLbl then
+		hudLbl.Visible = false
+		hudLbl.TextTransparency = 0.06
+		local stroke = hudLbl:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Transparency = 0
+		end
+	end
+	self.hudPercentLabel = nil
+	UIManager.SetExternalMouseUnlock("WallRitual", false)
 	if self.reusableSigilEditable then
 		self.reusableSigilEditable:Destroy()
 		self.reusableSigilEditable = nil

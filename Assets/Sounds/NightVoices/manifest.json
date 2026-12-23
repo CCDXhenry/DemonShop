@@ -73,7 +73,17 @@
       "sha256": "938bd1111bebb79b28fe9bfe1e7450defe28928b1cfcc5d641bb8c3dc9ad764e",
       "uploadedAt": "2026-12-21T07:43:40.306764+00:00",
       "history": []
+    },
+    "NightMonsterAvoid": {
+      "name": "NightMonsterAvoid",
+      "assetId": "110939602162269",
+      "rbxassetid": "rbxassetid://110939602162269",
+      "file": "NightMonsterAvoid.wav",
+      "fileSize": 276972,
+      "sha256": "15b174ec5ffc9fb48cbda0fd3c5361f92346b1baaa42474488cb2198f6716a1d",
+      "uploadedAt": "2026-12-23T01:39:46.794911+00:00",
+      "history": []
     }
   },
-  "updatedAt": "2026-12-21T07:43:40.306841+00:00"
+  "updatedAt": "2026-12-23T01:39:46.795595+00:00"
 }

@@ -507,7 +507,7 @@ film.Begin("Fog")
 now += 8.5
 update(true, true, false)
 renders["HorrorNightFilm"](1 / 30)
-assert(view.caption.Text == "NightStay")
+assert(view.caption.Text == "NightMonsterAvoid")
 local wantUp = R.CFrame.lookAt(V(-74, 5, 19), V(-74.2, 21.5, -25)).LookVector
 assert(cam.CFrame.LookVector:Dot(wantUp) > 0.95, "Fog basement outro must look up closed stairs")
 assert(cam.CFrame.Position.Z > 15 and cam.CFrame.Position.Y < 8)

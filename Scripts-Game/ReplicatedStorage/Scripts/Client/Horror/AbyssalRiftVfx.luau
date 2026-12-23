@@ -269,8 +269,9 @@ function AbyssalRiftVfx.UpdateActive(
 	table.clear(moveParts)
 	table.clear(moveCFrames)
 
-	-- 锁定俯拍时轻微收缩核心裂隙上方遮挡感，保持周围红纹可擦
-	local coreTrans = if locked then math.clamp(0.22 + 0.35 * brushAvoid, 0.15, 0.72) else 0.02
+	-- 锁定俯拍时保持完整裂隙尺寸与常态质感，画笔靠近时平滑淡化避免遮挡纹路
+	local avoid = math.clamp(brushAvoid, 0, 1)
+	local coreTrans = if locked then (0.22 + (0.90 - 0.22) * avoid) else 0.02
 	if self.riftCore then
 		local rc = self.riftCore
 		local targetSize = rc.baseSize * Vector3.new(coreSpan * ws, ws * (0.7 + 0.35 * p), coreSpan * ws)
@@ -286,13 +287,16 @@ function AbyssalRiftVfx.UpdateActive(
 		local targetSize = rr.baseSize * Vector3.new(rimSpan * ws, ws * (0.8 + 0.4 * p), rimSpan * ws)
 		SetPartSizeIfChanged(rr, targetSize)
 		QueuePartMove(moveParts, moveCFrames, rr.part, self.rootCf * CFrame.new(0, targetSize.Y * 0.50 + 0.03, 0))
+		local baseRimTrans: number
 		if p >= t3 then
 			SetPartColorIfChanged(rr, RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, math.min(1, 0.45 + 0.55 * heartbeat + 0.25 * vPulse)))
-			SetPartTransIfChanged(rr, math.clamp(0.08 + 0.18 * (1 - heartbeat) - 0.06 * vPulse + (if locked then 0.20 * brushAvoid else 0), 0.04, 0.65))
+			baseRimTrans = math.clamp(0.08 + 0.18 * (1 - heartbeat) - 0.06 * vPulse, 0.04, 0.65)
 		else
 			SetPartColorIfChanged(rr, RIM_BASE_COLOR:Lerp(RIM_HIGH_COLOR, math.min(1, p * 0.45 + 0.32 * vPulse)))
-			SetPartTransIfChanged(rr, math.clamp(0.32 - 0.16 * p - 0.08 * vPulse + (if locked then 0.18 * brushAvoid else 0), 0.06, 0.70))
+			baseRimTrans = math.clamp(0.32 - 0.16 * p - 0.08 * vPulse, 0.06, 0.70)
 		end
+		local rimTrans = if locked then (baseRimTrans + (0.92 - baseRimTrans) * avoid) else baseRimTrans
+		SetPartTransIfChanged(rr, math.clamp(rimTrans, 0.04, 0.94))
 	end
 
 	-- 阶段二/三：触须与暗影锁链从裂隙边缘探出并随进度增幅抽搐

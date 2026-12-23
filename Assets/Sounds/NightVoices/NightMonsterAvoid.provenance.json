@@ -1,0 +1,19 @@
+{
+  "line": {
+    "name": "NightMonsterAvoid_s856",
+    "text": "The night beast is loose. Don't let it catch you!",
+    "style": "Deep gravelly villain sneering quickly, brisk mocking pace, concise taunt, crisp finish",
+    "seed": 856,
+    "max_seconds": 2.9
+  },
+  "seconds": 3.1397732426303855,
+  "sha256": "15b174ec5ffc9fb48cbda0fd3c5361f92346b1baaa42474488cb2198f6716a1d",
+  "raw_sha256": "3ffc27d071575e72b511b54c0c689a5c97b4f9966c1489769ef8d65a041dfd75",
+  "reference_sha256": "506b33908761b29ac358e255193fe3340e00d663f073f1d7af4cab788a590023",
+  "over_budget": true,
+  "model": "https://huggingface.co/openbmb/VoxCPM2",
+  "license": "Apache-2.0",
+  "version": "2.0.3",
+  "cfg": 2.2,
+  "steps": 10
+}

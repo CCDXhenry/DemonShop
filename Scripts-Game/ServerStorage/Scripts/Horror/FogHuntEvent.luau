@@ -30,6 +30,8 @@ export type Event = typeof(setmetatable({} :: {
 	searchUntil: number,
 	spottedCooldown: { [Player]: number },
 	enragedTriggered: boolean,
+	emptyFloorSeconds: number,
+	retreatingToFarZone: boolean,
 }, FogHuntEvent))
 
 function FogHuntEvent.new(
@@ -59,6 +61,8 @@ function FogHuntEvent.new(
 		searchUntil = 0,
 		spottedCooldown = {},
 		enragedTriggered = false,
+		emptyFloorSeconds = 0,
+		retreatingToFarZone = false,
 	}, FogHuntEvent)
 end
 
@@ -148,6 +152,8 @@ function FogHuntEvent.StartNight(self: Event, dayIndex: number, playerCount: num
 	NightFilm.Begin("Fog")
 	self.fogActive = true
 	self.fogClearedByKill = false
+	self.emptyFloorSeconds = 0
+	self.retreatingToFarZone = false
 	table.clear(self.playerStates)
 
 	local pts = HorrorZoneService.GetPatrolPoints("Fog")
@@ -232,6 +238,8 @@ function FogHuntEvent.OnMonsterAKilled(self: Event): ()
 	self.lastSeenPos = nil
 	self.searchUntil = 0
 	self.enragedTriggered = false
+	self.emptyFloorSeconds = 0
+	self.retreatingToFarZone = false
 	table.clear(self.spottedCooldown)
 	if not self.fogActive then
 		return
@@ -258,6 +266,8 @@ function FogHuntEvent.StopNight(self: Event, broadcast: boolean?): ()
 	self.lastSeenPos = nil
 	self.searchUntil = 0
 	self.enragedTriggered = false
+	self.emptyFloorSeconds = 0
+	self.retreatingToFarZone = false
 	table.clear(self.spottedCooldown)
 	if self.monsterId then
 		local id = self.monsterId
@@ -354,6 +364,7 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 	local bestVisionPos: Vector3? = nil
 	local bestApproachPos: Vector3? = nil
 	local bestApproachDist = math.huge
+	local hasFirstFloorPlayer = false
 
 	local entity: MonsterCore.MonsterEntity? = if self.monsterId then self.monsterCore.monsters[self.monsterId] else nil
 	if entity and not entity.alive then
@@ -401,6 +412,7 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 
 		-- 只有位于怪物 A 允许攻击的区域（FirstFloor）才会被锁定追逐、视觉锁定或逼近
 		if inAllowedZone then
+			hasFirstFloorPlayer = true
 			local dist = if monsterPos then (root.Position - monsterPos).Magnitude else 0
 			if nextState.stage == "Chase" and dist < bestChaseDist then
 				bestChaseDist = dist
@@ -418,62 +430,91 @@ function FogHuntEvent.Step(self: Event, now: number): ()
 		end
 	end
 
+	local nextEmptySeconds, shouldRetreat = HorrorRules.StepEmptyFloorRetreatTimer(
+		self.emptyFloorSeconds,
+		hasFirstFloorPlayer,
+		dt,
+		Config.Horror.FogHunt.EmptyFloorRetreatDelaySeconds
+	)
+	self.emptyFloorSeconds = nextEmptySeconds
+
 	if entity then
-		-- 校验受击仇恨有效性
-		local validAggro: Player? = nil
-		if self.aggroTarget and now < self.aggroUntil and not self.isPlayerDead(self.aggroTarget) then
-			local aChar = self.aggroTarget.Character
-			local aRoot = if aChar then aChar:FindFirstChild("HumanoidRootPart") else nil
-			if aRoot and aRoot:IsA("BasePart") then
-				local az = HorrorZoneService.ClassifyPosition(aRoot.Position)
-				if az == "FirstFloor" then
-					validAggro = self.aggroTarget
-					self.lastSeenPos = aRoot.Position
-				else
-					self.aggroTarget = nil
-					self.aggroUntil = 0
-				end
-			end
-		else
+		if shouldRetreat then
 			self.aggroTarget = nil
 			self.aggroUntil = 0
-		end
-
-		if bestChasePlayer then
-			entity.targetPlayer = bestChasePlayer
+			self.visionTarget = nil
+			self.lastSeenPos = nil
+			self.searchUntil = 0
+			entity.targetPlayer = nil
 			entity.searchPoint = nil
 			entity.approachPoint = nil
-			self.visionTarget = bestChasePlayer
-		elseif bestVisionPlayer then
-			entity.targetPlayer = bestVisionPlayer
-			entity.searchPoint = nil
-			entity.approachPoint = nil
-			self.visionTarget = bestVisionPlayer
-			self.lastSeenPos = bestVisionPos
-			self.searchUntil = now + Config.Horror.FogHunt.SearchDuration
-		elseif validAggro then
-			entity.targetPlayer = validAggro
-			entity.searchPoint = nil
-			entity.approachPoint = nil
-		elseif self.lastSeenPos and now < self.searchUntil then
-			local sz = HorrorZoneService.ClassifyPosition(self.lastSeenPos)
-			if sz == "FirstFloor" then
-				entity.targetPlayer = nil
-				entity.searchPoint = self.lastSeenPos
-				entity.approachPoint = nil
+			if not self.retreatingToFarZone then
+				self.retreatingToFarZone = true
+				self.monsterCore:SetPatrolSampler(entity.id, function(lastPos: Vector3?): Vector3?
+					return HorrorZoneService.SampleFogRetreatPoint(lastPos, 8.0)
+				end)
+			end
+		else
+			if self.retreatingToFarZone then
+				self.retreatingToFarZone = false
+				self.monsterCore:SetPatrolSampler(entity.id, nil)
+			end
+			-- 校验受击仇恨有效性
+			local validAggro: Player? = nil
+			if self.aggroTarget and now < self.aggroUntil and not self.isPlayerDead(self.aggroTarget) then
+				local aChar = self.aggroTarget.Character
+				local aRoot = if aChar then aChar:FindFirstChild("HumanoidRootPart") else nil
+				if aRoot and aRoot:IsA("BasePart") then
+					local az = HorrorZoneService.ClassifyPosition(aRoot.Position)
+					if az == "FirstFloor" then
+						validAggro = self.aggroTarget
+						self.lastSeenPos = aRoot.Position
+					else
+						self.aggroTarget = nil
+						self.aggroUntil = 0
+					end
+				end
 			else
+				self.aggroTarget = nil
+				self.aggroUntil = 0
+			end
+
+			if bestChasePlayer then
+				entity.targetPlayer = bestChasePlayer
+				entity.searchPoint = nil
+				entity.approachPoint = nil
+				self.visionTarget = bestChasePlayer
+			elseif bestVisionPlayer then
+				entity.targetPlayer = bestVisionPlayer
+				entity.searchPoint = nil
+				entity.approachPoint = nil
+				self.visionTarget = bestVisionPlayer
+				self.lastSeenPos = bestVisionPos
+				self.searchUntil = now + Config.Horror.FogHunt.SearchDuration
+			elseif validAggro then
+				entity.targetPlayer = validAggro
+				entity.searchPoint = nil
+				entity.approachPoint = nil
+			elseif self.lastSeenPos and now < self.searchUntil then
+				local sz = HorrorZoneService.ClassifyPosition(self.lastSeenPos)
+				if sz == "FirstFloor" then
+					entity.targetPlayer = nil
+					entity.searchPoint = self.lastSeenPos
+					entity.approachPoint = nil
+				else
+					self.lastSeenPos = nil
+					self.searchUntil = 0
+					entity.targetPlayer = nil
+					entity.searchPoint = nil
+					entity.approachPoint = bestApproachPos
+				end
+			else
+				self.visionTarget = nil
 				self.lastSeenPos = nil
-				self.searchUntil = 0
 				entity.targetPlayer = nil
 				entity.searchPoint = nil
 				entity.approachPoint = bestApproachPos
 			end
-		else
-			self.visionTarget = nil
-			self.lastSeenPos = nil
-			entity.targetPlayer = nil
-			entity.searchPoint = nil
-			entity.approachPoint = bestApproachPos
 		end
 	end
 end

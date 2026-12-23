@@ -697,6 +697,13 @@ if a00 and a00:IsA("Model") then
 else
 	spawnUnlockPad(padsFolder, "A00_FastChute", a00Position, 1, "FAST DROP CHUTE", "OPENS AN IN-SHOP CHUTE TO THE BASEMENT", 0, "PRE-REQ: NONE", 250, "250 COINS", "Insufficient")
 end
+local a00BasementPosition = Vector3.new(-58.29, 0, -14.8)
+local a00Basement = padsFolder:FindFirstChild("A00_FastChute_Basement")
+if a00Basement and a00Basement:IsA("Model") then
+	a00Basement:PivotTo(CFrame.new(a00BasementPosition))
+else
+	spawnUnlockPad(padsFolder, "A00_FastChute_Basement", a00BasementPosition, 1, "FAST DROP CHUTE", "OPENS AN IN-SHOP CHUTE TO THE BASEMENT", 0, "PRE-REQ: NONE", 250, "250 COINS", "Insufficient")
+end
 local function BuildSummary()
 	return {
 		opening = tostring(chuteOpening.Size),

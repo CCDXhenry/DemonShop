@@ -55,6 +55,7 @@ export type View = typeof(setmetatable({} :: {
 	gui: ScreenGui,
 	texts: ProcessingText.Controller,
 	paintFrame: GuiObject?,
+	wallRitualPercentText: GuiObject?,
 	topFrame: ImageLabel?,
 	phaseIcon: ImageLabel?,
 	dayPhaseText: TextLabel?,
@@ -166,6 +167,8 @@ local function BasementEventIconAttr(kind: HorrorTypes.BasementEventKind): strin
 		return "MutatingCorpseIcon"
 	elseif kind == "MonsterEgg" then
 		return "MonsterEggIcon"
+	elseif kind == "MonsterA" then
+		return "MonsterAIcon"
 	end
 	return "MonsterCIcon"
 end
@@ -194,6 +197,8 @@ local function PersistentEventTextId(kind: HorrorTypes.BasementEventKind): GameT
 		return "HorrorMonsterB"
 	elseif kind == "MonsterC" then
 		return "HorrorMonsterC"
+	elseif kind == "MonsterA" then
+		return "HorrorMonsterAPersistentAlert"
 	end
 	return "HorrorHudMutating"
 end
@@ -223,6 +228,10 @@ local function ResolveBasementEventColors(
 		local base = Color3.fromRGB(228, 68, 165)
 		local barColor = if eventState.urgent then base:Lerp(Color3.fromRGB(255, 72, 112), pulse) else base
 		return barColor, Color3.fromRGB(255, 95, 195)
+	elseif kind == "MonsterA" then
+		local base = Color3.fromRGB(56, 118, 178)
+		local barColor = base:Lerp(Color3.fromRGB(88, 168, 224), pulse * 0.45)
+		return barColor, Color3.fromRGB(110, 195, 245)
 	end
 	local barColor = Color3.fromRGB(225, 34, 78):Lerp(Color3.fromRGB(255, 88, 125), pulse)
 	return barColor, Color3.fromRGB(255, 70, 115)
@@ -287,12 +296,16 @@ local function UpdatePersistentEvents(
 			slot.row.Visible = true
 			if slot.icon then
 				local iconAsset = frame:GetAttribute(BasementEventIconAttr(ev.kind))
-				if typeof(iconAsset) == "string" and iconAsset ~= "" and slot.icon.Image ~= iconAsset then
-					slot.icon.Image = iconAsset
+				local resolvedIcon: string? = if typeof(iconAsset) == "string" and iconAsset ~= ""
+					then iconAsset
+					elseif ev.kind == "MonsterA" then "rbxassetid://125823120305631"
+					else nil
+				if resolvedIcon and slot.icon.Image ~= resolvedIcon then
+					slot.icon.Image = resolvedIcon
 				end
 			end
 
-			local highDanger = isDawnBlocked or ev.urgent == true
+			local highDanger = ev.kind ~= "MonsterA" and (isDawnBlocked or ev.urgent == true)
 			local barColor, strokeColor = ResolveBasementEventColors(ev, self.pulsePhase)
 			if slot.barFill then
 				slot.barFill.Size = UDim2.fromScale(math.clamp(ev.ratio, 0, 1), 1)
@@ -347,7 +360,10 @@ local function UpdatePersistentEvents(
 			end
 
 			if slot.stroke then
-				if isDawnBlocked then
+				if ev.kind == "MonsterA" then
+					slot.stroke.Color = strokeColor:Lerp(Color3.fromRGB(185, 228, 255), slowPulse * 0.35)
+					slot.stroke.Transparency = 0.08 + 0.14 * (1 - slowPulse)
+				elseif isDawnBlocked then
 					slot.stroke.Color = Color3.fromRGB(255, 58, 86):Lerp(Color3.fromRGB(255, 224, 232), flashPulse)
 					slot.stroke.Transparency = 0.01 + 0.22 * (1 - flashPulse)
 				elseif ev.urgent then
@@ -417,9 +433,10 @@ local function SyncAlertBannerPosition(self: View): ()
 	if not banner then
 		return
 	end
-	local painting = self.paintFrame ~= nil and self.paintFrame.Visible
+	local topOccupied = (self.paintFrame ~= nil and self.paintFrame.Visible)
+		or (self.wallRitualPercentText ~= nil and self.wallRitualPercentText.Visible)
 	local y: number
-	if painting then
+	if topOccupied then
 		local visibleCount = self.visiblePersistentCount
 		if visibleCount > 0 then
 			y = 124 + visibleCount * 68 + math.max(0, visibleCount - 1) * 10 + 12
@@ -444,6 +461,7 @@ function HorrorHudView.new(gui: ScreenGui): View
 	local horrorCanvas = gui:FindFirstChild("HorrorOverlayCanvas")
 
 	local paintFrame = if center then center:FindFirstChild("PaintFrame") else nil
+	local wallRitualPercentText = if center then center:FindFirstChild("WallRitualPercentText") else nil
 	local topFrame = if center then center:FindFirstChild("DayNightTopFrame") else nil
 	local phaseIcon = if topFrame then topFrame:FindFirstChild("PhaseIcon") else nil
 	local dayPhaseText = FindDescendantOfType(topFrame, "DayPhaseText", "TextLabel") :: TextLabel?
@@ -632,6 +650,7 @@ function HorrorHudView.new(gui: ScreenGui): View
 		gui = gui,
 		texts = texts,
 		paintFrame = if paintFrame and paintFrame:IsA("GuiObject") then paintFrame else nil,
+		wallRitualPercentText = if wallRitualPercentText and wallRitualPercentText:IsA("GuiObject") then wallRitualPercentText else nil,
 		topFrame = if topFrame and topFrame:IsA("ImageLabel") then topFrame else nil,
 		phaseIcon = if phaseIcon and phaseIcon:IsA("ImageLabel") then phaseIcon else nil,
 		dayPhaseText = dayPhaseText,

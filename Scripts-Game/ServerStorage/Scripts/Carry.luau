@@ -602,9 +602,12 @@ local function ReleaseContacts(item: Types.Item, character: Model): ()
 	item.releaseCharacter = character
 	item.releaseUntil = workspace:GetServerTimeNow() + Config.ReleaseGraceSeconds
 end
+local function IsOverlayPart(part: BasePart): boolean
+	return part.Name == "FaceShell" or part:GetAttribute("PrototypeMesh") == true
+end
 local function SetFlightCollision(model: Model, enabled: boolean): ()
 	for _, part in model:GetDescendants() do
-		if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+		if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" and not IsOverlayPart(part) then
 			part.CanCollide = enabled
 			part.CanTouch = enabled
 		end
@@ -630,7 +633,7 @@ local function FreezePose(item: Types.Item, collision: boolean): ()
 			inst.AssemblyLinearVelocity = Vector3.zero
 			inst.AssemblyAngularVelocity = Vector3.zero
 			inst.Anchored = true
-			local collide = collision and inst.Name ~= "HumanoidRootPart"
+			local collide = collision and inst.Name ~= "HumanoidRootPart" and not IsOverlayPart(inst)
 			inst.CanCollide = collide
 			inst.CanTouch = collide
 		end
@@ -756,7 +759,7 @@ function Carry.SleepInCage(item: Types.Item, cage: string): ()
 			inst.AssemblyAngularVelocity = Vector3.zero
 			inst.Anchored = true
 			inst.CollisionGroup = Config.CageContainedGroup
-			local activePart = inst.Name ~= "HumanoidRootPart"
+			local activePart = inst.Name ~= "HumanoidRootPart" and not IsOverlayPart(inst)
 			inst.CanCollide = activePart
 			inst.CanTouch = activePart
 			inst.CanQuery = activePart and inst:GetAttribute("Paintable") == true
@@ -794,11 +797,12 @@ function Carry.WakeInCage(item: Types.Item, cage: string, now: number): ()
 			inst.Anchored = false
 			inst.AssemblyLinearVelocity = Vector3.zero
 			inst.AssemblyAngularVelocity = Vector3.zero
-			local activePart = inst.Name ~= "HumanoidRootPart"
+			local isOverlay = IsOverlayPart(inst)
+			local activePart = inst.Name ~= "HumanoidRootPart" and not isOverlay
 			inst.CanCollide = activePart
 			inst.CanTouch = activePart
 			inst.CanQuery = activePart and inst:GetAttribute("Paintable") == true
-			inst.Massless = false
+			inst.Massless = isOverlay
 		end
 	end
 	Ragdoll.SetCageContained(model, cage)

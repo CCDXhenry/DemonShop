@@ -25,7 +25,7 @@ return {
 	},
 	[2] = {
 		["passiveLightning"] = 0,
-		["cost"] = 30,
+		["cost"] = 25,
 		["range"] = 200,
 		["passiveIonCannon"] = 0,
 		["passivePierce"] = 0,

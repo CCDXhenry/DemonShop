@@ -523,8 +523,9 @@ local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: num
 		return "Panic"
 	end
 	local state=source:GetAttribute("BehaviorState")
-	if source:GetAttribute("ReactionKind")=="Witness" or state=="Inspect" or state=="InteractProp" then return "SideEye" end
-	if state=="Chat" or source:GetAttribute("BehaviorVariant")=="SocialWave" then return "Happy" end
+	local reactionKind = source:GetAttribute("ReactionKind")
+	if reactionKind=="Witness" or reactionKind=="Cautious" or reactionKind=="Recognize" or state=="Inspect" or state=="InteractProp" then return "SideEye" end
+	if state=="Chat" or state=="BenchChat" or state=="HighFive" or state=="Handshake" or source:GetAttribute("BehaviorVariant")=="SocialWave" then return "Happy" end
 	return ResolveStreetNormalFaceKey(item.id, now)
 end
 
@@ -2953,7 +2954,8 @@ local function DrivePoolToss(item: Types.ItemView, now: number): ()
 			)
 			for _, part in model:GetDescendants() do
 				if part:IsA("BasePart") then
-					if part.Name ~= "HumanoidRootPart" then
+					local isOverlay = part.Name == "FaceShell" or part:GetAttribute("PrototypeMesh") == true
+					if part.Name ~= "HumanoidRootPart" and not isOverlay then
 						part.CanCollide = true
 						part.CanTouch = true
 						part.CustomPhysicalProperties = groundProps
@@ -2977,7 +2979,8 @@ local function DrivePoolToss(item: Types.ItemView, now: number): ()
 	local spin = Vector3.new((math.random() * 2 - 1) * limit, (math.random() * 2 - 1) * limit, (math.random() * 2 - 1) * limit)
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") then
-			if part.Name ~= "HumanoidRootPart" then
+			local isOverlay = part.Name == "FaceShell" or part:GetAttribute("PrototypeMesh") == true
+			if part.Name ~= "HumanoidRootPart" and not isOverlay then
 				part.CanCollide = true
 				part.CanTouch = true
 			end
@@ -3389,12 +3392,15 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		v.streetLookYaw = yaw
 		local variant=source:GetAttribute("BehaviorVariant")
 		local start=source:GetAttribute("BehaviorStartedAt")
-		local fallback=if distance<=80 and typeof(variant)=="string" and variant~="" and not source:GetAttribute("HasStreetTrack") then variant else nil
+		local seatedOverlay = variant == "BenchChat" or variant == "BenchDozeWake" or variant == "VendingTap"
+		local fallback=if distance<=80 and typeof(variant)=="string" and variant~="" and (not source:GetAttribute("HasStreetTrack") or seatedOverlay) then variant else nil
 		local gaitAttr = if distance <= 80 and motionState == "Walking" then source:GetAttribute("GaitKey") else nil
 		local exprAttr = if distance <= 80 and motionState == "Walking" then source:GetAttribute("Expressiveness") else nil
+		local postureAttr = if distance <= 80 and motionState ~= "Hit" and motionState ~= "Fleeing" then source:GetAttribute("MemoryPosture") else nil
 		local gaitKey = if typeof(gaitAttr) == "string" and gaitAttr ~= "" then gaitAttr else nil
 		local exprKey = if typeof(exprAttr) == "string" and exprAttr ~= "" then exprAttr else nil
-		Mixer.Commit(v.jointMap,v.sourceJoints,v.physicsMask,root.CFrame,self.contacts[v.id],rotations,shift,legacy,self.step,v.offsets,dt,cfg.Limits.AngularSpeed,yaw, distance <= 80 and motionState=="Fleeing" and source:GetAttribute("InjuryTier")=="Limping" and not source:GetAttribute("LimpTrackActive"),fallback,if typeof(start)=="number" then now-start else 0,gaitKey,exprKey,now)
+		local memoryPosture = if typeof(postureAttr) == "string" and postureAttr ~= "" and postureAttr ~= "None" then postureAttr else nil
+		Mixer.Commit(v.jointMap,v.sourceJoints,v.physicsMask,root.CFrame,self.contacts[v.id],rotations,shift,legacy,self.step,v.offsets,dt,cfg.Limits.AngularSpeed,yaw, distance <= 80 and motionState=="Fleeing" and source:GetAttribute("InjuryTier")=="Limping" and not source:GetAttribute("LimpTrackActive"),fallback,if typeof(start)=="number" then now-start else 0,gaitKey,exprKey,now,memoryPosture)
 	end
 end
 function Manager.SyncPaintBatch(self: Manager, slotSpecs: { [number]: BodyPlacementMarkers.SlotSpec }?): ()

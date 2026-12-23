@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Lifecycle = require(Shared:WaitForChild("LifecycleTool"))
 local Config = require(Shared:WaitForChild("GameConfig"))
 local GameData = require(Shared:WaitForChild("GameData"))
+local GameSoundTool = require(Shared:WaitForChild("GameSoundTool"))
 local ProcessingTextTool = require(script.Parent.ProcessingTextTool)
 local UIManager = require(script.Parent.UIManager)
 local Toolbar = {}
@@ -499,7 +500,7 @@ function Toolbar.ScheduleRefresh(self: Controller): ()
 		self:Refresh()
 	end)
 end
-function Toolbar.Select(self: Controller, tool: Tool): ()
+function Toolbar.Select(self: Controller, tool: Tool, silent: boolean?): ()
 	if not self.scope.alive or tool.Parent == nil then
 		return
 	end
@@ -517,8 +518,14 @@ function Toolbar.Select(self: Controller, tool: Tool): ()
 	end
 	if tool.Parent == character then
 		humanoid:UnequipTools()
+		if not silent then
+			GameSoundTool.Play("ToolUnequip", nil, 0.75)
+		end
 	else
 		humanoid:EquipTool(tool)
+		if not silent then
+			GameSoundTool.Play("ToolEquip", nil, 0.75)
+		end
 	end
 end
 function Toolbar.EquipSpawnWeapon(self: Controller, tool: Tool?): ()
@@ -549,7 +556,7 @@ function Toolbar.EquipSpawnWeapon(self: Controller, tool: Tool?): ()
 			and backpack.Parent == player and tool.Parent == backpack
 			and not character:FindFirstChildOfClass("Tool")
 		then
-			self:Select(tool)
+			self:Select(tool, true)
 		end
 	end)
 end

@@ -4,6 +4,9 @@ local Config = require(game:GetService("ReplicatedStorage").Scripts.Shared.Physi
 local GameConfig = require(game:GetService("ReplicatedStorage").Scripts.Shared.GameConfig)
 local Ragdoll = {}
 local Group = Config.BodyGroup
+local function IsOverlayPart(part: BasePart): boolean
+	return part.Name == "FaceShell" or part:GetAttribute("PrototypeMesh") == true
+end
 local function JointSettings(name: string): Config.Joint
 	local settings = Config.Joints.Shoulder
 	for key, candidate in Config.Joints do
@@ -163,12 +166,12 @@ function Ragdoll.SetMode(model: Model, mode: string, owner: Player?): ()
 					v.CFrame = base * rest
 				end
 			end
-			local isFaceShell = v.Name == "FaceShell"
+			local isOverlay = IsOverlayPart(v)
 			local walkingContact = mode ~= "Walking" or v.Name == "Head" or v.Name == "UpperTorso" or v.Name == "LowerTorso"
-			v.CanCollide = not isFaceShell and walkingContact and not static and mode ~= "Carried" and v.Name ~= "HumanoidRootPart"
-			v.CanTouch = not isFaceShell and not static and mode ~= "Carried" and v.Name ~= "HumanoidRootPart"
-			v.CanQuery = not isFaceShell and v.Name ~= "HumanoidRootPart" and v:GetAttribute("Paintable")==true
-			v.Massless = isFaceShell or mode == "Carried"
+			v.CanCollide = not isOverlay and walkingContact and not static and mode ~= "Carried" and v.Name ~= "HumanoidRootPart"
+			v.CanTouch = not isOverlay and not static and mode ~= "Carried" and v.Name ~= "HumanoidRootPart"
+			v.CanQuery = not isOverlay and v.Name ~= "HumanoidRootPart" and v:GetAttribute("Paintable")==true
+			v.Massless = isOverlay or mode == "Carried"
 			-- 击晕保留行走瞬间的有限速度；静态和搬运切换清掉旧动量。
 			if mode ~= "Loose" then
 				v.AssemblyLinearVelocity, v.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
@@ -270,7 +273,7 @@ function Ragdoll.SetThrowPhysics(model: Model, inFlight: boolean): ()
 	for _, v in model:GetDescendants() do
 		if v:IsA("BallSocketConstraint") then
 			v.MaxFrictionTorque = JointSettings(v.Name).friction * frictionScale
-		elseif v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
+		elseif v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" and not IsOverlayPart(v) then
 			v.CustomPhysicalProperties = props
 		end
 	end

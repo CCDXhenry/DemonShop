@@ -18,6 +18,7 @@ local ModalImageHitTest = require(script.Parent.Parent.UIManager.ModalImageHitTe
 local WindowBase = require(script.Parent.Parent.UIManager.WindowBase)
 local UIActions = require(script.Parent.Parent.UIManager.UIActions)
 local Text = require(script.Parent.Parent.ProcessingTextTool)
+local FirstPersonInteractionController = require(script.Parent.Parent.FirstPersonInteractionController)
 local ClientPreloadManager = require(script.Parent.Parent.ClientPreloadManager)
 
 local BruteShop = {}
@@ -525,6 +526,63 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 		end
 	end
 
+	local unregisterBruteShop: (() -> ())? = nil
+	local function TryBindBruteShopTarget(): ()
+		if unregisterBruteShop then
+			return
+		end
+		local district = workspace:FindFirstChild("NeonContractDistrict")
+		local autoLine = if district then district:FindFirstChild("AutomationLine") else nil
+		local shop = if autoLine then autoLine:FindFirstChild("BruteShop") else nil
+		local anchor = if shop then shop:FindFirstChild("InteractionAnchor") else nil
+		if not shop or not anchor or not anchor:IsA("BasePart") then
+			return
+		end
+		local promptNode = anchor:FindFirstChild("ShopPrompt")
+		local prompt = if promptNode and promptNode:IsA("ProximityPrompt") then promptNode else nil
+		local maxDist = if prompt and prompt.MaxActivationDistance > 0 then prompt.MaxActivationDistance else 10
+		unregisterBruteShop = FirstPersonInteractionController.RegisterTarget({
+			id = "BruteShop",
+			kind = "Shop",
+			targetInstance = shop,
+			anchorPosition = function(): Vector3
+				return anchor.Position
+			end,
+			maxDistance = maxDist,
+			getState = function()
+				if not ready or player:GetAttribute("Painting") == true or GuiService.MenuIsOpen then
+					return nil
+				end
+				if not shop.Parent or not anchor.Parent then
+					return nil
+				end
+				local action = if prompt and prompt.ActionText ~= "" then prompt.ActionText else "SHOP"
+				local obj = if prompt then prompt.ObjectText else ""
+				return {
+					signature = "BruteShop:" .. action .. ":" .. obj,
+					actionText = action,
+					objectText = obj,
+					holdDuration = 0,
+					keyCode = if prompt then prompt.KeyboardKeyCode else Enum.KeyCode.E,
+					gamepadKeyCode = if prompt then prompt.GamepadKeyCode else Enum.KeyCode.ButtonX,
+				}
+			end,
+			onTrigger = function(): ()
+				if not ready or player:GetAttribute("Painting") == true or GuiService.MenuIsOpen then
+					return
+				end
+				if not (IsVariantUnlocked(1) or IsVariantUnlocked(2)) then
+					if showNotice then
+						showNotice("BruteShopUnlockFirst")
+					end
+					return
+				end
+				UIManager.OpenWindow(WindowId)
+			end,
+		})
+	end
+	TryBindBruteShopTarget()
+
 	scope:Connect(ProximityPromptService.PromptTriggered:Connect(OnShopPrompt))
 	scope:Connect(player:GetAttributeChangedSignal("Coins"):Connect(Refresh))
 	scope:Connect(player:GetAttributeChangedSignal("Painting"):Connect(Refresh))
@@ -532,6 +590,10 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 	Refresh()
 
 	return function(): ()
+		if unregisterBruteShop then
+			unregisterBruteShop()
+			unregisterBruteShop = nil
+		end
 		UIManager.CloseWindow(WindowId)
 	end
 end

@@ -1301,6 +1301,15 @@ local function BuildBasementEventsHudState(self: Manager): { HorrorTypes.Basemen
 		end
 	end
 
+	-- 轨道兜底：无任何地下怪物事件时，夜间怪物 A 活跃期间全楼层常驻提醒
+	if #events == 0 and self.fogActive and not self.fogClearedByKill and (self.phase == "Night" or self.phase == "DawnBlocked") then
+		table.insert(events, {
+			kind = "MonsterA",
+			ratio = 1,
+			urgent = false,
+		})
+	end
+
 	return events
 end
 

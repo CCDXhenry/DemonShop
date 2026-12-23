@@ -197,7 +197,7 @@ local function SyncPlayers(self: View, now: number, suppressed: boolean): ()
 			entry.visibleLimit = carryLimit
 		end
 		UpdateEntryValue(self, entry, count, capacity, now, true)
-		ApplyEntryVisibilityAndPulse(entry, now, suppressed)
+		ApplyEntryVisibilityAndPulse(entry, now, suppressed or targetPlayer == Players.LocalPlayer)
 	end
 	for userId, entry in self.playerEntries do
 		if not seen[userId] then

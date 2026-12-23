@@ -135,6 +135,13 @@ local markers = ReplaceChild(district, "HorrorMarkers", function(): Instance
 		MakeAnchorPart("FogPoint_" .. idx, CFrame.new(pos), Color3.fromRGB(90, 150, 255)).Parent = fogPts
 	end
 
+	local fogRetreatZones = Instance.new("Folder")
+	fogRetreatZones.Name = "FogRetreatZones"
+	fogRetreatZones.Parent = nav
+	local retreatZone = MakeZonePart("FogRetreatZone_1", Vector3.new(37, 20.7, -64), Vector3.new(36, 1.0, 14))
+	retreatZone.Color = Color3.fromRGB(160, 120, 255)
+	retreatZone.Parent = fogRetreatZones
+
 	local basePts = Instance.new("Folder")
 	basePts.Name = "BasementPatrolPoints"
 	basePts.Parent = nav
@@ -1827,6 +1834,27 @@ ReplaceChild(centerFrame, "HorrorAlertBanner", function(): Instance
 	return f
 end)
 
+ReplaceChild(centerFrame, "WallRitualPercentText", function(): Instance
+	local pct = Instance.new("TextLabel")
+	pct.AnchorPoint = Vector2.new(0.5, 0)
+	pct.Position = UDim2.fromOffset(960, 24)
+	pct.Size = UDim2.fromOffset(260, 76)
+	pct.BackgroundTransparency = 1
+	pct.Font = Enum.Font.BuilderSansExtraBold
+	pct.TextScaled = false
+	pct.TextSize = 64
+	pct.TextColor3 = Color3.fromRGB(220, 42, 46)
+	pct.TextTransparency = 0.06
+	pct.Text = "5%"
+	pct.TextXAlignment = Enum.TextXAlignment.Center
+	pct.TextYAlignment = Enum.TextYAlignment.Center
+	pct.AutoLocalize = false
+	pct.ZIndex = 25
+	pct.Visible = false
+	AddTextStroke(pct, 0.06)
+	return pct
+end)
+
 ReplaceChild(centerFrame, "HorrorPersistentAlerts", function(): Instance
 	local container = Instance.new("Frame")
 	container.AnchorPoint = Vector2.new(0.5, 0)
@@ -1842,6 +1870,7 @@ ReplaceChild(centerFrame, "HorrorPersistentAlerts", function(): Instance
 	container:SetAttribute("MutatingCorpseIcon", UI_ASSETS.icon_event_mutating_corpse)
 	container:SetAttribute("MonsterEggIcon", UI_ASSETS.icon_event_monster_egg)
 	container:SetAttribute("MonsterCIcon", UI_ASSETS.icon_event_monster_c)
+	container:SetAttribute("MonsterAIcon", UI_ASSETS.icon_event_monster_a)
 
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Vertical

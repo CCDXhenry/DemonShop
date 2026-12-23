@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
+local AutomationRules = require(Shared:WaitForChild("AutomationRules"))
 local Config = require(Shared:WaitForChild("GameConfig"))
 local GameData = require(Shared:WaitForChild("GameData"))
 local GameTexts = require(Shared:WaitForChild("GameTexts"))
@@ -17,6 +18,7 @@ local Types = require(Shared:WaitForChild("GameTypes"))
 
 local UIManager = require(script.Parent.Parent.UIManager)
 local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
+local ScreenDirectionIndicator = require(script.Parent.Parent.ScreenDirectionIndicator)
 local PersonalShop = require(script.Parent.Parent.Shops.PersonalShop)
 
 local player = Players.LocalPlayer
@@ -110,16 +112,16 @@ export type Controller = typeof(setmetatable(
 		visualFolder: Folder?,
 		pathNodes: { PathNode },
 		targetRing: TargetRingInstance?,
+		directionIndicator: ScreenDirectionIndicator.Controller,
 		lastStep: number,
 		lastTextId: GameTexts.TextId?,
+		activeTargetKind: ManualTutorialRules.TargetKind?,
 		wasGuideVisible: boolean,
 		guideHidden: boolean,
 		guideFullyCleared: boolean,
 		weaponEquipGuideActive: boolean,
 		weaponEquipGuideTriggered: boolean,
 		hasCompletedWeaponEquipGuide: boolean,
-		pendingPayoutWaitUntil: number,
-		pendingPayoutBaselineCoins: number,
 		floorRaycastParams: RaycastParams?,
 		nextRaycastParamsAt: number,
 		nextIdlePulseAt: number,
@@ -678,6 +680,17 @@ local function ResolveTargetAndInput(
 	local backpack = player:FindFirstChildOfClass("Backpack")
 	local hasEquippedWeapon = PersonalUpgradeRules.FindWeapon(character) ~= nil
 	local hasBackpackWeapon = PersonalUpgradeRules.FindWeapon(backpack) ~= nil
+	local unlockedFacilities = if snapshot then snapshot.unlockedFacilities else nil
+	local affordableTargetIds: { [string]: boolean } = {}
+	for _, spec in ManualTutorialRules.UpgradeTargets do
+		if spec.kind == "PersonalUpgrade" and spec.category then
+			if not ManualTutorialRules.IsUpgradeTargetCompleted(spec, self.personalLevels, unlockedFacilities) then
+				affordableTargetIds[spec.id] = PersonalUpgradeRules.IsAffordable(self.personalLevels, spec.category, coins)
+			end
+		elseif spec.kind == "AutomationFacility" and spec.facilityId then
+			affordableTargetIds[spec.id] = AutomationRules.ComputePadState(spec.facilityId, unlockedFacilities, coins) == "Ready"
+		end
+	end
 	local resolveInput: ManualTutorialRules.ResolveInput = {
 		hasStreetNpc = chosenStreetPos ~= nil,
 		hasStunnedBody = chosenStunnedPos ~= nil,
@@ -687,14 +700,53 @@ local function ResolveTargetAndInput(
 		altarBusy = snapshot ~= nil and snapshot.altarId ~= nil,
 		shelfCount = if snapshot then snapshot.shelf else 0,
 		playerPotionCount = input.potions.stored,
-		canAffordWeaponUpgrade = PersonalUpgradeRules.IsAffordable(self.personalLevels, "weapon", coins),
 		needsEquipWeapon = (not self.hasCompletedWeaponEquipGuide) and (not hasEquippedWeapon) and hasBackpackWeapon,
+		personalLevels = self.personalLevels,
+		unlockedFacilities = unlockedFacilities,
+		affordableTargetIds = affordableTargetIds,
 	}
 	return resolveInput, chosenStreetPos, chosenStunnedPos, chosenPoolBodyPos
 end
 
+local function FindUnlockPadPosition(facilityId: number): Vector3?
+	local district = workspace:FindFirstChild("NeonContractDistrict")
+	local autoLine = if district then district:FindFirstChild("AutomationLine") else nil
+	local padsFolder = if autoLine then autoLine:FindFirstChild("UnlockPads") else nil
+	if not padsFolder then
+		return nil
+	end
+	local facilityDef = GameData.GetFacility(facilityId)
+	local targetPadName = if facilityDef then facilityDef.padName else nil
+	local matchedPad: Model? = nil
+	for _, child in padsFolder:GetChildren() do
+		if child:IsA("Model") then
+			local attrId = child:GetAttribute("FacilityId")
+			if attrId == facilityId or (targetPadName ~= nil and child.Name == targetPadName) then
+				matchedPad = child
+				break
+			end
+		end
+	end
+	if not matchedPad then
+		return nil
+	end
+	local trigger = matchedPad:FindFirstChild("TriggerZone")
+	if trigger and trigger:IsA("BasePart") then
+		return trigger.Position
+	end
+	local inner = matchedPad:FindFirstChild("InnerDisc")
+	if inner and inner:IsA("BasePart") then
+		return inner.Position
+	end
+	if matchedPad.PrimaryPart then
+		return matchedPad.PrimaryPart.Position
+	end
+	return matchedPad:GetPivot().Position
+end
+
 local function HideGuide(self: Controller, clearText: boolean): ()
 	self.weaponEquipGuideActive = false
+	self.activeTargetKind = nil
 	if self.guideHidden and (not clearText or self.guideFullyCleared) then
 		return
 	end
@@ -719,15 +771,7 @@ local function HideGuide(self: Controller, clearText: boolean): ()
 		guideScale.Scale = 1
 	end
 	HideAll3DVisuals(self)
-end
-
-local function HasAnyPersonalUpgrade(levels: PersonalUpgradeRules.Levels): boolean
-	for _, category in GameData.GetPersonalUpgradeOrder() do
-		if (levels[category] or 1) > 1 then
-			return true
-		end
-	end
-	return false
+	self.directionIndicator:Hide(clearText)
 end
 
 function ClientManualTutorialController.Reset(self: Controller): ()
@@ -752,8 +796,7 @@ function ClientManualTutorialController.Reset(self: Controller): ()
 	self.weaponEquipGuideActive = false
 	self.weaponEquipGuideTriggered = false
 	self.hasCompletedWeaponEquipGuide = false
-	self.pendingPayoutWaitUntil = 0
-	self.pendingPayoutBaselineCoins = 0
+	PersonalShop.SetGuidedUpgradeCategory(nil)
 	HideGuide(self, false)
 end
 
@@ -769,7 +812,7 @@ function ClientManualTutorialController.Complete(self: Controller): ()
 	table.clear(self.cachedShopPositions)
 	self.nextShopScanAt = 0
 	self.weaponEquipGuideActive = false
-	self.pendingPayoutWaitUntil = 0
+	PersonalShop.SetGuidedUpgradeCategory(nil)
 	HideGuide(self, true)
 end
 
@@ -796,16 +839,16 @@ function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): C
 		visualFolder = nil,
 		pathNodes = {},
 		targetRing = nil,
+		directionIndicator = ScreenDirectionIndicator.new(ui),
 		lastStep = 0,
 		lastTextId = nil,
+		activeTargetKind = nil,
 		wasGuideVisible = false,
 		guideHidden = false,
 		guideFullyCleared = false,
 		weaponEquipGuideActive = false,
 		weaponEquipGuideTriggered = false,
 		hasCompletedWeaponEquipGuide = false,
-		pendingPayoutWaitUntil = 0,
-		pendingPayoutBaselineCoins = 0,
 		floorRaycastParams = nil,
 		nextRaycastParamsAt = 0,
 		nextIdlePulseAt = 0,
@@ -839,17 +882,8 @@ function ClientManualTutorialController.IsWeaponEquipGuideActive(self: Controlle
 	return not self.destroyed and self.weaponEquipGuideActive
 end
 
-function ClientManualTutorialController.OnCustomerTrade(self: Controller, now: number): ()
-	if self.destroyed or self.currentStep <= ManualTutorialRules.Step.Completed then
-		return
-	end
-	local coins = (player:GetAttribute("Coins") :: number?) or 0
-	local waitSeconds = math.max(0, Config.Customer.PayoutDelaySeconds) + 0.35
-	-- 连续交易时保留最早的基线金币，避免第二次交易覆盖导致漏判到账
-	if self.pendingPayoutWaitUntil <= now then
-		self.pendingPayoutBaselineCoins = coins
-	end
-	self.pendingPayoutWaitUntil = math.max(self.pendingPayoutWaitUntil, now + waitSeconds)
+function ClientManualTutorialController.OnCustomerTrade(_self: Controller, _now: number): ()
+	-- 已取消钱不够时循环引导赚钱的延迟防抖逻辑，保留接口兼容调用方
 end
 
 function ClientManualTutorialController.OnPersonalUpgrades(self: Controller, levels: { [string]: number }): ()
@@ -857,9 +891,6 @@ function ClientManualTutorialController.OnPersonalUpgrades(self: Controller, lev
 		return
 	end
 	self.personalLevels = table.clone(levels)
-	if HasAnyPersonalUpgrade(self.personalLevels) then
-		self:OnAction("PurchasePersonalUpgrade")
-	end
 end
 
 function ClientManualTutorialController.OnAttackTarget(self: Controller, itemId: string): ()
@@ -922,6 +953,7 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	end
 	if self.currentStep <= ManualTutorialRules.Step.Completed then
 		self.lastPotionCount = input.potions.stored
+		PersonalShop.SetGuidedUpgradeCategory(nil)
 		HideGuide(self, true)
 		return
 	end
@@ -964,41 +996,33 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	if self.weaponEquipGuideTriggered and PersonalUpgradeRules.FindWeapon(character) ~= nil then
 		self.hasCompletedWeaponEquipGuide = true
 	end
-	if self.pendingPayoutWaitUntil > 0 then
-		local currentCoins = (player:GetAttribute("Coins") :: number?) or 0
-		if currentCoins > self.pendingPayoutBaselineCoins or now >= self.pendingPayoutWaitUntil then
-			self.pendingPayoutWaitUntil = 0
-		end
-	end
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	local probePos = if root and root:IsA("BasePart") then root.Position else Vector3.zero
 	local resolveInput, nearestStreetPos, nearestStunnedPos, nearestPoolPos = ResolveTargetAndInput(self, input, probePos)
 
 	-- 客户端实时状态驱动里程碑推进（零延迟）
+	local guidedCategory: string? = nil
 	if self.currentStep == ManualTutorialRules.Step.GoToTable and input.isPainting then
 		self:OnAction("BeginPaint")
 	elseif self.currentStep == ManualTutorialRules.Step.CollectPotion and input.potions.stored > self.lastPotionCount then
 		self:OnAction("CollectPotion")
-	elseif self.currentStep == ManualTutorialRules.Step.OpenPersonalShop then
-		if HasAnyPersonalUpgrade(self.personalLevels) then
-			self:OnAction("PurchasePersonalUpgrade")
-		elseif resolveInput.canAffordWeaponUpgrade and UIManager.IsWindowShowing("PersonalShop") then
-			self:OnAction("OpenPersonalShop")
+	elseif self.currentStep == ManualTutorialRules.Step.UpgradeTargets then
+		local pending = ManualTutorialRules.GetNextPendingUpgradeTarget(self.personalLevels, resolveInput.unlockedFacilities)
+		if not pending then
+			self:OnAction("CompleteUpgradeTargets")
+		elseif pending.kind == "PersonalUpgrade"
+			and resolveInput.affordableTargetIds ~= nil
+			and resolveInput.affordableTargetIds[pending.id] == true
+		then
+			guidedCategory = pending.category
 		end
 	end
+	PersonalShop.SetGuidedUpgradeCategory(guidedCategory)
 	self.lastPotionCount = input.potions.stored
 
 	if self.currentStep <= ManualTutorialRules.Step.Completed then
+		PersonalShop.SetGuidedUpgradeCategory(nil)
 		HideGuide(self, true)
-		return
-	end
-
-	-- 交易金币在途期间暂缓切回赚钱引导，防止短暂闪现去击打白膜
-	if self.currentStep == ManualTutorialRules.Step.OpenPersonalShop
-		and not resolveInput.canAffordWeaponUpgrade
-		and self.pendingPayoutWaitUntil > now
-	then
-		HideGuide(self, false)
 		return
 	end
 
@@ -1024,10 +1048,12 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	local playerPos = root.Position
 	local objective = ManualTutorialRules.ResolveObjective(self.currentStep, resolveInput)
 	if not objective then
-		HideGuide(self, true)
+		-- 升级引导阶段钱不够时静默隐藏等待攒钱，其余阶段清理并隐藏
+		HideGuide(self, self.currentStep ~= ManualTutorialRules.Step.UpgradeTargets)
 		return
 	end
 	self.weaponEquipGuideActive = (objective.textId == "TutorialStepEquipWeapon")
+	self.activeTargetKind = objective.targetKind
 	if self.weaponEquipGuideActive then
 		self.weaponEquipGuideTriggered = true
 	end
@@ -1128,6 +1154,8 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 			targetWorldPos = nearestStunnedPos
 		elseif objective.targetKind == "Pool" then
 			targetWorldPos = nearestPoolPos or input.positions.Pool
+		elseif objective.targetKind == "UnlockPad" and objective.facilityId then
+			targetWorldPos = FindUnlockPadPosition(objective.facilityId)
 		else
 			local baseStationPos = input.positions[objective.targetKind]
 			if baseStationPos then
@@ -1144,6 +1172,7 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 
 	if not targetGround or not points then
 		HideAll3DVisuals(self)
+		self.directionIndicator:Hide(false)
 		return
 	end
 
@@ -1151,6 +1180,44 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	self.guideFullyCleared = false
 	UpdatePathBeams(self, points)
 	UpdateTargetRing(self, targetGround, now)
+
+	local nextIdx = 2
+	while nextIdx < #points do
+		local wp = points[nextIdx]
+		local dx = wp.X - playerPos.X
+		local dz = wp.Z - playerPos.Z
+		if math.sqrt(dx * dx + dz * dz) < 2.5 then
+			nextIdx += 1
+		else
+			break
+		end
+	end
+	local sameFloor = (playerGround.Y < FLOOR_SPLIT_Y) == (targetGround.Y < FLOOR_SPLIT_Y)
+	local totalLen = ComputePathLength(points)
+	local waypointPos = points[math.min(nextIdx, #points)]
+	self.directionIndicator:Update(dt, now, {
+		targetPos = waypointPos,
+		finalTargetPos = targetGround,
+		pathPoints = points,
+		sameFloor = sameFloor,
+		totalDistance = totalLen,
+		minDistance = FADE_MAX_DISTANCE,
+	})
+end
+
+function ClientManualTutorialController.GetActiveGuideTarget(self: Controller): {
+	targetKind: ManualTutorialRules.TargetKind,
+	lockedStunnedBodyId: string?,
+	lockedPoolBodyId: string?,
+}?
+	if self.destroyed or self.currentStep <= ManualTutorialRules.Step.Completed or self.activeTargetKind == nil then
+		return nil
+	end
+	return {
+		targetKind = self.activeTargetKind,
+		lockedStunnedBodyId = self.lockedStunnedBodyId,
+		lockedPoolBodyId = self.lockedPoolBodyId,
+	}
 end
 
 function ClientManualTutorialController.Destroy(self: Controller): ()
@@ -1162,9 +1229,10 @@ function ClientManualTutorialController.Destroy(self: Controller): ()
 	table.clear(self.cachedShopPositions)
 	self.nextShopScanAt = 0
 	self.weaponEquipGuideActive = false
-	self.pendingPayoutWaitUntil = 0
+	PersonalShop.SetGuidedUpgradeCategory(nil)
 	self.scope:Destroy()
 	HideGuide(self, true)
+	self.directionIndicator:Destroy()
 	if self.visualFolder then
 		self.visualFolder:Destroy()
 		self.visualFolder = nil

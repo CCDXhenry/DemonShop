@@ -165,6 +165,74 @@ function HorrorZoneService.GetPatrolPoints(kind: "Fog" | "Basement"): { Vector3 
 	}
 end
 
+function HorrorZoneService.GetFogRetreatZones(): { BasePart }
+	local markers = MarkersRoot()
+	local nav = if markers then markers:FindFirstChild("Navigation") else nil
+	if not nav then
+		return {}
+	end
+	local node = nav:FindFirstChild("FogRetreatZones")
+	if node then
+		if node:IsA("BasePart") then
+			return { node }
+		end
+		return CollectParts(node)
+	end
+	local single = nav:FindFirstChild("FogRetreatZone")
+	if single and single:IsA("BasePart") then
+		return { single }
+	end
+	return {}
+end
+
+function HorrorZoneService.SampleFogRetreatPoint(lastPos: Vector3?, minSpacing: number?): Vector3?
+	local zones = HorrorZoneService.GetFogRetreatZones()
+	if #zones > 0 then
+		local totalArea = 0
+		for _, z in zones do
+			totalArea += math.max(0.01, z.Size.X * z.Size.Z)
+		end
+		local spacing = minSpacing or 8.0
+		local spacingSq = spacing * spacing
+		local fallbackCandidate: Vector3? = nil
+		for _ = 1, 8 do
+			local pick = math.random() * totalArea
+			local chosen = zones[#zones]
+			for _, z in zones do
+				pick -= math.max(0.01, z.Size.X * z.Size.Z)
+				if pick <= 0 then
+					chosen = z
+					break
+				end
+			end
+			local raw = HorrorRules.SamplePointInBox(chosen.CFrame, chosen.Size, 2.0, math.random(), math.random())
+			local candidate = raw + Vector3.new(0, 0.2, 0)
+			if HorrorZoneService.ClassifyPosition(candidate) == "FirstFloor" then
+				fallbackCandidate = candidate
+				if lastPos == nil then
+					return candidate
+				end
+				local dx = candidate.X - lastPos.X
+				local dz = candidate.Z - lastPos.Z
+				if dx * dx + dz * dz >= spacingSq then
+					return candidate
+				end
+			end
+		end
+		if fallbackCandidate then
+			return fallbackCandidate
+		end
+		return zones[1].Position
+	end
+	local patrolPts = HorrorZoneService.GetPatrolPoints("Fog")
+	local bridge = HorrorZoneService.GetStairBridge()
+	local idx = HorrorRules.SelectFarthestPointIndex(patrolPts, bridge.outside)
+	if idx then
+		return patrolPts[idx]
+	end
+	return nil
+end
+
 function HorrorZoneService.GetBasementRespawnCFrame(): CFrame
 	local markers = MarkersRoot()
 	local nav = if markers then markers:FindFirstChild("Navigation") else nil

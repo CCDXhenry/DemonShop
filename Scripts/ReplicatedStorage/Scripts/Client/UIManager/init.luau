@@ -63,6 +63,7 @@ export type WindowConfig = {
 local WindowConfigs: { [string]: WindowConfig } = {}
 
 local addedWindows: { [string]: WindowBase } = {}
+local externalMouseUnlocks: { [string]: boolean } = {}
 local gameScreenGui: ScreenGui?
 local modalButton: ImageButton
 local mouseUnlockButton: TextButton? = nil
@@ -109,23 +110,64 @@ local function CheckModalButtonVisible(): ()
 	end
 end
 
--- 弹窗期间启用不可见 Modal 控件，使第一人称下也能自动解锁鼠标并显示指针
+-- 弹窗或外部请求期间启用不可见 Modal 控件，使第一人称下也能自动解锁鼠标并按需显示指针
+local function HasUnlockWindow(): boolean
+	for windowId: string in addedWindows do
+		local windowConfig: WindowConfig? = WindowConfigs[windowId]
+		if windowConfig and windowConfig.unlockMouse ~= false then
+			return true
+		end
+	end
+	return false
+end
+
 local function SyncMouseUnlock(): ()
 	if not initialized then
 		return
 	end
-	local shouldUnlock = false
-	for windowId: string in addedWindows do
-		local windowConfig: WindowConfig? = WindowConfigs[windowId]
-		if windowConfig and windowConfig.unlockMouse ~= false then
-			shouldUnlock = true
-			break
+	local hasWindowUnlock = HasUnlockWindow()
+	local shouldUnlock = hasWindowUnlock or next(externalMouseUnlocks) ~= nil
+	local shouldShowCursor = hasWindowUnlock
+	if not shouldShowCursor then
+		for _, showCursor in externalMouseUnlocks do
+			if showCursor then
+				shouldShowCursor = true
+				break
+			end
 		end
 	end
 	if mouseUnlockButton then
 		mouseUnlockButton.Visible = shouldUnlock
 	end
-	screenManager:SetWindowCursorVisible(shouldUnlock)
+	screenManager:SetWindowCursorVisible(shouldShowCursor)
+end
+
+-- 设置外部鼠标解锁来源（showCursor 默认为 true；画符等自定义光标场景可传 false）
+function UIManager.SetExternalMouseUnlock(key: string, unlocked: boolean, showCursor: boolean?): ()
+	if unlocked then
+		local cursor = showCursor ~= false
+		if externalMouseUnlocks[key] == cursor then
+			return
+		end
+		externalMouseUnlocks[key] = cursor
+	else
+		if externalMouseUnlocks[key] == nil then
+			return
+		end
+		externalMouseUnlocks[key] = nil
+	end
+	SyncMouseUnlock()
+end
+
+function UIManager.IsMouseUnlocked(): boolean
+	return HasUnlockWindow() or next(externalMouseUnlocks) ~= nil
+end
+
+function UIManager.IsExternalMouseUnlocked(key: string?): boolean
+	if key ~= nil then
+		return externalMouseUnlocks[key] ~= nil
+	end
+	return next(externalMouseUnlocks) ~= nil
 end
 
 -- AbsolutePosition and touch Position use GUI coordinates; mouse location includes the top-bar inset.
@@ -637,6 +679,7 @@ end
 function UIManager.Destroy(): ()
 	screenManager:UnbindActions()
 	UIManager.CloseAllWindow()
+	table.clear(externalMouseUnlocks)
 	UpgradeFeedback.Clear()
 	if mouseUnlockButton then
 		mouseUnlockButton.Visible = false

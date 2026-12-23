@@ -34,6 +34,24 @@ export type RouteCheck = (Vector3, Vector3) -> Vector3?
 export type PointSampler = (Random) -> Vector3
 export type BoundaryPushFn = (Vector3, number?) -> Vector3
 
+export type ActiveMicroEvent = {
+	id: number,
+	kind: string,
+	phase: "Reserved" | "Handoff" | "Active" | "Ending",
+	participants: { Types.Item },
+	gens: { [string]: number },
+	startedAt: number,
+	endsAt: number,
+	handoffDeadline: number,
+	prevGlobalCooldown: number,
+	prevKindCooldown: number,
+	prevPersonalCooldowns: { [string]: number },
+	seatPreserving: boolean,
+	carryPlayerId: number?,
+	stepAt: number?,
+	step: number,
+}
+
 export type Crowd = typeof(setmetatable(
 	{} :: {
 		sim: RVO.RVOSimulator,
@@ -46,6 +64,10 @@ export type Crowd = typeof(setmetatable(
 		seen: {[string]:{[string]:number}},
 		met: {[string]:{[string]:boolean}},
 		nextSocial: number,
+		eventSeq: number,
+		activeEvent: ActiveMicroEvent?,
+		globalEventCooldownUntil: number,
+		kindCooldownUntil: { [string]: number },
 		lastItems: { [string]: Types.Item }?,
 		random: Random,
 	},
@@ -104,12 +126,19 @@ function StreetCrowd.new(rvoOverride: any?): Crowd
 		poiCooldownUntil = {},
 		overtakeCheckAt = {},
 		seen={},met={},nextSocial=0,
+		eventSeq = 0,
+		activeEvent = nil,
+		globalEventCooldownUntil = 0,
+		kindCooldownUntil = {},
 		lastItems = nil,
 		random = Random.new(),
 	}, StreetCrowd)
 end
 
 function StreetCrowd.Reset(self: Crowd): ()
+	if self.activeEvent then
+		self:ReleaseMicroEvent(nil, self.lastItems, self.activeEvent.id, nil, nil, false)
+	end
 	self.sim:ClearAgents()
 	table.clear(self.npcAgents)
 	table.clear(self.proxyAgents)
@@ -119,7 +148,11 @@ function StreetCrowd.Reset(self: Crowd): ()
 	table.clear(self.overtakeCheckAt)
 	table.clear(self.seen)
 	table.clear(self.met)
+	table.clear(self.kindCooldownUntil)
 	self.nextSocial=0
+	self.eventSeq = 0
+	self.activeEvent = nil
+	self.globalEventCooldownUntil = 0
 	self.lastItems = nil
 end
 
@@ -444,7 +477,8 @@ function StreetCrowd.NotifyIncident(
 	items: { [string]: Types.Item }?,
 	now: number,
 	random: Random?,
-	down: boolean?
+	down: boolean?,
+	attackerUserId: number?
 ): ()
 	local pool: { [string]: Types.Item }? = items or self.lastItems
 	if not pool then
@@ -454,6 +488,9 @@ function StreetCrowd.NotifyIncident(
 	local rng = random or self.random
 	local radius = Config.Npc.Rvo.PanicRadius * (if Life.Night() then Config.Npc.NightMood.PanicRadiusScale else 1)
 	local cfg=Config.Npc.Reaction
+	local memCfg = Config.Npc.Memory
+	local memEnabled = memCfg ~= nil and memCfg.Enabled == true
+	local trustedAttacker = if attackerUserId and attackerUserId > 0 then attackerUserId else nil
 	local slots,speakers=2,Config.Npc.Speech.IncidentMaxSpeakers
 	local victim=itemsMap[victimId]
 	local target=victim and victim.model.PrimaryPart
@@ -476,17 +513,23 @@ function StreetCrowd.NotifyIncident(
 		local offset = Flat(root.Position) - victimPos
 		local dist = offset.Magnitude
 		if dist>cfg.ObserveRadius then continue end
-		local visible = target~=nil and dist>cfg.ImmediatePanicDistance and (down==true or dist>radius)
-			and root.CFrame.LookVector:Dot(-offset.Unit)>0 and Life.Visible(root,target)
+		local facingVictim = dist > 0.001 and root.CFrame.LookVector:Dot(-offset.Unit) > 0
+		local losVictim = target ~= nil and facingVictim and Life.Visible(root, target)
+		local visible = target~=nil and dist>cfg.ImmediatePanicDistance and (down==true or dist>radius) and losVictim
 		local decision=Rules.Incident(dist,radius,cfg.ImmediatePanicDistance,cfg.ObserveRadius,down==true,visible,slots)
 		if decision=="None" then continue end
+		-- 仅在旁观者能看见且攻击来源可信时记录 WitnessHit；自动化/缺失来源绝不归责玩家。
+		if memEnabled and trustedAttacker and (losVictim or visible) then
+			local dur = rng:NextNumber(memCfg.WitnessHitMinSeconds, memCfg.WitnessHitMaxSeconds)
+			Life.RememberPlayer(other, trustedAttacker, "WitnessHit", now, dur)
+		end
 		if down and victim then
 			local seen=self.seen[victimId] or {}
 			self.seen[victimId]=seen
 			Rules.Mark(seen,id,victim.downEpoch or 0)
 		end
 		if decision=="Observe" then
-			if not other.poiId and not other.pair and not other.waveUntil and not other.behavior and not other.panicUntil and not other.witnessId and other.streetPhase=="Strolling" then
+			if not other.poiId and not other.pair and not other.microEventId and not other.waveUntil and not other.behavior and not other.panicUntil and not other.witnessId and other.streetPhase=="Strolling" then
 				other.witnessId=victimId
 				other.reactAt=now+rng:NextNumber(0.3,0.7)
 				other.witnessUntil=now+1.5
@@ -498,6 +541,9 @@ function StreetCrowd.NotifyIncident(
 		other.dangerUntil=now+2
 		if decision=="Witness" and fresh and not other.panicUntil and other.streetPhase=="Strolling" then
 			slots-=1
+			if other.microEventId then
+				self:ReleaseMicroEvent(other, itemsMap, other.microEventId, other.microEventGen, now, other.microEventPhase == "Active")
+			end
 			self:ReleasePoi(id,now,false)
 			Life.Clear(other)
 			other.poiId,other.walkTarget=nil,nil
@@ -514,6 +560,9 @@ function StreetCrowd.NotifyIncident(
 		if dist <= radius then
 			if dist<0.001 then offset=Vector3.xAxis end
 			index += 1
+			if other.microEventId then
+				self:ReleaseMicroEvent(other, itemsMap, other.microEventId, other.microEventGen, now, other.microEventPhase == "Active")
+			end
 			self:ReleasePoi(id, now, false)
 			Life.Clear(other)
 			other.reaction = "Panic"
@@ -537,8 +586,374 @@ end
 
 local function eligible(i:Types.Item,now:number):boolean
 	return IsActiveStreetWalker(i) and Rules.Available(i.streetPhase,i.tunnelProtected,i.staggerEnds,i.fleeUntil,i.panicUntil,now)
-		and not i.poiId and not i.pair and not i.behavior and not i.witnessId and not i.waveUntil and (i.alertUntil or 0)<=now
+		and not i.poiId and not i.pair and not i.microEventId and not i.behavior and not i.witnessId and not i.waveUntil and (i.alertUntil or 0)<=now
 		and i.motionState=="Walking"
+end
+
+local function eligibleSeated(i: Types.Item, now: number, requiredPoiKind: string): boolean
+	return IsActiveStreetWalker(i)
+		and Rules.Available(i.streetPhase, i.tunnelProtected, i.staggerEnds, i.fleeUntil, i.panicUntil, now)
+		and i.poiId ~= nil
+		and i.poiKind == requiredPoiKind
+		and (requiredPoiKind ~= "Sit" or i.alignFrom ~= nil)
+		and not i.exitAt
+		and not i.pair
+		and not i.microEventId
+		and not i.witnessId
+		and (i.alertUntil or 0) <= now
+		and i.motionState == "LookAround"
+end
+
+local function EventParticipantValid(self: Crowd, p: Types.Item, ev: ActiveMicroEvent, items: { [string]: Types.Item }?, now: number, checkNight: boolean, def: Rules.MicroEventDef?): boolean
+	if items and items[p.id] ~= p then
+		return false
+	end
+	if not IsActiveStreetWalker(p) then
+		return false
+	end
+	if not Rules.Available(p.streetPhase, p.tunnelProtected, p.staggerEnds, p.fleeUntil, p.panicUntil, now) then
+		return false
+	end
+	if p.microEventId ~= ev.id or p.microEventGen ~= ev.gens[p.id] then
+		return false
+	end
+	if ev.seatPreserving then
+		if not p.poiId or not Rules.Owns(self.poiOccupant[p.poiId], p.id, p.poiGeneration, p.generation) then
+			return false
+		end
+		if def and def.requiresPoiKind == "Sit" and (not p.alignFrom or p.exitAt ~= nil) then
+			return false
+		end
+	end
+	if checkNight and def and Life.Night() and not def.nightAllowed then
+		return false
+	end
+	return true
+end
+
+function StreetCrowd.ReleaseMicroEvent(
+	self: Crowd,
+	item: Types.Item?,
+	_items: { [string]: Types.Item }?,
+	expectedEventId: number?,
+	expectedGen: number?,
+	now: number?,
+	applyCooldown: boolean?
+): boolean
+	local ev = self.activeEvent
+	if not ev then
+		return false
+	end
+	if expectedEventId ~= nil and ev.id ~= expectedEventId then
+		return false
+	end
+	if item ~= nil and expectedGen ~= nil then
+		if ev.gens[item.id] ~= expectedGen then
+			return false
+		end
+	elseif item ~= nil and expectedEventId == nil and item.microEventId ~= ev.id then
+		return false
+	end
+	local eventCfg = Config.Npc.MicroEvents
+	local stamp = now or ev.startedAt
+	local globalCd = 0
+	local kindCd = 0
+	if applyCooldown and eventCfg then
+		globalCd = stamp + self.random:NextNumber(eventCfg.GlobalCooldownMin, eventCfg.GlobalCooldownMax)
+		kindCd = stamp + self.random:NextNumber(eventCfg.KindCooldownMin, eventCfg.KindCooldownMax)
+	end
+	self.activeEvent = nil
+	for _, p in ev.participants do
+		if p.microEventId == ev.id and p.microEventGen == ev.gens[p.id] then
+			if applyCooldown and eventCfg then
+				p.microEventCooldownUntil = stamp + self.random:NextNumber(eventCfg.PersonalCooldownMin, eventCfg.PersonalCooldownMax)
+			else
+				local prevCd = ev.prevPersonalCooldowns[p.id] or 0
+				p.microEventCooldownUntil = if prevCd > 0 then prevCd else nil
+				if eventCfg and eventCfg.RetryBackoffSeconds and eventCfg.RetryBackoffSeconds > 0 then
+					p.socialAt = math.max(p.socialAt or 0, stamp + eventCfg.RetryBackoffSeconds)
+				end
+			end
+			Life.ClearEventOnly(p)
+			if not ev.seatPreserving then
+				p.walkTarget = nil
+				p.nextWalk = 0
+			end
+		end
+	end
+	if applyCooldown and eventCfg then
+		self.globalEventCooldownUntil = globalCd
+		self.kindCooldownUntil[ev.kind] = kindCd
+	else
+		self.globalEventCooldownUntil = ev.prevGlobalCooldown
+		if ev.prevKindCooldown > 0 then
+			self.kindCooldownUntil[ev.kind] = ev.prevKindCooldown
+		else
+			self.kindCooldownUntil[ev.kind] = nil
+		end
+	end
+	return true
+end
+
+function StreetCrowd.BeginMicroEventActive(
+	self: Crowd,
+	eventId: number,
+	now: number,
+	random: Random?
+): boolean
+	local ev = self.activeEvent
+	if not ev or ev.id ~= eventId then
+		return false
+	end
+	local def = Rules.GetMicroEventDef(ev.kind)
+	if not def then
+		self:ReleaseMicroEvent(nil, self.lastItems, eventId, nil, now, false)
+		return false
+	end
+	local eventCfg = Config.Npc.MicroEvents
+	local rng = random or self.random
+	local minD = math.max(def.minDuration, if eventCfg then eventCfg.MinDurationSeconds else 2.0)
+	local maxD = math.min(def.maxDuration, if eventCfg then eventCfg.MaxDurationSeconds else 6.0)
+	local duration = Rules.ClampEventDuration(rng:NextNumber(minD, math.max(minD, maxD)), minD, maxD)
+	ev.phase = "Active"
+	ev.startedAt = now
+	ev.endsAt = now + duration
+	ev.step = 0
+	ev.stepAt = if def.phase2At then now + def.phase2At elseif def.replyDelay then now + def.replyDelay else nil
+	local keepTrack = ev.seatPreserving
+	for idx, p in ev.participants do
+		p.microEventPhase = "Active"
+		p.microEventStartedAt = now
+		p.microEventUntil = ev.endsAt
+		p.pairUntil = ev.endsAt
+		local variant = if idx == 1 then def.leadVariant else (def.replyVariant or def.leadVariant)
+		local trackKey = if idx == 1 then def.leadTrack else def.replyTrack
+		Life.Action(p, ev.kind, variant, now, trackKey, keepTrack)
+		if idx == 1 and def.leadBubble then
+			Life.Say(p, def.leadBubble, now, true)
+		end
+	end
+	return true
+end
+
+function StreetCrowd.ReserveMicroEvent(
+	self: Crowd,
+	kind: string,
+	participants: { Types.Item },
+	items: { [string]: Types.Item },
+	now: number,
+	random: Random?,
+	routeCheck: RouteCheck?,
+	carryPlayerId: number?
+): ActiveMicroEvent?
+	local eventCfg = Config.Npc.MicroEvents
+	if not eventCfg or not eventCfg.Enabled then
+		return nil
+	end
+	local def = Rules.GetMicroEventDef(kind)
+	if not def or #participants ~= def.participants or #participants < 1 or #participants > (eventCfg.MaxParticipants or 2) then
+		return nil
+	end
+	local seenIds: { [string]: boolean } = {}
+	local personalCdMax = 0
+	for _, p in participants do
+		if seenIds[p.id] or items[p.id] ~= p then
+			return nil
+		end
+		seenIds[p.id] = true
+		personalCdMax = math.max(personalCdMax, p.microEventCooldownUntil or 0)
+	end
+	local additionalSlots = Life.CountAdditionalSlots(participants)
+	local roomOk = additionalSlots == 0 or Life.Room(items, additionalSlots)
+	local canStart = Rules.CanStartMicroEvent(
+		if self.activeEvent then 1 else 0,
+		eventCfg.MaxActiveEvents or 1,
+		self.globalEventCooldownUntil,
+		self.kindCooldownUntil[kind] or 0,
+		personalCdMax,
+		roomOk,
+		Life.Night(),
+		def.nightAllowed,
+		now
+	)
+	if not canStart then
+		return nil
+	end
+	local seatPreserving = def.seatPreserving == true
+	local pa: Vector3? = nil
+	local pb: Vector3? = nil
+	if def.requiresPoiKind then
+		for _, p in participants do
+			if not eligibleSeated(p, now, def.requiresPoiKind) then
+				return nil
+			end
+		end
+		if kind == "BenchChat" then
+			if #participants ~= 2 or not Rules.IsSameSeatGroup(participants[1].poiId, participants[2].poiId) then
+				return nil
+			end
+		end
+	else
+		for _, p in participants do
+			if not eligible(p, now) then
+				return nil
+			end
+		end
+		if #participants == 2 then
+			local a, b = participants[1], participants[2]
+			local ra, rb = a.model.PrimaryPart, b.model.PrimaryPart
+			if not ra or not rb or not Life.Visible(ra, rb) then
+				return nil
+			end
+			local checkRoute: RouteCheck = routeCheck or Scene.StreetRoute
+			local diff = Flat(rb.Position - ra.Position)
+			if diff.Magnitude < 0.01 then
+				return nil
+			end
+			local mid = (ra.Position + rb.Position) * 0.5
+			local axis = diff.Unit * 2.0
+			pa = checkRoute(ra.Position, mid - axis - Vector3.yAxis * RootStandingOffset)
+			pb = checkRoute(rb.Position, mid + axis - Vector3.yAxis * RootStandingOffset)
+			if not pa or not pb then
+				return nil
+			end
+			for _, o in items do
+				if o.pair or o.microEventId then
+					return nil
+				end
+				local root = o.model.PrimaryPart
+				if o ~= a and o ~= b and root and o.location == "Street" then
+					if math.min(FlatDist(root.Position, pa), FlatDist(root.Position, pb)) < 4.0 then
+						return nil
+					end
+				end
+			end
+			for _, pl in game:GetService("Players"):GetPlayers() do
+				local root = pl.Character and pl.Character.PrimaryPart
+				if root and math.min(FlatDist(root.Position, pa), FlatDist(root.Position, pb)) < 4.0 then
+					return nil
+				end
+			end
+		end
+	end
+	local prevPersonal: { [string]: number } = {}
+	for _, p in participants do
+		prevPersonal[p.id] = p.microEventCooldownUntil or 0
+	end
+	self.eventSeq += 1
+	local eventId = self.eventSeq
+	local gens: { [string]: number } = {}
+	local handoffDeadline = now + (eventCfg.HandoffTimeoutSeconds or 6.0)
+	local ev: ActiveMicroEvent = {
+		id = eventId,
+		kind = kind,
+		phase = if seatPreserving then "Handoff" else "Reserved",
+		participants = table.clone(participants),
+		gens = gens,
+		startedAt = now,
+		endsAt = handoffDeadline,
+		handoffDeadline = handoffDeadline,
+		prevGlobalCooldown = self.globalEventCooldownUntil,
+		prevKindCooldown = self.kindCooldownUntil[kind] or 0,
+		prevPersonalCooldowns = prevPersonal,
+		seatPreserving = seatPreserving,
+		carryPlayerId = carryPlayerId,
+		stepAt = nil,
+		step = 0,
+	}
+	self.activeEvent = ev
+	for idx, p in participants do
+		local nextGen = (p.generation or 0) + 1
+		p.generation = nextGen
+		if seatPreserving and p.poiId ~= nil and p.poiGeneration ~= nil then
+			p.poiGeneration = nextGen
+		end
+		gens[p.id] = nextGen
+		p.microEventId = eventId
+		p.microEventKind = kind
+		p.microEventGen = nextGen
+		p.microEventRole = if idx == 1 then "Lead" else "Reply"
+		p.microEventPhase = ev.phase
+		p.microEventStartedAt = now
+		p.microEventUntil = handoffDeadline
+		if #participants == 2 then
+			local other = participants[if idx == 1 then 2 else 1]
+			p.pair = other
+			p.pairRole = if idx == 1 then "Lead" else "Reply"
+			p.pairGeneration = nextGen
+			p.pairKeepPoi = seatPreserving
+			p.pairPoint = if idx == 1 then pa else pb
+			p.pairUntil = handoffDeadline
+		end
+	end
+	if seatPreserving then
+		self:BeginMicroEventActive(eventId, now, random or self.random)
+	end
+	return ev
+end
+
+function StreetCrowd.StepMicroEvents(self: Crowd, items: { [string]: Types.Item }, now: number): ()
+	local ev = self.activeEvent
+	if not ev then
+		return
+	end
+	local def = Rules.GetMicroEventDef(ev.kind)
+	if not def then
+		self:ReleaseMicroEvent(nil, items, ev.id, nil, now, false)
+		return
+	end
+	local isActive = ev.phase == "Active" or ev.phase == "Ending"
+	for _, p in ev.participants do
+		if not EventParticipantValid(self, p, ev, items, now, true, def) then
+			self:ReleaseMicroEvent(p, items, ev.id, ev.gens[p.id], now, isActive)
+			return
+		end
+	end
+	if ev.phase == "Reserved" then
+		if now >= ev.handoffDeadline then
+			self:ReleaseMicroEvent(ev.participants[1], items, ev.id, ev.gens[ev.participants[1].id], now, false)
+			return
+		end
+		local eventCfg = Config.Npc.MicroEvents
+		local arriveRadius = if eventCfg then eventCfg.ArriveRadius else 0.85
+		local allArrived = true
+		for _, p in ev.participants do
+			local root = p.model.PrimaryPart
+			local target = p.pairPoint
+			if not root or not target or FlatDist(root.Position, target) > arriveRadius then
+				allArrived = false
+				break
+			end
+		end
+		if allArrived then
+			ev.phase = "Handoff"
+			self:BeginMicroEventActive(ev.id, now, self.random)
+		end
+		return
+	elseif ev.phase == "Handoff" then
+		self:BeginMicroEventActive(ev.id, now, self.random)
+		return
+	elseif ev.phase == "Ending" then
+		self:ReleaseMicroEvent(ev.participants[1], items, ev.id, ev.gens[ev.participants[1].id], now, true)
+		return
+	end
+	if ev.step == 0 and ev.stepAt and now >= ev.stepAt then
+		ev.step = 1
+		if def.phase2Variant then
+			local lead = ev.participants[1]
+			Life.Action(lead, ev.kind, def.phase2Variant, now, if ev.seatPreserving then def.leadTrack else "", ev.seatPreserving)
+			if def.phase2Bubble then
+				Life.Say(lead, def.phase2Bubble, now, true)
+			end
+		end
+		if def.replyBubble and ev.participants[2] then
+			Life.Say(ev.participants[2], def.replyBubble, now, true)
+		end
+	end
+	if now >= ev.endsAt then
+		ev.phase = "Ending"
+		self:ReleaseMicroEvent(ev.participants[1], items, ev.id, ev.gens[ev.participants[1].id], now, true)
+	end
 end
 
 local function startPair(a:Types.Item,b:Types.Item,items:{[string]:Types.Item},now:number):boolean
@@ -567,6 +982,7 @@ end
 function StreetCrowd.Schedule(self:Crowd,items:{[string]:Types.Item},now:number)
 	if now<self.nextSocial then return end
 	self.nextSocial=now+0.4
+	self:StepMicroEvents(items, now)
 	for id,seen in self.seen do
 		local body=items[id]
 		if not body or not IsStreetDownedBody(body) then self.seen[id]=nil
@@ -579,6 +995,72 @@ function StreetCrowd.Schedule(self:Crowd,items:{[string]:Types.Item},now:number)
 		for oid in met do
 			local other=items[oid] and items[oid].model.PrimaryPart
 			if not other or FlatDist(root.Position,other.Position)>cfg.ChatSearchRadius then met[oid]=nil end
+		end
+	end
+	local eventCfg = Config.Npc.MicroEvents
+	if eventCfg and eventCfg.Enabled and not self.activeEvent and now >= self.globalEventCooldownUntil then
+		-- 优先尝试无道具小事件（共同目击扛人 -> 邻座交谈 -> 长椅瞌睡惊醒 -> 售货机轻拍 -> 迎面险撞道歉）
+		local carryingPlayer: Player? = nil
+		local carryRoot: BasePart? = nil
+		for _, p in game:GetService("Players"):GetPlayers() do
+			local pr = p.Character and p.Character.PrimaryPart
+			if pr then
+				for _, other in items do
+					if other.holder == p then
+						carryingPlayer = p
+						carryRoot = pr
+						break
+					end
+				end
+				if carryingPlayer then
+					break
+				end
+			end
+		end
+		if carryingPlayer and carryRoot then
+			local carryPair: { Types.Item } = {}
+			for _, o in items do
+				local r = o.model.PrimaryPart
+				if r and eligible(o, now) and FlatDist(r.Position, carryRoot.Position) <= 18 and Life.Visible(r, carryRoot) then
+					table.insert(carryPair, o)
+					if #carryPair == 2 then
+						break
+					end
+				end
+			end
+			if #carryPair == 2 and self:ReserveMicroEvent("SharedWitnessCarry", carryPair, items, now, self.random, Scene.StreetRoute, carryingPlayer.UserId) then
+				return
+			end
+		end
+		local seated: { Types.Item } = {}
+		local vending: { Types.Item } = {}
+		for _, o in items do
+			if eligibleSeated(o, now, "Sit") then
+				table.insert(seated, o)
+			elseif eligibleSeated(o, now, "InteractProp") then
+				table.insert(vending, o)
+			end
+		end
+		if not Life.Night() and #seated >= 2 then
+			for aIdx = 1, #seated - 1 do
+				for bIdx = aIdx + 1, #seated do
+					if Rules.IsSameSeatGroup(seated[aIdx].poiId, seated[bIdx].poiId) then
+						if self:ReserveMicroEvent("BenchChat", { seated[aIdx], seated[bIdx] }, items, now, self.random) then
+							return
+						end
+					end
+				end
+			end
+		end
+		if not Life.Night() and #seated >= 1 then
+			if self:ReserveMicroEvent("BenchDozeWake", { seated[1] }, items, now, self.random) then
+				return
+			end
+		end
+		if #vending >= 1 then
+			if self:ReserveMicroEvent("VendingTap", { vending[1] }, items, now, self.random) then
+				return
+			end
 		end
 	end
 	for id,i in items do
@@ -609,15 +1091,32 @@ function StreetCrowd.Schedule(self:Crowd,items:{[string]:Types.Item},now:number)
 				Life.Action(i,"WitnessDowned","WitnessStepBack",now)
 				break
 			end
-			if Life.Night() or id>oid or d<4 or d>cfg.ChatSearchRadius or not eligible(o,now) then continue end
+			if id>oid or d<3.0 or d>cfg.ChatSearchRadius or not eligible(o,now) then continue end
 			local met=self.met[id] or {}
 			self.met[id]=met
 			if met[oid] then continue end
 			met[oid]=true
-			if math.max(i.socialAt or 0,o.socialAt or 0)>now then continue end
+			if eventCfg and eventCfg.Enabled and not self.activeEvent and now >= self.globalEventCooldownUntil then
+				local headOn = d <= 6.2 and root.CFrame.LookVector:Dot(delta.Unit) > 0.55 and other.CFrame.LookVector:Dot(delta.Unit) < -0.55
+				if headOn and self:ReserveMicroEvent("NearBumpApology", { i, o }, items, now, self.random, Scene.StreetRoute) then
+					i.socialAt, o.socialAt = now + cfg.ChatPairCooldown, now + cfg.ChatPairCooldown
+					break
+				end
+			end
+			if Life.Night() or d<4 or math.max(i.socialAt or 0,o.socialAt or 0)>now then continue end
 			local roll=self.random:NextNumber()
 			local chance=cfg.ChatChance*(if i.temper==4 then 1.4 else 1)
 			if roll<chance then
+				if eventCfg and eventCfg.Enabled and not self.activeEvent and now >= self.globalEventCooldownUntil then
+					local kinds = Rules.GetStandingPairKinds(Life.Night())
+					if #kinds > 0 then
+						local picked = kinds[math.clamp(math.floor(self.random:NextNumber() * #kinds) + 1, 1, #kinds)]
+						if self:ReserveMicroEvent(picked, { i, o }, items, now, self.random, Scene.StreetRoute) then
+							i.socialAt, o.socialAt = now + cfg.ChatPairCooldown, now + cfg.ChatPairCooldown
+							break
+						end
+					end
+				end
 				if not startPair(i,o,items,now) then continue end
 			elseif roll<chance+cfg.WaveGreetChance and d<=8 and root.CFrame.LookVector:Dot(delta.Unit)>0.4 and other.CFrame.LookVector:Dot(delta.Unit)<-0.4 then
 				i.lookId,i.waveUntil="Item:"..oid,now+1.1

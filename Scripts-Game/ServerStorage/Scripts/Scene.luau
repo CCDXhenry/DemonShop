@@ -377,18 +377,41 @@ if autoPotionFolder then
 	table.sort(autoPotionPoints, TopThenLeft)
 end
 local unlockPads: { [number]: Model } = {}
+local unlockPadsByFacility: { [number]: { Model } } = {}
+local allUnlockPads: { Model } = {}
 local padsFolder = if autoLine then autoLine:FindFirstChild("UnlockPads") else nil
 if padsFolder then
+	local padModels: { Model } = {}
 	for _, child in padsFolder:GetChildren() do
 		if child:IsA("Model") then
-			local fid = child:GetAttribute("FacilityId")
-			if typeof(fid) == "number" and fid >= 1 and fid % 1 == 0 then
+			table.insert(padModels, child)
+		end
+	end
+	table.sort(padModels, function(a: Model, b: Model): boolean
+		return a.Name < b.Name
+	end)
+	for _, child in padModels do
+		local fid = child:GetAttribute("FacilityId")
+		if typeof(fid) == "number" and fid >= 1 and fid % 1 == 0 then
+			if not unlockPads[fid] then
 				unlockPads[fid] = child
 			end
+			local list = unlockPadsByFacility[fid]
+			if not list then
+				list = {}
+				unlockPadsByFacility[fid] = list
+			end
+			table.insert(list, child)
+			table.insert(allUnlockPads, child)
 		end
 	end
 end
 Scene.UnlockPads = unlockPads
+Scene.UnlockPadsByFacility = unlockPadsByFacility
+Scene.AllUnlockPads = allUnlockPads
+function Scene.GetUnlockPads(facilityId: number): { Model }
+	return unlockPadsByFacility[facilityId] or {}
+end
 local facilityLights: { [number]: Folder } = {}
 local lightsFolder = if autoLine then autoLine:FindFirstChild("FacilityLights") else nil
 if lightsFolder then
@@ -414,6 +437,73 @@ local stationRanges: { [string]: number } = {
 	AutoShelf = if Scene.AutoShelfPickup then PromptRange(Scene.AutoShelfPickup) else Config.Player.Interaction.Range,
 }
 Scene.StationRanges = stationRanges
+local stationAnchors: { [string]: BasePart } = {
+	Pool = Scene.PoolPickup,
+	Table = Scene.TableInteract,
+	Altar = Scene.Altar,
+	Shelf = Scene.Shelf,
+	Sigil = sigil,
+}
+if Scene.ChutePrompt then
+	stationAnchors.Chute = Scene.ChutePrompt
+end
+if Scene.AutoRuneOutputPrompt then
+	stationAnchors.AutoOutput = Scene.AutoRuneOutputPrompt
+end
+if Scene.AutoShelfPickup then
+	stationAnchors.AutoShelf = Scene.AutoShelfPickup
+end
+local stationModels: { [string]: Instance } = {
+	Pool = pool,
+	Table = tableModel,
+	Altar = district:WaitForChild("SoulConversionAltar"),
+	Shelf = display,
+	Sigil = sigil,
+}
+if Scene.FastChuteCover then
+	stationModels.Chute = Scene.FastChuteCover
+end
+if Scene.AutoRuneMachine then
+	stationModels.AutoOutput = Scene.AutoRuneMachine
+end
+if Scene.AutoPotionRack then
+	stationModels.AutoShelf = Scene.AutoPotionRack
+elseif Scene.AutoSmelterMachine then
+	stationModels.AutoShelf = Scene.AutoSmelterMachine
+end
+local stationBoxCache: { [string]: { cf: CFrame, size: Vector3 } } = {}
+for key, inst in stationModels do
+	if inst:IsA("Model") then
+		local ok, cf, size = pcall(function(): (CFrame, Vector3)
+			return inst:GetBoundingBox()
+		end)
+		if ok then
+			stationBoxCache[key] = { cf = cf, size = size }
+		end
+	elseif inst:IsA("BasePart") then
+		stationBoxCache[key] = { cf = inst.CFrame, size = inst.Size }
+	end
+end
+function Scene.StationDistance(target: string, point: Vector3): number
+	local anchor = stationAnchors[target]
+	local best = if anchor then (point - anchor.Position).Magnitude else math.huge
+	local box = stationBoxCache[target]
+	if box then
+		local localPos = box.cf:PointToObjectSpace(point)
+		local half = box.size * 0.5
+		local clamped = Vector3.new(
+			math.clamp(localPos.X, -half.X, half.X),
+			math.clamp(localPos.Y, -half.Y, half.Y),
+			math.clamp(localPos.Z, -half.Z, half.Z)
+		)
+		local closest = box.cf:PointToWorldSpace(clamped)
+		local surfaceDist = (point - closest).Magnitude
+		if surfaceDist < best then
+			best = surfaceDist
+		end
+	end
+	return best
+end
 function Scene.StationRange(target: string): number
 	local range = Scene.StationRanges[target]
 	if typeof(range) == "number" and range > 0 then

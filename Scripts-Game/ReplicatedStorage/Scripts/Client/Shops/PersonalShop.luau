@@ -24,6 +24,7 @@ local WindowBase = require(script.Parent.Parent.UIManager.WindowBase)
 local UIActions = require(script.Parent.Parent.UIManager.UIActions)
 local Text = require(script.Parent.Parent.ProcessingTextTool)
 local Sprint = require(script.Parent.SprintController)
+local FirstPersonInteractionController = require(script.Parent.Parent.FirstPersonInteractionController)
 local ClientPreloadManager = require(script.Parent.Parent.ClientPreloadManager)
 
 local Shop = {}
@@ -38,10 +39,10 @@ local PERSONAL_SHOP_NAME = "PersonalShop"
 local BILLBOARD_ACCENT = Color3.fromRGB(255, 206, 86)
 local BILLBOARD_TITLE_GRADIENT = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(255, 224, 128))
 local BILLBOARD_TOP_MARGIN = 1.2
-local WEAPON_GUIDE_CYCLE = 1.3 -- 单拍弹性脉冲+扫光+光环周期（秒）
-local WEAPON_GUIDE_SCALE_AMPLITUDE = 0.08 -- 单拍弹起最大缩放增幅
-local WEAPON_GUIDE_HALO_COLOR = Color3.fromRGB(255, 218, 72) -- 外扩光环亮金色
-local WEAPON_GUIDE_SWEEP_COLOR = Color3.fromRGB(255, 250, 224) -- 表面高光扫光暖白色
+local UPGRADE_GUIDE_CYCLE = 1.3 -- 单拍弹性脉冲+扫光+光环周期（秒）
+local UPGRADE_GUIDE_SCALE_AMPLITUDE = 0.08 -- 单拍弹起最大缩放增幅
+local UPGRADE_GUIDE_HALO_COLOR = Color3.fromRGB(255, 218, 72) -- 外扩光环亮金色
+local UPGRADE_GUIDE_SWEEP_COLOR = Color3.fromRGB(255, 250, 224) -- 表面高光扫光暖白色
 local AbilityCategories: {GameData.UpgradeCategory} = {"moveSpeed", "runeBatch", "sellBonus"}
 local ToolCategories: {GameData.UpgradeCategory} = {"weapon", "carryTool"}
 type BrushSpec = {
@@ -208,22 +209,22 @@ local function HasUnseenAffordable(
 	return false
 end
 
-type WeaponBuyGuide = {
+type BuyButtonGuide = {
 	SetActive: (active: boolean) -> (),
 	Destroy: () -> (),
 }
 
-local function CreateWeaponBuyGuide(buyButton: ImageButton, windowScope: Lifecycle.Lifecycle): WeaponBuyGuide
+local function CreateBuyButtonGuide(buyButton: ImageButton, windowScope: Lifecycle.Lifecycle): BuyButtonGuide
 	local visual = UIManager.GetButtonVisual(buyButton)
 	-- 挂在按钮根节点下，避免干扰 VisualFrame 内 UIManager 悬停/按下 UIScale
 	local pulseScale = Instance.new("UIScale")
-	pulseScale.Name = "WeaponGuidePulseScale"
+	pulseScale.Name = "UpgradeGuidePulseScale"
 	pulseScale.Scale = 1
 	pulseScale.Parent = buyButton
 	windowScope:Own(pulseScale)
 
 	local halo = Instance.new("Frame")
-	halo.Name = "WeaponGuideHalo"
+	halo.Name = "UpgradeGuideHalo"
 	halo.AnchorPoint = Vector2.new(0.5, 0.5)
 	halo.Position = UDim2.fromScale(0.5, 0.5)
 	halo.Size = UDim2.fromScale(1, 1)
@@ -239,7 +240,7 @@ local function CreateWeaponBuyGuide(buyButton: ImageButton, windowScope: Lifecyc
 	haloCorner.Parent = halo
 
 	local haloStroke = Instance.new("UIStroke")
-	haloStroke.Color = WEAPON_GUIDE_HALO_COLOR
+	haloStroke.Color = UPGRADE_GUIDE_HALO_COLOR
 	haloStroke.Thickness = 5
 	haloStroke.Transparency = 1
 	haloStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -247,11 +248,11 @@ local function CreateWeaponBuyGuide(buyButton: ImageButton, windowScope: Lifecyc
 
 	-- 胶囊圆角 Frame 配合 UIGradient 扫光，避免 ClipsDescendants 忽略圆角导致四角穿帮
 	local sweepFrame = Instance.new("Frame")
-	sweepFrame.Name = "WeaponGuideSweep"
+	sweepFrame.Name = "UpgradeGuideSweep"
 	sweepFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 	sweepFrame.Position = UDim2.fromScale(0.5, 0.5)
 	sweepFrame.Size = UDim2.new(1, -6, 1, -10)
-	sweepFrame.BackgroundColor3 = WEAPON_GUIDE_SWEEP_COLOR
+	sweepFrame.BackgroundColor3 = UPGRADE_GUIDE_SWEEP_COLOR
 	sweepFrame.BackgroundTransparency = 0.25
 	sweepFrame.BorderSizePixel = 0
 	sweepFrame.Interactable = false
@@ -351,18 +352,18 @@ local function CreateWeaponBuyGuide(buyButton: ImageButton, windowScope: Lifecyc
 		if not active or destroyed then
 			return
 		end
-		elapsed = (elapsed + dt) % WEAPON_GUIDE_CYCLE
-		local phase = elapsed / WEAPON_GUIDE_CYCLE
+		elapsed = (elapsed + dt) % UPGRADE_GUIDE_CYCLE
+		local phase = elapsed / UPGRADE_GUIDE_CYCLE
 
 		if isHovered or isPressed then
 			pulseScale.Scale = 1
 		elseif phase < 0.14 then
 			local t = phase / 0.14
-			pulseScale.Scale = 1 + WEAPON_GUIDE_SCALE_AMPLITUDE * math.sin(t * math.pi * 0.5)
+			pulseScale.Scale = 1 + UPGRADE_GUIDE_SCALE_AMPLITUDE * math.sin(t * math.pi * 0.5)
 		elseif phase < 0.30 then
 			local t = (phase - 0.14) / 0.16
 			local s = t * t * (3 - 2 * t)
-			pulseScale.Scale = 1 + WEAPON_GUIDE_SCALE_AMPLITUDE - (WEAPON_GUIDE_SCALE_AMPLITUDE + 0.015) * s
+			pulseScale.Scale = 1 + UPGRADE_GUIDE_SCALE_AMPLITUDE - (UPGRADE_GUIDE_SCALE_AMPLITUDE + 0.015) * s
 		elseif phase < 0.44 then
 			local t = (phase - 0.30) / 0.14
 			local s = t * t * (3 - 2 * t)
@@ -537,6 +538,19 @@ function Shop.CollectShopPositions(): { Vector3 }
 	return positions
 end
 
+local guidedUpgradeCategory: string? = nil
+local refreshActiveWindow: (() -> ())? = nil
+
+function Shop.SetGuidedUpgradeCategory(category: string?): ()
+	if guidedUpgradeCategory == category then
+		return
+	end
+	guidedUpgradeCategory = category
+	if refreshActiveWindow then
+		refreshActiveWindow()
+	end
+end
+
 function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.Lifecycle): () -> ()
 	local hud = UIManager.CreateFrame("PersonalHudFrame", gui:FindFirstChild("CenterFrame") :: Frame)
 	scope:Own(hud)
@@ -703,8 +717,11 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 		local activeImage = panel:GetAttribute("ActiveTabImage") :: string
 		local inactiveImage = panel:GetAttribute("InactiveTabImage") :: string
 
-		local currentTab = toolPage
+		local currentTab = if guidedUpgradeCategory and table.find(AbilityCategories, guidedUpgradeCategory) ~= nil
+			then abilityPage
+			else toolPage
 		local cards: {[string]: ImageLabel} = {}
+		local buyGuides: {[string]: BuyButtonGuide} = {}
 		local brushCards: {[string]: ImageLabel} = {}
 		Bind(windowText, panel:FindFirstChild("HeaderFrame") :: ImageLabel, "TitleText", "ShopTitle")
 		Bind(windowText, abilityVisual, "TitleText", "ShopAbilities")
@@ -719,6 +736,7 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 			local ribbon = card:FindFirstChild("EquippedFrame")
 			if ribbon then Bind(windowText, ribbon, "TitleText", "ShopEquipped") end
 			local buy = card:FindFirstChild("BuyButton") :: ImageButton
+			buyGuides[category] = CreateBuyButtonGuide(buy, window.scope)
 			window.scope:Connect(buy.Activated:Connect(function(): ()
 				if player:GetAttribute("Painting") == true then
 					return
@@ -737,9 +755,6 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 				end
 			end))
 		end
-		local weaponCard = cards["weapon"]
-		local weaponBuyButton = weaponCard:FindFirstChild("BuyButton") :: ImageButton
-		local weaponBuyGuide = CreateWeaponBuyGuide(weaponBuyButton, window.scope)
 		for _, spec in BrushSpecs do
 			local card = brushPage:FindFirstChild(spec.skinId) :: ImageLabel
 			brushCards[spec.skinId] = card
@@ -843,10 +858,14 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 					})
 				end
 			end
-			local shouldGuideWeapon = currentTab == toolPage
-				and (levels["weapon"] or 1) <= 1
-				and Rules.IsAffordable(levels, "weapon", coins)
-			weaponBuyGuide.SetActive(shouldGuideWeapon)
+			for category, guide in buyGuides do
+				local isAbility = table.find(AbilityCategories, category) ~= nil
+				local onCurrentTab = if isAbility then currentTab == abilityPage else currentTab == toolPage
+				local shouldGuide = onCurrentTab
+					and guidedUpgradeCategory == category
+					and Rules.IsAffordable(levels, category, coins)
+				guide.SetActive(shouldGuide)
+			end
 		end
 
 		window.scope:Connect(abilityTab.Activated:Connect(function(): () currentTab = abilityPage; RefreshWindow() end))
@@ -860,16 +879,21 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 		end))
 		window.onClosed = function(): ()
 			refreshWindow = nil
+			refreshActiveWindow = nil
 			activeCards = nil
 			activeWindowScope = nil
 			table.clear(pendingUpgrades)
 			UIManager.ClearUpgradeFeedback()
-			weaponBuyGuide.Destroy()
+			for _, guide in buyGuides do
+				guide.Destroy()
+			end
+			table.clear(buyGuides)
 			windowText:Destroy()
 		end
 		activeCards = cards
 		activeWindowScope = window.scope
 		refreshWindow = RefreshWindow
+		refreshActiveWindow = RefreshWindow
 		RefreshWindow()
 		return window
 	end
@@ -897,10 +921,18 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 			UIManager.OpenWindow(WindowId)
 		end
 	end
+	local function DidIconChange(category: string, prevLevel: number, newLevel: number): boolean
+		if category == "weapon" then
+			return Rules.GetWeaponTier(prevLevel).icon ~= Rules.GetWeaponTier(newLevel).icon
+		elseif category == "carryTool" then
+			return Rules.GetCarryTier(prevLevel).icon ~= Rules.GetCarryTier(newLevel).icon
+		end
+		return false
+	end
 	local function OnNotice(notice: Types.Notice): ()
 		if notice.kind == "PersonalUpgrades" and notice.personalLevels then
 			local prevLevels = levels
-			local confirmedFeedback: { { category: string, level: number, maxLevel: number, isMax: boolean } } = {}
+			local confirmedFeedback: { { category: string, level: number, maxLevel: number, isMax: boolean, iconChanged: boolean } } = {}
 			if ready then
 				local now = os.clock()
 				-- 重开新局重置时全项不会有等级上升，借此清空单局已读记录
@@ -919,6 +951,7 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 								level = newLevel,
 								maxLevel = maxLevel,
 								isMax = isMax,
+								iconChanged = DidIconChange(category, prevLevel, newLevel),
 							})
 						end
 					end
@@ -941,12 +974,53 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 					level = item.level,
 					maxLevel = item.maxLevel,
 					button = if buyInst and buyInst:IsA("GuiObject") then buyInst else nil,
-					focus = if iconInst and iconInst:IsA("GuiObject") then iconInst else nil,
+					focus = if item.iconChanged and iconInst and iconInst:IsA("GuiObject") then iconInst else nil,
 					card = card,
 					scope = activeWindowScope,
 				})
 			end
 		end
+	end
+
+	local registeredCleanups: { () -> () } = {}
+	for idx, entry in Shop.FindShopEntries() do
+		local promptNode = entry.anchor:FindFirstChild("ShopPrompt")
+		local prompt = if promptNode and promptNode:IsA("ProximityPrompt") then promptNode else nil
+		local maxDist = if prompt and prompt.MaxActivationDistance > 0 then prompt.MaxActivationDistance else (Config.Player.Interaction.SurfaceRange or 10)
+		local cleanup = FirstPersonInteractionController.RegisterTarget({
+			id = "PersonalShop_" .. tostring(idx) .. "_" .. entry.model:GetFullName(),
+			kind = "Shop",
+			targetInstance = entry.model,
+			anchorPosition = function(): Vector3
+				return entry.anchor.Position
+			end,
+			maxDistance = maxDist,
+			getState = function()
+				if not ready or player:GetAttribute("Painting") == true or GuiService.MenuIsOpen then
+					return nil
+				end
+				if not entry.model.Parent or not entry.anchor.Parent then
+					return nil
+				end
+				local action = if prompt and prompt.ActionText ~= "" then prompt.ActionText else "SHOP"
+				local obj = if prompt then prompt.ObjectText else ""
+				return {
+					signature = "PersonalShop:" .. action .. ":" .. obj,
+					actionText = action,
+					objectText = obj,
+					holdDuration = 0,
+					keyCode = if prompt then prompt.KeyboardKeyCode else Enum.KeyCode.E,
+					gamepadKeyCode = if prompt then prompt.GamepadKeyCode else Enum.KeyCode.ButtonX,
+				}
+			end,
+			onTrigger = function(): ()
+				if not ready or player:GetAttribute("Painting") == true or GuiService.MenuIsOpen then
+					return
+				end
+				UIManager.OpenWindow(WindowId)
+			end,
+		})
+		table.insert(registeredCleanups, cleanup)
 	end
 
 	scope:Connect(ProximityPromptService.PromptTriggered:Connect(OnShopPrompt))
@@ -957,6 +1031,10 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 	Refresh()
 
 	return function(): ()
+		for _, cleanup in registeredCleanups do
+			cleanup()
+		end
+		table.clear(registeredCleanups)
 		UIManager.CloseWindow(WindowId)
 		stopSprint()
 		text:Destroy()

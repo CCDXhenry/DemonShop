@@ -54,6 +54,8 @@ export type Manager = typeof(setmetatable(
 		autoShootSelectedImage: ImageLabel?,
 		reticleFrame: Frame?,
 		hitmarkerFrame: Frame?,
+		centerDotFrame: Frame?,
+		worldInteractPromptFrame: Frame?,
 		canAttack: boolean,
 		canAutoShoot: boolean,
 		canThrow: boolean,
@@ -64,6 +66,7 @@ export type Manager = typeof(setmetatable(
 		windowOpen: boolean,
 		brushCursor: boolean,
 		reticleActive: boolean,
+		firstPersonCursorHidden: boolean,
 		windowCursorVisible: boolean,
 		savedMouseIcon: boolean?,
 		windowSavedMouseIcon: boolean?,
@@ -72,6 +75,9 @@ export type Manager = typeof(setmetatable(
 		tutorialGuideFrame: Frame?,
 		tutorialGuideScale: UIScale?,
 		tutorialSweepGradient: UIGradient?,
+		directionIndicatorFrame: CanvasGroup?,
+		directionIndicatorPivot: Frame?,
+		directionIndicatorScale: UIScale?,
 		horrorAlertBanner: GuiObject?,
 		onFireHeld: ((held: boolean) -> ())?,
 		touchFireHeld: boolean,
@@ -108,6 +114,8 @@ function Manager.new(): Manager
 			autoShootSelectedImage = nil,
 			reticleFrame = nil,
 			hitmarkerFrame = nil,
+			centerDotFrame = nil,
+			worldInteractPromptFrame = nil,
 			painting = false,
 			horrorLocked = false,
 			horrorDead = false,
@@ -118,6 +126,7 @@ function Manager.new(): Manager
 			canThrow = false,
 			brushCursor = false,
 			reticleActive = false,
+			firstPersonCursorHidden = false,
 			windowCursorVisible = false,
 			savedMouseIcon = nil,
 			windowSavedMouseIcon = nil,
@@ -126,6 +135,9 @@ function Manager.new(): Manager
 			tutorialGuideFrame = nil,
 			tutorialGuideScale = nil,
 			tutorialSweepGradient = nil,
+			directionIndicatorFrame = nil,
+			directionIndicatorPivot = nil,
+			directionIndicatorScale = nil,
 			horrorAlertBanner = nil,
 			onFireHeld = nil,
 			touchFireHeld = false,
@@ -520,7 +532,7 @@ local function SyncMouseIcon(self: Manager): ()
 		UserInputService.MouseIconEnabled = true
 		return
 	end
-	local hide = self.brushCursor or self.reticleActive
+	local hide = self.brushCursor or self.reticleActive or self.firstPersonCursorHidden
 	if hide then
 		if self.savedMouseIcon == nil then
 			self.savedMouseIcon = if self.windowSavedMouseIcon ~= nil
@@ -551,6 +563,19 @@ function Manager.SetReticleActive(self: Manager, active: boolean): ()
 	end
 	self.reticleActive = active
 	SyncMouseIcon(self)
+end
+function Manager.SetFirstPersonCursorHidden(self: Manager, hidden: boolean): ()
+	if hidden == self.firstPersonCursorHidden then
+		return
+	end
+	self.firstPersonCursorHidden = hidden
+	SyncMouseIcon(self)
+end
+function Manager.SetCenterDotVisible(self: Manager, visible: boolean): ()
+	local dot = self.centerDotFrame
+	if dot and dot.Visible ~= visible then
+		dot.Visible = visible
+	end
 end
 function Manager.ApplyBrushCursor(self: Manager, show: boolean): ()
 	local root = self.root
@@ -662,8 +687,14 @@ end
 function Manager.GetReticleElements(self: Manager): (Frame?, Frame?, Frame?)
 	return self.reticleFrame, self.hitmarkerFrame, self.root
 end
+function Manager.GetWorldInteractPromptFrame(self: Manager): Frame?
+	return self.worldInteractPromptFrame
+end
 function Manager.GetTutorialGuideElements(self: Manager): (Frame?, UIScale?, UIGradient?)
 	return self.tutorialGuideFrame, self.tutorialGuideScale, self.tutorialSweepGradient
+end
+function Manager.GetDirectionIndicatorElements(self: Manager): (CanvasGroup?, Frame?, UIScale?)
+	return self.directionIndicatorFrame, self.directionIndicatorPivot, self.directionIndicatorScale
 end
 function Manager.IsHorrorSuppressed(self: Manager): boolean
 	return self.horrorLocked or self.horrorDead
@@ -719,6 +750,10 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	self.reticleFrame = if reticle and reticle:IsA("Frame") then reticle else nil
 	local hitmarker = root:FindFirstChild("HitmarkerFrame")
 	self.hitmarkerFrame = if hitmarker and hitmarker:IsA("Frame") then hitmarker else nil
+	local centerDot = root:FindFirstChild("CenterDotFrame")
+	self.centerDotFrame = if centerDot and centerDot:IsA("Frame") then centerDot else nil
+	local interactPrompt = root:FindFirstChild("WorldInteractPromptFrame")
+	self.worldInteractPromptFrame = if interactPrompt and interactPrompt:IsA("Frame") then interactPrompt else nil
 	for _, node in gui:GetDescendants() do
 		if node:IsA("TextLabel") and node.Name ~= "ShadowText" then
 			self.texts:Watch(node)
@@ -764,6 +799,12 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	self.tutorialGuideScale = guideScale
 	local sweepGrad = if self.tutorialGuideFrame then self.tutorialGuideFrame:FindFirstChild("SweepGradient", true) else nil
 	self.tutorialSweepGradient = if sweepGrad and sweepGrad:IsA("UIGradient") then sweepGrad else nil
+	local dirFrame = root:FindFirstChild("DirectionIndicatorFrame")
+	self.directionIndicatorFrame = if dirFrame and dirFrame:IsA("CanvasGroup") then dirFrame else nil
+	local dirPivot = if self.directionIndicatorFrame then self.directionIndicatorFrame:FindFirstChild("PivotFrame") else nil
+	self.directionIndicatorPivot = if dirPivot and dirPivot:IsA("Frame") then dirPivot else nil
+	local dirScale = if self.directionIndicatorFrame then self.directionIndicatorFrame:FindFirstChild("OrbitScale") else nil
+	self.directionIndicatorScale = if dirScale and dirScale:IsA("UIScale") then dirScale else nil
 	local alertBanner = root:FindFirstChild("HorrorAlertBanner")
 	self.horrorAlertBanner = if alertBanner and alertBanner:IsA("GuiObject") then alertBanner else nil
 	self.scope:Connect(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function(): ()
@@ -814,6 +855,7 @@ function Manager.Destroy(self: Manager): ()
 	self.floatingToastStrokeBaseTransparency = 0
 	self:ApplyBrushCursor(false)
 	self:SetReticleActive(false)
+	self:SetFirstPersonCursorHidden(false)
 	self:SetWindowCursorVisible(false)
 	self:UnbindActions()
 	self.scope:Destroy()
@@ -821,9 +863,10 @@ function Manager.Destroy(self: Manager): ()
 	local gui, owned = self.gui, self.owned
 	self.gui, self.root, self.paintFrame, self.fill = nil, nil, nil, nil
 	self.tutorialGuideFrame, self.tutorialGuideScale, self.tutorialSweepGradient, self.horrorAlertBanner = nil, nil, nil, nil
+	self.directionIndicatorFrame, self.directionIndicatorPivot, self.directionIndicatorScale = nil, nil, nil
 	self.touchControls, self.touchJump, self.touchAttack, self.touchAutoShoot, self.touchSprint, self.throwStick = nil, nil, nil, nil, nil, nil
 	self.jumpControlButton, self.attackButton, self.autoShootButton, self.autoShootSelectedImage = nil, nil, nil, nil
-	self.reticleFrame, self.hitmarkerFrame = nil, nil
+	self.reticleFrame, self.hitmarkerFrame, self.centerDotFrame, self.worldInteractPromptFrame = nil, nil, nil, nil
 	self.painting, self.windowOpen, self.canAttack, self.canThrow = false, false, false, false
 	self.horrorLocked, self.horrorDead, self.horrorExitHandler = false, false, nil
 	self.owned = false

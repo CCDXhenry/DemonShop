@@ -21,6 +21,7 @@ local BruteRules = require(Shared:WaitForChild("BruteUpgradeRules"))
 local BulletPassiveRules = require(Shared:WaitForChild("BulletPassiveRules"))
 local ModelTemplates = require(Shared:WaitForChild("ModelTemplates"))
 local BulletHitbox = require(Shared:WaitForChild("BulletHitbox"))
+local UIManager = require(script.Parent.UIManager)
 local GameScreenGuiManager = require(script.Parent.UIManager.GameScreenGuiManager)
 
 local ClientGunController = {}
@@ -140,6 +141,14 @@ end
 
 local function IsKeyboardAndMousePreferred(): boolean
 	return UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
+end
+
+local function IsFirstPersonLocked(): boolean
+	if UIManager.IsMouseUnlocked() then
+		return false
+	end
+	return UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+		or localPlayer.CameraMode == Enum.CameraMode.LockFirstPerson
 end
 
 local function IsFinite(value: number): boolean
@@ -268,9 +277,10 @@ local function ResolveGunAim(
 ): GunAimResult
 	local isTouch = IsTouchPreferred()
 	local isKbm = IsKeyboardAndMousePreferred()
+	local fpLocked = IsFirstPersonLocked()
 	local fallbackFacing = GetHorizontalDirection(self.aimDirX, self.aimDirZ)
 	local rayStart = ResolveSafeRayStart(root, tool, fallbackFacing, rayParams)
-	local viewportPos = if isKbm
+	local viewportPos = if isKbm and not fpLocked
 		then UserInputService:GetMouseLocation()
 		else camera.ViewportSize * 0.5
 	local unitRay = camera:ViewportPointToRay(viewportPos.X, viewportPos.Y)
@@ -373,7 +383,7 @@ local function ResolveGunAim(
 		end
 	end
 
-	local fallbackDir = if isKbm
+	local fallbackDir = if isKbm and not fpLocked
 		then GetAimDirectionFromViewport(camera, viewportPos, character)
 		else GetAimDirectionFromCamera(camera, self.aimDirX, self.aimDirZ)
 	return {
@@ -1272,7 +1282,7 @@ function ClientGunController.UpdateReticle(self: Controller, aimActive: boolean,
 		reticle.Visible = aimActive
 		if aimActive then
 			local pos = CenterPosition
-			if IsKeyboardAndMousePreferred() and self.centerFrame then
+			if IsKeyboardAndMousePreferred() and not IsFirstPersonLocked() and self.centerFrame then
 				local absSize = self.centerFrame.AbsoluteSize
 				if absSize.X > 0 and absSize.Y > 0 then
 					local mouse = UserInputService:GetMouseLocation()
@@ -1397,11 +1407,16 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 		self.pendingClickFire = false
 	end
 	if gunAimActive and character and humanoid and root and root:IsA("BasePart") then
-		if humanoid.AutoRotate then
+		local fpLocked = IsFirstPersonLocked()
+		if fpLocked then
+			if not humanoid.AutoRotate then
+				humanoid.AutoRotate = true
+			end
+		elseif humanoid.AutoRotate then
 			humanoid.AutoRotate = false
 		end
 		self.aimWasActive = true
-		if IsTouchPreferred() then
+		if IsTouchPreferred() and not fpLocked then
 			humanoid.CameraOffset = Config.Combat.Gun.TouchCameraOffset
 			self.cameraOffsetApplied = true
 		elseif self.cameraOffsetApplied then
@@ -1426,17 +1441,21 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 				targetLocked = aimResult.lockedTargetId ~= nil
 				self.aimDirX = aimResult.facingDir.X
 				self.aimDirZ = aimResult.facingDir.Z
-				root.CFrame = CFrame.lookAlong(root.Position, aimResult.facingDir)
+				if not fpLocked then
+					root.CFrame = CFrame.lookAlong(root.Position, aimResult.facingDir)
+				end
 			else
 				local aimDir: Vector3
-				if IsKeyboardAndMousePreferred() then
+				if IsKeyboardAndMousePreferred() and not fpLocked then
 					aimDir = GetAimDirectionFromViewport(camera, UserInputService:GetMouseLocation(), character)
 				else
 					aimDir = GetAimDirectionFromCamera(camera, self.aimDirX, self.aimDirZ)
 				end
 				self.aimDirX = aimDir.X
 				self.aimDirZ = aimDir.Z
-				root.CFrame = CFrame.lookAlong(root.Position, GetHorizontalDirection(aimDir.X, aimDir.Z))
+				if not fpLocked then
+					root.CFrame = CFrame.lookAlong(root.Position, GetHorizontalDirection(aimDir.X, aimDir.Z))
+				end
 			end
 		end
 	elseif self.aimWasActive or self.cameraOffsetApplied then

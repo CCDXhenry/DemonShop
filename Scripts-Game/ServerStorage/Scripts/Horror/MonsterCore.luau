@@ -195,6 +195,8 @@ export type MonsterEntity = {
 	targetPlayer: Player?,
 	approachPoint: Vector3?,
 	searchPoint: Vector3?,
+	patrolPointSampler: ((lastPos: Vector3?) -> Vector3?)?,
+	patrolSampledGoal: Vector3?,
 	patrolIndex: number,
 	patrolPauseUntil: number,
 	patrolPauseStartedAt: number,
@@ -725,6 +727,8 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		targetPlayer = nil,
 		approachPoint = nil,
 		searchPoint = nil,
+		patrolPointSampler = nil,
+		patrolSampledGoal = nil,
 		patrolIndex = 1,
 		patrolPauseUntil = 0,
 		patrolPauseStartedAt = 0,
@@ -923,6 +927,39 @@ function MonsterCore.HasKind(self: Core, kind: HorrorTypes.MonsterKind): boolean
 		end
 	end
 	return false
+end
+
+function MonsterCore.SetPatrolSampler(self: Core, monsterId: string, sampler: ((lastPos: Vector3?) -> Vector3?)?): ()
+	local entity = self.monsters[monsterId]
+	if not entity or not entity.alive then
+		return
+	end
+	if sampler ~= nil then
+		entity.patrolPointSampler = sampler
+		entity.patrolSampledGoal = sampler(entity.logicalPos)
+		entity.patrolPauseUntil = 0
+		entity.nextPathAt = 0
+		ResetEntityPath(entity)
+	elseif entity.patrolPointSampler ~= nil then
+		entity.patrolPointSampler = nil
+		entity.patrolSampledGoal = nil
+		local basePts = entity.spec.patrolPoints
+		local bestIdx = 1
+		local bestDistSq = math.huge
+		for i, pt in basePts do
+			local dx = pt.X - entity.logicalPos.X
+			local dz = pt.Z - entity.logicalPos.Z
+			local distSq = dx * dx + dz * dz
+			if distSq < bestDistSq then
+				bestDistSq = distSq
+				bestIdx = i
+			end
+		end
+		entity.patrolIndex = bestIdx
+		entity.patrolPauseUntil = 0
+		entity.nextPathAt = 0
+		ResetEntityPath(entity)
+	end
 end
 
 local function HasAttackLineOfSight(self: Core, entity: MonsterEntity, anchorPos: Vector3, targetPos: Vector3): boolean
@@ -1339,32 +1376,30 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 		end
 
 		if not targetGoal and not isPausing then
-			local pts = entity.spec.patrolPoints
-			if entity.patrolPauseUntil > 0 then
-				if now < entity.patrolPauseUntil then
-					entity.state = "PatrolPause"
-					isPausing = true
-					ApplyLookSweep(entity, now, entity.patrolPauseStartedAt, entity.patrolPauseBaseDir, Config.Horror.FogHunt.PatrolLookSweepDeg)
-				else
-					entity.patrolPauseUntil = 0
-					if #pts > 0 then
-						entity.patrolIndex = (entity.patrolIndex % #pts) + 1
+			local sampler = entity.patrolPointSampler
+			if sampler ~= nil then
+				if entity.patrolPauseUntil > 0 then
+					if now < entity.patrolPauseUntil then
+						entity.state = "PatrolPause"
+						isPausing = true
+						ApplyLookSweep(entity, now, entity.patrolPauseStartedAt, entity.patrolPauseBaseDir, Config.Horror.FogHunt.PatrolLookSweepDeg)
+					else
+						entity.patrolPauseUntil = 0
+						entity.patrolSampledGoal = sampler(entity.logicalPos)
 						entity.nextPathAt = 0
 						ResetEntityPath(entity)
 					end
 				end
-			end
 
-			if not isPausing then
-				entity.state = "Patrol"
-				if #pts > 0 then
-					if entity.patrolIndex > #pts then
-						entity.patrolIndex = 1
+				if not isPausing then
+					entity.state = "Patrol"
+					if entity.patrolSampledGoal == nil then
+						entity.patrolSampledGoal = sampler(entity.logicalPos)
 					end
-					local patrolGoal: Vector3? = pts[entity.patrolIndex]
-					if patrolGoal then
-						local flatPatrol = Vector3.new(patrolGoal.X - entity.logicalPos.X, 0, patrolGoal.Z - entity.logicalPos.Z)
-						if flatPatrol.Magnitude < 3.5 and math.abs(patrolGoal.Y - entity.logicalPos.Y) < math.max(6.0, entity.rootHeight + 2.0) then
+					local sampledGoal = entity.patrolSampledGoal
+					if sampledGoal then
+						local flatPatrol = Vector3.new(sampledGoal.X - entity.logicalPos.X, 0, sampledGoal.Z - entity.logicalPos.Z)
+						if flatPatrol.Magnitude < 3.5 and math.abs(sampledGoal.Y - entity.logicalPos.Y) < math.max(6.0, entity.rootHeight + 2.0) then
 							if entity.spec.enablePatrolPause then
 								local minPause = Config.Horror.FogHunt.PatrolPauseMin
 								local maxPause = Config.Horror.FogHunt.PatrolPauseMax
@@ -1376,12 +1411,60 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 								entity.lastMoveCheckAt = now
 								entity.lastMoveCheckPos = entity.logicalPos
 							else
-								entity.patrolIndex = (entity.patrolIndex % #pts) + 1
-								targetGoal = pts[entity.patrolIndex]
+								entity.patrolSampledGoal = sampler(entity.logicalPos)
+								targetGoal = entity.patrolSampledGoal
 								entity.nextPathAt = 0
 							end
 						else
-							targetGoal = patrolGoal
+							targetGoal = sampledGoal
+						end
+					end
+				end
+			else
+				local pts = entity.spec.patrolPoints
+				if entity.patrolPauseUntil > 0 then
+					if now < entity.patrolPauseUntil then
+						entity.state = "PatrolPause"
+						isPausing = true
+						ApplyLookSweep(entity, now, entity.patrolPauseStartedAt, entity.patrolPauseBaseDir, Config.Horror.FogHunt.PatrolLookSweepDeg)
+					else
+						entity.patrolPauseUntil = 0
+						if #pts > 0 then
+							entity.patrolIndex = (entity.patrolIndex % #pts) + 1
+							entity.nextPathAt = 0
+							ResetEntityPath(entity)
+						end
+					end
+				end
+
+				if not isPausing then
+					entity.state = "Patrol"
+					if #pts > 0 then
+						if entity.patrolIndex > #pts then
+							entity.patrolIndex = 1
+						end
+						local patrolGoal: Vector3? = pts[entity.patrolIndex]
+						if patrolGoal then
+							local flatPatrol = Vector3.new(patrolGoal.X - entity.logicalPos.X, 0, patrolGoal.Z - entity.logicalPos.Z)
+							if flatPatrol.Magnitude < 3.5 and math.abs(patrolGoal.Y - entity.logicalPos.Y) < math.max(6.0, entity.rootHeight + 2.0) then
+								if entity.spec.enablePatrolPause then
+									local minPause = Config.Horror.FogHunt.PatrolPauseMin
+									local maxPause = Config.Horror.FogHunt.PatrolPauseMax
+									entity.patrolPauseStartedAt = now
+									entity.patrolPauseUntil = now + minPause + (maxPause - minPause) * math.random()
+									entity.patrolPauseBaseDir = entity.logicalFacing
+									entity.state = "PatrolPause"
+									isPausing = true
+									entity.lastMoveCheckAt = now
+									entity.lastMoveCheckPos = entity.logicalPos
+								else
+									entity.patrolIndex = (entity.patrolIndex % #pts) + 1
+									targetGoal = pts[entity.patrolIndex]
+									entity.nextPathAt = 0
+								end
+							else
+								targetGoal = patrolGoal
+							end
 						end
 					end
 				end
@@ -1448,7 +1531,9 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 						entity.targetPlayer = nil
 						entity.searchPoint = nil
 						entity.approachPoint = nil
-						if #entity.spec.patrolPoints > 0 then
+						if entity.patrolPointSampler ~= nil then
+							entity.patrolSampledGoal = entity.patrolPointSampler(entity.logicalPos)
+						elseif #entity.spec.patrolPoints > 0 then
 							entity.patrolIndex = (entity.patrolIndex % #entity.spec.patrolPoints) + 1
 						end
 					end
@@ -1469,19 +1554,28 @@ function MonsterCore.Step(self: Core, dt: number, now: number): ()
 					entity.waypointIndex += 1
 				else
 					entity.stuckStage = 0
-					local pts = entity.spec.patrolPoints
-					if #pts > 0 then
-						local bestPt = pts[1]
-						local bestDist = math.huge
-						for _, pt in pts do
-							local d = (pt - entity.logicalPos).Magnitude
-							if d < bestDist then
-								bestDist = d
-								bestPt = pt
-							end
+					if entity.patrolPointSampler ~= nil then
+						local recoverPt = entity.patrolSampledGoal or entity.patrolPointSampler(entity.logicalPos)
+						if recoverPt then
+							entity.logicalPos = recoverPt + Vector3.new(0, entity.rootHeight, 0)
+							entity.patrolSampledGoal = entity.patrolPointSampler(entity.logicalPos)
+							ResetEntityPath(entity)
 						end
-						entity.logicalPos = bestPt + Vector3.new(0, entity.rootHeight, 0)
-						ResetEntityPath(entity)
+					else
+						local pts = entity.spec.patrolPoints
+						if #pts > 0 then
+							local bestPt = pts[1]
+							local bestDist = math.huge
+							for _, pt in pts do
+								local d = (pt - entity.logicalPos).Magnitude
+								if d < bestDist then
+									bestDist = d
+									bestPt = pt
+								end
+							end
+							entity.logicalPos = bestPt + Vector3.new(0, entity.rootHeight, 0)
+							ResetEntityPath(entity)
+						end
 					end
 				end
 			else

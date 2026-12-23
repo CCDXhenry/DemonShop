@@ -408,8 +408,108 @@ def synth_uiupgradefail(sr=SAMPLE_RATE) -> tuple[np.ndarray, int]:
     return apply_adsr(sig, sr, attack=0.003, decay=0.04, sustain=0.60, release=0.06), 2
 
 
+def _lowpass_1pole(sig: np.ndarray, sr: int, cutoff_hz: float) -> np.ndarray:
+    rc = 1.0 / (2.0 * np.pi * cutoff_hz)
+    dt = 1.0 / sr
+    alpha = dt / (rc + dt)
+    out = np.empty_like(sig)
+    y = 0.0
+    for i, x in enumerate(sig):
+        y += alpha * (x - y)
+        out[i] = y
+    return out
+
+
+def _normalize_preview_peak(sig: np.ndarray, sr: int) -> np.ndarray:
+    arr = np.asarray(sig, dtype=np.float64)
+    arr = arr - float(np.mean(arr))
+    n = len(arr)
+    fi = min(n // 2, max(1, int(sr * 1.5 / 1000.0)))
+    fo = min(n // 2, max(1, int(sr * 6.0 / 1000.0)))
+    arr[:fi] *= np.linspace(0.0, 1.0, fi)
+    arr[-fo:] *= np.linspace(1.0, 0.0, fo)
+    peak = float(np.max(np.abs(arr)))
+    target = 10.0 ** (-3.0 / 20.0)
+    if peak > 1e-9:
+        arr = arr * (target / peak)
+    return arr
+
+
+def _uiclick_layer(duration: float, f0: float, f1: float, sr: int, seed: int, noise_mix: float = 0.30, low_body: float = 0.0) -> np.ndarray:
+    n = int(sr * duration)
+    t = np.linspace(0.0, duration, n, endpoint=False)
+    freq = np.linspace(f0, f1, n)
+    sine = np.sin(2.0 * np.pi * freq * t)
+    rng = np.random.default_rng(seed)
+    noise = (rng.random(n) * 2.0 - 1.0) * np.exp(-120.0 * t)
+    sig = sine * (1.0 - noise_mix) + noise * noise_mix
+    if low_body > 0.0:
+        body_f = np.linspace(440.0, 190.0, n)
+        body_phase = np.cumsum(2.0 * np.pi * body_f / sr)
+        sig = sig + np.sin(body_phase) * np.exp(-42.0 * t) * low_body
+    return apply_adsr(sig, sr, attack=0.001, decay=0.015, sustain=0.1, release=0.03)
+
+
+def synth_uiinteractconfirm(sr=SAMPLE_RATE) -> tuple[np.ndarray, int]:
+    duration = 0.12
+    n = int(sr * duration)
+    click = _uiclick_layer(0.065, 2200.0, 620.0, sr, seed=103, noise_mix=0.26, low_body=0.16)
+    out = np.zeros(n, dtype=np.float64)
+    out[: len(click)] += click * 0.85
+    lock_n = int(sr * 0.085)
+    tl = np.linspace(0.0, 0.085, lock_n, endpoint=False)
+    lf = np.linspace(540.0, 960.0, lock_n)
+    lphase = np.cumsum(2.0 * np.pi * lf / sr)
+    lock_env = np.sin(np.pi * np.clip(tl / 0.085, 0.0, 1.0)) ** 1.3 * np.exp(-18.0 * tl)
+    lock = (np.sin(lphase) + 0.18 * np.sin(2.0 * lphase)) * lock_env * 0.58
+    start = int(sr * 0.032)
+    end = min(n, start + lock_n)
+    out[start:end] += lock[: end - start]
+    return _normalize_preview_peak(out, sr), 1
+
+
+def synth_toolequip(sr=SAMPLE_RATE) -> tuple[np.ndarray, int]:
+    duration = 0.16
+    n = int(sr * duration)
+    t = np.linspace(0.0, duration, n, endpoint=False)
+    rng = np.random.default_rng(201)
+    raw_n = rng.random(n) * 2.0 - 1.0
+    whoosh_env = np.exp(-((t - 0.055) / 0.032) ** 2)
+    whoosh = _lowpass_1pole(raw_n * whoosh_env, sr, 2400.0) * 0.45
+    sweep_f = np.linspace(320.0, 920.0, n)
+    sweep_phase = np.cumsum(2.0 * np.pi * sweep_f / sr)
+    sweep = np.sin(sweep_phase) * np.exp(-((t - 0.065) / 0.042) ** 2) * 0.42
+    out = whoosh + sweep
+    snap = _uiclick_layer(0.065, 2000.0, 580.0, sr, seed=202, noise_mix=0.22, low_body=0.25)
+    start = int(sr * 0.075)
+    end = min(n, start + len(snap))
+    out[start:end] += snap[: end - start] * 0.78
+    return _normalize_preview_peak(out, sr), 1
+
+
+def synth_toolunequip(sr=SAMPLE_RATE) -> tuple[np.ndarray, int]:
+    duration = 0.14
+    n = int(sr * duration)
+    t = np.linspace(0.0, duration, n, endpoint=False)
+    rng = np.random.default_rng(301)
+    raw_n = rng.random(n) * 2.0 - 1.0
+    click = _uiclick_layer(0.055, 1450.0, 420.0, sr, seed=302, noise_mix=0.20, low_body=0.28)
+    out = np.zeros(n, dtype=np.float64)
+    out[: len(click)] += click * 0.62
+    tuck_env = np.exp(-((t - 0.068) / 0.032) ** 2)
+    air = _lowpass_1pole(raw_n * tuck_env, sr, 1500.0) * 0.40
+    f = np.linspace(720.0, 240.0, n)
+    phase = np.cumsum(2.0 * np.pi * f / sr)
+    tone = np.sin(phase) * tuck_env * 0.48
+    out = _lowpass_1pole(out + air + tone, sr, 4800.0)
+    return _normalize_preview_peak(out, sr), 1
+
+
 SYNTHESIZERS = {
     "UIClick": synth_uiclick,
+    "UIInteractConfirm": synth_uiinteractconfirm,
+    "ToolEquip": synth_toolequip,
+    "ToolUnequip": synth_toolunequip,
     "UIOpen": synth_uiopen,
     "UIClose": synth_uiclose,
     "UIUpgradeSuccess": synth_uiupgradesuccess,

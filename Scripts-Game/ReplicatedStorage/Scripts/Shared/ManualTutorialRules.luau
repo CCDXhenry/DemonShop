@@ -1,4 +1,4 @@
--- 白膜手动全流程新手引导纯规则：定义画符优先状态机、自身白膜前置条件与击晕拾取必做补做解析
+-- 白膜手动全流程新手引导纯规则：定义画符优先状态机、击晕拾取必做补做与指定项目升级引导队列
 --!strict
 local GameTexts = require(script.Parent.GameTexts)
 
@@ -13,14 +13,22 @@ export type ActionName =
 	| "FinishPaint"
 	| "CollectPotion"
 	| "SubmitPotion"
-	| "OpenPersonalShop"
-	| "PurchasePersonalUpgrade"
-export type TargetKind = "NearestStreetNpc" | "NearestStunnedBody" | "Pool" | "Table" | "Altar" | "Shelf" | "Sigil" | "PersonalShop"
+	| "CompleteUpgradeTargets"
+export type TargetKind = "NearestStreetNpc" | "NearestStunnedBody" | "Pool" | "Table" | "Altar" | "Shelf" | "Sigil" | "PersonalShop" | "UnlockPad"
+export type UpgradeTargetKind = "PersonalUpgrade" | "AutomationFacility"
+
+export type UpgradeTargetSpec = {
+	id: string,
+	kind: UpgradeTargetKind,
+	category: string?,
+	targetLevel: number?,
+	facilityId: number?,
+	textId: GameTexts.TextId,
+}
 
 export type ProgressFlags = {
 	hasStunnedNpc: boolean,
 	hasPickedUpNonPoolBody: boolean,
-	hasPurchasedPersonalUpgrade: boolean,
 }
 
 export type ResolveInput = {
@@ -32,14 +40,18 @@ export type ResolveInput = {
 	altarBusy: boolean,
 	shelfCount: number,
 	playerPotionCount: number,
-	canAffordWeaponUpgrade: boolean,
 	needsEquipWeapon: boolean,
+	personalLevels: { [string]: number }?,
+	unlockedFacilities: { [number]: boolean }?,
+	affordableTargetIds: { [string]: boolean }?,
 }
 
 export type Objective = {
 	step: StepId,
 	textId: GameTexts.TextId,
 	targetKind: TargetKind,
+	shopCategory: string?,
+	facilityId: number?,
 }
 
 ManualTutorialRules.Step = {
@@ -50,8 +62,32 @@ ManualTutorialRules.Step = {
 	SubmitPotion = 4,
 	FinalStunNpc = 5,
 	FinalPickUpBody = 6,
-	OpenPersonalShop = 7,
+	UpgradeTargets = 7,
 }
+
+-- 指定升级引导有序队列：严格按顺序引导，已提前购买/解锁的项目自动跳过
+ManualTutorialRules.UpgradeTargets = {
+	{
+		id = "WeaponLv2",
+		kind = "PersonalUpgrade",
+		category = "weapon",
+		targetLevel = 2,
+		textId = "TutorialStepUpgradeWeapon",
+	},
+	{
+		id = "CarryToolLv2",
+		kind = "PersonalUpgrade",
+		category = "carryTool",
+		targetLevel = 2,
+		textId = "TutorialStepUpgradeCarryTool",
+	},
+	{
+		id = "FastChute",
+		kind = "AutomationFacility",
+		facilityId = 1,
+		textId = "TutorialStepUnlockFastChute",
+	},
+} :: { UpgradeTargetSpec }
 
 local MAIN_ACTION_NEXT_STEP: { [ActionName]: StepId } = {
 	BeginPaint = ManualTutorialRules.Step.FinishPaint,
@@ -63,16 +99,42 @@ function ManualTutorialRules.CreateInitialFlags(): ProgressFlags
 	return {
 		hasStunnedNpc = false,
 		hasPickedUpNonPoolBody = false,
-		hasPurchasedPersonalUpgrade = false,
 	}
 end
 
-local function ResolvePostCoreStep(flags: ProgressFlags): StepId
-	local Step = ManualTutorialRules.Step
-	if flags.hasPurchasedPersonalUpgrade then
-		return Step.Completed
+function ManualTutorialRules.IsUpgradeTargetCompleted(
+	spec: UpgradeTargetSpec,
+	personalLevels: { [string]: number }?,
+	unlockedFacilities: { [number]: boolean }?
+): boolean
+	if spec.kind == "PersonalUpgrade" then
+		local category = spec.category
+		if not category then
+			return true
+		end
+		local currentLevel = if personalLevels then (personalLevels[category] or 1) else 1
+		local targetLevel = spec.targetLevel or 2
+		return currentLevel >= targetLevel
+	elseif spec.kind == "AutomationFacility" then
+		local facilityId = spec.facilityId
+		if not facilityId then
+			return true
+		end
+		return unlockedFacilities ~= nil and unlockedFacilities[facilityId] == true
 	end
-	return Step.OpenPersonalShop
+	return true
+end
+
+function ManualTutorialRules.GetNextPendingUpgradeTarget(
+	personalLevels: { [string]: number }?,
+	unlockedFacilities: { [number]: boolean }?
+): UpgradeTargetSpec?
+	for _, spec in ManualTutorialRules.UpgradeTargets do
+		if not ManualTutorialRules.IsUpgradeTargetCompleted(spec, personalLevels, unlockedFacilities) then
+			return spec
+		end
+	end
+	return nil
 end
 
 function ManualTutorialRules.AdvanceStep(
@@ -84,23 +146,20 @@ function ManualTutorialRules.AdvanceStep(
 	local nextFlags: ProgressFlags = {
 		hasStunnedNpc = if flags then flags.hasStunnedNpc else false,
 		hasPickedUpNonPoolBody = if flags then flags.hasPickedUpNonPoolBody else false,
-		hasPurchasedPersonalUpgrade = if flags then flags.hasPurchasedPersonalUpgrade else false,
 	}
 	if action == "StunNpc" then
 		nextFlags.hasStunnedNpc = true
 	elseif action == "PickUpNonPoolBody" then
 		nextFlags.hasPickedUpNonPoolBody = true
-	elseif action == "PurchasePersonalUpgrade" then
-		nextFlags.hasPurchasedPersonalUpgrade = true
 	end
 	if currentStep <= Step.Completed then
 		return Step.Completed, nextFlags
 	end
-	if currentStep == Step.OpenPersonalShop then
-		if nextFlags.hasPurchasedPersonalUpgrade or action == "OpenPersonalShop" then
+	if currentStep == Step.UpgradeTargets then
+		if action == "CompleteUpgradeTargets" then
 			return Step.Completed, nextFlags
 		end
-		return Step.OpenPersonalShop, nextFlags
+		return Step.UpgradeTargets, nextFlags
 	end
 	if currentStep == Step.FinalStunNpc then
 		if action == "StunNpc" then
@@ -110,13 +169,13 @@ function ManualTutorialRules.AdvanceStep(
 	end
 	if currentStep == Step.FinalPickUpBody then
 		if action == "PickUpNonPoolBody" then
-			return ResolvePostCoreStep(nextFlags), nextFlags
+			return Step.UpgradeTargets, nextFlags
 		end
 		return Step.FinalPickUpBody, nextFlags
 	end
 	if action == "SubmitPotion" then
 		if nextFlags.hasStunnedNpc and nextFlags.hasPickedUpNonPoolBody then
-			return ResolvePostCoreStep(nextFlags), nextFlags
+			return Step.UpgradeTargets, nextFlags
 		end
 		return Step.FinalStunNpc, nextFlags
 	end
@@ -183,7 +242,7 @@ end
 
 function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput): Objective?
 	local Step = ManualTutorialRules.Step
-	if step <= Step.Completed or step > Step.OpenPersonalShop then
+	if step <= Step.Completed or step > Step.UpgradeTargets then
 		return nil
 	end
 	if step == Step.GoToTable then
@@ -221,23 +280,29 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 			}
 		end
 		return ResolveSupplyFallback(step, input)
-	elseif step == Step.OpenPersonalShop then
-		if input.canAffordWeaponUpgrade then
+	elseif step == Step.UpgradeTargets then
+		local pending = ManualTutorialRules.GetNextPendingUpgradeTarget(input.personalLevels, input.unlockedFacilities)
+		if not pending then
+			return nil
+		end
+		-- 钱不够时静默隐藏，不再引导赚钱流程
+		if not (input.affordableTargetIds and input.affordableTargetIds[pending.id] == true) then
+			return nil
+		end
+		if pending.kind == "PersonalUpgrade" then
 			return {
 				step = step,
-				textId = "TutorialStep7OpenPersonalShop",
+				textId = pending.textId,
 				targetKind = "PersonalShop",
+				shopCategory = pending.category,
 			}
 		end
-		-- 钱不够升级武器时，继续循环引导赚钱流程直至攒够或已完成升级
-		if input.playerPotionCount > 0 then
-			return {
-				step = step,
-				textId = "TutorialStep6SubmitPotion",
-				targetKind = "Sigil",
-			}
-		end
-		return ResolveSupplyFallback(step, input)
+		return {
+			step = step,
+			textId = pending.textId,
+			targetKind = "UnlockPad",
+			facilityId = pending.facilityId,
+		}
 	elseif step == Step.FinalStunNpc then
 		return MakeStunNpcObjective(step, input)
 	elseif step == Step.FinalPickUpBody then

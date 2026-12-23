@@ -6,7 +6,7 @@ local Physics = require("./PhysicsConfig")
 local Config = Physics.ClientCarry
 local Spring = require("./CarrySpring")
 local supports = {}
-local Players = {LocalPlayer={UserId=1}}
+local Players = {LocalPlayer={UserId=999}}
 function Players:GetPlayerByUserId(id)
 	return {Character={FindFirstChild=function(_,name)
 		if name=="UpperTorso" then return supports[id] end
@@ -67,6 +67,41 @@ assert((links[3].part.CFrame.Position-(links[2].part.CFrame*CFrame.new(0,1,0)).P
 assert(step(44,true,true,120).culled==120 and calls==0)
 assert(step(45,true,false,80).carriers==4)
 assert(step(46,true,false,0).carriers==0 and calls==0)
+
+-- 验证第一人称下本地玩家扛 NPC 全隐藏、拾取后半段平滑淡出、落位隐藏与脱手恢复可见。
+local function alphaVisible(part,value)
+	part.alpha = value
+	part.hidden = value >= 1
+end
+local fpSupport = {CFrame=CFrame.new(0,0,-10),IsA=function() return true end}
+supports[999] = fpSupport
+local fpLinks = {}
+for k=1,3 do
+	fpLinks[k]={part={alpha=0,hidden=false},parent=k-1,before=CFrame.identity,after=CFrame.new(0,1,0),
+		sag=0,swing=0,bend=Vector3.zero,shell=false,shadow=true}
+end
+local fpRig = {links=fpLinks,visible=false,tier=2,phase=1}
+local fpSlot = {layer=0,level=1,offset=CFrame.identity,started=10,duration=1,from=CFrame.identity,lift=true}
+local fpItem = {id="fp1",holder=999,carrySlot=fpSlot}
+-- 拾取前半段保持完全可见
+Motion.Collect(batch,fpRig,fpItem,100,10.25,1/60,resolve,nil)
+Motion.Flush(batch,100,10.25,1/60,false,false,alphaVisible)
+assert(fpLinks[1].part.alpha==0 and fpRig.visible==true)
+-- 拾取后半段平滑淡出（0.75 时 t=0.75 -> fade=0.5 -> smoothstep=0.5）
+Motion.Collect(batch,fpRig,fpItem,101,10.75,1/60,resolve,nil)
+Motion.Flush(batch,101,10.75,1/60,false,false,alphaVisible)
+assert(math.abs(fpLinks[1].part.alpha-0.5)<0.001 and fpRig.visible==true)
+-- 落位后完全隐藏并关闭阴影
+Motion.Collect(batch,fpRig,fpItem,102,11.0,1/60,resolve,nil)
+Motion.Flush(batch,102,11.0,1/60,false,false,alphaVisible)
+assert(fpLinks[1].part.alpha==1 and fpRig.visible==false and fpLinks[1].part.CastShadow==false)
+-- 放下/脱手瞬间立即恢复可见
+fpSlot.lift = false
+fpSlot.drop = Vector3.new(0,0,-12)
+Motion.Collect(batch,fpRig,fpItem,103,11.05,1/60,resolve,nil)
+Motion.Flush(batch,103,11.05,1/60,false,false,alphaVisible)
+assert(fpLinks[1].part.alpha==0 and fpRig.visible==true)
+supports[999] = nil
 
 -- 构造标准关节树，验证每个零件只入队一次，面壳跟随本帧头部。
 local parts,map={},{}

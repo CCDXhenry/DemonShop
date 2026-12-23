@@ -651,23 +651,29 @@ end
 
 function AutomationController.IsNearPad(ctx: Context, player: Player, facilityId: number): boolean
 	local root = ctx.getRoot(player)
-	local pad = Scene.UnlockPads[facilityId]
-	if not root or not pad then
+	local pads = Scene.GetUnlockPads(facilityId)
+	if not root or #pads == 0 then
 		return false
 	end
-	local trigger = pad:FindFirstChild("TriggerZone")
-	local center = if trigger and trigger:IsA("BasePart") then trigger.Position else pad:GetPivot().Position
-	local dx = root.Position.X - center.X
-	local dz = root.Position.Z - center.Z
-	local dy = math.abs(root.Position.Y - center.Y)
-	return (dx * dx + dz * dz) <= Config.Automation.UnlockPad.TriggerRadius * Config.Automation.UnlockPad.TriggerRadius
-		and dy <= Config.Automation.UnlockPad.HeightTolerance
+	local radiusSq = Config.Automation.UnlockPad.TriggerRadius * Config.Automation.UnlockPad.TriggerRadius
+	local heightTol = Config.Automation.UnlockPad.HeightTolerance
+	for _, pad in pads do
+		local trigger = pad:FindFirstChild("TriggerZone")
+		local center = if trigger and trigger:IsA("BasePart") then trigger.Position else pad:GetPivot().Position
+		local dx = root.Position.X - center.X
+		local dz = root.Position.Z - center.Z
+		local dy = math.abs(root.Position.Y - center.Y)
+		if (dx * dx + dz * dz) <= radiusSq and dy <= heightTol then
+			return true
+		end
+	end
+	return false
 end
 
 function AutomationController.InitFacilityWorldState(ctx: Context): ()
 	SyncBruteShop(ctx)
 	if #ctx.padRestores == 0 then
-		for _, pad in Scene.UnlockPads do
+		for _, pad in Scene.AllUnlockPads do
 			local unlockedAttr = pad:GetAttribute("Unlocked")
 			local padStateAttr = pad:GetAttribute("PadState")
 			table.insert(ctx.padRestores, function(): ()
@@ -775,8 +781,7 @@ function AutomationController.ApplyFacilityWorldState(ctx: Context, facilityId: 
 	if facilityId == FacilityId.Brute1 or facilityId == FacilityId.Brute2 then
 		SyncBruteShop(ctx)
 	end
-	local pad = Scene.UnlockPads[facilityId]
-	if pad then
+	for _, pad in Scene.GetUnlockPads(facilityId) do
 		pad:SetAttribute("Unlocked", true)
 		pad:SetAttribute("PadState", "Unlocked")
 		for _, descendant in pad:GetDescendants() do

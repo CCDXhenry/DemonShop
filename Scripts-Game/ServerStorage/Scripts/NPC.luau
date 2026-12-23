@@ -231,7 +231,28 @@ function NPC.ResetCrowd(): ()
 	end
 end
 
+function NPC.RemovePlayerMemory(items: { [string]: Types.Item }, userId: number): ()
+	if userId <= 0 then
+		return
+	end
+	for _, item in items do
+		Life.RemovePlayerMemory(item, userId)
+	end
+end
+
+local function IsPlayerHoldingWeapon(player: Player): boolean
+	local character = player.Character
+	local tool = if character then character:FindFirstChildOfClass("Tool") else nil
+	if not tool then
+		return false
+	end
+	return GameData.GetWeaponLevelByModel(tool.Name) ~= nil
+end
+
 function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
+	if crowd and item.microEventId then
+		crowd:ReleaseMicroEvent(item, nil, item.microEventId, item.microEventGen, workspace:GetServerTimeNow(), item.microEventPhase == "Active")
+	end
 	Life.Clear(item)
 	if item.pushConnection then item.pushConnection:Disconnect(); item.pushConnection = nil end
 	StopTrack(item.walkTrack)
@@ -246,6 +267,7 @@ function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
 		end
 		item.freezeUntil = nil
 		item.freezeFactor = nil
+		Life.ClearAllPlayerMemory(item)
 		SetTunnelProtected(item, false)
 	end
 	item.staggerEnds = nil
@@ -692,8 +714,28 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 			return hold(item,root,humanoid),false,false
 		end
 	end
-	Life.Sense(item,root,items,now,escaping)
+	Life.Sense(item, root, items, now, escaping, IsPlayerHoldingWeapon)
 	if not escaping and item.behavior=="IdleAction" and item.variant=="InspectShop" and now<item.nextWalk then return hold(item,root,humanoid),false,false end
+	if not escaping and item.pendingYieldFrom and item.streetPhase == "Strolling" and not item.poiId and not item.pair and not item.microEventId and not item.behavior then
+		local yieldFrom = item.pendingYieldFrom
+		item.pendingYieldFrom = nil
+		local memCfg = Config.Npc.Memory
+		local forward = Flat(if item.walkTarget then item.walkTarget - position else root.CFrame.LookVector)
+		local toPlayer = Flat(yieldFrom - position)
+		if forward.Magnitude > 0.05 and toPlayer.Magnitude > 0.05 then
+			local fUnit = forward.Unit
+			local side = Rules.EvaluateYieldSide(fUnit.X, fUnit.Z, toPlayer.X, toPlayer.Z)
+			local right = Vector3.new(-fUnit.Z, 0, fUnit.X)
+			local offset = if memCfg then memCfg.YieldOffset else 2.0
+			local candidate = position + fUnit * 3.0 + right * (side * offset) - Vector3.yAxis * RootHeight
+			local routed = Scene.StreetRoute(position, candidate)
+			if routed then
+				item.walkTarget = routed
+				item.streetSafePoint = routed
+				item.nextWalk = math.max(item.nextWalk, now + 2.5)
+			end
+		end
+	end
 	local baseMoveSpeed = if fleeing then Config.Npc.Movement.FleeSpeed * (if item.injury == "Limping" then Config.Npc.Injury.LimpSpeedScale else 1) elseif panicking then (Config.Npc.Rvo.PanicSpeed or 11.0) else GetStrollSpeed(item)
 	local desiredMoveSpeed = ApplyFreezeSpeed(item, baseMoveSpeed, now)
 
@@ -888,6 +930,43 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		return nil, false, false
 	end
 
+	if not escaping and item.microEventId then
+		local peerItem = item.pair
+		local otherRoot = if peerItem then peerItem.model.PrimaryPart else nil
+		if item.microEventPhase == "Reserved" and item.pairPoint then
+			if Flat(item.pairPoint - position).Magnitude > 0.35 then
+				SetMotion(item, "Walking")
+				return {
+					position = position,
+					velocity = velocity,
+					target = item.pairPoint,
+					desiredSpeed = desiredMoveSpeed,
+					maxSpeed = desiredMoveSpeed,
+					priority = 0.5,
+					elevation = position.Y - RootHeight,
+					moving = true,
+				}, false, false
+			end
+			if otherRoot then
+				FaceDirection(item.model, root, Flat(otherRoot.Position - position))
+			end
+			return hold(item, root, humanoid), false, false
+		elseif item.pairKeepPoi and item.poiKind == "Sit" and item.alignFrom and item.poiAlign then
+			local blend = (now - (item.alignStart or now)) / 0.4
+			root.CFrame = item.alignFrom:Lerp(item.poiAlign, math.clamp(blend, 0, 1))
+			if peerItem and otherRoot then
+				Life.Set(item, "LookTargetId", "Item:" .. peerItem.id)
+			end
+			return hold(item, root, humanoid), false, false
+		elseif item.pairKeepPoi and item.poiKind == "InteractProp" then
+			return hold(item, root, humanoid), false, false
+		else
+			if otherRoot then
+				FaceDirection(item.model, root, Flat(otherRoot.Position - position))
+			end
+			return hold(item, root, humanoid), false, false
+		end
+	end
 	local peer=item.pair
 	if peer then
 		if item.behavior=="Chat" and now>=(item.pairUntil or 0) and peer.pair==item and not peer.tunnelProtected and not item.tunnelProtected then
@@ -1357,11 +1436,12 @@ function NPC.Hit(
 	local root = item.model.PrimaryPart
 	local hitNow = workspace:GetServerTimeNow()
 	local incidentPos = if root then root.Position else nil
+	local trustedAttackerId = Rules.ResolveTrustedAttacker(sourceKind, attackerUserId)
 	if humanoid and root then humanoid:MoveTo(root.Position) end
 	NPC.StopMotion(item, item.hits < Config.Npc.Street.StunHits and item.motionState == "Hit")
 	if crowd and incidentPos then
 		if hp<=0 then item.downEpoch=(item.downEpoch or 0)+1 end
-		crowd:NotifyIncident(incidentPos, item.id, items, hitNow, random,hp<=0)
+		crowd:NotifyIncident(incidentPos, item.id, items, hitNow, random, hp <= 0, trustedAttackerId)
 	end
 	if item.hits >= Config.Npc.Street.StunHits then
 		item.freezeUntil = nil
@@ -1385,11 +1465,15 @@ function NPC.Hit(
 		local now = hitNow
 		item.reaction = "Direct"
 		Life.Say(item,if seated then "HitSeat" elseif tier=="Limping" then "Limp" else "Hit",now,true)
-		if attackerUserId and attackerUserId > 0 then
-			item.threatId = "Player:" .. attackerUserId
-		elseif sourceKind ~= "Automation" then
-			item.threatId = Life.Attacker(attackerPosition)
+		if trustedAttackerId then
+			item.threatId = "Player:" .. trustedAttackerId
+			local memCfg = Config.Npc.Memory
+			if memCfg and memCfg.Enabled then
+				local dur = random:NextNumber(memCfg.DirectHitMinSeconds, memCfg.DirectHitMaxSeconds)
+				Life.RememberPlayer(item, trustedAttackerId, "DirectHit", now, dur)
+			end
 		else
+			-- 自动化攻击或缺失来源绝不归责附近玩家。
 			item.threatId = nil
 		end
 		item.alertUntil = math.max(item.alertUntil or 0,now+12)

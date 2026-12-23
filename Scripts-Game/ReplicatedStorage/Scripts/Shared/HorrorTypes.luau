@@ -26,7 +26,7 @@ export type DangerStage = "Safe" | "Warn" | "Approach" | "Chase"
 export type MonsterKind = "MonsterA" | "MonsterB" | "MonsterC"
 export type AttackPhase = "Windup" | "Active" | "Recovery"
 export type BlockReason = "WallRitual" | "MonsterB" | "MutatingCorpse" | "MonsterEgg" | "MonsterC"
-export type BasementEventKind = "WallRitual" | "MonsterB" | "MutatingCorpse" | "MonsterEgg" | "MonsterC"
+export type BasementEventKind = "WallRitual" | "MonsterB" | "MutatingCorpse" | "MonsterEgg" | "MonsterC" | "MonsterA"
 
 export type BasementEventHudState = {
 	kind: BasementEventKind,

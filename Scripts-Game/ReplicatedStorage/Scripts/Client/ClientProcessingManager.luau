@@ -39,6 +39,7 @@ local WorldInteractionManager = require(script.Parent.WorldInteractionManager)
 local ManualThrow = require(script.Parent.ManualThrowController)
 local ThrowArc = require(Shared.ThrowArc)
 local AltarFurnace = require(script.Parent.AltarFurnaceView)
+local AltarProgressView = require(script.Parent.AltarProgressView)
 local PotionShelf = require(script.Parent.PotionShelfView)
 local OverflowCountView = require(script.Parent.OverflowCountView)
 local AutomationLineView = require(script.Parent.AutomationLineView)
@@ -56,6 +57,9 @@ local TouchJumpController = require(script.Parent.TouchJumpController)
 local ClientGunController = require(script.Parent.ClientGunController)
 local ClientGunStrafe = require(script.Parent.ClientGunStrafe)
 local ClientCarryCart = require(script.Parent.ClientCarryCart)
+local FirstPersonController = require(script.Parent.FirstPersonController)
+local FirstPersonInteractionController = require(script.Parent.FirstPersonInteractionController)
+local PermanentDisplayStandController = require(script.Parent.UIManager.PermanentDisplayStandController)
 local CustomerView = require(script.Parent.CustomerView)
 local ClientHorrorManager = require(script.Parent.Horror.ClientHorrorManager)
 local ClientVfxMountManager = require(script.Parent.ClientVfxMountManager)
@@ -107,6 +111,7 @@ export type Client = typeof(setmetatable(
 		potionShelf: PotionShelf.View,
 		autoPotionShelf: PotionShelf.View?,
 		overflowCountView: OverflowCountView.View?,
+		altarProgress: AltarProgressView.View?,
 		automationView: AutomationLineView.View?,
 		customerView: CustomerView.View?,
 		lastHeldId: string?,
@@ -173,6 +178,8 @@ export type Client = typeof(setmetatable(
 		touchJump: TouchJumpController.Controller?,
 		gun: ClientGunController.Controller?,
 		gunStrafe: ClientGunStrafe.Controller,
+		firstPerson: FirstPersonController.Controller?,
+		firstPersonInteraction: FirstPersonInteractionController.Controller?,
 		horror: ClientHorrorManager.Manager?,
 		vfxMount: ClientVfxMountManager.Manager?,
 		tutorial: ClientManualTutorialController.Controller?,
@@ -226,6 +233,13 @@ local interactionAnchors: {[string]: BasePart} = {
 	Shelf = Anchor("SoulCrystalDisplay", "StockPickupAnchor"),
 	Sigil = submitAnchor,
 }
+local interactionModels: {[string]: Instance} = {
+	Pool = district:WaitForChild("SoulHoldingPool"),
+	Table = tableModel,
+	Altar = altarModel,
+	Shelf = displayModel,
+	Sigil = submitAnchor,
+}
 local poolFloor = district:WaitForChild("SoulHoldingPool"):WaitForChild("PoolFloor") :: BasePart
 local positions: { [string]: Vector3 } = {
 	Pool = Anchor("SoulHoldingPool", "PickupPointAnchor").Position,
@@ -255,14 +269,18 @@ local autoSmelterMachine = if autoLine then autoLine:FindFirstChild("AutoSmelter
 local padsFolder = if autoLine then autoLine:FindFirstChild("UnlockPads") else nil
 if chutePrompt then
 	interactionAnchors.Chute = chutePrompt
+	interactionModels.Chute = OptionalPart(autoLine, "FastChuteCover") or (if autoLine then autoLine:FindFirstChild("FastChuteCover") else nil) or chutePrompt
 	positions.Chute = chutePrompt.Position
 end
 if autoOutputPrompt then
 	interactionAnchors.AutoOutput = autoOutputPrompt
+	interactionModels.AutoOutput = autoRuneMachine or autoOutputPrompt
 	positions.AutoOutput = autoOutputPrompt.Position
 end
 if autoShelfPickup then
 	interactionAnchors.AutoShelf = autoShelfPickup
+	local autoRack = if autoSmelterMachine then autoSmelterMachine:FindFirstChild("AutoPotionRack") else nil
+	interactionModels.AutoShelf = autoRack or autoSmelterMachine or autoShelfPickup
 	positions.AutoShelf = autoShelfPickup.Position
 end
 local personalShopPositions = PersonalShop.CollectShopPositions()
@@ -299,6 +317,10 @@ local function GetShelfPickupRange(anchor: BasePart?): number
 	local prompt = anchor and anchor:FindFirstChild("WorldInteractionPrompt")
 	return if prompt and prompt:IsA("ProximityPrompt") and prompt.MaxActivationDistance > 0
 		then prompt.MaxActivationDistance else Config.Player.Interaction.Range
+end
+local stationRanges: { [string]: number } = {}
+for name, anchor in interactionAnchors do
+	stationRanges[name] = GetShelfPickupRange(anchor)
 end
 
 local function ShouldHideCarriedItems(self: Client): boolean
@@ -393,8 +415,12 @@ end
 
 local function ReleaseNoLongerCarriedItems(self: Client): ()
 	if not ShouldHideCarriedItems(self) then
-		if next(self.hiddenCarriedItems) ~= nil then
-			RestoreAllHiddenCarriedItems(self)
+		for id, entry in self.hiddenCarriedItems do
+			local item = self.items[id]
+			if not item or item.location ~= "Carried" or item.holder ~= player.UserId or item.model ~= entry.model or entry.model.Parent == nil then
+				RestoreCarriedEntry(entry)
+				self.hiddenCarriedItems[id] = nil
+			end
 		end
 		return
 	end
@@ -452,12 +478,12 @@ end
 
 local function SyncHiddenCarriedItems(self: Client): ()
 	ReleaseNoLongerCarriedItems(self)
-	if not ShouldHideCarriedItems(self) then
-		return
-	end
+	local hideAll = ShouldHideCarriedItems(self)
 	for id, item in self.items do
 		if item.location == "Carried" and not item.carrySlot and item.model and item.model.Parent then
-			HideCarriedItem(self, id, item.model)
+			if hideAll or item.holder == player.UserId then
+				HideCarriedItem(self, id, item.model)
+			end
 		end
 	end
 end
@@ -480,6 +506,8 @@ function Client.new(): Client
 		chute = chuteDropZone,
 		autoOutput = autoOutputPrompt,
 	})
+	local smelterCenter = OptionalPart(autoSmelterMachine, "MachineCenterAnchor")
+	local altarProgress = AltarProgressView.new(playerGui, furnaceMouth, smelterCenter)
 	local automationView = AutomationLineView.new(district, paint)
 	local customerView = CustomerView.new(district)
 	altarFx:SetArrivalCallback(function(shelfKey: string, count: number)
@@ -518,6 +546,7 @@ function Client.new(): Client
 			comboEnds = 0,
 			bodies = bodies,
 			altarFx = altarFx,
+			altarProgress = altarProgress,
 			altarLoopSound = nil,
 			potionShelf = potionShelf,
 			autoPotionShelf = autoPotionShelf,
@@ -582,6 +611,7 @@ function Client.new(): Client
 			throw = nil,
 			touchJump = nil,
 			gun = nil,
+			firstPerson = nil,
 			_automationHost = nil,
 			_paintCallbacks = nil,
 			_combatCallbacks = nil,
@@ -760,7 +790,7 @@ function Client.Update(self: Client, dt: number): ()
 	if self.paintCamera.follow ~= nil then
 		return
 	end
-	ClientHudAndNoticeController.RefreshProximityHints(AsHudState(self), HudCallbacks(self), positions, hudFrame)
+	ClientHudAndNoticeController.RefreshProximityHints(AsHudState(self), HudCallbacks(self), positions, hudFrame, stationRanges)
 end
 function Client.OnInput(self: Client, input: InputObject, processed: boolean): ()
 	if self.visualClosing then return end
@@ -892,7 +922,15 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 			painted = if typeof(rawPainted) == "number" and rawPainted > 0 then math.floor(rawPainted) else 0,
 		}
 		return {snapshot=self.snapshot, items=self.items, held=self:Held(), carried=self:Carried(), carryOverflow=carryOverflow, potions=self:Potions(), enabled=self.initialized and self.synced and not self.paintId and humanoid ~= nil and humanoid.Health > 0 and not (modal and modal.Visible) and not (self.horror and self.horror:IsActionBlocked())}
-	end)
+	end, {
+		stationModels = interactionModels,
+		registerTarget = function(info: WorldInteractionManager.ExternalTargetInfo): () -> ()
+			return FirstPersonInteractionController.RegisterTarget(info)
+		end,
+		isExternalInputBlocked = function(): boolean
+			return FirstPersonInteractionController.IsInputBlocked()
+		end,
+	})
 	UIManager.GetTargetGuiManager():Init()
 	self:BindBruteNameplates()
 	local stick = self.ui:GetThrowStick()
@@ -910,7 +948,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 				then
 					return false
 				end
-				if UIManager.HasShowingWindow() then
+				if UIManager.HasShowingWindow() or UIManager.IsMouseUnlocked() then
 					return false
 				end
 				local modal = gui:FindFirstChild("ModalButton")
@@ -1109,6 +1147,100 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 	self.scope:Connect(simulationPhase)
 	self.bodies.phases={animationPhase,simulationPhase}
 	self.bodies:OpenStudioDebug()
+	self.firstPerson = FirstPersonController.new({
+		ui = self.ui,
+		isSuppressed = function(): boolean
+			return self.paintId ~= nil
+				or self.paintCamera.follow ~= nil
+				or (self.horror ~= nil and self.horror.wallRitual.locked == true)
+				or (self.horror ~= nil and self.horror.director.kind ~= nil)
+		end,
+		isGuiVisible = function(): boolean
+			return gui.Enabled
+		end,
+		isLeftArmHidden = function(): boolean
+			return self.characterView:IsCarryingLocal()
+		end,
+	})
+	self.firstPersonInteraction = FirstPersonInteractionController.new({
+		ui = self.ui,
+		isSuppressed = function(): boolean
+			return self.paintId ~= nil
+				or self.paintCamera.follow ~= nil
+				or (self.horror ~= nil and self.horror.wallRitual.locked == true)
+				or (self.horror ~= nil and self.horror.director.kind ~= nil)
+				or (modal ~= nil and modal:IsA("GuiObject") and modal.Visible)
+		end,
+		isGuiVisible = function(): boolean
+			return gui.Enabled
+		end,
+		isGuidedTarget = function(id: string, kind: FirstPersonInteractionController.TargetKind, _targetInstance: Instance): boolean
+			if not self.tutorial then
+				return false
+			end
+			local guide = self.tutorial:GetActiveGuideTarget()
+			if not guide then
+				return false
+			end
+			local targetKind = guide.targetKind
+			if targetKind == "PersonalShop" then
+				return kind == "Shop" and string.sub(id, 1, 13) == "PersonalShop_"
+			elseif targetKind == "NearestStunnedBody" then
+				if kind ~= "Item" then
+					return false
+				end
+				local itemId = string.sub(id, 6)
+				if guide.lockedStunnedBodyId then
+					return itemId == guide.lockedStunnedBodyId
+				end
+				local item = self.items[itemId]
+				return item ~= nil and item.kind == "Body"
+			elseif targetKind == "Pool" then
+				if id == "Station_Pool" then
+					return true
+				end
+				if kind == "Item" then
+					local itemId = string.sub(id, 6)
+					if guide.lockedPoolBodyId and itemId == guide.lockedPoolBodyId then
+						return true
+					end
+					local item = self.items[itemId]
+					return item ~= nil and item.kind == "Body" and item.location == "Pool"
+				end
+				return false
+			elseif targetKind == "Table" or targetKind == "Altar" or targetKind == "Shelf" or targetKind == "Sigil" then
+				return id == "Station_" .. targetKind
+			end
+			return false
+		end,
+	})
+	PermanentDisplayStandController.SetExternalPromptRegistrar(function(reg: PermanentDisplayStandController.ExternalStandPromptRegistration): () -> ()
+		local standRange = Config.Player.Interaction.StandSurfaceRange or 8.0
+		return FirstPersonInteractionController.RegisterTarget({
+			id = reg.standId,
+			kind = "Stand",
+			targetInstance = reg.model,
+			anchorPosition = function(): Vector3
+				return reg.promptAnchor.Position
+			end,
+			maxDistance = standRange,
+			fallbackDistance = math.min(standRange, Config.Player.Interaction.FallbackSurfaceRange or 5.5),
+			getState = function()
+				local actionText, objectText = reg.getActionAndObject()
+				return {
+					signature = reg.standId .. ":" .. actionText .. ":" .. objectText,
+					actionText = actionText,
+					objectText = objectText,
+					holdDuration = 0,
+					keyCode = if reg.prompt then reg.prompt.KeyboardKeyCode else Enum.KeyCode.E,
+					gamepadKeyCode = if reg.prompt then reg.prompt.GamepadKeyCode else Enum.KeyCode.ButtonX,
+				}
+			end,
+			onTrigger = function(): ()
+				reg.onTrigger()
+			end,
+		})
+	end)
 	RunService:BindToRenderStep("DemonShopHitCameraRestore",Enum.RenderPriority.Camera.Value-1,function(): ()
 		self.hitView:RestoreCamera()
 	end)
@@ -1141,6 +1273,13 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		end
 		if self.overflowCountView then
 			self.overflowCountView:Step(os.clock(), self.paintId ~= nil or self.ui:IsHorrorSuppressed())
+		end
+		if self.altarProgress then
+			self.altarProgress:UpdateAutoSmelter(
+				if self.snapshot then self.snapshot.autoSmelterEnds else nil,
+				workspace:GetServerTimeNow(),
+				self.paintId ~= nil or self.ui:IsHorrorSuppressed()
+			)
 		end
 		if self.automationView then
 			self.automationView:Step(self.snapshot, self.items, os.clock(), workspace:GetServerTimeNow())
@@ -1211,6 +1350,10 @@ end
 
 function Client.Destroy(self: Client): ()
 	self.meleeHeld, self.meleeTool, self.combatModal = false, nil, nil
+	if self.firstPerson then
+		self.firstPerson:Destroy()
+		self.firstPerson = nil
+	end
 	if self.horror then
 		self.horror:Destroy()
 		self.horror = nil
@@ -1247,6 +1390,11 @@ function Client.Destroy(self: Client): ()
 	self.ui:UnbindActions()
 	self.padTexts:Destroy()
 	UIManager.GetTargetGuiManager():Destroy()
+	PermanentDisplayStandController.SetExternalPromptRegistrar(nil)
+	if self.firstPersonInteraction then
+		self.firstPersonInteraction:Destroy()
+		self.firstPersonInteraction = nil
+	end
 	if self.worldInteraction then self.worldInteraction:Destroy(); self.worldInteraction = nil end
 	if self.closePersonalShop then
 		self.closePersonalShop()
@@ -1280,6 +1428,10 @@ function Client.Destroy(self: Client): ()
 	if self.altarLoopSound then
 		Sound.Stop(self.altarLoopSound)
 		self.altarLoopSound = nil
+	end
+	if self.altarProgress then
+		self.altarProgress:Destroy()
+		self.altarProgress = nil
 	end
 	self.altarFx:Destroy()
 	if self.brush3D then

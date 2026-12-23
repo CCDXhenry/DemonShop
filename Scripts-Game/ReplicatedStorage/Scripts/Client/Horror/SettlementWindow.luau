@@ -219,8 +219,7 @@ local function RefreshTeammateProfile(self: SettlementWindow, card: TeammateCard
 		card.nameLabel.Text = knownName
 		TextFitting.FitTextLabel(card.nameLabel)
 	else
-		card.nameLabel.Text = "Player " .. tostring(uid)
-		TextFitting.FitTextLabel(card.nameLabel)
+		SetFittedText(card.nameLabel, GameTexts.Settlement.SettlementFallbackPlayerName, { tostring(uid) })
 		task.spawn(function(): ()
 			local ok, resolved = pcall(function(): string
 				return Players:GetNameFromUserIdAsync(uid)

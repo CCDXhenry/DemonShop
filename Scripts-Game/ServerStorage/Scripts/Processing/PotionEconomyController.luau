@@ -238,14 +238,16 @@ local function SyncCarryRig(character: Model, templateName: string, player: Play
 	rig.Parent = character
 end
 
-function PotionEconomyController.AltarSummary(ctx: Context): (string?, number, string)
+function PotionEconomyController.AltarSummary(ctx: Context): (string?, number, string, number)
 	local now = workspace:GetServerTimeNow()
 	local soonestId: string? = nil
 	local soonest = math.huge
 	local waitingId: string? = nil
+	local count = 0
 	local parts: { string } = {}
 	for _, item in ctx.items do
 		if item.kind == "Body" and item.location == "Altar" and item.convertEnds then
+			count += 1
 			table.insert(parts, item.id .. "@" .. tostring(item.convertEnds))
 			if item.convertEnds > now and item.convertEnds < soonest then
 				soonestId = item.id
@@ -256,6 +258,7 @@ function PotionEconomyController.AltarSummary(ctx: Context): (string?, number, s
 		end
 	end
 	for _, entry in ctx.altarOverflowQueue do
+		count += 1
 		table.insert(parts, entry.id .. "@" .. tostring(entry.convertEnds))
 		if entry.convertEnds > now and entry.convertEnds < soonest then
 			soonestId = entry.id
@@ -265,7 +268,7 @@ function PotionEconomyController.AltarSummary(ctx: Context): (string?, number, s
 		end
 	end
 	table.sort(parts)
-	return soonestId or waitingId, (if soonestId then soonest else 0), table.concat(parts, ",")
+	return soonestId or waitingId, (if soonestId then soonest else 0), table.concat(parts, ","), count
 end
 
 function PotionEconomyController.ShelfCount(ctx: Context): number

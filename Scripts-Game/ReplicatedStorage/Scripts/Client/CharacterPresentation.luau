@@ -118,6 +118,10 @@ function Presentation.StartCarry(self: Presentation, character: Model, humanoid:
 	created.track = result
 	result:Play(Config.Player.Interaction.CarryAnimationFade)
 end
+function Presentation.IsCarryingLocal(self: Presentation): boolean
+	local carry = self.carry
+	return carry ~= nil and carry.track ~= nil and carry.track.IsPlaying
+end
 function Presentation.Swing(self: Presentation, userId: number, _started: number, animationId: string?): ()
 	local player = Players.LocalPlayer
 	if userId ~= player.UserId then return end

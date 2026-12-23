@@ -45,6 +45,14 @@ local GLOW_TEXTURE_URI = "rbxassetid://138956535013725"
 local SHAKE_OFFSETS = { 8, -7, 4, -2, 0 }
 local SHAKE_STEP_SECONDS = 0.04
 
+-- GameScreenGui 使用 Global ZIndexBehavior，子节点必须显式设置高于弹窗（200+）且低于恐怖层（980）的全局 ZIndex
+local FEEDBACK_CANVAS_ZINDEX = 950
+local ANCHOR_ZINDEX = 950
+local CORE_FLASH_ZINDEX = 951
+local PULSE_RING_ZINDEX = 952
+local RISING_DUST_ZINDEX = 955
+local SPARK_BURST_ZINDEX = 960
+
 local THEMES: { [FeedbackTheme]: ThemePalette } = {
 	Coin = {
 		primary = Color3.fromRGB(255, 196, 62),
@@ -130,7 +138,7 @@ local function EnsureCanvas(gui: ScreenGui): (Frame?, UIScale?)
 	canvas.ClipsDescendants = false
 	canvas.Active = false
 	canvas.Interactable = false
-	canvas.ZIndex = 950
+	canvas.ZIndex = FEEDBACK_CANVAS_ZINDEX
 	canvas.Parent = parentContainer
 
 	feedbackCanvas = canvas
@@ -155,6 +163,7 @@ local function CreateAnchor(canvas: Frame, name: string): Frame
 	anchor.ClipsDescendants = false
 	anchor.Active = false
 	anchor.Interactable = false
+	anchor.ZIndex = ANCHOR_ZINDEX
 	anchor.Parent = canvas
 	return anchor
 end
@@ -196,7 +205,7 @@ local function AcquireSparkEntry(canvas: Frame): PoolEntry?
 	end
 	local spark: any = sparkInst
 	spark.Name = "SparkBurst"
-	ConfigureEmitterBase(spark, SPARK_TEXTURE_URI, 30)
+	ConfigureEmitterBase(spark, SPARK_TEXTURE_URI, SPARK_BURST_ZINDEX)
 	spark.EmissionAngle = 0
 	spark.SpreadAngle = 360
 	spark.Rotation = NumberRange.new(0, 360)
@@ -253,7 +262,7 @@ local function AcquireFocusEntry(canvas: Frame): PoolEntry?
 
 	local flash: any = flashInst
 	flash.Name = "CoreFlash"
-	ConfigureEmitterBase(flash, GLOW_TEXTURE_URI, 20)
+	ConfigureEmitterBase(flash, GLOW_TEXTURE_URI, CORE_FLASH_ZINDEX)
 	flash.EmissionAngle = 0
 	flash.SpreadAngle = 360
 	flash.Rotation = NumberRange.new(0, 0)
@@ -271,7 +280,7 @@ local function AcquireFocusEntry(canvas: Frame): PoolEntry?
 
 	local dust: any = dustInst
 	dust.Name = "RisingDust"
-	ConfigureEmitterBase(dust, GLOW_TEXTURE_URI, 25)
+	ConfigureEmitterBase(dust, GLOW_TEXTURE_URI, RISING_DUST_ZINDEX)
 	dust.EmissionAngle = -90
 	dust.SpreadAngle = 140
 	dust.Rotation = NumberRange.new(0, 360)
@@ -365,7 +374,7 @@ local function PlayPulseRing(canvas: Frame, scaleObj: UIScale?, target: GuiObjec
 	ring.BorderSizePixel = 0
 	ring.Active = false
 	ring.Interactable = false
-	ring.ZIndex = 22
+	ring.ZIndex = PULSE_RING_ZINDEX
 	ring.Parent = canvas
 
 	local corner = Instance.new("UICorner")
@@ -520,7 +529,8 @@ function UpgradeFeedback.PlaySuccess(gui: ScreenGui?, options: SuccessOptions): 
 
 	PlayUpgradeSound(isMax, options.level, options.maxLevel)
 
-	local focusTarget = options.focus or options.card or options.button
+	-- 仅当调用方显式传入焦点控件时才在焦点处播放粒子、脉冲圆环与弹跳，不回退到卡片或按钮
+	local focusTarget = options.focus
 	if options.card and options.card.Parent then
 		PlayBounce(options.card, if isMax then 1.11 else 1.06, if isMax then 0.34 else 0.24)
 		if isMax then

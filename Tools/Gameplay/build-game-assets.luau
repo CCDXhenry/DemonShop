@@ -680,7 +680,7 @@ prompt.MaxActivationDistance = 8
 prompt.Enabled = false
 prompt.AutoLocalize = false
 
-local function setupStationPrompt(parent: Instance): ProximityPrompt
+local function setupStationPrompt(parent: Instance, maxDistance: number?): ProximityPrompt
 	local existingPrompt = parent:FindFirstChild("WorldInteractionPrompt")
 	local prompt: ProximityPrompt
 	if existingPrompt and existingPrompt:IsA("ProximityPrompt") then
@@ -698,7 +698,7 @@ local function setupStationPrompt(parent: Instance): ProximityPrompt
 	prompt.ClickablePrompt = true
 	prompt.RequiresLineOfSight = true
 	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
-	prompt.MaxActivationDistance = 8
+	prompt.MaxActivationDistance = maxDistance or 8
 	prompt.Enabled = false
 	prompt.AutoLocalize = false
 	return prompt
@@ -706,10 +706,10 @@ end
 
 -- Workspace 工位锚点预置 WorldInteractionPrompt 作为唯一来源
 setupStationPrompt(district:WaitForChild("SoulHoldingPool"):WaitForChild("PickupPointAnchor"))
-setupStationPrompt(district:WaitForChild("RuneBodyTable"):WaitForChild("TransferStartAnchor"))
-setupStationPrompt(district:WaitForChild("SoulConversionAltar"):WaitForChild("BodyArrivalAnchor"))
+setupStationPrompt(district:WaitForChild("RuneBodyTable"):WaitForChild("TransferStartAnchor"), 12)
+setupStationPrompt(district:WaitForChild("SoulConversionAltar"):WaitForChild("BodyArrivalAnchor"), 10)
 setupStationPrompt(district:WaitForChild("SoulCrystalDisplay"):WaitForChild("StockPickupAnchor"))
-setupStationPrompt(district:WaitForChild("SummoningSubmitAnchor"))
+setupStationPrompt(district:WaitForChild("SummoningSubmitAnchor"), 14)
 
 -- ReplicatedStorage.UI 保持备份模板
 setupStationPrompt(ui)

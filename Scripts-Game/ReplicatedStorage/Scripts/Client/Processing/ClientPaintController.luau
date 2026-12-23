@@ -18,6 +18,7 @@ local TotemConfig = require(Shared.RuneTotemConfig)
 local Net = require(Shared:WaitForChild("ProcessingNet"))
 local Lifecycle = require(Shared:WaitForChild("LifecycleTool"))
 local Physics = require(Shared.PhysicsConfig)
+local UIManager = require(script.Parent.Parent.UIManager)
 local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
 local PaintView = require(script.Parent.Parent:WaitForChild("PaintView"))
 local Presentation = require(script.Parent.Parent.BodyPresentation)
@@ -786,6 +787,7 @@ function ClientPaintController.ExitView(state: PaintState, cb: Callbacks, env: E
 	end
 	state.touchGuiEnabled = nil
 	state.ui:SetPainting(false)
+	UIManager.SetExternalMouseUnlock("Paint", false)
 end
 
 function ClientPaintController.EnterView(
@@ -902,6 +904,7 @@ function ClientPaintController.EnterView(
 	end
 	HidePlayersForPaint(state)
 	state.ui:SetPainting(true)
+	UIManager.SetExternalMouseUnlock("Paint", true, false)
 end
 
 function ClientPaintController.RequestPaintEnd(state: PaintState): ()

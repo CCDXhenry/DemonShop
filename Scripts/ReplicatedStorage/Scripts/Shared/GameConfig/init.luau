@@ -464,6 +464,15 @@ GameConfig.Player = {
 	Interaction = {
 		Range = 8, -- 工位与物品交互距离，studs
 		PickupServerRangeBuffer = 3, -- 服务端物品拾取距离同步容差（叠加在 Range 上，覆盖移动与布娃娃同步延迟），studs
+		SurfaceRange = 7.5, -- 第一人称下玩家到大型工位/商店/展台包围盒表面的最大交互距离，studs
+		FallbackSurfaceRange = 5.5, -- 准星未直接指中目标时，身前宽扇区自动兜底锁定的表面距离上限，studs
+		ItemFallbackRange = 5.5, -- 地面可拾取物（白膜/药水）未直接瞄准时的水平兜底距离上限，studs
+		ItemFallbackHeight = 5.5, -- 地面可拾取物兜底锁定允许的垂直高度差上限，studs
+		RaycastSphereRadius = 0.4, -- 准星中心球形扫掠半径（提升对细小药水/白膜边缘的容错），studs
+		FallbackConeDot = 0.25, -- 身前兜底锁定的视角水平前向点积下限（约 ±75° 扇区），-1～1
+		FocusHysteresisSeconds = 0.08, -- 目标切换防抖滞回时长，秒（避免边界处频繁闪烁）
+		StandSurfaceRange = 8.0, -- 永久商品展台在第一人称下的表面交互距离上限，studs
+		ServerStationSurfaceBuffer = 3.0, -- 服务端工位包围盒表面距离校验额外容差，studs（覆盖移动与网络延迟）
 		CarryVisibleLimit = 8, -- 玩家与打手搬运工具共用的可见白膜实体上限，超出部分计入逻辑数量并由 3D 数量牌显示
 		CarryAnimationFade = 0.15, -- 拾取肩扛动作淡入淡出时间，秒
 		ToolbarSlotLimit = 9, -- 底部工具栏可见槽位数
@@ -511,7 +520,7 @@ GameConfig.Combat = {
 		MuzzleOriginTolerance = 14, -- 服务端枪口起点距角色根节点允许最大偏差，studs
 		AimAssistAroundRadius = 5, -- 射击辅助瞄准：玩家周围全向半径，studs
 		AimAssistFanHalfAngleDegrees = 15, -- 射击辅助瞄准：前方扇形半角，度
-		TouchCameraOffset = Vector3.new(2, 2, 0), -- 触屏持枪时角色相机的本地偏移，studs
+		TouchCameraOffset = Vector3.zero, -- 触屏持枪时角色相机的本地偏移，studs（第一人称下归零，避免镜头偏移出头部）
 		SoundFadeOutSpeed = 5, -- 松手后循环枪声每秒衰减的初始音量倍数
 		ExplosionEffectScaleDivisor = 10, -- 榴弹爆炸特效基准缩放半径，studs
 		HitscanVisualSpeed = 500, -- 即点即中枪械纯装饰子弹模型的极速飞掠速度，studs/s
@@ -736,6 +745,45 @@ GameConfig.Npc = {
 		OvertakeLateralOffset = 2.4, -- 尝试超越前方慢行者时向侧方偏移的横向距离，studs
 		YieldSideHoldSeconds = 2.2, -- 选定超越或避让侧向后保持同一侧的时长，秒，避免左右摇摆
 	},
+	Memory = {
+		Enabled = true, -- 是否启用 S3 按玩家区分的短期记忆与个人空间反应（仅视觉与情绪反应，绝不加速或触发二次惊逃）
+		BlockMinSeconds = 3.0, -- 被玩家挡路后的短期记忆时长下限，秒
+		BlockMaxSeconds = 5.0, -- 被玩家挡路后的短期记忆时长上限，秒，不小于下限
+		WeaponNearMinSeconds = 3.0, -- 玩家持武器靠近时的短期记忆时长下限，秒
+		WeaponNearMaxSeconds = 6.0, -- 玩家持武器靠近时的短期记忆时长上限，秒，不小于下限
+		CarryNearMinSeconds = 5.0, -- 玩家扛人经过时的短期记忆时长下限，秒
+		CarryNearMaxSeconds = 8.0, -- 玩家扛人经过时的短期记忆时长上限，秒，不小于下限
+		WitnessHitMinSeconds = 10.0, -- 目击可信玩家攻击他人的短期记忆时长下限，秒
+		WitnessHitMaxSeconds = 15.0, -- 目击可信玩家攻击他人的短期记忆时长上限，秒，不小于下限
+		DirectHitMinSeconds = 15.0, -- 被可信玩家直接攻击后的短期记忆时长下限，秒
+		DirectHitMaxSeconds = 25.0, -- 被可信玩家直接攻击后的短期记忆时长上限，秒，不小于下限
+		PersonalSpaceRadius = 4.2, -- 普通个人空间感知半径，studs
+		BlockDistance = 3.6, -- 行走时判定前方玩家挡路的距离上限，studs
+		BlockCooldownSeconds = 1.6, -- 同一玩家反复挡路计次的最小间隔，秒，避免每帧累加挡路次数
+		WeaponNoticeRadius = 11.0, -- 感知玩家持武器靠近的距离上限，studs
+		CarryNoticeRadius = 14.0, -- 感知玩家扛人经过的距离上限，studs
+		RecognizeRadius = 14.0, -- 认出记忆中玩家并触发回头/台词/警惕姿态的最大距离，studs
+		RecognizeSayCooldownSeconds = 8.0, -- 同一路人因短期记忆触发认出台词的最小冷却间隔，秒
+		YieldOffset = 2.0, -- 礼让或警惕时小幅侧向让道的横向偏移距离，studs（保持日常步速，不加速远离）
+		YieldCooldownSeconds = 4.0, -- 触发小幅让道选点的冷却时间，秒，避免左右抖动
+	},
+	MicroEvents = {
+		Enabled = true, -- 是否启用 S3 数据驱动无道具双人互动与小事件调度框架
+		MaxActiveEvents = 1, -- 同时允许激活的小事件/双人微事件数量上限，硬约束为 1
+		MaxParticipants = 2, -- 单个小事件/双人微事件参与人数上限，硬约束为 2
+		MinDurationSeconds = 2.0, -- 单个小事件/双人微事件持续时长下限，秒
+		MaxDurationSeconds = 6.0, -- 单个小事件/双人微事件持续时长上限，秒，不小于下限
+		GlobalCooldownMin = 15.0, -- 全局小事件结束后的冷却时长下限，秒
+		GlobalCooldownMax = 30.0, -- 全局小事件结束后的冷却时长上限，秒，不小于下限
+		PersonalCooldownMin = 30.0, -- 参与者在事件结束后的个人冷却时长下限，秒
+		PersonalCooldownMax = 60.0, -- 参与者在事件结束后的个人冷却时长上限，秒，不小于下限
+		KindCooldownMin = 60.0, -- 同类小事件结束后的冷却时长下限，秒
+		KindCooldownMax = 120.0, -- 同类小事件结束后的冷却时长上限，秒，不小于下限
+		SearchRadius = 9.0, -- 触发站立双人互动与小事件的搜索半径，studs
+		HandoffTimeoutSeconds = 6.0, -- 双人预订在途等待双方到位的超时时长，秒，超时则按代次释放并回退冷却
+		ArriveRadius = 0.85, -- 双人预订到位交接的水平距离阈值，studs
+		RetryBackoffSeconds = 4.0, -- 预订在途被打断或超时后的短暂重试退避，秒（避免下一帧立即重抢）
+	},
 }
 
 -- ============================================================================
@@ -846,7 +894,7 @@ GameConfig.Paint = {
 -- ============================================================================
 GameConfig.Processing = {
 	Altar = {
-		ConversionSeconds = 10, -- 单具身体转化时间，秒
+		ConversionSeconds = 8, -- 单具身体转化时间，秒
 		ClimaxSeconds = 1.5, -- 炉口聚能收束时长，秒
 		StrokeHighlight = Color3.fromRGB(255, 28, 198), -- 已画笔迹在完成闪烁及献祭中加亮到的高饱和霓虹品红
 	},
@@ -1067,6 +1115,7 @@ GameConfig.Horror = {
 		ProximityDetectRange = 8, -- 怪物 A 贴身 360° 感知距离，studs
 		VisionDangerRateMultiplier = 2.5, -- 被视野锁定/追击时危险值累计倍率
 		SearchDuration = 4.0, -- 脱离视线后搜寻最后目击点时长，秒
+		EmptyFloorRetreatDelaySeconds = 2.0, -- 楼上（FirstFloor）连续无存活玩家达到该时长后，怪物 A 放弃搜寻并走回远离地下路口的撤退点，秒
 		PatrolPauseMin = 1.5, -- 巡逻到点停顿张望最小时长，秒
 		PatrolPauseMax = 2.5, -- 巡逻到点停顿张望最大时长，秒
 		PatrolLookSweepDeg = 42, -- 巡逻停顿左右摆头扫描角度，度

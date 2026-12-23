@@ -1482,4 +1482,50 @@ function HorrorRules.ResolveHorrorDayConfig(
 	}
 end
 
+function HorrorRules.SelectFarthestPointIndex(points: { Vector3 }, referencePos: Vector3): number?
+	if #points == 0 then
+		return nil
+	end
+	local bestIdx = 1
+	local bestDistSq = -1
+	for i, pt in points do
+		local dx = pt.X - referencePos.X
+		local dz = pt.Z - referencePos.Z
+		local distSq = dx * dx + dz * dz
+		if distSq > bestDistSq then
+			bestDistSq = distSq
+			bestIdx = i
+		end
+	end
+	return bestIdx
+end
+
+function HorrorRules.SamplePointInBox(
+	cf: CFrame,
+	size: Vector3,
+	inset: number,
+	u: number,
+	v: number
+): Vector3
+	local safeInset = math.max(0, inset)
+	local halfX = math.max(0, size.X * 0.5 - safeInset)
+	local halfZ = math.max(0, size.Z * 0.5 - safeInset)
+	local rx = (math.clamp(u, 0, 1) * 2 - 1) * halfX
+	local rz = (math.clamp(v, 0, 1) * 2 - 1) * halfZ
+	return cf:PointToWorldSpace(Vector3.new(rx, -size.Y * 0.5, rz))
+end
+
+function HorrorRules.StepEmptyFloorRetreatTimer(
+	currentElapsed: number,
+	hasFirstFloorPlayer: boolean,
+	dt: number,
+	delaySeconds: number
+): (number, boolean)
+	if hasFirstFloorPlayer then
+		return 0, false
+	end
+	local nextElapsed = math.max(0, currentElapsed) + math.max(0, dt)
+	return nextElapsed, nextElapsed >= math.max(0, delaySeconds)
+end
+
 return HorrorRules

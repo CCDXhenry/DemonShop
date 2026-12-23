@@ -820,8 +820,8 @@ local function draw(self: View)
 	local fov: number
 	if self.kind == "Fog" then
 		pose, fov = fog(self, t)
-		if t >= 7.1 then
-			say(self, if self.inside then "NightStay" else "NightInside", t - 7.1)
+		if t >= 6.75 then
+			say(self, "NightMonsterAvoid", t - 6.75)
 		elseif t >= 1.05 and t < 4.15 then
 			say(self, "NightFog", t - 1.05)
 		else

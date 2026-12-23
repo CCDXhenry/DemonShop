@@ -20,6 +20,20 @@ Controller.__index = Controller
 
 local PROMPT_THROTTLE_SECONDS = 1.0
 
+export type ExternalStandPromptRegistration = {
+	standId: string,
+	model: Model,
+	promptAnchor: BasePart,
+	prompt: ProximityPrompt?,
+	getActionAndObject: () -> (string, string),
+	onTrigger: () -> (),
+}
+
+export type ExternalPromptRegistrar = (ExternalStandPromptRegistration) -> () -> ()
+
+local externalPromptRegistrar: ExternalPromptRegistrar? = nil
+local activeController: Controller? = nil
+
 local BUY_GRADIENT_AVAILABLE = ColorSequence.new(Color3.fromRGB(86, 224, 40), Color3.fromRGB(31, 150, 24))
 local BUY_GRADIENT_OWNED = ColorSequence.new(Color3.fromRGB(255, 226, 98), Color3.fromRGB(244, 174, 34))
 local BUY_STROKE_AVAILABLE = Color3.fromRGB(14, 40, 10)
@@ -42,6 +56,8 @@ type StandView = {
 	robuxIcon: ImageLabel?,
 	priceLabel: TextLabel?,
 	prompt: ProximityPrompt?,
+	cfg: Config.PermanentItemConfig,
+	unregisterExternal: (() -> ())?,
 	lastPromptAt: number,
 	phaseOffset: number,
 }
@@ -343,10 +359,64 @@ function Controller.new(): Controller
 	}, Controller)
 end
 
+local function UnregisterStandExternal(stand: StandView): ()
+	if stand.unregisterExternal then
+		local cleanup = stand.unregisterExternal
+		stand.unregisterExternal = nil
+		cleanup()
+	end
+end
+
+local function SyncStandExternalRegistration(stand: StandView): ()
+	UnregisterStandExternal(stand)
+	local registrar = externalPromptRegistrar
+	local localPlayer = Players.LocalPlayer
+	if not registrar or not localPlayer or localPlayer.CameraMode ~= Enum.CameraMode.LockFirstPerson then
+		return
+	end
+	local promptAnchor = stand.model:FindFirstChild("PromptAnchor")
+	if not promptAnchor or not promptAnchor:IsA("BasePart") then
+		return
+	end
+	local cfg = stand.cfg
+	stand.unregisterExternal = registrar({
+		standId = "PermanentStand_" .. tostring(cfg.id) .. "_" .. stand.model.Name,
+		model = stand.model,
+		promptAnchor = promptAnchor,
+		prompt = stand.prompt,
+		getActionAndObject = function(): (string, string)
+			local prompt = stand.prompt
+			if prompt and prompt.ActionText ~= "" then
+				local obj = if prompt.ObjectText ~= "" then prompt.ObjectText else cfg.name_t
+				return prompt.ActionText, obj
+			end
+			local owned = ClientGameInfo.HasPermanentItem(cfg.id)
+			local action = if owned
+				then GameTexts.PermanentShop.PermShopOwnedTag.source
+				else GameTexts.PermanentShop.PermShopStandBuyAction.source
+			return action, cfg.name_t
+		end,
+		onTrigger = function(): ()
+			TriggerStandPurchase(stand, cfg)
+		end,
+	})
+end
+
+function Controller.SetExternalPromptRegistrar(registrar: ExternalPromptRegistrar?): ()
+	externalPromptRegistrar = registrar
+	local active = activeController
+	if active then
+		for _, stand in active.stands do
+			SyncStandExternalRegistration(stand)
+		end
+	end
+end
+
 function Controller.Init(self: Controller): ()
 	if self.scope then
 		return
 	end
+	activeController = self
 	local scope = Lifecycle.new()
 	self.scope = scope
 	self.elapsed = 0
@@ -479,10 +549,13 @@ function Controller.Init(self: Controller): ()
 							robuxIcon = robuxIcon,
 							priceLabel = priceLabel,
 							prompt = prompt,
+							cfg = cfg,
+							unregisterExternal = nil,
 							lastPromptAt = 0,
 							phaseOffset = idx * 1.1,
 						}
 						table.insert(self.stands, standView)
+						SyncStandExternalRegistration(standView)
 
 						if buyButton then
 							scope:Connect(buyButton.Activated:Connect(function(): ()
@@ -519,6 +592,12 @@ function Controller.Init(self: Controller): ()
 end
 
 function Controller.Destroy(self: Controller): ()
+	for _, stand in self.stands do
+		UnregisterStandExternal(stand)
+	end
+	if activeController == self then
+		activeController = nil
+	end
 	if self.scope then
 		self.scope:Destroy()
 		self.scope = nil

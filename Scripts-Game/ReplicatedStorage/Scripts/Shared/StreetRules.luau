@@ -263,4 +263,427 @@ function Rules.ComputeTargetPopulation(
 	return math.clamp(math.floor(total + 0.5), minPop, maxPop)
 end
 
+export type MemoryKind = "Block" | "WeaponNear" | "CarryNear" | "WitnessHit" | "DirectHit"
+export type MemoryEntry = {
+	kind: MemoryKind,
+	rank: number,
+	expiresAt: number,
+	blockCount: number?,
+	lastBlockAt: number?,
+}
+
+local MemoryRanks: { [string]: number } = {
+	Block = 1,
+	WeaponNear = 2,
+	CarryNear = 3,
+	WitnessHit = 4,
+	DirectHit = 5,
+}
+
+function Rules.MemoryRank(kind: string): number
+	return MemoryRanks[kind] or 0
+end
+
+-- 严格可信攻击来源归属：自动化攻击或缺失来源绝不归责附近玩家。
+function Rules.ResolveTrustedAttacker(sourceKind: string?, attackerUserId: number?): number?
+	if sourceKind == nil or sourceKind == "" or sourceKind == "Automation" then
+		return nil
+	end
+	if attackerUserId == nil or attackerUserId <= 0 then
+		return nil
+	end
+	return attackerUserId
+end
+
+-- 写入按玩家区分的短期记忆：取较晚截止时间，不逐击叠加时长。
+function Rules.RecordPlayerMemory(
+	memory: { [number]: MemoryEntry },
+	userId: number,
+	kind: MemoryKind,
+	now: number,
+	duration: number,
+	blockCooldown: number?
+): MemoryEntry
+	local rank = Rules.MemoryRank(kind)
+	local deadline = now + math.max(0, duration)
+	local existing = memory[userId]
+	if not existing or existing.expiresAt <= now then
+		local entry: MemoryEntry = {
+			kind = kind,
+			rank = rank,
+			expiresAt = deadline,
+			blockCount = if kind == "Block" then 1 else 0,
+			lastBlockAt = if kind == "Block" then now else nil,
+		}
+		memory[userId] = entry
+		return entry
+	end
+	existing.expiresAt = math.max(existing.expiresAt, deadline)
+	if rank >= existing.rank then
+		existing.kind = kind
+		existing.rank = rank
+	end
+	if kind == "Block" then
+		local cd = blockCooldown or 1.6
+		if not existing.lastBlockAt or now >= existing.lastBlockAt + cd then
+			existing.blockCount = (existing.blockCount or 0) + 1
+			existing.lastBlockAt = now
+		end
+	end
+	return existing
+end
+
+function Rules.PrunePlayerMemory(memory: { [number]: MemoryEntry }?, now: number): ()
+	if not memory then
+		return
+	end
+	for userId, entry in memory do
+		if entry.expiresAt <= now then
+			memory[userId] = nil
+		end
+	end
+end
+
+function Rules.ClearPlayerMemory(memory: { [number]: MemoryEntry }?, userId: number): ()
+	if memory then
+		memory[userId] = nil
+	end
+end
+
+function Rules.SelectActiveMemory(
+	memory: { [number]: MemoryEntry }?,
+	now: number,
+	visibleUserIds: { [number]: boolean }?
+): (number?, MemoryEntry?)
+	if not memory then
+		return nil, nil
+	end
+	local bestUserId: number? = nil
+	local bestEntry: MemoryEntry? = nil
+	for userId, entry in memory do
+		if entry.expiresAt <= now then
+			continue
+		end
+		if visibleUserIds and not visibleUserIds[userId] then
+			continue
+		end
+		if
+			not bestEntry
+			or entry.rank > bestEntry.rank
+			or (entry.rank == bestEntry.rank and entry.expiresAt > bestEntry.expiresAt)
+		then
+			bestUserId = userId
+			bestEntry = entry
+		end
+	end
+	return bestUserId, bestEntry
+end
+
+function Rules.BlockReaction(blockCount: number): "Yield" | "Shrug" | "Reroute"
+	if blockCount <= 1 then
+		return "Yield"
+	elseif blockCount == 2 then
+		return "Shrug"
+	end
+	return "Reroute"
+end
+
+function Rules.MemoryPosture(kind: string?): "None" | "Yield" | "Wary" | "Shy"
+	if kind == "DirectHit" or kind == "WitnessHit" then
+		return "Shy"
+	elseif kind == "WeaponNear" or kind == "CarryNear" then
+		return "Wary"
+	elseif kind == "Block" then
+		return "Yield"
+	end
+	return "None"
+end
+
+function Rules.EvaluateYieldSide(forwardX: number, forwardZ: number, deltaX: number, deltaZ: number): number
+	local fLen = math.sqrt(forwardX * forwardX + forwardZ * forwardZ)
+	if fLen <= 0.001 then
+		return 1
+	end
+	local fx, fz = forwardX / fLen, forwardZ / fLen
+	local rx, rz = -fz, fx
+	local lateral = deltaX * rx + deltaZ * rz
+	return if lateral >= 0 then -1 else 1
+end
+
+export type MicroEventDef = {
+	kind: string,
+	category: "Pair" | "Event",
+	participants: number,
+	minDuration: number,
+	maxDuration: number,
+	nightAllowed: boolean,
+	requiresPoiKind: string?,
+	requiresCarryNear: boolean?,
+	requiresHeadOn: boolean?,
+	seatPreserving: boolean?,
+	leadVariant: string,
+	replyVariant: string?,
+	leadTrack: string?,
+	replyTrack: string?,
+	leadBubble: string?,
+	replyBubble: string?,
+	replyDelay: number?,
+	phase2Variant: string?,
+	phase2At: number?,
+	phase2Bubble: string?,
+}
+
+local MicroEventDefs: { [string]: MicroEventDef } = {
+	HighFive = {
+		kind = "HighFive",
+		category = "Pair",
+		participants = 2,
+		minDuration = 2.2,
+		maxDuration = 3.0,
+		nightAllowed = false,
+		leadVariant = "HighFive",
+		replyVariant = "HighFive",
+		leadTrack = "",
+		replyTrack = "",
+		leadBubble = "HighFive",
+		replyBubble = "Greet",
+		replyDelay = 0.8,
+	},
+	Handshake = {
+		kind = "Handshake",
+		category = "Pair",
+		participants = 2,
+		minDuration = 2.5,
+		maxDuration = 3.6,
+		nightAllowed = false,
+		leadVariant = "Handshake",
+		replyVariant = "Handshake",
+		leadTrack = "",
+		replyTrack = "",
+		leadBubble = "Handshake",
+		replyBubble = "ChatReply",
+		replyDelay = 1.0,
+	},
+	GiveDirections = {
+		kind = "GiveDirections",
+		category = "Pair",
+		participants = 2,
+		minDuration = 3.0,
+		maxDuration = 4.6,
+		nightAllowed = false,
+		leadVariant = "GiveDirections",
+		replyVariant = "SharedObserve",
+		leadTrack = "",
+		replyTrack = "",
+		leadBubble = "Directions",
+		replyBubble = "Greet",
+		replyDelay = 1.2,
+	},
+	Apologize = {
+		kind = "Apologize",
+		category = "Pair",
+		participants = 2,
+		minDuration = 2.2,
+		maxDuration = 3.2,
+		nightAllowed = true,
+		leadVariant = "Apologize",
+		replyVariant = "WaitCompanion",
+		leadTrack = "",
+		replyTrack = "",
+		leadBubble = "Apologize",
+		replyBubble = "ChatReply",
+		replyDelay = 0.9,
+	},
+	SharedObserve = {
+		kind = "SharedObserve",
+		category = "Pair",
+		participants = 2,
+		minDuration = 3.0,
+		maxDuration = 4.5,
+		nightAllowed = true,
+		leadVariant = "SharedObserve",
+		replyVariant = "SharedObserve",
+		leadTrack = "",
+		replyTrack = "",
+		leadBubble = "SharedLook",
+		replyDelay = 0.9,
+	},
+	BenchChat = {
+		kind = "BenchChat",
+		category = "Pair",
+		participants = 2,
+		minDuration = 3.6,
+		maxDuration = 5.6,
+		nightAllowed = false,
+		requiresPoiKind = "Sit",
+		seatPreserving = true,
+		leadVariant = "BenchChat",
+		replyVariant = "BenchChat",
+		leadTrack = "SitBench",
+		replyTrack = "SitBench",
+		leadBubble = "Chat",
+		replyBubble = "ChatReply",
+		replyDelay = 1.3,
+	},
+	WaitCompanion = {
+		kind = "WaitCompanion",
+		category = "Pair",
+		participants = 2,
+		minDuration = 2.5,
+		maxDuration = 4.0,
+		nightAllowed = false,
+		leadVariant = "WaitCompanion",
+		replyVariant = "SocialWave",
+		leadTrack = "",
+		replyTrack = "SocialWave",
+		leadBubble = "WaitPeer",
+		replyBubble = "Greet",
+		replyDelay = 0.9,
+	},
+	NearBumpApology = {
+		kind = "NearBumpApology",
+		category = "Event",
+		participants = 2,
+		minDuration = 2.4,
+		maxDuration = 3.6,
+		nightAllowed = true,
+		requiresHeadOn = true,
+		leadVariant = "NearBumpApology",
+		replyVariant = "NearBumpApology",
+		leadTrack = "",
+		replyTrack = "",
+		leadBubble = "ExcuseMe",
+		replyBubble = "Apologize",
+		replyDelay = 0.7,
+		phase2Variant = "Apologize",
+		phase2At = 0.9,
+		phase2Bubble = "Apologize",
+	},
+	VendingTap = {
+		kind = "VendingTap",
+		category = "Event",
+		participants = 1,
+		minDuration = 3.0,
+		maxDuration = 4.8,
+		nightAllowed = true,
+		requiresPoiKind = "InteractProp",
+		seatPreserving = true,
+		leadVariant = "InteractVending",
+		leadTrack = "InteractVending",
+		phase2Variant = "VendingTap",
+		phase2At = 1.2,
+		phase2Bubble = "VendingTap",
+	},
+	BenchDozeWake = {
+		kind = "BenchDozeWake",
+		category = "Event",
+		participants = 1,
+		minDuration = 3.2,
+		maxDuration = 4.8,
+		nightAllowed = false,
+		requiresPoiKind = "Sit",
+		seatPreserving = true,
+		leadVariant = "BenchDozeWake",
+		leadTrack = "SitBench",
+		phase2Variant = "BenchDozeWake",
+		phase2At = 1.8,
+		phase2Bubble = "DozeWake",
+	},
+	SharedWitnessCarry = {
+		kind = "SharedWitnessCarry",
+		category = "Event",
+		participants = 2,
+		minDuration = 2.5,
+		maxDuration = 4.0,
+		nightAllowed = true,
+		requiresCarryNear = true,
+		leadVariant = "SharedWitnessCarry",
+		replyVariant = "SharedObserve",
+		leadTrack = "",
+		replyTrack = "",
+		leadBubble = "SharedLook",
+		replyBubble = "WitnessCarry",
+		replyDelay = 0.65,
+	},
+}
+
+local StandingPairOrder = { "HighFive", "Handshake", "GiveDirections", "Apologize", "SharedObserve", "WaitCompanion" }
+
+function Rules.GetMicroEventDefs(): { [string]: MicroEventDef }
+	return MicroEventDefs
+end
+
+function Rules.GetMicroEventDef(kind: string): MicroEventDef?
+	return MicroEventDefs[kind]
+end
+
+function Rules.GetStandingPairKinds(night: boolean): { string }
+	local out: { string } = {}
+	for _, kind in StandingPairOrder do
+		local def = MicroEventDefs[kind]
+		if def and (not night or def.nightAllowed) then
+			table.insert(out, kind)
+		end
+	end
+	return out
+end
+
+function Rules.ClampEventDuration(value: number, minBound: number?, maxBound: number?): number
+	local lo = math.max(2.0, minBound or 2.0)
+	local hi = math.min(6.0, math.max(lo, maxBound or 6.0))
+	return math.clamp(value, lo, hi)
+end
+
+function Rules.IsSameSeatGroup(poiA: string?, poiB: string?): boolean
+	if not poiA or not poiB or poiA == poiB then
+		return false
+	end
+	local groupA = poiA:match("^(.+)/")
+	local groupB = poiB:match("^(.+)/")
+	return groupA ~= nil and groupA == groupB
+end
+
+function Rules.ComputeBudgetUsage(active: number, used: number, add: number): (boolean, number, number)
+	local limit = math.floor(math.max(0, active) / 3)
+	return used + add <= limit, used + add, limit
+end
+
+function Rules.CanStartMicroEvent(
+	activeEvents: number,
+	maxActive: number,
+	globalCooldownUntil: number,
+	kindCooldownUntil: number,
+	personalCooldownUntil: number,
+	roomAvailable: boolean,
+	night: boolean,
+	nightAllowed: boolean,
+	now: number
+): boolean
+	if activeEvents >= math.max(1, maxActive) then
+		return false
+	end
+	if night and not nightAllowed then
+		return false
+	end
+	if not roomAvailable then
+		return false
+	end
+	return now >= globalCooldownUntil and now >= kindCooldownUntil and now >= personalCooldownUntil
+end
+
+function Rules.TokenMatches(
+	currentEventId: number?,
+	currentGen: number?,
+	expectedEventId: number?,
+	expectedGen: number?
+): boolean
+	if expectedEventId ~= nil and currentEventId ~= expectedEventId then
+		return false
+	end
+	if expectedGen ~= nil and currentGen ~= expectedGen then
+		return false
+	end
+	return true
+end
+
 return Rules

@@ -1,0 +1,39 @@
+{
+  "kind": "roblox_audio_manifest",
+  "creator": {
+    "groupId": "33977495"
+  },
+  "sounds": {
+    "UIInteractConfirm": {
+      "name": "UIInteractConfirm",
+      "assetId": "125551445371368",
+      "rbxassetid": "rbxassetid://125551445371368",
+      "file": "UIInteractConfirm.wav",
+      "fileSize": 10628,
+      "sha256": "5b3035b3c2ee935a07e4403c6e79db9f85bf431e2bc5504cfdf9ccb2ec1ae857",
+      "uploadedAt": "2026-12-23T02:21:52.376309+00:00",
+      "history": []
+    },
+    "ToolEquip": {
+      "name": "ToolEquip",
+      "assetId": "85814963291794",
+      "rbxassetid": "rbxassetid://85814963291794",
+      "file": "ToolEquip.wav",
+      "fileSize": 14156,
+      "sha256": "6e16689f011b1fa8811bd66dcee5eef6c1402a04dbf1c8be337548412ff633b0",
+      "uploadedAt": "2026-12-23T02:21:56.039234+00:00",
+      "history": []
+    },
+    "ToolUnequip": {
+      "name": "ToolUnequip",
+      "assetId": "123172829135562",
+      "rbxassetid": "rbxassetid://123172829135562",
+      "file": "ToolUnequip.wav",
+      "fileSize": 12392,
+      "sha256": "ca40b7ccb52910c7114e3b953d0508197c962aaff86fa461a58f50587ec5b4f5",
+      "uploadedAt": "2026-12-23T02:21:59.648168+00:00",
+      "history": []
+    }
+  },
+  "updatedAt": "2026-12-23T02:21:59.648246+00:00"
+}

@@ -92,6 +92,9 @@ Manifest.Tiers = {
 		} :: { ScopedRule },
 		sounds = {
 			{ name = "UIClick" },
+			{ name = "UIInteractConfirm" },
+			{ name = "ToolEquip" },
+			{ name = "ToolUnequip" },
 			{ name = "UIOpen" },
 			{ name = "UIClose" },
 			{ name = "BGM" },

@@ -13,7 +13,23 @@ local InputReleaseGraceSeconds = 0.1
 local Manager = {}
 Manager.__index = Manager
 type PromptParent = BasePart | Model
-type Binding = { prompt: ProximityPrompt, scope: Lifecycle.Lifecycle, defaultHoldDuration: number, signature: string, holding: Rules.Action?, textValid: boolean, isDynamic: boolean }
+export type ExternalTargetInfo = {
+	id: string,
+	kind: "Station" | "Item",
+	targetInstance: Instance,
+	anchorPosition: () -> Vector3,
+	maxDistance: number,
+	fallbackDistance: number?,
+	getState: () -> { signature: string, actionText: string, objectText: string, holdDuration: number, keyCode: Enum.KeyCode?, gamepadKeyCode: Enum.KeyCode? }?,
+	onTrigger: () -> (),
+	onHoldChanged: ((boolean) -> ())?,
+}
+export type Options = {
+	stationModels: { [string]: Instance }?,
+	registerTarget: ((ExternalTargetInfo) -> () -> ())?,
+	isExternalInputBlocked: (() -> boolean)?,
+}
+type Binding = { prompt: ProximityPrompt, scope: Lifecycle.Lifecycle, defaultHoldDuration: number, signature: string, holding: Rules.Action?, textValid: boolean, isDynamic: boolean, unregisterExternal: (() -> ())? }
 type CachedItem = {
 	kind: string,
 	stage: string,
@@ -53,10 +69,20 @@ type RefreshCache = {
 }
 export type State = { snapshot: Types.Snapshot?, items: {[string]: Types.ItemView}, held: Types.ItemView?, carried: {Types.ItemView}?, carryOverflow: Rules.CarryOverflow?, potions: Rules.Potions?, enabled: boolean }
 export type Manager = typeof(setmetatable({} :: {
-	bindings: {[string]: Binding}, anchors: {[string]: BasePart}, readState: () -> State, suppressUntil: number, recovering: boolean, cache: RefreshCache?,
+	bindings: {[string]: Binding}, anchors: {[string]: BasePart}, stationModels: {[string]: Instance}, registerTarget: ((ExternalTargetInfo) -> () -> ())?, isExternalInputBlocked: (() -> boolean)?, readState: () -> State, suppressUntil: number, recovering: boolean, cache: RefreshCache?,
 }, Manager))
-function Manager.new(anchors: {[string]: BasePart}, readState: () -> State): Manager
-	return setmetatable({bindings={}, anchors=anchors, readState=readState, suppressUntil=0, recovering=false, cache=nil}, Manager)
+function Manager.new(anchors: {[string]: BasePart}, readState: () -> State, options: Options?): Manager
+	return setmetatable({
+		bindings = {},
+		anchors = anchors,
+		stationModels = if options and options.stationModels then options.stationModels else {},
+		registerTarget = if options then options.registerTarget else nil,
+		isExternalInputBlocked = if options then options.isExternalInputBlocked else nil,
+		readState = readState,
+		suppressUntil = 0,
+		recovering = false,
+		cache = nil,
+	}, Manager)
 end
 function Manager.GetTemplatePrompt(self: Manager): ProximityPrompt
 	local ui = ReplicatedStorage:FindFirstChild("UI")
@@ -77,6 +103,11 @@ function Manager.Remove(self: Manager, target: string): ()
 	if not binding then return end
 	self.bindings[target] = nil
 	binding.holding = nil
+	if binding.unregisterExternal then
+		local cleanup = binding.unregisterExternal
+		binding.unregisterExternal = nil
+		cleanup()
+	end
 	binding.scope:Destroy()
 	TranslationTool.RemoveCustomAutoLocalizeGui(binding.prompt)
 	binding.prompt.Enabled = false
@@ -86,6 +117,7 @@ function Manager.Remove(self: Manager, target: string): ()
 end
 function Manager.IsInputBlocked(self: Manager): boolean
 	if os.clock() < self.suppressUntil then return true end
+	if self.isExternalInputBlocked and self.isExternalInputBlocked() then return true end
 	for _, binding in self.bindings do if binding.holding then return true end end
 	return false
 end
@@ -122,8 +154,65 @@ function Manager.Create(self: Manager, target: string, anchor: PromptParent): Bi
 	if prompt.MaxActivationDistance <= 0 then
 		prompt.MaxActivationDistance = Config.Player.Interaction.Range
 	end
-	local binding: Binding = {prompt=prompt, scope=Lifecycle.new(), defaultHoldDuration=prompt.HoldDuration, signature="", textValid=false, isDynamic=not isStation}
+	local binding: Binding = {prompt=prompt, scope=Lifecycle.new(), defaultHoldDuration=prompt.HoldDuration, signature="", textValid=false, isDynamic=not isStation, unregisterExternal=nil}
 	self.bindings[target] = binding
+	local registerTarget = self.registerTarget
+	if registerTarget then
+		local targetInst: Instance = if isStation then (self.stationModels[target] or anchor) else anchor
+		local surfaceMax = if isStation
+			then math.max(prompt.MaxActivationDistance, Config.Player.Interaction.SurfaceRange or Config.Player.Interaction.Range)
+			else prompt.MaxActivationDistance
+		binding.unregisterExternal = registerTarget({
+			id = (if isStation then "Station_" else "Item_") .. target,
+			kind = if isStation then "Station" else "Item",
+			targetInstance = targetInst,
+			anchorPosition = function(): Vector3
+				if anchor:IsA("BasePart") then
+					return anchor.Position
+				elseif anchor:IsA("Model") then
+					return anchor:GetPivot().Position
+				end
+				return Vector3.zero
+			end,
+			maxDistance = surfaceMax,
+			getState = function()
+				if not prompt.Enabled or not binding.textValid then
+					return nil
+				end
+				local current = self:Resolve(target)
+				if not current or current.signature ~= binding.signature then
+					return nil
+				end
+				return {
+					signature = current.signature,
+					actionText = prompt.ActionText,
+					objectText = prompt.ObjectText,
+					holdDuration = prompt.HoldDuration,
+					keyCode = prompt.KeyboardKeyCode,
+					gamepadKeyCode = prompt.GamepadKeyCode,
+				}
+			end,
+			onTrigger = function(): ()
+				local current = self:Resolve(target)
+				binding.holding = nil
+				self.suppressUntil = os.clock() + InputReleaseGraceSeconds
+				if not prompt.Enabled or not current or current.signature ~= binding.signature then return end
+				Net.FireRequest({action="Interact", target=current.target, version=current.version})
+			end,
+			onHoldChanged = function(holdingNow: boolean): ()
+				if holdingNow then
+					local action = self:Resolve(target)
+					if prompt.Enabled and action and action.signature == binding.signature then
+						binding.holding = action
+						self.suppressUntil = os.clock() + InputReleaseGraceSeconds
+					end
+				else
+					binding.holding = nil
+					self.suppressUntil = os.clock() + InputReleaseGraceSeconds
+				end
+			end,
+		})
+	end
 	binding.scope:Connect(prompt.PromptButtonHoldBegan:Connect(function(): ()
 		if prompt.HoldDuration <= 0 then return end
 		local action = self:Resolve(target)

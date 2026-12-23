@@ -14,13 +14,13 @@ type Link = {
 	spring: Spring.State?, shell: boolean, shadow: boolean,
 }
 export type Rig = {
-	links: {Link}, visible: boolean, tier: number, outer: boolean?, phase: number, last: number?,
+	links: {Link}, visible: boolean, tier: number, outer: boolean?, phase: number, last: number?, faded: boolean?,
 }
 type Carrier = {
 	frame: CFrame, velocity: Vector3, sway: Vector3, stride: number, gait: number, distance: number, visible: boolean,
 	top: number, step: number, support: BasePart?,
 }
-type Entry = {rig: Rig, slot: Types.CarrySlot, carrier: Carrier, score: number, id: string, tremor: CFrame?}
+type Entry = {rig: Rig, slot: Types.CarrySlot, carrier: Carrier, score: number, id: string, tremor: CFrame?, isLocalCarrier: boolean}
 export type Batch = {
 	carriers: {[string | number]: Carrier}, entries: {Entry}, parts: {BasePart}, frames: {CFrame},
 	stats: {[string]: number},
@@ -143,10 +143,11 @@ function Motion.Collect(batch: Batch, rig: Rig, item: Types.ItemView, step: numb
 		batch.carriers[key]=assert(carrier)
 	end
 	carrier.top=math.max(carrier.top,slot.layer)
+	local isLocalCarrier = slot.brute == nil and holderId == Players.LocalPlayer.UserId
 	local moving = now < slot.started+slot.duration
 	local score = carrier.distance - (if moving then 250 else 0) - (if holderId==Players.LocalPlayer.UserId then 35 else 0)
 		- (if rig.tier==0 then Config.Margin else 0)
-	table.insert(batch.entries,{rig=rig,slot=slot,carrier=carrier,score=score,id=item.id,tremor=tremor})
+	table.insert(batch.entries,{rig=rig,slot=slot,carrier=carrier,score=score,id=item.id,tremor=tremor,isLocalCarrier=isLocalCarrier})
 end
 
 local function Pose(batch: Batch, entry: Entry, now: number, dt: number)
@@ -210,7 +211,7 @@ function Motion.Flush(batch: Batch, step: number, now: number, dt: number, mobil
 	end
 	for _, e in entries do
 		local rig,c = e.rig,e.carrier
-		local outer = e.slot.layer>=c.top-1
+		local outer = not e.isLocalCarrier and e.slot.layer>=c.top-1
 		if outer then e.score-=24 end
 		if rig.outer~=outer then
 			rig.outer=outer
@@ -222,27 +223,52 @@ function Motion.Flush(batch: Batch, step: number, now: number, dt: number, mobil
 	for _,e in entries do
 		local rig,c,slot = e.rig,e.carrier,e.slot
 		local moving = now<slot.started+slot.duration
-		local show = not hide and c.support~=nil and (c.visible or moving)
+		local isLocalLift = e.isLocalCarrier and slot.lift==true and not slot.drop and moving
+		local isLocalDrop = e.isLocalCarrier and slot.drop~=nil
+		local show: boolean
+		if hide then
+			show = false
+		elseif e.isLocalCarrier then
+			show = (isLocalLift or isLocalDrop) and c.support~=nil
+		else
+			show = c.support~=nil and (c.visible or moving)
+		end
 		local refresh = rig.last~=slot.started or show~=rig.visible
+		local fadeAlpha: number? = nil
+		if show then
+			local t = math.clamp((now-slot.started)/math.max(slot.duration,0.001),0,1)
+			if isLocalLift then
+				local fade = math.clamp((t-0.5)/0.5,0,1)
+				fadeAlpha = fade*fade*(3-2*fade)
+			end
+			if slot.overflowRecycle then
+				local recycleFade = math.clamp((t-0.55)/0.45,0,1)
+				local recycleSmooth = recycleFade*recycleFade*(3-2*recycleFade)
+				fadeAlpha = if fadeAlpha then math.max(fadeAlpha,recycleSmooth) else recycleSmooth
+			end
+		end
 		if show~=rig.visible then
 			rig.visible=show
-			if not slot.overflowRecycle then
-				for _,link in rig.links do setVisibility(link.part,if show then 0 else 1) end
-			elseif not show then
+			if not show then
+				rig.faded=false
 				for _,link in rig.links do setVisibility(link.part,1) end
+			elseif fadeAlpha==nil then
+				rig.faded=false
+				for _,link in rig.links do setVisibility(link.part,0) end
 			end
+		elseif show and fadeAlpha==nil and rig.faded then
+			rig.faded=false
+			for _,link in rig.links do setVisibility(link.part,0) end
 		end
 		if not show then
 			rig.tier=2
 			culled+=1
 			continue
 		end
-		if slot.overflowRecycle then
-			local t = math.clamp((now-slot.started)/math.max(slot.duration,0.001),0,1)
-			local fade = math.clamp((t-0.55)/0.45,0,1)
-			local smooth = fade*fade*(3-2*fade)
-			for _,link in rig.links do setVisibility(link.part,smooth) end
-			if t>=1 then
+		if fadeAlpha~=nil then
+			rig.faded=true
+			for _,link in rig.links do setVisibility(link.part,fadeAlpha) end
+			if slot.overflowRecycle and now>=slot.started+slot.duration then
 				continue
 			end
 		end

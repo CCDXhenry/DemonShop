@@ -1598,3 +1598,64 @@ print('PASS: HorrorDayData resolution and scaling checks')
 
 
 check_horror_day_config()
+
+
+def check_fog_retreat_rules():
+    (OUT / "test_fog_retreat_rules.luau").write_text(
+        """local R = require('@lune/roblox')
+local Vector3 = R.Vector3
+local CFrame = R.CFrame
+local Config = require('./GameConfig')
+local HorrorRules = require('./HorrorRules')
+
+assert(Config.Horror.FogHunt.EmptyFloorRetreatDelaySeconds == 2.0, 'Default EmptyFloorRetreatDelaySeconds must be 2.0')
+
+-- SelectFarthestPointIndex
+assert(HorrorRules.SelectFarthestPointIndex({}, Vector3.new(0, 0, 0)) == nil, 'Empty list must return nil')
+local ref = Vector3.new(-74.3, 20.3, -45.5)
+local pts = {
+	Vector3.new(-64, 20.2, -64),
+	Vector3.new(-36, 999.0, -64), -- High Y must be ignored in horizontal distance
+	Vector3.new(52, 20.2, -64),
+	Vector3.new(22, 20.2, -64),
+}
+assert(HorrorRules.SelectFarthestPointIndex(pts, ref) == 3, 'Must select horizontally farthest point index 3')
+assert(HorrorRules.SelectFarthestPointIndex({ Vector3.new(10, 0, 10) }, ref) == 1, 'Single point must return index 1')
+
+-- SamplePointInBox
+local boxCf = CFrame.new(37, 20.7, -64)
+local boxSize = Vector3.new(36, 1.0, 14)
+local center = HorrorRules.SamplePointInBox(boxCf, boxSize, 2.0, 0.5, 0.5)
+assert((center - Vector3.new(37, 20.2, -64)).Magnitude < 1e-4, 'Center sample must lie on box bottom center')
+local minCorner = HorrorRules.SamplePointInBox(boxCf, boxSize, 2.0, 0.0, 0.0)
+assert((minCorner - Vector3.new(21, 20.2, -69)).Magnitude < 1e-4, 'Min corner sample must apply inset')
+local maxCorner = HorrorRules.SamplePointInBox(boxCf, boxSize, 2.0, 1.0, 1.0)
+assert((maxCorner - Vector3.new(53, 20.2, -59)).Magnitude < 1e-4, 'Max corner sample must apply inset')
+local clamped = HorrorRules.SamplePointInBox(boxCf, Vector3.new(4, 2, 4), 10.0, 1.0, 0.0)
+assert((clamped - Vector3.new(37, 19.7, -64)).Magnitude < 1e-4, 'Oversized inset must clamp to centerline')
+local rotCf = CFrame.new(10, 5, 20) * CFrame.Angles(0, math.pi * 0.5, 0)
+local rotSample = HorrorRules.SamplePointInBox(rotCf, Vector3.new(10, 2, 4), 0.0, 1.0, 0.5)
+assert((rotSample - Vector3.new(10, 4, 15)).Magnitude < 1e-3, 'Rotated CFrame sample must transform to world space')
+
+-- StepEmptyFloorRetreatTimer
+local e, r = HorrorRules.StepEmptyFloorRetreatTimer(0, true, 5.0, 2.0)
+assert(e == 0 and not r, 'Player on floor must reset timer to 0 and return false')
+e, r = HorrorRules.StepEmptyFloorRetreatTimer(0, false, 0.8, 2.0)
+assert(math.abs(e - 0.8) < 1e-6 and not r, 'Under delay must accumulate and return false')
+e, r = HorrorRules.StepEmptyFloorRetreatTimer(e, false, 1.1, 2.0)
+assert(math.abs(e - 1.9) < 1e-6 and not r, 'Still under delay must return false')
+e, r = HorrorRules.StepEmptyFloorRetreatTimer(e, false, 0.1, 2.0)
+assert(math.abs(e - 2.0) < 1e-6 and r, 'At delay threshold must return true')
+e, r = HorrorRules.StepEmptyFloorRetreatTimer(e, false, 0.5, 2.0)
+assert(math.abs(e - 2.5) < 1e-6 and r, 'Past delay threshold must remain true')
+e, r = HorrorRules.StepEmptyFloorRetreatTimer(e, true, 0.2, 2.0)
+assert(e == 0 and not r, 'Player returning must reset timer and cancel retreat')
+
+print('PASS: Fog retreat rules checks')
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(["lune", "run", str(OUT / "test_fog_retreat_rules.luau")], cwd=ROOT, check=True)
+
+
+check_fog_retreat_rules()

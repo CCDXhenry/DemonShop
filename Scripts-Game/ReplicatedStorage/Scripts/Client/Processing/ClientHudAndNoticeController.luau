@@ -33,6 +33,7 @@ local PaintBrush = require(script.Parent.Parent.PaintBrushContact)
 local PaintBrush3DView = require(script.Parent.Parent.PaintBrush3DView)
 local VisualUpload = require(script.Parent.Parent.VisualUpload)
 local AltarFurnace = require(script.Parent.Parent.AltarFurnaceView)
+local AltarProgressView = require(script.Parent.Parent.AltarProgressView)
 local PotionShelf = require(script.Parent.Parent.PotionShelfView)
 local AutomationLineView = require(script.Parent.Parent.AutomationLineView)
 
@@ -90,6 +91,7 @@ export type HudState = {
 	attackTarget: string?,
 	bodies: WhiteBodies.Manager,
 	altarFx: AltarFurnace.View,
+	altarProgress: AltarProgressView.View?,
 	altarLoopSound: Sound?,
 	potionShelf: PotionShelf.View,
 	autoPotionShelf: PotionShelf.View?,
@@ -780,7 +782,8 @@ function ClientHudAndNoticeController.RefreshProximityHints(
 	state: HudState,
 	callbacks: Callbacks,
 	positions: { [string]: Vector3 },
-	frame: HudFrameState
+	frame: HudFrameState,
+	stationRanges: { [string]: number }?
 ): ()
 	local character = player.Character
 	local hrp = character and character:FindFirstChild("HumanoidRootPart")
@@ -792,13 +795,15 @@ function ClientHudAndNoticeController.RefreshProximityHints(
 	local held = frame.held
 	local holdingOther = held ~= nil and held.kind ~= "Body"
 	-- 最近目标仅用于 HUD 原因提示；实际请求由对应原生提示绑定目标。
-	local best = Config.Player.Interaction.Range
+	local defaultRange = Config.Player.Interaction.Range
+	local best = math.huge
 	for name, position in positions do
 		local distance = (hrp.Position - position).Magnitude
-		if name == "Table" and distance < Config.Player.Interaction.Range then
+		local stationRange = if stationRanges and stationRanges[name] then stationRanges[name] else defaultRange
+		if name == "Table" and distance <= stationRange then
 			state.nearTable = true
 		end
-		if distance < best then
+		if distance <= stationRange and distance < best then
 			best = distance
 			state.target = name
 		end
@@ -809,7 +814,7 @@ function ClientHudAndNoticeController.RefreshProximityHints(
 			local rootPart = model and model.PrimaryPart
 			if rootPart and not item.holder and WorldInteractionRules.IsPickupLocation(item) then
 				local distance = (hrp.Position - rootPart.Position).Magnitude
-				if distance < best then
+				if distance <= defaultRange and distance < best then
 					best = distance
 					state.target = item.id
 				end
@@ -836,12 +841,18 @@ end
 
 function ClientHudAndNoticeController.UpdateAltar(state: HudState, now: number): ()
 	local earliest: number? = nil
+	local localCount = 0
 	for id, item in state.items do
 		if item.kind ~= "Body" or item.location ~= "Altar" then continue end
 		local toss = item.altarToss
 		local ends = item.convertEnds
 		if toss and now >= toss.landEnds then ends = toss.landEnds + Config.Processing.Altar.ConversionSeconds end
-		if ends and (not earliest or ends < earliest) then earliest = ends end
+		if ends then
+			if ends > now then
+				localCount += 1
+			end
+			if not earliest or ends < earliest then earliest = ends end
+		end
 
 		if item.flyEnds then state.bodies:Fly(id, now) end
 		local flash = state.completeFlash
@@ -861,8 +872,23 @@ function ClientHudAndNoticeController.UpdateAltar(state: HudState, now: number):
 		end
 	end
 
+	local snapshot = state.snapshot
+	local progressEarliest = earliest
+	local totalCount = localCount
+	if snapshot then
+		if snapshot.altarEnds > now and (not progressEarliest or snapshot.altarEnds < progressEarliest) then
+			progressEarliest = snapshot.altarEnds
+		end
+		if snapshot.altarCount and snapshot.altarCount > totalCount then
+			totalCount = snapshot.altarCount
+		end
+	end
+	if state.altarProgress then
+		state.altarProgress:UpdateManual(progressEarliest, totalCount, now, state.paintId ~= nil or state.ui:IsHorrorSuppressed())
+	end
+
 	local fx = state.altarFx
-	local slots = if state.snapshot then state.snapshot.shelfItems else {}
+	local slots = if snapshot then snapshot.shelfItems else {}
 	if fx:Step(state.items, earliest, slots, now) then
 		Sound.Play("AltarPlace", fx.mouth.WorldPosition)
 	end
