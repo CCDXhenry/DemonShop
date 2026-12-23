@@ -187,9 +187,8 @@ local function BuildTemplates(parent: Instance): ()
 			local nextText = label(compare, "PrimaryText", 8, 0, compareWidth - 16, 76, 36, "")
 			nextText.TextColor3 = gold
 		elseif isBrush then
-			label(compare, "PrimaryText", 8, 4, compareWidth - 16, 38, 28, "")
-			local secondary = label(compare, "SecondaryText", 8, 42, compareWidth - 16, 38, 24, "")
-			secondary.TextColor3 = gold
+			local brushDesc = label(compare, "PrimaryText", 8, 0, compareWidth - 16, 84, 28, "")
+			brushDesc.TextColor3 = gold
 		else
 			label(compare, "PrimaryText", 8, 0, compareWidth - 16, 84, 44, "")
 		end
@@ -225,9 +224,9 @@ local function BuildTemplates(parent: Instance): ()
 	card(abilitiesFrame, "sellBonus", 792, "SALE BONUS", "icon_money_1", false)
 	card(toolsFrame, "weapon", 0, "RUSTY PAN", "icon_pan", true)
 	card(toolsFrame, "carryTool", 568, "BARE SHOULDER", "icon_power", true)
-	card(brushesFrame, "Default", 0, "STANDARD RUNE BRUSH", "icon_paint", false, true)
-	card(brushesFrame, "BloodMoon", 396, "BLOOD MOON BRUSH", "rbxassetid://88813927619308", false, true)
-	card(brushesFrame, "MasterAbyss", 792, "MASTER ABYSS BRUSH", "rbxassetid://123970560332014", false, true)
+	card(brushesFrame, "Default", 0, "STANDARD RUNE BRUSH", "icon_brush_default", false, true)
+	card(brushesFrame, "BloodMoon", 396, "BLOOD MOON BRUSH", "icon_brush_bloodmoon", false, true)
+	card(brushesFrame, "MasterAbyss", 792, "MASTER ABYSS BRUSH", "icon_brush_masterabyss", false, true)
 
 	local hud = canvas("PersonalHudFrame")
 	local stamina = frame(hud, "StaminaFrame", 960, 868, 320, 37, ink, 3)

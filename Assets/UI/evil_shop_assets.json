@@ -42,5 +42,8 @@
   "icon_carry_t1_frame": "rbxassetid://130502777759310",
   "icon_carry_t2_basket": "rbxassetid://78182374965638",
   "icon_carry_t3_wagon": "rbxassetid://97316640221708",
-  "icon_carry_t4_cart": "rbxassetid://125567727329894"
+  "icon_carry_t4_cart": "rbxassetid://125567727329894",
+  "icon_brush_default": "rbxassetid://118323335608246",
+  "icon_brush_bloodmoon": "rbxassetid://87799771525900",
+  "icon_brush_masterabyss": "rbxassetid://129481996027233"
 }

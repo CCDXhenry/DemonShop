@@ -49,8 +49,7 @@ type BrushSpec = {
 	skinId: string,
 	itemId: number?,
 	titleId: GameTexts.TextId,
-	primaryDescId: GameTexts.TextId,
-	secondaryDescId: GameTexts.TextId,
+	fallbackDescId: GameTexts.TextId,
 	icon: string,
 }
 local BrushSpecs: {BrushSpec} = {
@@ -58,25 +57,22 @@ local BrushSpecs: {BrushSpec} = {
 		skinId = "Default",
 		itemId = nil,
 		titleId = "PermBrushName_Default",
-		primaryDescId = "ShopBrushDescDefault1",
-		secondaryDescId = "ShopBrushDescDefault2",
-		icon = "rbxassetid://130230249760145",
+		fallbackDescId = "ShopBrushDescDefault2",
+		icon = "rbxassetid://118323335608246",
 	},
 	{
 		skinId = "BloodMoon",
 		itemId = Config.PermanentItemId.StarterGearBox,
 		titleId = "PermBrushName_BloodMoon",
-		primaryDescId = "ShopBrushDescBloodMoon1",
-		secondaryDescId = "ShopBrushDescBloodMoon2",
-		icon = "rbxassetid://88813927619308",
+		fallbackDescId = "ShopBrushDescBloodMoon1",
+		icon = "rbxassetid://87799771525900",
 	},
 	{
 		skinId = "MasterAbyss",
 		itemId = Config.PermanentItemId.MasterRuneBrush,
 		titleId = "PermBrushName_MasterAbyss",
-		primaryDescId = "ShopBrushDescMasterAbyss1",
-		secondaryDescId = "ShopBrushDescMasterAbyss2",
-		icon = "rbxassetid://123970560332014",
+		fallbackDescId = "ShopBrushDescMasterAbyss1",
+		icon = "rbxassetid://129481996027233",
 	},
 }
 local function ResolveBrushState(spec: BrushSpec): (boolean, boolean)
@@ -764,8 +760,20 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 			local ribbon = card:FindFirstChild("EquippedFrame")
 			if ribbon then Bind(windowText, ribbon, "TitleText", "ShopEquipped") end
 			local compare = card:FindFirstChild("CompareFrame") :: ImageLabel
-			Bind(windowText, compare, "PrimaryText", spec.primaryDescId)
-			Bind(windowText, compare, "SecondaryText", spec.secondaryDescId)
+			local secondary = compare:FindFirstChild("SecondaryText")
+			if secondary and secondary:IsA("GuiObject") then
+				secondary.Visible = false
+			end
+			local primaryLabel = compare:FindFirstChild("PrimaryText") :: TextLabel
+			primaryLabel.Position = UDim2.new(0, 8, 0, 0)
+			primaryLabel.Size = UDim2.new(1, -16, 1, 0)
+			primaryLabel.TextYAlignment = Enum.TextYAlignment.Center
+			local standCfg = if spec.itemId ~= nil then Config.PermanentItems[spec.itemId] else nil
+			if standCfg and standCfg.standSubtitle_t ~= "" then
+				windowText:BindSource(primaryLabel, standCfg.standSubtitle_t)
+			else
+				windowText:Bind(primaryLabel, { textId = spec.fallbackDescId })
+			end
 			local buy = card:FindFirstChild("BuyButton") :: ImageButton
 			window.scope:Connect(buy.Activated:Connect(function(): ()
 				if player:GetAttribute("Painting") == true then

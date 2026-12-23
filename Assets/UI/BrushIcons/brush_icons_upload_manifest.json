@@ -1,0 +1,119 @@
+{
+  "icon_brush_default": {
+    "sha256": "ef5e71a17cb5f8c559f2fd4a004a1ea83d8d4e1df565945f26d5e89d4452b034",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/5ec87bc9-fadd-411d-8ea0-aecbb60c544a",
+    "decalAssetId": "80212791794642",
+    "imageAssetId": "118323335608246",
+    "result": {
+      "path": "operations/5ec87bc9-fadd-411d-8ea0-aecbb60c544a",
+      "operationId": "5ec87bc9-fadd-411d-8ea0-aecbb60c544a",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/425fef81-cdf4-4e85-a053-6a7518089a30"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/80212791794642",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-23T03:38:43.369Z",
+        "assetId": "80212791794642",
+        "displayName": "DemonShop_BrushIcon_Default_v1",
+        "description": "PersonalShop icon for Default brush (PaintBrush)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_brush_bloodmoon": {
+    "sha256": "768b266e081f468e9133e0a7ecdec62668159d4abc73221f9c384b12e6d0a283",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/d4197187-22b9-4f85-9c07-021f81675423",
+    "decalAssetId": "117145164477498",
+    "imageAssetId": "87799771525900",
+    "result": {
+      "path": "operations/d4197187-22b9-4f85-9c07-021f81675423",
+      "operationId": "d4197187-22b9-4f85-9c07-021f81675423",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/ad52b47f-1e15-4414-b365-0eb602ba820e"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/117145164477498",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-23T03:38:52.346Z",
+        "assetId": "117145164477498",
+        "displayName": "DemonShop_BrushIcon_BloodMoon_v1",
+        "description": "PersonalShop icon for Blood Moon brush (PaintBrush_BloodMoon)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_brush_masterabyss": {
+    "sha256": "11ca5fc2262bf1eadeacfcc718d0f0ee61a20a30283408131839f10a888230f4",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/8d6dbdc8-cc81-4870-8bf9-da6442bffab7",
+    "decalAssetId": "135620647120272",
+    "imageAssetId": "129481996027233",
+    "result": {
+      "path": "operations/8d6dbdc8-cc81-4870-8bf9-da6442bffab7",
+      "operationId": "8d6dbdc8-cc81-4870-8bf9-da6442bffab7",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/6a558e5f-265a-425b-9bc8-f453d728d055"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/135620647120272",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-23T03:39:01.448Z",
+        "assetId": "135620647120272",
+        "displayName": "DemonShop_BrushIcon_MasterAbyss_v1",
+        "description": "PersonalShop icon for Master Abyss brush (PaintBrush_MasterAbyss)",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

@@ -45,6 +45,7 @@ local LOCK_MAX_RANGE = 65.0
 local NPC_SWITCH_HYSTERESIS = 7.0
 local BODY_SWITCH_HYSTERESIS = 6.0
 local SHOP_SWITCH_HYSTERESIS = 6.0
+local UNLOCK_PAD_SWITCH_HYSTERESIS = 6.0
 local SHOP_SCAN_INTERVAL = 1.0
 local FADE_MIN_DISTANCE = 1.2
 local FADE_MAX_DISTANCE = 4.2
@@ -101,11 +102,14 @@ export type Controller = typeof(setmetatable(
 		knownBodyLocations: { [string]: string },
 		prevCarriedBodyIds: { [string]: boolean },
 		lastPotionCount: number,
+		lastPoolCount: number,
 		lastDebugAttrCompleted: boolean?,
 		lockedStreetNpcId: string?,
 		lockedStunnedBodyId: string?,
 		lockedPoolBodyId: string?,
 		lockedShopPos: Vector3?,
+		lockedUnlockPadPos: Vector3?,
+		lockedUnlockPadFacilityId: number?,
 		cachedShopPositions: { Vector3 },
 		nextShopScanAt: number,
 		stairCache: StairWaypoints?,
@@ -708,40 +712,37 @@ local function ResolveTargetAndInput(
 	return resolveInput, chosenStreetPos, chosenStunnedPos, chosenPoolBodyPos
 end
 
-local function FindUnlockPadPosition(facilityId: number): Vector3?
+local function CollectUnlockPadPositions(facilityId: number): { Vector3 }
+	local positions: { Vector3 } = {}
 	local district = workspace:FindFirstChild("NeonContractDistrict")
 	local autoLine = if district then district:FindFirstChild("AutomationLine") else nil
 	local padsFolder = if autoLine then autoLine:FindFirstChild("UnlockPads") else nil
 	if not padsFolder then
-		return nil
+		return positions
 	end
 	local facilityDef = GameData.GetFacility(facilityId)
 	local targetPadName = if facilityDef then facilityDef.padName else nil
-	local matchedPad: Model? = nil
 	for _, child in padsFolder:GetChildren() do
 		if child:IsA("Model") then
 			local attrId = child:GetAttribute("FacilityId")
 			if attrId == facilityId or (targetPadName ~= nil and child.Name == targetPadName) then
-				matchedPad = child
-				break
+				local trigger = child:FindFirstChild("TriggerZone")
+				if trigger and trigger:IsA("BasePart") then
+					table.insert(positions, trigger.Position)
+				else
+					local inner = child:FindFirstChild("InnerDisc")
+					if inner and inner:IsA("BasePart") then
+						table.insert(positions, inner.Position)
+					elseif child.PrimaryPart then
+						table.insert(positions, child.PrimaryPart.Position)
+					else
+						table.insert(positions, child:GetPivot().Position)
+					end
+				end
 			end
 		end
 	end
-	if not matchedPad then
-		return nil
-	end
-	local trigger = matchedPad:FindFirstChild("TriggerZone")
-	if trigger and trigger:IsA("BasePart") then
-		return trigger.Position
-	end
-	local inner = matchedPad:FindFirstChild("InnerDisc")
-	if inner and inner:IsA("BasePart") then
-		return inner.Position
-	end
-	if matchedPad.PrimaryPart then
-		return matchedPad.PrimaryPart.Position
-	end
-	return matchedPad:GetPivot().Position
+	return positions
 end
 
 local function HideGuide(self: Controller, clearText: boolean): ()
@@ -766,6 +767,8 @@ local function HideGuide(self: Controller, clearText: boolean): ()
 		self.lockedStunnedBodyId = nil
 		self.lockedPoolBodyId = nil
 		self.lockedShopPos = nil
+		self.lockedUnlockPadPos = nil
+		self.lockedUnlockPadFacilityId = nil
 	end
 	if guideScale then
 		guideScale.Scale = 1
@@ -787,10 +790,13 @@ function ClientManualTutorialController.Reset(self: Controller): ()
 	self.lastStep = 0
 	self.lastTextId = nil
 	self.lastPotionCount = 0
+	self.lastPoolCount = 0
 	self.lockedStreetNpcId = nil
 	self.lockedStunnedBodyId = nil
 	self.lockedPoolBodyId = nil
 	self.lockedShopPos = nil
+	self.lockedUnlockPadPos = nil
+	self.lockedUnlockPadFacilityId = nil
 	table.clear(self.cachedShopPositions)
 	self.nextShopScanAt = 0
 	self.weaponEquipGuideActive = false
@@ -809,6 +815,8 @@ function ClientManualTutorialController.Complete(self: Controller): ()
 	table.clear(self.knownBodyLocations)
 	table.clear(self.prevCarriedBodyIds)
 	self.lockedShopPos = nil
+	self.lockedUnlockPadPos = nil
+	self.lockedUnlockPadFacilityId = nil
 	table.clear(self.cachedShopPositions)
 	self.nextShopScanAt = 0
 	self.weaponEquipGuideActive = false
@@ -828,11 +836,14 @@ function ClientManualTutorialController.new(ui: GameScreenGuiManager.Manager): C
 		knownBodyLocations = {},
 		prevCarriedBodyIds = {},
 		lastPotionCount = 0,
+		lastPoolCount = 0,
 		lastDebugAttrCompleted = if type(rawDebugAttr) == "boolean" then rawDebugAttr else nil,
 		lockedStreetNpcId = nil,
 		lockedStunnedBodyId = nil,
 		lockedPoolBodyId = nil,
 		lockedShopPos = nil,
+		lockedUnlockPadPos = nil,
+		lockedUnlockPadFacilityId = nil,
 		cachedShopPositions = {},
 		nextShopScanAt = 0,
 		stairCache = nil,
@@ -929,6 +940,51 @@ local function ComputePathLength(points: { Vector3 }): number
 	return total
 end
 
+local function SelectNearestPathTarget(
+	self: Controller,
+	positions: { Vector3 },
+	lockedPos: Vector3?,
+	hysteresis: number,
+	playerGround: Vector3,
+	rayParams: RaycastParams
+): (Vector3?, Vector3?, { Vector3 }?)
+	local bestPos: Vector3? = nil
+	local bestGround: Vector3? = nil
+	local bestPoints: { Vector3 }? = nil
+	local bestLen = math.huge
+
+	local matchedLockedPos: Vector3? = nil
+	local lockedGround: Vector3? = nil
+	local lockedPoints: { Vector3 }? = nil
+	local lockedLen = math.huge
+
+	for _, pos in positions do
+		local candGround = SnapToGroundSurface(pos, rayParams)
+		local candPoints = BuildDirectOrStairPath(self, playerGround, candGround)
+		local candLen = ComputePathLength(candPoints)
+		if candLen < bestLen then
+			bestLen = candLen
+			bestPos = pos
+			bestGround = candGround
+			bestPoints = candPoints
+		end
+		if lockedPos and (pos - lockedPos).Magnitude <= 0.5 then
+			matchedLockedPos = lockedPos
+			lockedGround = candGround
+			lockedPoints = candPoints
+			lockedLen = candLen
+		end
+	end
+
+	if matchedLockedPos and lockedGround and lockedPoints and bestLen + hysteresis >= lockedLen then
+		return matchedLockedPos, lockedGround, lockedPoints
+	end
+	if bestPos and bestGround and bestPoints then
+		return bestPos, bestGround, bestPoints
+	end
+	return nil, nil, nil
+end
+
 local function GetPersonalShopPositions(self: Controller, input: StepInput, now: number): { Vector3 }
 	if input.personalShopPositions and #input.personalShopPositions > 0 then
 		return input.personalShopPositions
@@ -951,8 +1007,10 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	if self.destroyed then
 		return
 	end
+	local currentPoolCount = if input.snapshot then input.snapshot.pool else 0
 	if self.currentStep <= ManualTutorialRules.Step.Completed then
 		self.lastPotionCount = input.potions.stored
+		self.lastPoolCount = currentPoolCount
 		PersonalShop.SetGuidedUpgradeCategory(nil)
 		HideGuide(self, true)
 		return
@@ -982,7 +1040,22 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 			end
 		end
 	end
-	-- 必须在拾取来源判定完成后再刷新帧间位置缓存
+	-- 检测上一帧扛着的白膜是否在本帧放入地底画符台、存放池（含溢出收纳）或快速通道
+	local deliveredBodyToBasement = false
+	for prevBodyId in self.prevCarriedBodyIds do
+		if not currentCarriedBodyIds[prevBodyId] then
+			local item = input.items[prevBodyId]
+			if
+				prevBodyId == tableId
+				or (item ~= nil and item.kind == "Body" and (item.location == "Pool" or item.location == "Chute"))
+				or (item == nil and currentPoolCount > self.lastPoolCount)
+			then
+				deliveredBodyToBasement = true
+				break
+			end
+		end
+	end
+	-- 必须在拾取来源与地底投递判定完成后再刷新帧间位置缓存
 	self.prevCarriedBodyIds = currentCarriedBodyIds
 	table.clear(self.knownBodyLocations)
 	for id, item in input.items do
@@ -1006,7 +1079,12 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 		self:OnAction("BeginPaint")
 	elseif self.currentStep == ManualTutorialRules.Step.CollectPotion and input.potions.stored > self.lastPotionCount then
 		self:OnAction("CollectPotion")
-	elseif self.currentStep == ManualTutorialRules.Step.UpgradeTargets then
+	elseif self.currentStep == ManualTutorialRules.Step.FinalCarryToTable then
+		if input.isPainting or resolveInput.tableHasOwnUnfinishedBody or deliveredBodyToBasement then
+			self:OnAction("DeliverBodyToBasement")
+		end
+	end
+	if self.currentStep == ManualTutorialRules.Step.UpgradeTargets then
 		local pending = ManualTutorialRules.GetNextPendingUpgradeTarget(self.personalLevels, resolveInput.unlockedFacilities)
 		if not pending then
 			self:OnAction("CompleteUpgradeTargets")
@@ -1019,6 +1097,7 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	end
 	PersonalShop.SetGuidedUpgradeCategory(guidedCategory)
 	self.lastPotionCount = input.potions.stored
+	self.lastPoolCount = currentPoolCount
 
 	if self.currentStep <= ManualTutorialRules.Step.Completed then
 		PersonalShop.SetGuidedUpgradeCategory(nil)
@@ -1108,45 +1187,42 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 	local points: { Vector3 }? = nil
 
 	if objective.targetKind == "PersonalShop" then
+		self.lockedUnlockPadPos = nil
+		self.lockedUnlockPadFacilityId = nil
 		local shopPositions = GetPersonalShopPositions(self, input, now)
-		local bestPos: Vector3? = nil
-		local bestGround: Vector3? = nil
-		local bestPoints: { Vector3 }? = nil
-		local bestLen = math.huge
-
-		local lockedGround: Vector3? = nil
-		local lockedPoints: { Vector3 }? = nil
-		local lockedLen = math.huge
-
-		for _, shopPos in shopPositions do
-			local candGround = SnapToGroundSurface(shopPos, rayParams)
-			local candPoints = BuildDirectOrStairPath(self, playerGround, candGround)
-			local candLen = ComputePathLength(candPoints)
-			if candLen < bestLen then
-				bestLen = candLen
-				bestPos = shopPos
-				bestGround = candGround
-				bestPoints = candPoints
-			end
-			if self.lockedShopPos and (shopPos - self.lockedShopPos).Magnitude <= 0.5 then
-				lockedGround = candGround
-				lockedPoints = candPoints
-				lockedLen = candLen
-			end
+		local nextPos, nextGround, nextPoints = SelectNearestPathTarget(
+			self,
+			shopPositions,
+			self.lockedShopPos,
+			SHOP_SWITCH_HYSTERESIS,
+			playerGround,
+			rayParams
+		)
+		self.lockedShopPos = nextPos
+		targetGround = nextGround
+		points = nextPoints
+	elseif objective.targetKind == "UnlockPad" and objective.facilityId then
+		self.lockedShopPos = nil
+		if self.lockedUnlockPadFacilityId ~= objective.facilityId then
+			self.lockedUnlockPadPos = nil
+			self.lockedUnlockPadFacilityId = objective.facilityId
 		end
-
-		if lockedGround and lockedPoints and bestLen + SHOP_SWITCH_HYSTERESIS >= lockedLen then
-			targetGround = lockedGround
-			points = lockedPoints
-		elseif bestPos and bestGround and bestPoints then
-			self.lockedShopPos = bestPos
-			targetGround = bestGround
-			points = bestPoints
-		else
-			self.lockedShopPos = nil
-		end
+		local padPositions = CollectUnlockPadPositions(objective.facilityId)
+		local nextPos, nextGround, nextPoints = SelectNearestPathTarget(
+			self,
+			padPositions,
+			self.lockedUnlockPadPos,
+			UNLOCK_PAD_SWITCH_HYSTERESIS,
+			playerGround,
+			rayParams
+		)
+		self.lockedUnlockPadPos = nextPos
+		targetGround = nextGround
+		points = nextPoints
 	else
 		self.lockedShopPos = nil
+		self.lockedUnlockPadPos = nil
+		self.lockedUnlockPadFacilityId = nil
 		local targetWorldPos: Vector3? = nil
 		if objective.targetKind == "NearestStreetNpc" then
 			targetWorldPos = nearestStreetPos
@@ -1154,8 +1230,6 @@ function ClientManualTutorialController.Step(self: Controller, dt: number, now: 
 			targetWorldPos = nearestStunnedPos
 		elseif objective.targetKind == "Pool" then
 			targetWorldPos = nearestPoolPos or input.positions.Pool
-		elseif objective.targetKind == "UnlockPad" and objective.facilityId then
-			targetWorldPos = FindUnlockPadPosition(objective.facilityId)
 		else
 			local baseStationPos = input.positions[objective.targetKind]
 			if baseStationPos then
@@ -1226,6 +1300,8 @@ function ClientManualTutorialController.Destroy(self: Controller): ()
 	end
 	self.destroyed = true
 	self.lockedShopPos = nil
+	self.lockedUnlockPadPos = nil
+	self.lockedUnlockPadFacilityId = nil
 	table.clear(self.cachedShopPositions)
 	self.nextShopScanAt = 0
 	self.weaponEquipGuideActive = false

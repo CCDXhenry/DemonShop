@@ -13,6 +13,7 @@ export type ActionName =
 	| "FinishPaint"
 	| "CollectPotion"
 	| "SubmitPotion"
+	| "DeliverBodyToBasement"
 	| "CompleteUpgradeTargets"
 export type TargetKind = "NearestStreetNpc" | "NearestStunnedBody" | "Pool" | "Table" | "Altar" | "Shelf" | "Sigil" | "PersonalShop" | "UnlockPad"
 export type UpgradeTargetKind = "PersonalUpgrade" | "AutomationFacility"
@@ -62,7 +63,8 @@ ManualTutorialRules.Step = {
 	SubmitPotion = 4,
 	FinalStunNpc = 5,
 	FinalPickUpBody = 6,
-	UpgradeTargets = 7,
+	FinalCarryToTable = 7,
+	UpgradeTargets = 8,
 }
 
 -- 指定升级引导有序队列：严格按顺序引导，已提前购买/解锁的项目自动跳过
@@ -169,9 +171,15 @@ function ManualTutorialRules.AdvanceStep(
 	end
 	if currentStep == Step.FinalPickUpBody then
 		if action == "PickUpNonPoolBody" then
-			return Step.UpgradeTargets, nextFlags
+			return Step.FinalCarryToTable, nextFlags
 		end
 		return Step.FinalPickUpBody, nextFlags
+	end
+	if currentStep == Step.FinalCarryToTable then
+		if action == "BeginPaint" or action == "DeliverBodyToBasement" then
+			return Step.UpgradeTargets, nextFlags
+		end
+		return Step.FinalCarryToTable, nextFlags
 	end
 	if action == "SubmitPotion" then
 		if nextFlags.hasStunnedNpc and nextFlags.hasPickedUpNonPoolBody then
@@ -307,6 +315,21 @@ function ManualTutorialRules.ResolveObjective(step: StepId, input: ResolveInput)
 		return MakeStunNpcObjective(step, input)
 	elseif step == Step.FinalPickUpBody then
 		if input.hasStunnedBody then
+			return {
+				step = step,
+				textId = "TutorialStep2PickUp",
+				targetKind = "NearestStunnedBody",
+			}
+		end
+		return MakeStunNpcObjective(step, input)
+	elseif step == Step.FinalCarryToTable then
+		if input.carryingUnfinishedBody or input.tableHasOwnUnfinishedBody then
+			return {
+				step = step,
+				textId = "TutorialStep3CarryToTable",
+				targetKind = "Table",
+			}
+		elseif input.hasStunnedBody then
 			return {
 				step = step,
 				textId = "TutorialStep2PickUp",
