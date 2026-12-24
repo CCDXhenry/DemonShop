@@ -6,7 +6,6 @@ local ClientCarryCart = {}
 
 local wheelAngles: { [Model]: number } = {}
 local lastBruteCartPos: { [Model]: Vector3 } = {}
-local cachedAutomationFolder: Instance? = nil
 local smoothedRig: Model? = nil
 local smoothedLook: Vector3? = nil
 
@@ -14,11 +13,12 @@ local LOOK_DAMPING = 10
 local BRUTE_CART_TELEPORT_THRESHOLD = 20
 
 local function FindAutomationFolder(): Instance?
-	if cachedAutomationFolder and cachedAutomationFolder.Parent ~= nil then
-		return cachedAutomationFolder
-	end
-	cachedAutomationFolder = workspace:FindFirstChild("AutomationAgents", true)
-	return cachedAutomationFolder
+	-- 服务端只在 GameRuntime 下建目录。逐级直查也能立即识别晚创建、重建和整局替换。
+	debug.profilebegin("Processing.FindAutomation")
+	local runtime = workspace:FindFirstChild("GameRuntime")
+	local folder = if runtime then runtime:FindFirstChild("AutomationAgents") else nil
+	debug.profileend()
+	return folder
 end
 
 local function ApplyWheelSpin(rig: Model, cartRoot: BasePart, deltaAngle: number): ()

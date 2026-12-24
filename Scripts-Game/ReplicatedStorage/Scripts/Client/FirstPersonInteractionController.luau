@@ -230,7 +230,7 @@ local function FindRegisteredFromHit(hitInstance: Instance): RegisteredEntry?
 	while current and current ~= workspace do
 		for _, reg in registry do
 			local target = reg.entry.targetInstance
-			if target == current or (target.Parent ~= nil and current == target) then
+			if target == current then
 				return reg
 			end
 		end
@@ -490,8 +490,10 @@ local function RenderFocusUI(self: Controller, focus: FocusInfo, now: number, dt
 			local touchToken = if focus.state.holdDuration > 0 then "__TOUCH_HOLD__" else "__TOUCH_TAP__"
 			if self.lastKeyLabel ~= touchToken then
 				self.lastKeyLabel = touchToken
+				self.keyText:SetAttribute("DesignTextSize", 44)
+				self.keyText.TextSize = 44
 				TranslationTool.CustomAutoLocalizeTextLabel(self.keyText, touchEntry.source, touchEntry.key, {})
-				self.keyText.TextSize = 20
+				UIManager.FitTextLabel(self.keyText)
 			end
 		else
 			local keyLabel = GetKeyDisplayLabel(focus.state, preferred)
@@ -499,7 +501,10 @@ local function RenderFocusUI(self: Controller, focus: FocusInfo, now: number, dt
 				self.lastKeyLabel = keyLabel
 				TranslationTool.RemoveCustomAutoLocalizeGui(self.keyText)
 				self.keyText.Text = keyLabel
-				self.keyText.TextSize = if #keyLabel <= 1 then 36 elseif #keyLabel <= 2 then 28 else 20
+				local keySize = if #keyLabel <= 1 then 72 elseif #keyLabel <= 2 then 56 else 44
+				self.keyText:SetAttribute("DesignTextSize", keySize)
+				self.keyText.TextSize = keySize
+				UIManager.FitTextLabel(self.keyText)
 			end
 		end
 	end
@@ -686,7 +691,9 @@ local function ResolveBestFocus(self: Controller, camera: Camera, rootPos: Vecto
 			table.insert(filter, character)
 		end
 		self.rayParams.FilterDescendantsInstances = filter
+		debug.profilebegin("FP.Spherecast")
 		local result = workspace:Spherecast(camOrigin, sphereRadius, camLook * (maxRayDist + 6), self.rayParams)
+		debug.profileend()
 		if result and result.Instance then
 			local reg = FindRegisteredFromHit(result.Instance)
 			if reg and reg.entry.targetInstance.Parent then
@@ -716,11 +723,8 @@ local function ResolveBestFocus(self: Controller, camera: Camera, rootPos: Vecto
 		if not entry.targetInstance.Parent then
 			continue
 		end
-		local state = entry.getState()
-		if not state then
-			continue
-		end
-
+		-- 先筛距离和方向。只有能超过当前最佳分数的候选才需要生成交互状态。
+		local score: number
 		if entry.kind == "Item" then
 			local pos = entry.anchorPosition()
 			local delta = pos - rootPos
@@ -737,15 +741,7 @@ local function ResolveBestFocus(self: Controller, camera: Camera, rootPos: Vecto
 					continue
 				end
 			end
-			local score = dot * 3.0 + (itemFallbackRange - horizontalDist) * 1.4
-			if not best or score > best.score then
-				best = {
-					reg = reg,
-					state = state,
-					score = score,
-					isDirectHit = false,
-				}
-			end
+			score = dot * 3.0 + (itemFallbackRange - horizontalDist) * 1.4
 		else
 			local surfaceDist, closestPoint = MeasureSurfaceDistance(reg, rootPos, now)
 			local allowedFallback = entry.fallbackDistance or fallbackSurfaceRange
@@ -760,8 +756,11 @@ local function ResolveBestFocus(self: Controller, camera: Camera, rootPos: Vecto
 					continue
 				end
 			end
-			local score = dot * 2.5 + (allowedFallback - surfaceDist) * 1.1
-			if not best or score > best.score then
+			score = dot * 2.5 + (allowedFallback - surfaceDist) * 1.1
+		end
+		if not best or score > best.score then
+			local state = entry.getState()
+			if state then
 				best = {
 					reg = reg,
 					state = state,
@@ -829,7 +828,9 @@ local function Step(self: Controller): ()
 	end
 
 	local rootPos = (root :: BasePart).Position
+	debug.profilebegin("FP.ResolveFocus")
 	local nextFocus = ResolveBestFocus(self, camera :: Camera, rootPos, now)
+	debug.profileend()
 
 	local prevFocus = currentFocus
 	local focusChanged = (prevFocus == nil) ~= (nextFocus == nil)
@@ -854,6 +855,7 @@ local function Step(self: Controller): ()
 		end
 	end
 
+	debug.profilebegin("FP.FocusUI")
 	if nextFocus then
 		RenderFocusUI(self, nextFocus, now, dt)
 	elseif now < self.pendingVisualHideAt then
@@ -865,6 +867,7 @@ local function Step(self: Controller): ()
 	else
 		HidePromptUI(self)
 	end
+	debug.profileend()
 end
 
 function FirstPersonInteractionController.RegisterTarget(entry: TargetEntry): () -> ()
@@ -940,9 +943,9 @@ function FirstPersonInteractionController.new(options: Options): Controller
 	local rawTouchScale = if frame then frame:GetAttribute("TouchScale") else nil
 
 	local desktopPosition = if typeof(rawDesktopPos) == "UDim2" then rawDesktopPos else UDim2.fromOffset(960, 578)
-	local touchPosition = if typeof(rawTouchPos) == "UDim2" then rawTouchPos else UDim2.fromOffset(1280, 620)
-	local desktopScale = if typeof(rawDesktopScale) == "number" then rawDesktopScale else 1.0
-	local touchScale = if typeof(rawTouchScale) == "number" then rawTouchScale else 1.18
+	local touchPosition = if typeof(rawTouchPos) == "UDim2" then rawTouchPos else UDim2.fromOffset(1280, 560)
+	local desktopScale = if typeof(rawDesktopScale) == "number" then rawDesktopScale else 0.75
+	local touchScale = if typeof(rawTouchScale) == "number" then rawTouchScale else 1.0
 
 	local highlight: Highlight? = nil
 	if localPlayer then
@@ -1072,7 +1075,9 @@ function FirstPersonInteractionController.new(options: Options): Controller
 	end
 
 	RunService:BindToRenderStep(RenderStepKey, Enum.RenderPriority.Camera.Value + 6, function(): ()
+		debug.profilebegin("FP.Interaction")
 		Step(self)
+		debug.profileend()
 	end)
 
 	return self

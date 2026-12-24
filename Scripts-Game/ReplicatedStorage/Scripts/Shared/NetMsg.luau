@@ -322,4 +322,20 @@ function Net.ConnectRequestDebugAddDiamonds(callback: (Player, number) -> ()): R
 	end)
 end
 
+-- 商店页面打开埋点上报事件（两侧 RemoteEvents 共享包同步）
+local ReportStoreUI = folder:WaitForChild("ReportStoreUI") :: RemoteEvent
+function Net.FireReportStoreUI(pageId: number): ()
+	if Config.IsValidStorePageId(pageId) then
+		ReportStoreUI:FireServer(pageId)
+	end
+end
+function Net.ConnectReportStoreUI(callback: (Player, number) -> ()): RBXScriptConnection
+	return ReportStoreUI.OnServerEvent:Connect(function(player: Player, pageId: unknown): ()
+		if not Config.IsValidStorePageId(pageId) then
+			return
+		end
+		callback(player, pageId :: number)
+	end)
+end
+
 return Net

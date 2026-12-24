@@ -5,6 +5,8 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local DataStoreService = game:GetService("DataStoreService")
 local MemoryStoreService = game:GetService("MemoryStoreService")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
+local MarketplaceTool = require(ServerStorage.Core.Scripts.MarketplaceTool)
 local Shared = game:GetService("ReplicatedStorage").Scripts.Shared
 local Config = require(Shared.GameConfig)
 local Lifecycle = require(Shared.LifecycleTool)
@@ -471,10 +473,8 @@ function Manager.CheckOwnedGamePasses(self: Manager, player: Player): ()
 			if not scope.alive or not Info.IsActive(player) then
 				return
 			end
-			local ok, owned = pcall(function(): boolean
-				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, id)
-			end)
-			if ok and owned and scope.alive and Info.IsActive(player) then
+			local ok, owned = MarketplaceTool.SafeUserOwnsGamePass(player, id)
+			if ok and owned == true and scope.alive and Info.IsActive(player) then
 				Info.SetPlayerGamePassAcquired(player, id)
 			end
 		end

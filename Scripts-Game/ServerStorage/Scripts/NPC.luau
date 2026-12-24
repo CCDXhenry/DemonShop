@@ -22,6 +22,11 @@ local random = Random.new()
 local RootHeight = 3.2
 local WalkCadenceSpeed = 7
 local RunCadenceSpeed = 15.5
+local ZombieWalkCadence: { [string]: number } = {
+	ZombieWalk1 = 2.47,
+	ZombieWalk2 = 3.24,
+	ZombieWalk3 = 1.80,
+}
 local RunLoadGrace = 0.25
 local RecoveryTolerance = 1
 local FleeAngles = { 0, 45, -45, 90, -90, 135, -135, 180 }
@@ -35,9 +40,9 @@ local TunnelArriveRadius = 1.2
 
 local crowd: StreetCrowd.Crowd? = if StreetCrowd then StreetCrowd.new() else nil
 local lastTunnelSpawnZ: { [Scene.TunnelSide]: number } = {}
-local onStunnedCallback: ((Types.Item) -> ())? = nil
+local onStunnedCallback: ((Types.Item, number?) -> ())? = nil
 
-function NPC.SetOnStunned(callback: ((Types.Item) -> ())?): ()
+function NPC.SetOnStunned(callback: ((Types.Item, number?) -> ())?): ()
 	onStunnedCallback = callback
 end
 
@@ -96,13 +101,102 @@ local function StopTrack(track: AnimationTrack?, fadeSeconds: number?): ()
 	if track and track.IsPlaying then track:Stop(fadeSeconds or Config.Npc.Movement.MotionFadeSeconds) end
 end
 
+local function PickNightKey(itemId: string, keys: { string }?, salt: number): string?
+	if not keys or #keys == 0 then
+		return nil
+	end
+	local hash = bit32.bxor(2166136261, bit32.band(salt, 0xFFFFFFFF))
+	for index = 1, #itemId do
+		hash = bit32.bxor(hash, string.byte(itemId, index))
+		local lo = bit32.band(hash, 0xFFFF)
+		local hi = bit32.rshift(hash, 16)
+		hash = bit32.band(lo * 403 + bit32.lshift(bit32.band(hi * 403 + lo * 256, 0xFFFF), 16), 0xFFFFFFFF)
+	end
+	return keys[(hash % #keys) + 1]
+end
+
+local function StopNightIdleTracks(item: Types.Item, fadeSeconds: number?): ()
+	if not item.tracks then return end
+	for key, track in item.tracks do
+		if key:sub(1, 10) == "ZombieIdle" then
+			StopTrack(track, fadeSeconds)
+		end
+	end
+end
+
+local function StopNightMoveTracks(item: Types.Item, fadeSeconds: number?, exceptTrack: AnimationTrack?): ()
+	if not item.tracks then return end
+	for key, track in item.tracks do
+		if track ~= exceptTrack and (key:sub(1, 10) == "ZombieWalk" or key:sub(1, 9) == "ZombieRun") then
+			StopTrack(track, fadeSeconds)
+		end
+	end
+end
+
+local function StopNightTracks(item: Types.Item, fadeSeconds: number?): ()
+	if not item.tracks then return end
+	for key, track in item.tracks do
+		if key:sub(1, 6) == "Zombie" then
+			StopTrack(track, fadeSeconds)
+		end
+	end
+end
+
+local function ResolveNightIdleTrack(item: Types.Item): AnimationTrack?
+	local nightMood = Config.Npc.NightMood :: any
+	local key = PickNightKey(item.id, if nightMood then nightMood.ZombieIdleKeys else nil, 17)
+	if not key then
+		return nil
+	end
+	local track = Life.Track(item, key)
+	if track and track.Length > 0 then
+		return track
+	end
+	return nil
+end
+
+local function SyncIdleTrack(item: Types.Item, night: boolean, fadeSeconds: number?): ()
+	local fade = fadeSeconds or Config.Npc.Movement.MotionFadeSeconds
+	if night then
+		local zombieIdle = ResolveNightIdleTrack(item)
+		if zombieIdle then
+			StopTrack(item.idleTrack, fade)
+			if item.tracks then
+				for key, track in item.tracks do
+					if key:sub(1, 10) == "ZombieIdle" and track ~= zombieIdle then
+						StopTrack(track, fade)
+					end
+				end
+			end
+			if not zombieIdle.IsPlaying then
+				zombieIdle:Play(fade)
+			end
+			return
+		end
+	else
+		StopNightIdleTracks(item, fade)
+	end
+	local idle = item.idleTrack
+	if idle and not idle.IsPlaying then
+		idle:Play(fade)
+	end
+end
+
 local function StopRun(item: Types.Item)
 	StopTrack(item.runTrack)
-	if item.tracks then StopTrack(item.tracks.LimpRun) end
+	if item.tracks then
+		StopTrack(item.tracks.LimpRun)
+		for key, track in item.tracks do
+			if key:sub(1, 9) == "ZombieRun" then
+				StopTrack(track)
+			end
+		end
+	end
 	Life.Set(item,"LimpTrackActive",false)
 end
 
 local function SetMotion(item: Types.Item, state: string): ()
+	local night = Life.Night()
 	local stagger = item.staggerTrack
 	local staggerFade = Config.Npc.Movement.HitStaggerFade or Config.Npc.Movement.MotionFadeSeconds
 	if state == "Hit" then
@@ -110,7 +204,12 @@ local function SetMotion(item: Types.Item, state: string): ()
 	else
 		StopTrack(stagger, staggerFade)
 	end
-	if item.motionState == state then return end
+	if item.motionState == state then
+		if state == "Idle" or state == "LookAround" then
+			SyncIdleTrack(item, night)
+		end
+		return
+	end
 	item.motionState = state
 	item.model:SetAttribute("MotionState", state)
 	if state ~= "LookAround" then item.model:SetAttribute("StreetLookStarted", nil) end
@@ -122,18 +221,69 @@ local function SetMotion(item: Types.Item, state: string): ()
 	if state ~= "Walking" and state ~= "Fleeing" then
 		StopTrack(item.walkTrack)
 		StopTrack(item.gaitTrack)
+		StopNightMoveTracks(item)
 	end
-	local idle = item.idleTrack
 	if state == "Idle" or state == "LookAround" then
-		if idle and not idle.IsPlaying then idle:Play(Config.Npc.Movement.MotionFadeSeconds) end
+		SyncIdleTrack(item, night)
 	else
-		StopTrack(idle)
+		StopTrack(item.idleTrack)
+		StopNightIdleTracks(item)
 	end
 end
 
 local function PlayLocomotion(item: Types.Item, speed: number, running: boolean, now: number): ()
+	local night = Life.Night()
 	local gaitCfg = Config.Npc.Gait
 	local fadeSeconds = if gaitCfg then gaitCfg.CrossFadeSeconds else Config.Npc.Movement.MotionFadeSeconds
+	if night then
+		local nightMood = Config.Npc.NightMood :: any
+		local track: AnimationTrack? = nil
+		local cadence = 3.5
+		if running then
+			local runKey = if nightMood then nightMood.ZombieRunKey else nil
+			local zRun = if type(runKey) == "string" and runKey ~= "" then Life.Track(item, runKey) else nil
+			if zRun and zRun.Length > 0 then
+				track = zRun
+				cadence = Config.Npc.Movement.FleeSpeed
+			elseif item.runTrack and item.runTrack.Length > 0 then
+				track = item.runTrack
+				cadence = RunCadenceSpeed
+			else
+				track = item.walkTrack
+				cadence = WalkCadenceSpeed
+			end
+		else
+			local walkKey = PickNightKey(item.id, if nightMood then nightMood.ZombieWalkKeys else nil, 23)
+			local zWalk = if walkKey then Life.Track(item, walkKey) else nil
+			if zWalk and zWalk.Length > 0 then
+				track = zWalk
+				cadence = (if walkKey then ZombieWalkCadence[walkKey] else nil) or 3.5
+			else
+				track = item.walkTrack
+				cadence = WalkCadenceSpeed
+			end
+		end
+		StopTrack(item.gaitTrack, fadeSeconds)
+		if track ~= item.walkTrack then StopTrack(item.walkTrack, fadeSeconds) end
+		if track ~= item.runTrack then StopTrack(item.runTrack, fadeSeconds) end
+		if item.tracks and item.tracks.LimpRun and track ~= item.tracks.LimpRun then
+			StopTrack(item.tracks.LimpRun, fadeSeconds)
+		end
+		Life.Set(item, "LimpTrackActive", false)
+		StopNightMoveTracks(item, fadeSeconds, track)
+		if track then
+			local minRate = 0.45
+			local maxRate = if running then 1.65 else 2.2
+			local rate = math.clamp(speed / math.max(cadence, 0.5), minRate, maxRate)
+			if track.IsPlaying then
+				track:AdjustSpeed(rate)
+			else
+				track:Play(fadeSeconds, 1, rate)
+			end
+		end
+		return
+	end
+	StopNightMoveTracks(item, fadeSeconds)
 	local track = item.walkTrack
 	local cadence = WalkCadenceSpeed
 	local usingGait = false
@@ -259,6 +409,7 @@ function NPC.StopMotion(item: Types.Item, keepStagger: boolean?): ()
 	StopTrack(item.gaitTrack)
 	StopTrack(item.idleTrack)
 	StopRun(item)
+	StopNightTracks(item)
 	if not keepStagger then StopTrack(item.staggerTrack, Config.Npc.Movement.HitStaggerFade or Config.Npc.Movement.MotionFadeSeconds) end
 	if item.location ~= "Street" or item.hits >= Config.Npc.Street.StunHits then
 		if item.tracks then
@@ -925,9 +1076,30 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		else
 			StopTrack(item.walkTrack)
 			StopTrack(item.gaitTrack)
+			StopNightMoveTracks(item)
 			StopRun(item)
 		end
 		return nil, false, false
+	end
+
+	local isNightNow = Life.Night()
+	if isNightNow and (item.microEventId ~= nil or item.pair ~= nil or item.poiId ~= nil
+		or (item.behavior == "IdleAction" and item.variant ~= "LookAround")
+		or item.behavior == "Inspect" or item.behavior == "Sit"
+		or item.behavior == "Lean" or item.behavior == "InteractProp"
+		or item.behavior == "Chat") then
+		if crowd and item.microEventId then
+			crowd:ReleaseMicroEvent(item, items, item.microEventId, item.microEventGen, now, item.microEventPhase == "Active")
+		end
+		if item.poiId then
+			ClearPoi(item, now, false)
+		end
+		if item.pair or item.behavior then
+			Life.Clear(item)
+		end
+		item.walkTarget = nil
+		item.nextWalk = now
+		SetMotion(item, "Idle")
 	end
 
 	if not escaping and item.microEventId then
@@ -1142,7 +1314,7 @@ local function PlanAgent(item: Types.Item, items: { [string]: Types.Item }?, now
 		end
 
 		local destination: Vector3? = nil
-		if not item.witnessId and (item.alertUntil or 0) <= now and Life.Room(items,1) and crowd and items and Scene.GetStreetInterestPoints and random:NextNumber() < (Config.Npc.Rvo.PoiChance or 0.3) * (if night then Config.Npc.NightMood.PoiChanceScale else 1) * (if item.temper==6 then 1.25 elseif item.temper==5 then 0.65 else 1) then
+		if not night and not item.witnessId and (item.alertUntil or 0) <= now and Life.Room(items,1) and crowd and items and Scene.GetStreetInterestPoints and random:NextNumber() < (Config.Npc.Rvo.PoiChance or 0.3) * (if item.temper==6 then 1.25 elseif item.temper==5 then 0.65 else 1) then
 			local poi = crowd:ReservePoi(item.id, position, item.lastPoiId, Scene.GetStreetInterestPoints(), items, now, random, Scene.StreetRoute)
 			if poi then
 				local routed = Scene.StreetRoute(position, poi.position)
@@ -1326,6 +1498,7 @@ function NPC.StepCrowd(
 				else
 					StopTrack(item.walkTrack)
 					StopTrack(item.gaitTrack)
+					StopNightMoveTracks(item)
 					StopRun(item)
 				end
 			else
@@ -1347,6 +1520,9 @@ function NPC.StepCrowd(
 			else
 				humanoid.WalkSpeed = 0
 				humanoid:MoveTo(goal.position)
+			end
+			if item.motionState == "Idle" or item.motionState == "LookAround" then
+				SyncIdleTrack(item, Life.Night())
 			end
 		end
 	end
@@ -1448,7 +1624,7 @@ function NPC.Hit(
 		item.freezeFactor = nil
 		SetMotion(item, "Down")
 		if onStunnedCallback then
-			onStunnedCallback(item)
+			onStunnedCallback(item, trustedAttackerId)
 		end
 		if Physics.GroundRootEnabled and root then
 			local axis = direction or root.CFrame.LookVector

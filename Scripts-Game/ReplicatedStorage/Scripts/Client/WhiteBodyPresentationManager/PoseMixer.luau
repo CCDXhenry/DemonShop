@@ -132,6 +132,7 @@ function Mixer.Commit(joints: Adapter.Map, sources: Adapter.Map, mask: {[string]
 	local extra=if variant then gesture(variant,age or 0) else nil
 	local accent = if not extra and not limp and gaitKey and expressiveness then gaitAccent(gaitKey, expressiveness, gaitAge or 0) else nil
 	local posture = if not extra and not limp and memoryPosture then memoryPostureAccent(memoryPosture) else nil
+	local maxAngle = speedLimit * math.clamp(dt, 0, 0.1)
 	for _,name in order do
 		local source,joint=sources[name],joints[name]
 		mask[name]=not Adapter.IsKinematic(source)
@@ -163,9 +164,15 @@ function Mixer.Commit(joints: Adapter.Map, sources: Adapter.Map, mask: {[string]
 		if not legacy and (offset or history[name]) then
 			local previous=history[name] or CFrame.identity
 			local target=offset or CFrame.identity
-			local _,angle=(previous.Rotation:Inverse()*target.Rotation):ToAxisAngle()
-			local fraction=math.min(1,speedLimit*math.clamp(dt,0,0.1)/math.max(angle,0.000001))
-			offset=if fraction<1 then CFrame.new(target.Position)*previous.Rotation:Lerp(target.Rotation,fraction) else offset
+			-- 相同偏移无需重新分解旋转，仍逐关节提交当帧的动画基姿。
+			if previous ~= target then
+				local from, to = previous.Rotation, target.Rotation
+				local _, angle = (from:Inverse() * to):ToAxisAngle()
+				local fraction = maxAngle / math.max(angle, 0.000001)
+				if fraction < 1 then
+					offset = CFrame.new(target.Position) * from:Lerp(to, fraction)
+				end
+			end
 			if offset then history[name]=offset else history[name]=nil end
 		end
 		Adapter.Commit(joint,Adapter.Read(source),offset,step)

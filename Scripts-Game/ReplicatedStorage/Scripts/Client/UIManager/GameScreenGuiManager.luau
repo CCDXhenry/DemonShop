@@ -42,6 +42,7 @@ export type Manager = typeof(setmetatable(
 		actionScope: Lifecycle.Lifecycle,
 		labels: { [string]: TextLabel },
 		buttons: { [string]: GuiButton },
+		exitPaintLabel: TextLabel?,
 		touchControls: Frame?,
 		touchJump: Frame?,
 		touchAttack: Frame?,
@@ -102,6 +103,7 @@ function Manager.new(): Manager
 			actionScope = Lifecycle.new(),
 			labels = {},
 			buttons = {},
+			exitPaintLabel = nil,
 			touchControls = nil,
 			touchJump = nil,
 			touchAttack = nil,
@@ -414,9 +416,20 @@ function Manager.ShowFloatingToast(self: Manager, description: GameTexts.Descrip
 		textFade:Play()
 	end)
 end
+local function RefreshExitPaintLabel(self: Manager): ()
+	local label = self.exitPaintLabel
+	if not label then
+		return
+	end
+	local textId: GameTexts.TextId = if UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		then "ExitPaint"
+		else "ExitPaintPc"
+	self.texts:Bind(label, { textId = textId })
+end
 function Manager.RefreshTouchVisibility(self: Manager): ()
 	local isTouch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	local show = isTouch and not self.painting and not self.windowOpen and not self.horrorLocked and not self.horrorDead
+	RefreshExitPaintLabel(self)
 	if self.touchControls then
 		self.touchControls.Visible = show
 	end
@@ -619,15 +632,32 @@ end
 function Manager.BindActions(self: Manager, actions: Actions): ()
 	self:UnbindActions()
 	self.onFireHeld = actions.setFireHeld
+	local function TriggerExitPaint(): ()
+		if self.horrorLocked and self.horrorExitHandler then
+			self.horrorExitHandler()
+		elseif self.painting then
+			actions.exitPaint()
+		end
+	end
 	local callbacks: { [string]: () -> () } = {
-		ExitPaintButton = function(): ()
-			if self.horrorLocked and self.horrorExitHandler then
-				self.horrorExitHandler()
-			else
-				actions.exitPaint()
-			end
-		end,
+		ExitPaintButton = TriggerExitPaint,
 	}
+	self.actionScope:Connect(UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessedEvent: boolean): ()
+		if gameProcessedEvent then
+			return
+		end
+		if input.UserInputType ~= Enum.UserInputType.Keyboard or input.KeyCode ~= Enum.KeyCode.X then
+			return
+		end
+		if GuiService.MenuIsOpen or self.windowOpen then
+			return
+		end
+		local exitButton = self.buttons.ExitPaintButton
+		if not exitButton or not exitButton.Visible then
+			return
+		end
+		TriggerExitPaint()
+	end))
 	local gui = self.gui
 	if not gui then
 		return
@@ -788,6 +818,17 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	local exitBtn = root:FindFirstChild("ExitPaintButton")
 	if exitBtn and exitBtn:IsA("GuiButton") then
 		self.buttons.ExitPaintButton = exitBtn
+		local visual = exitBtn:FindFirstChild("VisualFrame")
+		local exitLabelNode = (if visual then visual:FindFirstChild("LabelText") else nil)
+			or exitBtn:FindFirstChild("LabelText", true)
+		if exitLabelNode and exitLabelNode:IsA("TextLabel") then
+			exitLabelNode.AutoLocalize = false
+			self.exitPaintLabel = exitLabelNode
+		else
+			self.exitPaintLabel = nil
+		end
+	else
+		self.exitPaintLabel = nil
 	end
 	local paintFrame = root:FindFirstChild("PaintFrame")
 	self.paintFrame = if paintFrame and paintFrame:IsA("Frame") then paintFrame else nil
@@ -870,6 +911,7 @@ function Manager.Destroy(self: Manager): ()
 	self.painting, self.windowOpen, self.canAttack, self.canThrow = false, false, false, false
 	self.horrorLocked, self.horrorDead, self.horrorExitHandler = false, false, nil
 	self.owned = false
+	self.exitPaintLabel = nil
 	table.clear(self.labels)
 	table.clear(self.buttons)
 	if gui and owned then

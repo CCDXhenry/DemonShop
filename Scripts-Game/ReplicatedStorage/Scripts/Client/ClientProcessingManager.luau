@@ -757,10 +757,15 @@ end
 
 function Client.Update(self: Client, dt: number): ()
 	local now = os.clock()
+	debug.profilebegin("Processing.Throw")
 	if self.throw then
 		self.throw:Update(workspace:GetServerTimeNow())
 	end
+	debug.profileend()
+	debug.profilebegin("Processing.WorldInteraction")
 	if self.worldInteraction then self.worldInteraction:Refresh() end
+	debug.profileend()
+	debug.profilebegin("Processing.SyncNotice")
 	local missingModel = false
 	for _, item in self.items do
 		if item.location == "Toolbar" or item.location == "Shelf" then
@@ -775,14 +780,19 @@ function Client.Update(self: Client, dt: number): ()
 	if now > self.messageEnds then
 		self:Text("NoticeText", nil)
 	end
+	debug.profileend()
 	local snapshot = self.snapshot
 	if self.horror and self.horror.director.kind then return end
+	debug.profilebegin("Processing.Paint")
 	ClientPaintController.StepPaintRender(AsPaintState(self), PaintCallbacks(self), paintEnv, now, dt)
+	debug.profileend()
 	if now - self.lastHint < 0.1 then
 		return
 	end
 	self.lastHint = now
+	debug.profilebegin("Processing.CombatHud")
 	local hudFrame = ClientHudAndNoticeController.RefreshCombatAndActionHud(AsHudState(self), HudCallbacks(self))
+	debug.profileend()
 	if self.paintId then
 		ClientPaintController.StepPaintAssistHint(AsPaintState(self), PaintCallbacks(self), now)
 		return
@@ -790,7 +800,9 @@ function Client.Update(self: Client, dt: number): ()
 	if self.paintCamera.follow ~= nil then
 		return
 	end
+	debug.profilebegin("Processing.Hints")
 	ClientHudAndNoticeController.RefreshProximityHints(AsHudState(self), HudCallbacks(self), positions, hudFrame, stationRanges)
+	debug.profileend()
 end
 function Client.OnInput(self: Client, input: InputObject, processed: boolean): ()
 	if self.visualClosing then return end
@@ -833,8 +845,17 @@ function Client.PlayAltarOutput(self: Client, output: Types.AltarOutput, slots: 
 	return ClientHudAndNoticeController.PlayAltarOutput(AsHudState(self), output, slots)
 end
 
+local function IsObserverInBasementOrStair(self: Client): boolean
+	if self.horror ~= nil then
+		return self.horror:IsObserverInBasementOrStair()
+	end
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	return root ~= nil and root:IsA("BasePart") and root.Position.Y <= 16.5
+end
+
 function Client.UpdateAltar(self: Client, now: number): ()
-	ClientHudAndNoticeController.UpdateAltar(AsHudState(self), now)
+	ClientHudAndNoticeController.UpdateAltar(AsHudState(self), now, IsObserverInBasementOrStair(self))
 end
 local function AutomationHost(self: Client): ClientAutomationController.Host
 	if self._automationHost then
@@ -924,6 +945,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		return {snapshot=self.snapshot, items=self.items, held=self:Held(), carried=self:Carried(), carryOverflow=carryOverflow, potions=self:Potions(), enabled=self.initialized and self.synced and not self.paintId and humanoid ~= nil and humanoid.Health > 0 and not (modal and modal.Visible) and not (self.horror and self.horror:IsActionBlocked())}
 	end, {
 		stationModels = interactionModels,
+		stationFallbackUsePromptRange = { Sigil = true },
 		registerTarget = function(info: WorldInteractionManager.ExternalTargetInfo): () -> ()
 			return FirstPersonInteractionController.RegisterTarget(info)
 		end,
@@ -1126,6 +1148,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 	end)
 	self.scope:Connect(animationPhase)
 	local simulationPhase = RunService.PreSimulation:Connect(function(dt): ()
+		debug.profilebegin("Processing.PreSimulation")
 		Tuning.Commit()
 		self.characterView:Apply(workspace:GetServerTimeNow())
 		self.gunStrafe:Apply(dt, self.gun ~= nil and self.gun:IsAimActive())
@@ -1143,6 +1166,7 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 			self.presentation:Update(TablePose(),math.min(dt,0.1),self.paintId ~= nil)
 			self.bodies:SyncPaintBatch(tableSlotSpecs)
 		end
+		debug.profileend()
 	end)
 	self.scope:Connect(simulationPhase)
 	self.bodies.phases={animationPhase,simulationPhase}
@@ -1266,6 +1290,8 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		end
 	end))
 	self.scope:Connect(RunService.RenderStepped:Connect(function(dt): ()
+		debug.profilebegin("Processing.Render")
+		debug.profilebegin("Processing.ShelvesAndToss")
 		self.paintCamera:StepToss(workspace:GetServerTimeNow(), dt)
 		self.potionShelf:Step(os.clock())
 		if self.autoPotionShelf then
@@ -1274,28 +1300,42 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		if self.overflowCountView then
 			self.overflowCountView:Step(os.clock(), self.paintId ~= nil or self.ui:IsHorrorSuppressed())
 		end
+		debug.profileend()
+		debug.profilebegin("Processing.Automation")
 		if self.altarProgress then
 			self.altarProgress:UpdateAutoSmelter(
 				if self.snapshot then self.snapshot.autoSmelterEnds else nil,
 				workspace:GetServerTimeNow(),
-				self.paintId ~= nil or self.ui:IsHorrorSuppressed()
+				self.paintId ~= nil or self.ui:IsHorrorSuppressed() or not IsObserverInBasementOrStair(self)
 			)
 		end
 		if self.automationView then
 			self.automationView:Step(self.snapshot, self.items, os.clock(), workspace:GetServerTimeNow())
 		end
+		debug.profileend()
+		debug.profilebegin("Processing.Customer")
 		if self.customerView then
 			self.customerView:Update(workspace:GetServerTimeNow(), dt)
 		end
+		debug.profileend()
+		debug.profilebegin("Processing.Combat")
 		if self.gun then
 			self.gun:Update(dt)
 		end
 		self:UpdateMelee(workspace:GetServerTimeNow())
+		debug.profileend()
+		debug.profilebegin("Processing.Cart")
 		ClientCarryCart.Step(dt)
+		debug.profileend()
+		debug.profilebegin("Processing.Horror")
 		if self.horror then
 			self.horror:Update(dt)
 		end
+		debug.profileend()
+		debug.profilebegin("Processing.Visibility")
 		SyncHiddenCarriedItems(self)
+		debug.profileend()
+		debug.profilebegin("Processing.Tutorial")
 		if self.tutorial then
 			self.tutorial:Step(dt, os.clock(), {
 				positions = positions,
@@ -1308,7 +1348,11 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 				dawnBannerBlocking = self.horror ~= nil and self.horror:IsDawnBannerPendingOrActive(),
 			})
 		end
+		debug.profileend()
+		debug.profilebegin("Processing.Update")
 		self:Update(dt)
+		debug.profileend()
+		debug.profileend()
 	end))
 	task.defer(function()
 		if self.scope.alive and self.view then

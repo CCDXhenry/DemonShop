@@ -12,6 +12,7 @@ local NetMsg = require(Shared.NetMsg)
 local LobbyRules = require(Shared.LobbyTeamRules)
 local LifecycleTool = require(Shared.LifecycleTool)
 local TeleportTool = require(ServerStorage.Core.Scripts.TeleportTool)
+local Analytics = require(script.Parent.Parent.AnalyticsTool)
 local ServerFriendManager = require(script.Parent.ServerPlayerFriendManager)
 
 local attr = Config.LobbyTeamAreaAttribute
@@ -154,12 +155,18 @@ local function MovePlayerToLeavePart(self: Manager, player: Player): ()
 end
 
 local function LeaveWaitingTeam(self: Manager, player: Player, area: TeamAreaRecord, playerIndex: number, moveToLeavePart: boolean): ()
+	local roomSize = GetNumberAttribute(area.model, attr.PlayerCountLimit)
+	local playerNumBefore = #area.playerIdList
 	table.remove(area.playerIdList, playerIndex)
 	if #area.playerIdList == 0 then
 		ResetTeamArea(self, area)
 	else
 		area.model:SetAttribute(attr.PlayerCount, #area.playerIdList)
 	end
+	Analytics.AddEvent(player, "RoomLeave", {
+		RoomSize = tostring(roomSize),
+		PlayerNum = tostring(playerNumBefore),
+	})
 	if moveToLeavePart then
 		MovePlayerToLeavePart(self, player)
 	end
@@ -224,11 +231,16 @@ local function OnRangePartTouched(self: Manager, area: TeamAreaRecord, otherPart
 			return
 		end
 		EnterWaitingTeam(self, player, area)
+		Analytics.AddEvent(player, "RoomEnter", {
+			RoomSize = tostring(limit),
+			PlayerNum = tostring(#area.playerIdList),
+		})
 	end
 end
 
 local function LaunchTeamTeleport(self: Manager, area: TeamAreaRecord): ()
 	area.teleporting = true
+	local roomSize = GetNumberAttribute(area.model, attr.PlayerCountLimit)
 	local playerList: { Player } = {}
 	local lockedUserIds: { number } = {}
 	for _, userId in area.playerIdList do
@@ -309,17 +321,30 @@ local function LaunchTeamTeleport(self: Manager, area: TeamAreaRecord): ()
 			teamLeaderUserId = activeMemberUserIds[1],
 			teamMemberUserIds = activeMemberUserIds,
 		}
-		local options = Instance.new("TeleportOptions")
-		options:SetTeleportData(teleportData)
-		options.ReservedServerAccessCode = reserveResult
+		local teleportOptions = Instance.new("TeleportOptions")
+		teleportOptions:SetTeleportData(teleportData)
+		teleportOptions.ReservedServerAccessCode = reserveResult
+		local teleportTargets: { Player } = {}
+		for _, p in activePlayers do
+			if p:IsA("Player") then
+				table.insert(teleportTargets, p)
+			end
+		end
 		local pcallOk, teleportOk, teleportErr = pcall(function(): (boolean, any)
-			return TeleportTool.SafeTeleport(placeId, activePlayers, options)
+			return TeleportTool.SafeTeleport(placeId, teleportTargets, teleportOptions)
 		end)
-		options:Destroy()
+		teleportOptions:Destroy()
 		if not pcallOk or teleportOk == false then
 			warn("[ServerLobbyTeamAreaManager] SafeTeleport failed:", teleportErr or teleportOk)
 			ReleaseAndReturn(true)
 			return
+		end
+		local rep = activePlayers[1]
+		if rep and rep:IsA("Player") then
+			Analytics.AddEvent(rep, "RoomStart", {
+				RoomSize = tostring(roomSize),
+				PlayerNum = tostring(#activePlayers),
+			})
 		end
 		ReleaseAndReturn(false)
 	end
@@ -455,6 +480,10 @@ function Manager.OnRequestCreateTeam(self: Manager, player: Player, teamAreaInde
 		isFriendsOnly
 	)
 	EnterWaitingTeam(self, player, targetArea)
+	Analytics.AddEvent(player, "RoomCreate", {
+		RoomSize = tostring(clampedLimit),
+		IsFriendsOnly = if isFriendsOnly then "1" else "0",
+	})
 end
 
 function Manager.OnRequestCancelTeamCreation(self: Manager, player: Player, teamAreaIndex: number): ()

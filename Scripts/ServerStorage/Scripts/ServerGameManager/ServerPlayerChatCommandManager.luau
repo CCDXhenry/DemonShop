@@ -5,10 +5,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
-local TeleportService = game:GetService("TeleportService")
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local Lifecycle = require(ReplicatedStorage.Scripts.Shared.LifecycleTool)
 local GMConfig = require(ServerStorage.Core.Scripts.GMConfig)
+local TeleportTool = require(ServerStorage.Core.Scripts.TeleportTool)
 local Info = require(script.Parent.Parent.ServerGameInfo)
 type QuickCommandHandler = {
 	HandleLockHealthChat: (Player, string) -> (),
@@ -163,11 +163,7 @@ function Manager.Init(self: Manager): ()
 				end
 				local options = Instance.new("TeleportOptions")
 				options:SetTeleportData({ gameStartPlaceId = Config.LobbyPlaceId, defaultPlayerSaveInfo = Config.CreateDefaultPlayerSaveInfo() })
-				local ok, reason = pcall(function(): boolean
-					TeleportService:TeleportAsync(Config.ClearDataStorePlaceId, { player }, options)
-					return true
-				end)
-				options:Destroy()
+				local ok, reason = TeleportTool.SafeTeleport(Config.ClearDataStorePlaceId, { player }, options)
 				if not ok then
 					warn("[Chat] Clear-data teleport failed", reason)
 				end

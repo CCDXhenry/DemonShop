@@ -384,9 +384,10 @@ end
 GameConfig.System = {
 	Analytics = {
 		FlushInterval = 8, -- 自定义统计批量发送及失败重试间隔，秒
-		Enabled = false, -- 外部统计默认关闭，需本项目有效配置
-		Endpoint = "", -- 未配置不发送 HTTP 请求
-		ProjectId = "", -- 外部统计项目标识，不使用旧项目值
+		Enabled = true, -- 启用自定义统计上报（对齐 17432470623 基线；Studio 环境仅打印日志不发 HTTP）
+		Endpoint = "https://cloudapi.sixcubeapis.com/log_event", -- 自定义统计 HTTP 上报地址（对齐 17432470623 基线）
+		ProjectId = "", -- 外部统计项目标识；留空时由 AnalyticsTool 默认取 tostring(game.GameId)
+		ShowDebugLog = true, -- 是否在服务端打印 AnalyticsAddCustomEvent 调试日志（Studio 下仅日志不入库）
 		GameAnalyticsEnabled = false, -- 独立 GA 开关；需服务端配置本项目密钥
 	},
 	Save = {
@@ -436,16 +437,26 @@ GameConfig.Assets = {
 			WalkBrisk = "rbxassetid://102729483723776", -- S1 日常主步态：急行赶路步态（5.5～6.5 studs/s）
 			Run = "rbxassetid://507767714", -- 标准 R15 跑步动画
 			HitStagger = "rbxassetid://129657872289214", -- 白膜受击僵直期间播放的 R15 循环晃动动画资产 URI（留空时退回程序末态保持）
+			ZombieIdle1 = "rbxassetid://112730790626385", -- 夜间街道白膜僵尸待机变体 1：驼背歪头喘息（群组 33977495 发布）
+			ZombieIdle2 = "rbxassetid://125538763846033", -- 夜间街道白膜僵尸待机变体 2：抽搐爪状警戒（群组 33977495 发布）
+			ZombieIdle3 = "rbxassetid://79833798439978", -- 夜间街道白膜僵尸待机变体 3：写实松弛歪头慢晃（参考视频 5.6s 长循环，群组 33977495 发布）
+			ZombieWalk1 = "rbxassetid://113666079836209", -- 夜间街道白膜僵尸行走变体 1：双臂前伸拖步（群组 33977495 发布）
+			ZombieWalk2 = "rbxassetid://111883852192427", -- 夜间街道白膜僵尸行走变体 2：瘸腿跛行拖拽（群组 33977495 发布）
+			ZombieWalk3 = "rbxassetid://93661678985317", -- 夜间街道白膜僵尸行走变体 3：写实死沉下垂拖步（群组 33977495 发布）
+			ZombieRun1 = "rbxassetid://122871930316298", -- 夜间街道白膜僵尸受惊疯跑（群组 33977495 发布）
 			WeaponSlash = "rbxassetid://18297503195", -- 武器 Tool 未挂 Slash 时的回退挥击，自动化店员共用
 			BodyCarry = "rbxassetid://89598260606497", -- 玩家与 R15 打手左手徒手扛人动画资产
+			BruteRest = "rbxassetid://116130658290077", -- R15 兜底地狱打手拾取后冷却休息动画资产 URI
 			ClerkCarry = "rbxassetid://99312106507906", -- 自动店员搬运药水动画资产
 		},
 		R6 = {
 			Idle = "rbxassetid://180435571", -- Roblox 标准 R6 待机动画
+			RestAlert = "rbxassetid://92089369527577", -- R6 地狱打手站岗警戒休息动画（呼吸起伏+左右环顾、双脚锁地，群组 33977495 发布，留空时回退 R6.Idle）
 			Walk = "rbxassetid://180426354", -- Roblox 标准 R6 行走动画
-			ToolHold = "rbxassetid://182393478", -- Roblox 标准 R6 持枪抬臂动画
+			ToolHold = "rbxassetid://72538748032205", -- R6 打手纯右臂持握动画（仅含 Right Arm 轨道、不覆盖 Torso 与双腿，群组 33977495 发布）
 			ToolSlash = "rbxassetid://129967390", -- 地狱打手木棍挥击动画
 			BodyCarry = "rbxassetid://80288880701579", -- R6 打手左手徒手扛人动画资产（非空时生效）
+			BruteRest = "rbxassetid://92897235086785", -- R6 地狱打手拾取白膜后冷却期间的站立微喘与左右环顾巡视动画
 		},
 	},
 	Sounds = {
@@ -597,9 +608,12 @@ GameConfig.Npc = {
 		ObserveRadius = 24, -- 远观距离上限，默认 24 studs，大于恐慌半径
 	},
 	NightMood = {
-		WalkSpeedScale = 1, -- 夜间步速倍率，默认 1，不启用加速试验
-		PoiChanceScale = 0.4, -- 夜间兴趣点抽取倍率，默认 0.4，范围 0～1
+		WalkSpeedScale = 0.8, -- 夜间僵尸漫步速度倍率，贴合蹒跚步态，逃跑速度不受影响
+		PoiChanceScale = 0, -- 夜间暂停白天人类兴趣点抽取，范围 0～1
 		PanicRadiusScale = 1, -- 夜间恐慌半径倍率，默认 1，正数
+		ZombieIdleKeys = { "ZombieIdle1", "ZombieIdle2", "ZombieIdle3" }, -- 夜间白膜按个体哈希分配的僵尸待机动画键列表
+		ZombieWalkKeys = { "ZombieWalk1", "ZombieWalk2", "ZombieWalk3" }, -- 夜间白膜按个体哈希分配的僵尸行走动画键列表
+		ZombieRunKey = "ZombieRun1", -- 夜间白膜受惊逃跑使用的僵尸狂奔动画键
 	},
 	Speech = {
 		MaxActiveBubbles = 4, -- 每客户端可见总数上限，默认 4 个
@@ -660,7 +674,7 @@ GameConfig.Npc = {
 	},
 	Movement = {
 		StrollSpeed = 4.5, -- 街道白膜平时闲逛的移动速度，studs/s
-		FleeSpeed = 10.5, -- 白膜受击后的逃跑速度，studs/秒
+		FleeSpeed = 6.5, -- 白膜受击后的逃跑速度，studs/秒
 		FleeDuration = 4.5, -- 受击僵直结束后持续逃跑的时长，秒
 		FleeReplanSeconds = 0.3, -- 逃跑时重新规划逃跑目标的间隔，秒
 		LookAroundChance = 0.45, -- 满足驻足条件时选择环顾的概率，0～1
@@ -692,7 +706,7 @@ GameConfig.Npc = {
 		PoiCooldownSeconds = 10.0, -- 街道兴趣点释放后再次可被选中的冷却时长，秒
 		PanicRadius = 16.0, -- 受击或倒地事件惊扰附近白膜的范围半径，studs
 		PanicSpeed = 11.0, -- 被附近事件惊扰时的逃跑速度，studs/s
-		PanicDurationMin = 2.2, -- 随机惊慌逃跑时长下限，秒，≤上限
+		PanicDurationMin = 1.2, -- 随机惊慌逃跑时长下限，秒，≤上限
 		PanicDurationMax = 3.0, -- 随机惊慌逃跑时长上限，秒，≥下限
 		StuckSeconds = 1.2, -- 持续移动受阻后判定为卡住并重新选路的时间阈值，秒
 		CrowdStepInterval = 0.05, -- 街道人群 RVO 模拟的更新步长，秒
@@ -706,6 +720,7 @@ GameConfig.Npc = {
 		StreetSwitchInterval = 8.0, -- 游街正常状态下检查偶发切换表情的时间片间隔，秒（≤0 表示不切换）
 		StreetSwitchChance = 0.45, -- 每次到达游街时间片时触发切换为其他表情的概率，0～1
 		StreetNormalKeys = { "Normal", "Smug", "Sleepy", "Derpy", "SideEye", "Whistle", "Pout", "Happy" }, -- 游街正常状态可用的表情键列表（对应 Textures 中的键）
+		NightMonsterKeys = { "NightMonster1", "NightMonster2", "NightMonster3" }, -- 夜间（Night/DawnBlocked）街道白膜按个体哈希分配的怪物脸键列表
 		PaintingThresholds = { -- 绘画进度对应的表情阶段阈值（0~1，按序递增）
 			Panic = 1 / 3, -- ≥ 33.3% 切换为惊恐慌张
 			Numb = 2 / 3, -- ≥ 66.7% 切换为彻底生无可恋
@@ -725,6 +740,9 @@ GameConfig.Npc = {
 			Painting = "rbxassetid://83467318617114", -- 画符阶段 1（0%~33%）惊恐慌张的面部纹理
 			PaintingPanic = "rbxassetid://1102142750", -- 画符阶段 2（33%~66%）Very scary face 面部纹理（Decal 1102142751）
 			PaintingNumb = "rbxassetid://192267375", -- 画符阶段 3（66%~100%及画完）Horror.Monster.Face 面部纹理（Decal 192267376）
+			NightMonster1 = "rbxassetid://991219543", -- 夜间怪物表情 1：zombie face 纹理（Decal 991219580）
+			NightMonster2 = "rbxassetid://9266180131", -- 夜间怪物表情 2：Void Zombie Face 纹理（Decal 9266180374）
+			NightMonster3 = "rbxassetid://4925827421", -- 夜间怪物表情 3：zombie face 纹理（Decal 4925827430）
 		},
 	},
 	Gait = {
@@ -943,11 +961,27 @@ GameConfig.Automation = {
 		PickupRange = 3.2, -- A01/A02 地狱打手靠近至可伸手拾取白膜的距离，studs
 		LiftDuration = 0.62, -- A01/A02 地狱打手俯身提起白膜并落肩的过渡时长，秒
 		DropDuration = 0.3, -- A01/A02 地狱打手向快速通道井口投料时长，秒
+		PickupCooldownSeconds = 4.5, -- A01/A02 地狱打手每次拾取白膜后原地冷却休息的时长，秒（<=0 时关闭冷却）
 	},
 	Clerk = {
 		WalkSpeed = 8, -- A05 自动售货员搬运移动速度，studs/s
 		PickupRange = 4.0, -- A05 自动售货员在自动药水架取货距离，studs
 		SubmitRange = 5.0, -- A05 自动售货员在召唤法阵提交距离，studs
+	},
+	Navigation = {
+		ClerkAgentRadius = 2.4, -- A05 自动售货员寻路与宽体直线检测半径，studs（外包盒宽 3.76，预留余量避免擦碰 PersonalShop 等障碍）
+		ClerkAgentHeight = 4.0, -- A05 自动售货员寻路代理高度，studs
+		BruteAgentRadius = 2.2, -- A01/A02 地狱打手寻路与宽体直线检测半径，studs（外包盒宽 4.0）
+		BruteAgentHeight = 5.0, -- A01/A02 地狱打手寻路代理高度，studs
+		WaypointSpacing = 4.0, -- PathfindingService 生成寻路路点的采样间距，studs
+		WaypointReachDistance = 0.6, -- 判定到达中间寻路路点的水平距离阈值，studs
+		LosCheckHeight = 2.2, -- 宽体直线无遮挡检测相对地面的抬升高度，studs
+		BruteRepathInterval = 0.65, -- 地狱打手追击动态目标时的最短重算路径间隔，秒
+		BruteRepathTargetShift = 4.5, -- 目标水平位移超过该距离时触发地狱打手重算路径，studs
+		BruteUnreachableCooldown = 4.0, -- 地狱打手判定街头目标不可达后的冷却跳过时长，秒
+		FallbackDirectAfterFailures = 3, -- A05 或打手回槽/归位连续算路失败达到此次数后回退直线兜底，防止产线死锁
+		RetryIntervalSeconds = 1.0, -- 寻路失败后的重算重试间隔，秒
+		ClerkCatchUpTrailSpacing = 1.8, -- A05 客户端取货动画期间记录服务端轨迹点的最小间距，studs
 	},
 	FastChuteDoor = {
 		OpenDurationSeconds = 1.6, -- 快速通道解锁时面馆卷帘门向上卷收的过渡时长，秒
@@ -1744,6 +1778,7 @@ GameConfig.PermanentTuning = {
 	MagnetScanInterval = 0.15, -- 服务端自动范围磁吸扫描周期，秒
 	MagnetMaxPullPerTick = 2, -- 单个玩家单次扫描最多同时吸入的白膜数，防单帧波动
 	MagnetDepositIntervalScale = 0.5, -- PERM-04 倒入牢笼/快速通道间隔倍率（耗时减半）
+	MagnetThrowIgnoreSeconds = 4.0, -- 手动扔出白膜落地后屏蔽全员自动磁吸的保护时长，秒
 	NightGogglesAtmosphereDensity = 0.45, -- PERM-05 夜间一楼浓雾目标密度（原 0.68，等效提升约 40% 可视距离）
 	NightGogglesAtmosphereHaze = 2.7, -- PERM-05 夜间一楼浓雾目标 Haze（原 4.5）
 	NightGogglesFogParticleAlphaOffset = 0.25, -- PERM-05 夜间减弱一楼雾粒子遮挡的不透明度增量
@@ -2043,5 +2078,28 @@ GameConfig.HorrorDayData = table.freeze(horrorDayMap) :: { [number]: HorrorDayCo
 
 -- 恐怖天数表已配置的最大天数序号（超出该天数时运行时沿用最后一天配置）
 GameConfig.MaxHorrorDayIndex = maxHorrorDayIndex
+
+-- 埋点 StoreUI 事件使用的商城页面编号枚举（与 BI 埋点表保持一致）
+GameConfig.StorePageId = {
+	Diamond = 3, -- 钻石页（预留，当前版本未开放独立页面）
+	StarterPack = 5, -- 新手礼包页（预留，当前版本未开放独立页面）
+	PermanentShop = 6, -- 跨场景永久道具商城页（PermanentShopWindow）
+	PersonalShop = 7, -- 局内个人升级商店页（PersonalShop）
+	BruteShop = 8, -- 局内打手升级商店页（BruteShop）
+	PermanentUpgrade = 9, -- 大厅局外永久升级页（PermanentUpgradeWindow）
+}
+
+-- 校验埋点上报的商城页面编号是否属于已登记的合法枚举整数
+function GameConfig.IsValidStorePageId(pageId: unknown): boolean
+	if type(pageId) ~= "number" or pageId ~= pageId or pageId % 1 ~= 0 then
+		return false
+	end
+	for _, validId in GameConfig.StorePageId do
+		if pageId == validId then
+			return true
+		end
+	end
+	return false
+end
 
 return GameConfig

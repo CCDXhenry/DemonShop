@@ -839,7 +839,7 @@ function ClientHudAndNoticeController.PlayAltarOutput(state: HudState, output: T
 	return freshCount
 end
 
-function ClientHudAndNoticeController.UpdateAltar(state: HudState, now: number): ()
+function ClientHudAndNoticeController.UpdateAltar(state: HudState, now: number, inBasementOrStair: boolean?): ()
 	local earliest: number? = nil
 	local localCount = 0
 	for id, item in state.items do
@@ -884,7 +884,12 @@ function ClientHudAndNoticeController.UpdateAltar(state: HudState, now: number):
 		end
 	end
 	if state.altarProgress then
-		state.altarProgress:UpdateManual(progressEarliest, totalCount, now, state.paintId ~= nil or state.ui:IsHorrorSuppressed())
+		state.altarProgress:UpdateManual(
+			progressEarliest,
+			totalCount,
+			now,
+			state.paintId ~= nil or state.ui:IsHorrorSuppressed() or (inBasementOrStair == false)
+		)
 	end
 
 	local fx = state.altarFx

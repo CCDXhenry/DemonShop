@@ -43,6 +43,7 @@ local PersonalMovement = require(script.Parent.PersonalMovement)
 local ModelTemplates = require(Shared.ModelTemplates)
 local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
 local ServerGunCombat = require(script.Parent.ServerGunCombat)
+local GameAnalyticsTracker = require(script.Parent.GameAnalyticsTracker)
 local HorrorRules = require(Shared.HorrorRules)
 local StreetRules = require(Shared.StreetRules)
 local HorrorManager = require(script.Parent.Horror.HorrorManager)
@@ -163,6 +164,7 @@ export type Manager = typeof(setmetatable(
 		cityPopulationMax: number,
 		cityPopulation: number,
 		returnToLobbyHandler: ((player: Player) -> ())?,
+		analyticsTracker: GameAnalyticsTracker.Tracker,
 		_cageCtx: StorageCageController.Context?,
 		_automationCtx: AutomationController.Context?,
 		_paintCtx: PaintSessionController.Context?,
@@ -289,6 +291,7 @@ function Manager.new(data: PlayerData?): Manager
 		cityPopulationMax = initialCityPopMax,
 		cityPopulation = initialCityPopMax,
 		returnToLobbyHandler = nil,
+		analyticsTracker = GameAnalyticsTracker.new(),
 		_cageCtx = nil :: StorageCageController.Context?,
 		_automationCtx = nil :: AutomationController.Context?,
 		_paintCtx = nil :: PaintSessionController.Context?,
@@ -703,9 +706,12 @@ function Manager.NearStation(self: Manager, player: Player, target: string): boo
 	if not root then
 		return false
 	end
-	local surfaceLimit = (Config.Player.Interaction.SurfaceRange or Config.Player.Interaction.Range)
-		+ (Config.Player.Interaction.ServerStationSurfaceBuffer or 3.0)
-	local allowed = math.max(Scene.StationRange(target), surfaceLimit)
+	local buffer = Config.Player.Interaction.ServerStationSurfaceBuffer or 3.0
+	local baseRange = math.max(
+		Scene.StationRange(target),
+		Config.Player.Interaction.SurfaceRange or Config.Player.Interaction.Range
+	)
+	local allowed = baseRange + buffer
 	return Scene.StationDistance(target, root.Position) <= allowed
 end
 function Manager.ShelfCount(self: Manager): number
@@ -775,8 +781,8 @@ end
 function Manager.OwnedPotions(self: Manager, player: Player): ({ Types.Item }, number)
 	return PotionEconomyController.OwnedPotions(EconomyCtx(self), player)
 end
-function Manager.PayPotionSale(self: Manager, baseValue: number, warnIfBlocked: boolean): boolean
-	return PotionEconomyController.PayPotionSale(EconomyCtx(self), baseValue, warnIfBlocked)
+function Manager.PayPotionSale(self: Manager, baseValue: number, warnIfBlocked: boolean, sellType: ("Manual" | "Auto")?): boolean
+	return PotionEconomyController.PayPotionSale(EconomyCtx(self), baseValue, warnIfBlocked, sellType)
 end
 function Manager.CanPayPotionSale(self: Manager, baseValue: number): boolean
 	return PotionEconomyController.CanPayPotionSale(EconomyCtx(self), baseValue)
@@ -784,12 +790,24 @@ end
 function Manager.IsCustomerReady(self: Manager): boolean
 	return CustomerController.IsReady(self.customer)
 end
-function Manager.BeginCustomerTrade(self: Manager, submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?): boolean
+function Manager.BeginCustomerTrade(self: Manager, submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?, qualityCounts: { [number]: number }?): boolean
 	local now = workspace:GetServerTimeNow()
 	local trade = CustomerController.BeginTrade(self.customer, now, submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities)
 	if not trade then
 		return false
 	end
+	local potionCountStr = if qualityCounts
+		then GameAnalyticsTracker.FormatPotionCountsMap(qualityCounts)
+		else GameAnalyticsTracker.FormatPotionCount(qualities or {})
+	local submitterPlayer = if submitterUserId then Players:GetPlayerByUserId(submitterUserId) else nil
+	local activePlayers: { Player } = {}
+	for p, rec in self.players do
+		if not rec.closing and self.data.IsActive(p) then
+			table.insert(activePlayers, p)
+		end
+	end
+	local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+	self.analyticsTracker:RecordSellPotion(submitterPlayer, dayIndex, potionCountStr, activePlayers)
 	Net.Broadcast({ kind = "CustomerTrade", customerTrade = trade })
 	self:Changed()
 	return true
@@ -1745,6 +1763,16 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 	if self.horror then
 		self.horror:AddPlayer(player)
 	end
+	if self.analyticsTracker:IsGameStarted() then
+		local activeCount = 0
+		for _, rec in self.players do
+			if not rec.closing then
+				activeCount += 1
+			end
+		end
+		local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+		self.analyticsTracker:RecordGameEnter(player, dayIndex, activeCount)
+	end
 end
 function Manager.RemovePlayer(self: Manager, player: Player): ()
 	if self.removing[player] then
@@ -1756,6 +1784,22 @@ function Manager.RemovePlayer(self: Manager, player: Player): ()
 	end
 	self.removing[player] = true
 	record.closing = true
+	local remainingPlayers: { Player } = {}
+	for other, otherRec in self.players do
+		if other ~= player and not otherRec.closing and self.data.IsActive(other) then
+			table.insert(remainingPlayers, other)
+		end
+	end
+	local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+	local gemCount = if self.horror then self.horror:GetPlayerSettlementGemCount(player) else 0
+	self.analyticsTracker:RecordPlayerLeaveEarly(
+		player,
+		dayIndex,
+		gemCount,
+		remainingPlayers,
+		math.max(0, dayIndex - 1),
+		self.roundProducedSoulStones
+	)
 	if self.horror then
 		self.horror:RemovePlayer(player)
 	end
@@ -1872,8 +1916,8 @@ function Manager.Update(self: Manager): ()
 	if Manager.StepAutomationAgents and self:StepAutomationAgents(now) then
 		changedMotion = true
 	end
-	if CustomerController.Step(self.customer, now, function(baseValue: number, warnIfBlocked: boolean): boolean
-		return self:PayPotionSale(baseValue, warnIfBlocked)
+	if CustomerController.Step(self.customer, now, function(baseValue: number, warnIfBlocked: boolean, sellType: "Manual" | "Auto"): boolean
+		return self:PayPotionSale(baseValue, warnIfBlocked, sellType)
 	end) then
 		self.stationVersions.Sigil += 1
 		changedMotion = true
@@ -2116,8 +2160,8 @@ function Manager.Update(self: Manager): ()
 	end
 end
 function Manager.Close(self: Manager): ()
-	CustomerController.FlushPayouts(self.customer, function(baseValue: number, warnIfBlocked: boolean): boolean
-		return self:PayPotionSale(baseValue, warnIfBlocked)
+	CustomerController.FlushPayouts(self.customer, function(baseValue: number, warnIfBlocked: boolean, sellType: "Manual" | "Auto"): boolean
+		return self:PayPotionSale(baseValue, warnIfBlocked, sellType)
 	end)
 	self.closing = true
 	for _, stowed in self.stowedEggBodies do
@@ -2168,9 +2212,16 @@ function Manager.Init(self: Manager): ()
 	self:BindThrowBarriers()
 	self:InitFacilityWorldState()
 	SyncCityPopulationAttributes(self)
-	NPC.SetOnStunned(function(_item: Types.Item): ()
+	NPC.SetOnStunned(function(_item: Types.Item, attackerUserId: number?): ()
 		if self.closing then
 			return
+		end
+		if attackerUserId and attackerUserId > 0 then
+			local attacker = Players:GetPlayerByUserId(attackerUserId)
+			if attacker then
+				local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+				self.analyticsTracker:RecordGuideStep(attacker, "RagDollKill", dayIndex)
+			end
 		end
 		if self.cityPopulation > 0 then
 			self.cityPopulation -= 1
@@ -2237,6 +2288,81 @@ function Manager.Init(self: Manager): ()
 				GrantStarterCoinsForPlayer(self, activePlayer)
 			end
 		end,
+		analytics = {
+			recordGameStart = function(roundKey: string, activePlayers: { Player }): ()
+				local list: { Player } = {}
+				for player, record in self.players do
+					if not record.closing and self.data.IsActive(player) then
+						table.insert(list, player)
+					end
+				end
+				self.analyticsTracker:RecordGameStart(roundKey, if #list > 0 then list else activePlayers)
+			end,
+			recordWaveStartAll = function(dayIndex: number, activePlayers: { Player }): ()
+				local list: { Player } = {}
+				for player, record in self.players do
+					if not record.closing and self.data.IsActive(player) then
+						table.insert(list, player)
+					end
+				end
+				self.analyticsTracker:RecordWaveStartForAll(dayIndex, if #list > 0 then list else activePlayers)
+			end,
+			recordNightStart = function(dayIndex: number, activePlayers: { Player }, producedCount: number): ()
+				local list: { Player } = {}
+				for player, record in self.players do
+					if not record.closing and self.data.IsActive(player) then
+						table.insert(list, player)
+					end
+				end
+				self.analyticsTracker:RecordNightStart(dayIndex, if #list > 0 then list else activePlayers, producedCount)
+			end,
+			recordWaveEnd = function(dayIndex: number, activePlayers: { Player }, endType: number, producedCount: number): ()
+				local list: { Player } = {}
+				for player, record in self.players do
+					if not record.closing and self.data.IsActive(player) then
+						table.insert(list, player)
+					end
+				end
+				self.analyticsTracker:RecordWaveEnd(dayIndex, if #list > 0 then list else activePlayers, endType, producedCount)
+			end,
+			recordCrisisStart = function(crisisKey: string, dayIndex: number, crisisType: string, activePlayers: { Player }): ()
+				local list: { Player } = {}
+				for player, record in self.players do
+					if not record.closing and self.data.IsActive(player) then
+						table.insert(list, player)
+					end
+				end
+				self.analyticsTracker:RecordCrisisStart(crisisKey, dayIndex, crisisType, if #list > 0 then list else activePlayers)
+			end,
+			recordCrisisEnd = function(crisisKey: string, result: "Resolved" | "Failed", activePlayers: { Player }): ()
+				local list: { Player } = {}
+				for player, record in self.players do
+					if not record.closing and self.data.IsActive(player) then
+						table.insert(list, player)
+					end
+				end
+				self.analyticsTracker:RecordCrisisEnd(crisisKey, result, if #list > 0 then list else activePlayers)
+			end,
+			recordMonsterDamage = function(player: Player, monsterKind: string): ()
+				self.analyticsTracker:RecordMonsterDamage(player, monsterKind)
+			end,
+			recordPlayerDied = function(player: Player, dayIndex: number, phase: string): ()
+				self.analyticsTracker:RecordPlayerDied(player, dayIndex, phase)
+			end,
+			recordPlayerRevived = function(player: Player, dayIndex: number, reviveType: string): ()
+				self.analyticsTracker:RecordPlayerRevived(player, dayIndex, reviveType)
+			end,
+			recordSettlement = function(
+				outcome: "Victory" | "Defeat",
+				dayIndex: number,
+				survivedNights: number,
+				producedCount: number,
+				memberPlayers: { Player },
+				getGemCountForPlayer: (player: Player) -> number
+			): ()
+				self.analyticsTracker:RecordSettlement(outcome, dayIndex, survivedNights, producedCount, memberPlayers, getGemCountForPlayer)
+			end,
+		},
 	})
 	self.scope:Connect(Net.ConnectRequest(function(player: Player, request: Types.Request): ()
 		self:OnRequest(player, request)
@@ -2351,7 +2477,38 @@ end
 function Manager.PrepareReturnToLobby(self: Manager, player: Player): ()
 	if self.horror then
 		self.horror:PrepareReturnToLobby(player)
+		local remainingPlayers: { Player } = {}
+		for other, otherRec in self.players do
+			if other ~= player and not otherRec.closing and self.data.IsActive(other) then
+				table.insert(remainingPlayers, other)
+			end
+		end
+		local dayIndex = self.horror:GetCurrentDayIndex()
+		local gemCount = self.horror:GetPlayerSettlementGemCount(player)
+		self.analyticsTracker:RecordPlayerLeaveEarly(
+			player,
+			dayIndex,
+			gemCount,
+			remainingPlayers,
+			math.max(0, dayIndex - 1),
+			self.roundProducedSoulStones
+		)
 	end
+end
+
+function Manager.GetCurrentRoundKey(self: Manager): string?
+	if self.horror then
+		return self.horror:GetCurrentRoundKey()
+	end
+	local key = self.analyticsTracker:GetRoundKey()
+	return if key ~= "" then key else nil
+end
+
+function Manager.GetCurrentWaveId(self: Manager): number
+	if self.horror then
+		return GameAnalyticsTracker.ResolveWaveId(self.horror:GetCurrentDayIndex())
+	end
+	return self.analyticsTracker:GetCurrentWaveId()
 end
 
 function Manager.OnPlayerReturningToLobby(self: Manager, player: Player): ()
@@ -2617,8 +2774,8 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		markAutoPaintedAppearance = function(item: Types.Item): ()
 			StorageCageController.MarkAutoPaintedAppearance(item)
 		end,
-		payPotionSale = function(baseValue: number, warnIfBlocked: boolean): boolean
-			return self:PayPotionSale(baseValue, warnIfBlocked)
+		payPotionSale = function(baseValue: number, warnIfBlocked: boolean, sellType: ("Manual" | "Auto")?): boolean
+			return self:PayPotionSale(baseValue, warnIfBlocked, sellType or "Auto")
 		end,
 		canPayPotionSale = function(baseValue: number): boolean
 			return self:CanPayPotionSale(baseValue)
@@ -2626,8 +2783,12 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		isCustomerReady = function(): boolean
 			return self:IsCustomerReady()
 		end,
-		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?): boolean
-			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities)
+		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?, qualityCounts: { [number]: number }?): boolean
+			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities, qualityCounts)
+		end,
+		onFacilityUnlocked = function(player: Player, facilityId: number, cost: number): ()
+			local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+			self.analyticsTracker:RecordBuyUpgrade(player, dayIndex, "Facility", facilityId, 1, cost)
 		end,
 		applyBruteGunPassives = function(bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, stepNow: number): ()
 			local combat = EnsureGunCombat(self)
@@ -2725,6 +2886,10 @@ PaintCtx = function(self: Manager): PaintSessionController.Context
 		end,
 		launchToAltar = function(item: Types.Item, started: number?): ()
 			self:LaunchToAltar(item, started)
+		end,
+		onRunePainted = function(player: Player): ()
+			local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+			self.analyticsTracker:RecordGuideStep(player, "RuneGuide", dayIndex)
 		end,
 		replenishPoolVisible = function(): ()
 			self:ReplenishPoolVisible()
@@ -2859,8 +3024,8 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		ownedPotions = function(player: Player): ({ Types.Item }, number)
 			return self:OwnedPotions(player)
 		end,
-		payPotionSale = function(baseValue: number, warnIfBlocked: boolean): boolean
-			return self:PayPotionSale(baseValue, warnIfBlocked)
+		payPotionSale = function(baseValue: number, warnIfBlocked: boolean, sellType: ("Manual" | "Auto")?): boolean
+			return self:PayPotionSale(baseValue, warnIfBlocked, sellType)
 		end,
 		canPayPotionSale = function(baseValue: number): boolean
 			return self:CanPayPotionSale(baseValue)
@@ -2868,8 +3033,31 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		isCustomerReady = function(): boolean
 			return self:IsCustomerReady()
 		end,
-		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?): boolean
-			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities)
+		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?, qualityCounts: { [number]: number }?): boolean
+			return self:BeginCustomerTrade(submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities, qualityCounts)
+		end,
+		onCoinsPaid = function(player: Player, sellType: "Manual" | "Auto", amount: number): ()
+			self.analyticsTracker:AccumulateCoin(player, sellType, amount)
+		end,
+		onManualPotionSold = function(player: Player, qualityCounts: { [number]: number }): ()
+			local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+			local potionCountStr = GameAnalyticsTracker.FormatPotionCountsMap(qualityCounts)
+			self.analyticsTracker:RecordGuideStep(player, "GetPotion", dayIndex, { PotionCount = potionCountStr })
+		end,
+		onPersonalUpgraded = function(player: Player, category: string, level: number, cost: number): ()
+			local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+			local upgradeType: GameAnalyticsTracker.UpgradeType = if category == "weapon"
+				then "Weapon"
+				elseif category == "carryTool" then "Carry"
+				else "Personal"
+			local buyId = GameAnalyticsTracker.ResolvePersonalBuyId(category, level)
+			self.analyticsTracker:RecordBuyUpgrade(player, dayIndex, upgradeType, buyId, level, cost)
+		end,
+		onBruteUpgraded = function(player: Player, category: string, level: number, cost: number): ()
+			local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+			local upgradeType: GameAnalyticsTracker.UpgradeType = if category == "weapon" then "BruteWeapon" else "BruteCarry"
+			local buyId = GameAnalyticsTracker.ResolveBruteBuyId(category, level)
+			self.analyticsTracker:RecordBuyUpgrade(player, dayIndex, upgradeType, buyId, level, cost)
 		end,
 		giveWeapon = function(player: Player, level: number): ()
 			self:GiveWeapon(player, level)
@@ -3094,6 +3282,14 @@ CarryCtx = function(self: Manager): CarryThrowController.Context
 		end,
 		freezeLandedInCage = function(item: Types.Item, kind: "Pool" | "Chute", position: Vector3): ()
 			StorageCageController.FreezeLandedInCage(CageCtx(self), item, kind, position)
+		end,
+		onBodyPickedUp = function(player: Player): ()
+			local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+			self.analyticsTracker:RecordGuideStep(player, "PickGoodsGuide", dayIndex)
+		end,
+		onBodyDeposited = function(player: Player): ()
+			local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
+			self.analyticsTracker:RecordGuideStep(player, "CageGuide", dayIndex)
 		end,
 		placeIntoCageKinematic = function(
 			item: Types.Item,

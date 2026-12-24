@@ -561,6 +561,7 @@ function PermanentShopWindow.OnInit(self: PermanentShopWindow): ()
 
 	TextFitting.FitMarkedRoot(self.frame)
 	RefreshAll(self)
+	NetMsg.FireReportStoreUI(Config.StorePageId.PermanentShop)
 end
 
 function PermanentShopWindow.OnClose(self: PermanentShopWindow): ()

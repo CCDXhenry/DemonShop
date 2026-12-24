@@ -1,6 +1,7 @@
 -- 自动化 AI 代理：A01/A02 地狱打手巡逻互锁搬运与 A05 自动售货员全额结算
 --!strict
 local Players = game:GetService("Players")
+local PathfindingService = game:GetService("PathfindingService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
@@ -34,7 +35,7 @@ export type Host = {
 	payPotionSale: (baseValue: number, warnIfBlocked: boolean) -> boolean,
 	canPayPotionSale: (baseValue: number) -> boolean,
 	isCustomerReady: () -> boolean,
-	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?) -> boolean,
+	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?, qualityCounts: { [number]: number }?) -> boolean,
 	pushChuteItem: (item: Types.Item) -> (),
 	pushChuteOverflow: (quality: number) -> (),
 	replenishChuteVisible: () -> (),
@@ -43,7 +44,7 @@ export type Host = {
 	changed: () -> (),
 }
 
-type BrutePhase = "IdleAtPost" | "ExitShop" | "SeekTarget" | "LiftBody" | "CarryToChute" | "DropInChute" | "ReturnToPost"
+type BrutePhase = "IdleAtPost" | "ExitShop" | "SeekTarget" | "LiftBody" | "PostPickupCooldown" | "CarryToChute" | "DropInChute" | "ReturnToPost"
 type ClerkPhase = "IdleAtStation" | "GoToAutoShelf" | "GoToSigil" | "ReturnToStation"
 
 type Tracks = {
@@ -51,6 +52,20 @@ type Tracks = {
 	walk: AnimationTrack?,
 	carry: AnimationTrack?,
 	slash: AnimationTrack?,
+	rest: AnimationTrack?,
+}
+
+type NavState = {
+	routeKey: string?,
+	waypoints: { Vector3 },
+	waypointIndex: number,
+	computing: boolean,
+	token: number,
+	failCount: number,
+	nextRetryAt: number,
+	lastRequestAt: number,
+	lastRequestedGoal: Vector3?,
+	fallbackDirect: boolean,
 }
 
 export type BruteAgent = {
@@ -76,6 +91,9 @@ export type BruteAgent = {
 	dropStartPoses: { [string]: Vector3 },
 	waypoints: { Vector3 },
 	waypointIndex: number,
+	nav: NavState,
+	unreachableTargets: { [string]: number },
+	streetGoalActive: boolean,
 	isShootingTarget: boolean,
 	shootLockUntil: number,
 	retargetAt: number,
@@ -104,8 +122,10 @@ export type ClerkAgent = {
 	carryingPotions: number,
 	carryingBaseValue: number,
 	carryingQualities: { number },
+	carryingQualityCounts: { [number]: number },
 	retryAt: number,
 	warnedLimit: boolean,
+	nav: NavState,
 }
 
 export type State = {
@@ -120,6 +140,8 @@ export type State = {
 	rayParams: RaycastParams,
 	rayExcluded: { Instance },
 	rayFilterDirty: boolean,
+	clerkPathCache: { [string]: { Vector3 } },
+	unlockedMask: number,
 }
 
 
@@ -318,25 +340,34 @@ local function LoadAgentTracks(model: Model): Tracks
 	end
 	local actualAnimator = animator :: Animator
 	if humanoid.RigType == Enum.HumanoidRigType.R6 then
+		local idleAnim = if Config.Assets.Animations.R6.RestAlert ~= ""
+			then Config.Assets.Animations.R6.RestAlert
+			else Config.Assets.Animations.R6.Idle
 		return {
-			idle = LoadTrack(actualAnimator, Config.Assets.Animations.R6.Idle, true, Enum.AnimationPriority.Idle),
+			idle = LoadTrack(actualAnimator, idleAnim, true, Enum.AnimationPriority.Idle),
 			walk = LoadTrack(actualAnimator, Config.Assets.Animations.R6.Walk, true, Enum.AnimationPriority.Movement),
 			carry = if Config.Assets.Animations.R6.BodyCarry ~= ""
 				then LoadTrack(actualAnimator, Config.Assets.Animations.R6.BodyCarry, true, Enum.AnimationPriority.Action4)
 				else nil,
-			slash = LoadTrack(actualAnimator, Config.Assets.Animations.R6.ToolSlash, false, Enum.AnimationPriority.Action2),
+			slash = LoadTrack(actualAnimator, Config.Assets.Animations.R6.ToolSlash, false, Enum.AnimationPriority.Action3),
+			rest = if Config.Assets.Animations.R6.BruteRest ~= ""
+				then LoadTrack(actualAnimator, Config.Assets.Animations.R6.BruteRest, true, Enum.AnimationPriority.Action)
+				else nil,
 		}
 	end
 	return {
 		idle = LoadTrack(actualAnimator, Config.Assets.Animations.R15.Idle, true, Enum.AnimationPriority.Idle),
 		walk = LoadTrack(actualAnimator, Config.Assets.Animations.R15.Walk, true, Enum.AnimationPriority.Movement),
 		carry = LoadTrack(actualAnimator, Config.Assets.Animations.R15.BodyCarry, true, Enum.AnimationPriority.Action4),
-		slash = LoadTrack(actualAnimator, Config.Assets.Animations.R15.WeaponSlash, false, Enum.AnimationPriority.Action2),
+		slash = LoadTrack(actualAnimator, Config.Assets.Animations.R15.WeaponSlash, false, Enum.AnimationPriority.Action3),
+		rest = if Config.Assets.Animations.R15.BruteRest ~= ""
+			then LoadTrack(actualAnimator, Config.Assets.Animations.R15.BruteRest, true, Enum.AnimationPriority.Action)
+			else nil,
 	}
 end
 
 local function StopAndDestroyTracks(tracks: Tracks): ()
-	for _, track in { tracks.idle, tracks.walk, tracks.carry, tracks.slash } do
+	for _, track in { tracks.idle, tracks.walk, tracks.carry, tracks.slash, tracks.rest } do
 		if track then
 			pcall(function(): ()
 				track:Stop(0)
@@ -348,13 +379,51 @@ local function StopAndDestroyTracks(tracks: Tracks): ()
 	tracks.walk = nil
 	tracks.carry = nil
 	tracks.slash = nil
+	tracks.rest = nil
 end
 
 local function SetAgentMotion(tracks: Tracks, current: string, nextState: string): string
 	if current == nextState then
 		return current
 	end
-	if nextState == "Carry" or nextState == "Lift" then
+	if nextState == "CarryRest" then
+		if tracks.walk and tracks.walk.IsPlaying then
+			tracks.walk:Stop(Config.Npc.Movement.MotionFadeSeconds)
+		end
+		if tracks.rest then
+			if tracks.idle and tracks.idle.IsPlaying then
+				tracks.idle:Stop(Config.Npc.Movement.MotionFadeSeconds)
+			end
+			if not tracks.rest.IsPlaying then
+				tracks.rest:Play(Config.Npc.Movement.MotionFadeSeconds)
+			end
+		elseif tracks.idle and not tracks.idle.IsPlaying then
+			tracks.idle:Play(Config.Npc.Movement.MotionFadeSeconds)
+		end
+		if tracks.carry and not tracks.carry.IsPlaying then
+			tracks.carry:Play(Config.Player.Interaction.CarryAnimationFade)
+		end
+	elseif nextState == "Rest" then
+		if tracks.carry and tracks.carry.IsPlaying then
+			tracks.carry:Stop(Config.Player.Interaction.CarryAnimationFade)
+		end
+		if tracks.walk and tracks.walk.IsPlaying then
+			tracks.walk:Stop(Config.Npc.Movement.MotionFadeSeconds)
+		end
+		if tracks.rest then
+			if tracks.idle and tracks.idle.IsPlaying then
+				tracks.idle:Stop(Config.Npc.Movement.MotionFadeSeconds)
+			end
+			if not tracks.rest.IsPlaying then
+				tracks.rest:Play(Config.Npc.Movement.MotionFadeSeconds)
+			end
+		elseif tracks.idle and not tracks.idle.IsPlaying then
+			tracks.idle:Play(Config.Npc.Movement.MotionFadeSeconds)
+		end
+	elseif nextState == "Carry" or nextState == "Lift" then
+		if tracks.rest and tracks.rest.IsPlaying then
+			tracks.rest:Stop(Config.Npc.Movement.MotionFadeSeconds)
+		end
 		if tracks.idle and tracks.idle.IsPlaying then
 			tracks.idle:Stop(Config.Npc.Movement.MotionFadeSeconds)
 		end
@@ -369,6 +438,9 @@ local function SetAgentMotion(tracks: Tracks, current: string, nextState: string
 			tracks.carry:Play(Config.Player.Interaction.CarryAnimationFade)
 		end
 	elseif nextState == "Walk" then
+		if tracks.rest and tracks.rest.IsPlaying then
+			tracks.rest:Stop(Config.Npc.Movement.MotionFadeSeconds)
+		end
 		if tracks.carry and tracks.carry.IsPlaying then
 			tracks.carry:Stop(Config.Player.Interaction.CarryAnimationFade)
 		end
@@ -379,6 +451,9 @@ local function SetAgentMotion(tracks: Tracks, current: string, nextState: string
 			tracks.walk:Play(Config.Npc.Movement.MotionFadeSeconds)
 		end
 	else
+		if tracks.rest and tracks.rest.IsPlaying then
+			tracks.rest:Stop(Config.Npc.Movement.MotionFadeSeconds)
+		end
 		if tracks.carry and tracks.carry.IsPlaying then
 			tracks.carry:Stop(Config.Player.Interaction.CarryAnimationFade)
 		end
@@ -470,6 +545,156 @@ local function AdvanceTowards(
 	return Vector3.new(nx, ny, nz), dir, false
 end
 
+local function CreateNavState(): NavState
+	return {
+		routeKey = nil,
+		waypoints = {},
+		waypointIndex = 1,
+		computing = false,
+		token = 0,
+		failCount = 0,
+		nextRetryAt = 0,
+		lastRequestAt = -math.huge,
+		lastRequestedGoal = nil,
+		fallbackDirect = false,
+	}
+end
+
+local function ResetNav(nav: NavState): ()
+	nav.token += 1
+	nav.routeKey = nil
+	table.clear(nav.waypoints)
+	nav.waypointIndex = 1
+	nav.computing = false
+	nav.failCount = 0
+	nav.nextRetryAt = 0
+	nav.lastRequestedGoal = nil
+	nav.fallbackDirect = false
+end
+
+local function CloneWaypoints(source: { Vector3 }): { Vector3 }
+	local copy = table.create(#source)
+	for i, pos in source do
+		copy[i] = pos
+	end
+	return copy
+end
+
+local function ComputeUnlockedMask(isUnlocked: (facilityId: number) -> boolean): number
+	local mask = 0
+	for _, facilityId in GameData.GetFacilityOrder() do
+		if isUnlocked(facilityId) then
+			mask = bit32.bor(mask, bit32.lshift(1, facilityId - 1))
+		end
+	end
+	return mask
+end
+
+local function HasClearWalkPath(
+	host: Host,
+	state: State,
+	fromFloor: Vector3,
+	toFloor: Vector3,
+	radius: number,
+	stopRange: number
+): boolean
+	local delta = FlatVector(toFloor - fromFloor)
+	local dist = delta.Magnitude
+	if dist <= math.max(stopRange, 0.25) then
+		return true
+	end
+	local checkDist = math.max(0, dist - math.max(0, stopRange * 0.5))
+	if checkDist <= 0.05 then
+		return true
+	end
+	local checkHeight = Config.Automation.Navigation.LosCheckHeight
+	local origin = Vector3.new(fromFloor.X, fromFloor.Y + checkHeight, fromFloor.Z)
+	local dir = delta / dist
+	local castRadius = math.max(0.5, radius * 0.85)
+	local params = GetSharedRayParams(host, state)
+	local hit = workspace:Spherecast(origin, castRadius, dir * checkDist, params)
+	return hit == nil
+end
+
+local function RequestNavPathAsync(
+	state: State,
+	nav: NavState,
+	fromFloor: Vector3,
+	toFloor: Vector3,
+	radius: number,
+	height: number,
+	acceptRange: number,
+	now: number,
+	onSuccess: ((waypoints: { Vector3 }) -> ())?,
+	onFail: (() -> ())?
+): ()
+	nav.computing = true
+	nav.token += 1
+	nav.lastRequestAt = now
+	nav.lastRequestedGoal = toFloor
+	local token = nav.token
+	local startPos = Vector3.new(fromFloor.X, fromFloor.Y + 0.5, fromFloor.Z)
+	local endPos = Vector3.new(toFloor.X, toFloor.Y + 0.5, toFloor.Z)
+	local spacing = Config.Automation.Navigation.WaypointSpacing
+	local retryInterval = Config.Automation.Navigation.RetryIntervalSeconds
+	local floorY = fromFloor.Y
+
+	task.spawn(function(): ()
+		local path = PathfindingService:CreatePath({
+			AgentRadius = radius,
+			AgentHeight = height,
+			AgentCanJump = false,
+			WaypointSpacing = spacing,
+		})
+		local ok = pcall(function(): ()
+			path:ComputeAsync(startPos, endPos)
+		end)
+		if state.destroyed or nav.token ~= token then
+			return
+		end
+		nav.computing = false
+		if ok then
+			local status = path.Status
+			local raw = path:GetWaypoints()
+			local accepted = false
+			if status == Enum.PathStatus.Success then
+				accepted = true
+			elseif status == Enum.PathStatus.ClosestNoPath and #raw >= 1 then
+				if FlatDistance(raw[#raw].Position, toFloor) <= math.max(acceptRange, 2.0) then
+					accepted = true
+				end
+			end
+			if accepted then
+				local out: { Vector3 } = {}
+				if #raw >= 2 then
+					for i = 2, #raw do
+						local wp = raw[i].Position
+						table.insert(out, Vector3.new(wp.X, wp.Y, wp.Z))
+					end
+				elseif #raw == 1 then
+					local wp = raw[1].Position
+					table.insert(out, Vector3.new(wp.X, floorY, wp.Z))
+				else
+					table.insert(out, toFloor)
+				end
+				nav.failCount = 0
+				nav.fallbackDirect = false
+				nav.waypoints = out
+				nav.waypointIndex = 1
+				if onSuccess then
+					onSuccess(out)
+				end
+				return
+			end
+		end
+		nav.failCount += 1
+		nav.nextRetryAt = now + retryInterval
+		if onFail then
+			onFail()
+		end
+	end)
+end
+
 local function AdvanceWaypoints(
 	host: Host,
 	state: State,
@@ -499,6 +724,43 @@ local function AdvanceWaypoints(
 		end
 	end
 	return agent.waypointIndex > #agent.waypoints
+end
+
+local function AdvanceNavWaypoints(
+	host: Host,
+	state: State,
+	floorPos: Vector3,
+	facing: Vector3,
+	nav: NavState,
+	speed: number,
+	dt: number,
+	turnRate: number
+): (Vector3, Vector3, boolean)
+	local budget = speed * dt
+	local reachDist = Config.Automation.Navigation.WaypointReachDistance
+	while nav.waypointIndex <= #nav.waypoints and budget > 0 do
+		local wp = nav.waypoints[nav.waypointIndex]
+		local isLast = nav.waypointIndex == #nav.waypoints
+		local dist = FlatDistance(floorPos, wp)
+		local threshold = if isLast then 0.05 else reachDist
+		if dist <= threshold then
+			local targetY = SampleFloorY(host, state, wp.X, wp.Z, wp.Y)
+			local ny = SmoothFloorY(floorPos.Y, targetY, budget / math.max(speed, 0.001))
+			floorPos = Vector3.new(wp.X, ny, wp.Z)
+			nav.waypointIndex += 1
+		else
+			local travel = math.min(dist, budget)
+			local stepDt = travel / math.max(speed, 0.001)
+			local nextPos, nextFacing, reached = AdvanceTowards(host, state, floorPos, facing, wp, speed, stepDt)
+			floorPos = nextPos
+			facing = SmoothFacing(facing, nextFacing, stepDt, turnRate)
+			budget -= travel
+			if reached or (not isLast and FlatDistance(floorPos, wp) <= reachDist) then
+				nav.waypointIndex += 1
+			end
+		end
+	end
+	return floorPos, facing, nav.waypointIndex > #nav.waypoints
 end
 
 local function IsTargetClaimable(host: Host, state: State, agentId: string, item: Types.Item?): boolean
@@ -562,14 +824,26 @@ local function CleanStaleLocks(host: Host, state: State): ()
 	end
 end
 
-local function AcquireNearestTarget(host: Host, state: State, agent: BruteAgent): Types.Item?
+local function IsTargetUnreachable(agent: BruteAgent, itemId: string, now: number): boolean
+	local untilAt = agent.unreachableTargets[itemId]
+	if untilAt == nil then
+		return false
+	end
+	if untilAt > now then
+		return true
+	end
+	agent.unreachableTargets[itemId] = nil
+	return false
+end
+
+local function AcquireNearestTarget(host: Host, state: State, agent: BruteAgent, now: number): Types.Item?
 	if not host.isUnlocked(GameData.FacilityId.FastChute) then
 		return nil
 	end
 	local bestItem: Types.Item? = nil
 	local bestDist = math.huge
 	for _, item in host.items do
-		if IsTargetClaimable(host, state, agent.id, item) then
+		if IsTargetClaimable(host, state, agent.id, item) and not IsTargetUnreachable(agent, item.id, now) then
 			local root = item.model.PrimaryPart
 			if root then
 				local dist = FlatDistance(agent.floorPos, root.Position)
@@ -592,9 +866,33 @@ local function EnterSeekTarget(agent: BruteAgent): ()
 	agent.state = "SeekTarget"
 	agent.waypoints = {}
 	agent.waypointIndex = 1
+	agent.streetGoalActive = false
+	ResetNav(agent.nav)
 	if IsStandardChuteLayout() and agent.floorPos.Z > -49.0 then
 		table.insert(agent.waypoints, Vector3.new(agent.floorPos.X, STREET_DECK_Y, -51.0))
 	end
+end
+
+local function EnterCarryToChute(agent: BruteAgent): ()
+	agent.state = "CarryToChute"
+	agent.waypoints = BuildInwardWaypoints(agent.floorPos)
+	agent.waypointIndex = 1
+	agent.streetGoalActive = IsStandardChuteLayout() and agent.floorPos.Z <= -49.0
+	ResetNav(agent.nav)
+end
+
+local function EnterReturnToPost(agent: BruteAgent): ()
+	agent.state = "ReturnToPost"
+	local spawnFloor = BruteSpawnFloor(agent.variant)
+	if IsStandardChuteLayout() and agent.floorPos.Z <= -49.0 then
+		agent.waypoints = { Vector3.new(spawnFloor.X, SIDEWALK_Y, -45.5), spawnFloor }
+		agent.streetGoalActive = true
+	else
+		agent.waypoints = BuildReturnPostWaypoints(agent.floorPos, agent.variant)
+		agent.streetGoalActive = false
+	end
+	agent.waypointIndex = 1
+	ResetNav(agent.nav)
 end
 
 local REFERENCE_TORSO_SIZE = Vector3.new(2, 1.6, 1)
@@ -737,13 +1035,13 @@ local function SyncBruteWeapon(agent: BruteAgent, weaponLevel: number): ()
 	local animator = if humanoid then humanoid:FindFirstChildOfClass("Animator") else nil
 	if humanoid and animator and animator:IsA("Animator") then
 		if humanoid.RigType == Enum.HumanoidRigType.R6 then
-			agent.weaponIdleTrack = LoadTrack(animator, Config.Assets.Animations.R6.ToolHold, true, Enum.AnimationPriority.Action)
+			agent.weaponIdleTrack = LoadTrack(animator, Config.Assets.Animations.R6.ToolHold, true, Enum.AnimationPriority.Action2)
 		else
 			if tier.idleAnim ~= "" then
-				agent.weaponIdleTrack = LoadTrack(animator, tier.idleAnim, true, Enum.AnimationPriority.Action)
+				agent.weaponIdleTrack = LoadTrack(animator, tier.idleAnim, true, Enum.AnimationPriority.Action2)
 			end
 			if tier.shootAnim ~= "" then
-				agent.weaponShootTrack = LoadTrack(animator, tier.shootAnim, false, Enum.AnimationPriority.Action2)
+				agent.weaponShootTrack = LoadTrack(animator, tier.shootAnim, false, Enum.AnimationPriority.Action3)
 			end
 		end
 	end
@@ -782,6 +1080,39 @@ end
 
 local function BruteCarryCount(agent: BruteAgent): number
 	return #agent.carryingIds + #agent.carryingOverflowQualities
+end
+
+local function AdvanceAfterPickupCooldown(host: Host, state: State, agent: BruteAgent, now: number): ()
+	if BruteCarryCount(agent) == 0 then
+		if AcquireNearestTarget(host, state, agent, now) then
+			EnterSeekTarget(agent)
+		else
+			EnterReturnToPost(agent)
+		end
+		return
+	end
+	local capacity = BruteRules.GetCarryTier(agent.carryLevel).capacity
+	if BruteCarryCount(agent) < capacity and AcquireNearestTarget(host, state, agent, now) then
+		EnterSeekTarget(agent)
+	else
+		EnterCarryToChute(agent)
+	end
+end
+
+local function EnterAfterPickup(host: Host, state: State, agent: BruteAgent, now: number): ()
+	ReleaseTargetLock(state, agent)
+	agent.isShootingTarget = false
+	agent.streetGoalActive = false
+	ResetNav(agent.nav)
+	local cooldown = Config.Automation.Brute.PickupCooldownSeconds
+	if cooldown > 0 then
+		agent.state = "PostPickupCooldown"
+		agent.stateEndsAt = now + cooldown
+		agent.waypoints = {}
+		agent.waypointIndex = 1
+		return
+	end
+	AdvanceAfterPickupCooldown(host, state, agent, now)
 end
 
 local function SyncBruteCarryAttributes(agent: BruteAgent): ()
@@ -912,14 +1243,7 @@ local function BrutePickupBody(state: State, agent: BruteAgent, item: Types.Item
 		StopBruteShootTrack(agent)
 		SyncBruteCarryAttributes(agent)
 		host.changed()
-		local capacity = BruteRules.GetCarryTier(agent.carryLevel).capacity
-		if BruteCarryCount(agent) < capacity and AcquireNearestTarget(host, state, agent) then
-			EnterSeekTarget(agent)
-		else
-			agent.state = "CarryToChute"
-			agent.waypoints = BuildInwardWaypoints(agent.floorPos)
-			agent.waypointIndex = 1
-		end
+		EnterAfterPickup(host, state, agent, now)
 		return
 	end
 	local from = item.model:GetPivot()
@@ -1119,6 +1443,9 @@ local function SpawnBrute(state: State, variant: number, now: number): ()
 		dropStartPoses = {},
 		waypoints = {},
 		waypointIndex = 1,
+		nav = CreateNavState(),
+		unreachableTargets = {},
+		streetGoalActive = false,
 		isShootingTarget = false,
 		shootLockUntil = 0,
 		retargetAt = 0,
@@ -1187,8 +1514,10 @@ local function SpawnClerk(state: State): ()
 		carryingPotions = 0,
 		carryingBaseValue = 0,
 		carryingQualities = {},
+		carryingQualityCounts = {},
 		retryAt = 0,
 		warnedLimit = false,
+		nav = CreateNavState(),
 	}
 	state.clerk = clerk
 end
@@ -1213,6 +1542,8 @@ function AutomationAgents.New(host: Host): State
 		rayParams = rayParams,
 		rayExcluded = {},
 		rayFilterDirty = true,
+		clerkPathCache = {},
+		unlockedMask = 0,
 	}
 	local hasDestroying, destroyingSignal = pcall(function(): RBXScriptSignal
 		return folder.Destroying
@@ -1237,6 +1568,14 @@ function AutomationAgents.SyncUnlocked(state: State, now: number): ()
 		state.lastTick = now
 	end
 	local isUnlocked = state.host.isUnlocked
+	local mask = ComputeUnlockedMask(isUnlocked)
+	if mask ~= state.unlockedMask then
+		state.unlockedMask = mask
+		table.clear(state.clerkPathCache)
+		if state.clerk then
+			ResetNav(state.clerk.nav)
+		end
+	end
 	if isUnlocked(GameData.FacilityId.Brute1) and not state.brutes.Brute1 then
 		SpawnBrute(state, 1, now)
 	end
@@ -1564,6 +1903,154 @@ local function SyncBruteWeaponIdle(agent: BruteAgent, _wantMotion: string): ()
 	end
 end
 
+local function AdvanceBruteStreetGoal(
+	host: Host,
+	state: State,
+	agent: BruteAgent,
+	speed: number,
+	now: number,
+	dt: number
+): boolean
+	if agent.streetGoalActive and agent.waypointIndex <= #agent.waypoints then
+		local navCfg = Config.Automation.Navigation
+		local goal = agent.waypoints[agent.waypointIndex]
+		if FlatDistance(agent.floorPos, goal) <= 0.15 then
+			agent.waypointIndex += 1
+			agent.streetGoalActive = false
+			ResetNav(agent.nav)
+		elseif HasClearWalkPath(host, state, agent.floorPos, goal, navCfg.BruteAgentRadius, 0.5) then
+			ResetNav(agent.nav)
+			local nextPos, nextFacing, reached = AdvanceTowards(host, state, agent.floorPos, agent.facing, goal, speed, dt)
+			agent.floorPos = nextPos
+			agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
+			if reached then
+				agent.waypointIndex += 1
+				agent.streetGoalActive = false
+			end
+			return agent.waypointIndex > #agent.waypoints
+		else
+			if agent.nav.routeKey ~= agent.state then
+				ResetNav(agent.nav)
+				agent.nav.routeKey = agent.state
+			end
+			if agent.nav.waypointIndex <= #agent.nav.waypoints then
+				local nextPos, nextFacing, finished = AdvanceNavWaypoints(
+					host,
+					state,
+					agent.floorPos,
+					agent.facing,
+					agent.nav,
+					speed,
+					dt,
+					BRUTE_WALK_TURN_RATE
+				)
+				agent.floorPos = nextPos
+				agent.facing = nextFacing
+				if finished and FlatDistance(agent.floorPos, goal) <= 0.8 then
+					agent.waypointIndex += 1
+					agent.streetGoalActive = false
+					ResetNav(agent.nav)
+				end
+			elseif agent.nav.fallbackDirect or agent.nav.failCount >= navCfg.FallbackDirectAfterFailures then
+				agent.nav.fallbackDirect = true
+				local nextPos, nextFacing, reached = AdvanceTowards(host, state, agent.floorPos, agent.facing, goal, speed, dt)
+				agent.floorPos = nextPos
+				agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
+				if reached then
+					agent.waypointIndex += 1
+					agent.streetGoalActive = false
+					ResetNav(agent.nav)
+				end
+			elseif not agent.nav.computing and now >= agent.nav.nextRetryAt then
+				RequestNavPathAsync(
+					state,
+					agent.nav,
+					agent.floorPos,
+					goal,
+					navCfg.BruteAgentRadius,
+					navCfg.BruteAgentHeight,
+					0.8,
+					now,
+					nil,
+					nil
+				)
+			end
+			return agent.waypointIndex > #agent.waypoints
+		end
+	end
+	return AdvanceWaypoints(host, state, agent, speed, dt)
+end
+
+local function StepBruteSeekMove(
+	host: Host,
+	state: State,
+	agent: BruteAgent,
+	targetItem: Types.Item,
+	targetFloor: Vector3,
+	losStopRange: number,
+	acceptRange: number,
+	speed: number,
+	now: number,
+	dt: number
+): ()
+	local navCfg = Config.Automation.Navigation
+	if HasClearWalkPath(host, state, agent.floorPos, targetFloor, navCfg.BruteAgentRadius, losStopRange) then
+		ResetNav(agent.nav)
+		local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, targetFloor, speed, dt)
+		agent.floorPos = nextPos
+		agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
+		return
+	end
+
+	local nav = agent.nav
+	local needNewRoute = nav.routeKey ~= targetItem.id
+	local shiftedFar = nav.lastRequestedGoal == nil
+		or FlatDistance(nav.lastRequestedGoal, targetFloor) >= navCfg.BruteRepathTargetShift
+	local hasWaypoints = nav.waypointIndex <= #nav.waypoints
+	if not nav.computing then
+		if needNewRoute or (not hasWaypoints and now >= nav.nextRetryAt) or (now - nav.lastRequestAt >= navCfg.BruteRepathInterval and shiftedFar) then
+			if needNewRoute then
+				ResetNav(nav)
+				nav.routeKey = targetItem.id
+			end
+			local failedItemId = targetItem.id
+			RequestNavPathAsync(
+				state,
+				nav,
+				agent.floorPos,
+				targetFloor,
+				navCfg.BruteAgentRadius,
+				navCfg.BruteAgentHeight,
+				acceptRange,
+				now,
+				nil,
+				function(): ()
+					agent.unreachableTargets[failedItemId] = now + navCfg.BruteUnreachableCooldown
+					if agent.targetId == failedItemId then
+						ReleaseTargetLock(state, agent)
+						ResetNav(agent.nav)
+					end
+				end
+			)
+		end
+	end
+
+	if nav.waypointIndex <= #nav.waypoints then
+		local nextPos, nextFacing = AdvanceNavWaypoints(
+			host,
+			state,
+			agent.floorPos,
+			agent.facing,
+			nav,
+			speed,
+			dt,
+			BRUTE_WALK_TURN_RATE
+		)
+		agent.floorPos = nextPos
+		agent.facing = nextFacing
+	end
+end
+
 local function StepBrute(host: Host, state: State, agent: BruteAgent, now: number, dt: number): boolean
 	local changed = false
 	local speed = Config.Automation.Brute.WalkSpeed
@@ -1591,6 +2078,8 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 			agent.state = "ExitShop"
 			agent.waypoints = BuildOutwardWaypoints()
 			agent.waypointIndex = 1
+			agent.streetGoalActive = false
+			ResetNav(agent.nav)
 		end
 	elseif agent.state == "LiftBody" or agent.state == "CarryToChute" then
 		agent.isShootingTarget = false
@@ -1602,6 +2091,8 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 			agent.state = "ExitShop"
 			agent.waypoints = BuildOutwardWaypoints()
 			agent.waypointIndex = 1
+			agent.streetGoalActive = false
+			ResetNav(agent.nav)
 		elseif agent.lift and agent.liftingId then
 			local liftingItem = host.items[agent.liftingId]
 			if not liftingItem then
@@ -1624,19 +2115,12 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 				if progress >= 1 then
 					agent.lift = nil
 					agent.liftingId = nil
-					local capacity = BruteRules.GetCarryTier(agent.carryLevel).capacity
-					if BruteCarryCount(agent) < capacity and AcquireNearestTarget(host, state, agent) then
-						EnterSeekTarget(agent)
-					else
-						agent.state = "CarryToChute"
-						agent.waypoints = BuildInwardWaypoints(agent.floorPos)
-						agent.waypointIndex = 1
-					end
+					EnterAfterPickup(host, state, agent, now)
 				end
 			end
 		else
 			wantMotion = if agent.carryLevel <= 1 then "Carry" else "Walk"
-			local arrived = AdvanceWaypoints(host, state, agent, speed, dt)
+			local arrived = AdvanceBruteStreetGoal(host, state, agent, speed, now, dt)
 			if arrived then
 				agent.facing = SmoothFacing(agent.facing, ChuteDropPos() - agent.floorPos, dt, BRUTE_WALK_TURN_RATE)
 				local dropTop = ChuteDropPos()
@@ -1661,26 +2145,33 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 				end
 				agent.state = "DropInChute"
 				agent.stateEndsAt = dropEnds
+				agent.streetGoalActive = false
+				ResetNav(agent.nav)
 				wantMotion = "Idle"
 			end
+		end
+	elseif agent.state == "PostPickupCooldown" then
+		agent.isShootingTarget = false
+		if ValidateCarryingIds(host, state, agent) then changed = true end
+		wantMotion = if agent.carryLevel <= 1 and #agent.carryingIds > 0 then "CarryRest" else "Rest"
+		if now >= agent.stateEndsAt then
+			AdvanceAfterPickupCooldown(host, state, agent, now)
 		end
 	elseif agent.state == "ExitShop" then
 		agent.isShootingTarget = false
 		wantMotion = "Walk"
 		local exited = AdvanceWaypoints(host, state, agent, speed, dt)
 		if exited then
-			local nextTarget = AcquireNearestTarget(host, state, agent)
+			local nextTarget = AcquireNearestTarget(host, state, agent, now)
 			if nextTarget then
 				EnterSeekTarget(agent)
 			else
-				agent.state = "ReturnToPost"
-				agent.waypoints = BuildReturnPostWaypoints(agent.floorPos, agent.variant)
-				agent.waypointIndex = 1
+				EnterReturnToPost(agent)
 			end
 		end
 	elseif agent.state == "IdleAtPost" then
 		agent.isShootingTarget = false
-		local nextTarget = AcquireNearestTarget(host, state, agent)
+		local nextTarget = AcquireNearestTarget(host, state, agent, now)
 		if nextTarget then
 			EnterSeekTarget(agent)
 		else
@@ -1688,13 +2179,15 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 		end
 	elseif agent.state == "ReturnToPost" then
 		agent.isShootingTarget = false
-		local nextTarget = AcquireNearestTarget(host, state, agent)
+		local nextTarget = AcquireNearestTarget(host, state, agent, now)
 		if nextTarget then
 			EnterSeekTarget(agent)
 		else
 			wantMotion = "Walk"
-			if AdvanceWaypoints(host, state, agent, speed, dt) then
+			if AdvanceBruteStreetGoal(host, state, agent, speed, now, dt) then
 				agent.state = "IdleAtPost"
+				agent.streetGoalActive = false
+				ResetNav(agent.nav)
 				agent.facing = SmoothFacing(agent.facing, -Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
 				wantMotion = "Idle"
 			end
@@ -1707,16 +2200,12 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 		if not IsTargetClaimable(host, state, agent.id, targetItem) then
 			agent.isShootingTarget = false
 			ReleaseTargetLock(state, agent)
-			targetItem = AcquireNearestTarget(host, state, agent)
+			targetItem = AcquireNearestTarget(host, state, agent, now)
 			if not targetItem then
 				if BruteCarryCount(agent) > 0 then
-					agent.state = "CarryToChute"
-					agent.waypoints = BuildInwardWaypoints(agent.floorPos)
-					agent.waypointIndex = 1
+					EnterCarryToChute(agent)
 				else
-					agent.state = "ReturnToPost"
-					agent.waypoints = BuildReturnPostWaypoints(agent.floorPos, agent.variant)
-					agent.waypointIndex = 1
+					EnterReturnToPost(agent)
 				end
 			else
 				EnterSeekTarget(agent)
@@ -1743,11 +2232,21 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 							agent.isShootingTarget = false
 							if dist > Config.Automation.Brute.PickupRange then
 								wantMotion = "Walk"
-								local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, targetFloor, speed, dt)
-								agent.floorPos = nextPos
-								agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
+								StepBruteSeekMove(
+									host,
+									state,
+									agent,
+									targetItem,
+									targetFloor,
+									Config.Automation.Brute.PickupRange,
+									Config.Automation.Brute.PickupRange,
+									speed,
+									now,
+									dt
+								)
 								dist = FlatDistance(agent.floorPos, targetFloor)
 							else
+								ResetNav(agent.nav)
 								agent.facing = SmoothFacing(agent.facing, targetFloor - agent.floorPos, dt, BRUTE_WALK_TURN_RATE)
 							end
 							local fall = targetItem.fall
@@ -1795,7 +2294,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 								local bestBetter: Types.Item? = nil
 								local bestBetterDist = dist - BRUTE_RETARGET_ADVANTAGE
 								for _, candidate in host.items do
-									if candidate ~= targetItem and IsTargetClaimable(host, state, agent.id, candidate) then
+									if candidate ~= targetItem and IsTargetClaimable(host, state, agent.id, candidate) and not IsTargetUnreachable(agent, candidate.id, now) then
 										local candRoot = candidate.model.PrimaryPart
 										if candRoot then
 											local candDist = FlatDistance(agent.floorPos, candRoot.Position)
@@ -1808,6 +2307,7 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 								end
 								if bestBetter and bestBetter.model.PrimaryPart then
 									ReleaseTargetLock(state, agent)
+									ResetNav(agent.nav)
 									state.targetLocks[bestBetter.id] = agent.id
 									agent.targetId = bestBetter.id
 									targetItem = bestBetter
@@ -1819,9 +2319,9 @@ local function StepBrute(host: Host, state: State, agent: BruteAgent, now: numbe
 								end
 							end
 							wantMotion = "Walk"
-							local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, targetFloor, speed, dt)
-							agent.floorPos = nextPos
-							agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
+							local losStopRange = if hasLos then enterRange else 1.0
+							local acceptRange = if hasLos then enterRange else 2.0
+							StepBruteSeekMove(host, state, agent, targetItem, targetFloor, losStopRange, acceptRange, speed, now, dt)
 						end
 					end
 				end
@@ -1862,16 +2362,120 @@ local function TrySubmitClerkPotions(host: Host, agent: ClerkAgent): (boolean, b
 		end
 		return false, false
 	end
-	if not host.beginCustomerTrade(nil, agent.floorPos + Vector3.new(0, 3, 0), count, baseValue, not agent.warnedLimit, agent.carryingQualities) then
+	if not host.beginCustomerTrade(nil, agent.floorPos + Vector3.new(0, 3, 0), count, baseValue, not agent.warnedLimit, agent.carryingQualities, agent.carryingQualityCounts) then
 		return false, false
 	end
 	agent.carryingPotions = 0
 	agent.carryingBaseValue = 0
 	agent.carryingQualities = {}
+	agent.carryingQualityCounts = {}
 	agent.warnedLimit = false
 	agent.model:SetAttribute("ClerkCargo", nil)
 	host.stationVersions.Sigil += 1
 	return true, true
+end
+
+local function StepClerkMoveTo(
+	host: Host,
+	state: State,
+	agent: ClerkAgent,
+	routeKey: string,
+	standardStart: Vector3,
+	goalPos: Vector3,
+	stopRange: number,
+	speed: number,
+	now: number,
+	dt: number
+): boolean
+	if FlatDistance(agent.floorPos, goalPos) <= stopRange then
+		ResetNav(agent.nav)
+		return true
+	end
+	local nav = agent.nav
+	local navCfg = Config.Automation.Navigation
+	if nav.routeKey ~= routeKey then
+		ResetNav(nav)
+		nav.routeKey = routeKey
+		local cached = state.clerkPathCache[routeKey]
+		if cached and #cached > 0 and (FlatDistance(agent.floorPos, standardStart) <= 8.0 or FlatDistance(agent.floorPos, cached[1]) <= 8.0) then
+			nav.waypoints = CloneWaypoints(cached)
+			nav.waypointIndex = 1
+		elseif HasClearWalkPath(host, state, agent.floorPos, goalPos, navCfg.ClerkAgentRadius, stopRange) then
+			nav.waypoints = { goalPos }
+			nav.waypointIndex = 1
+		else
+			local startAtRequest = agent.floorPos
+			local shouldCache = FlatDistance(startAtRequest, standardStart) <= 6.0
+			RequestNavPathAsync(
+				state,
+				nav,
+				startAtRequest,
+				goalPos,
+				navCfg.ClerkAgentRadius,
+				navCfg.ClerkAgentHeight,
+				stopRange,
+				now,
+				if shouldCache
+					then function(waypoints: { Vector3 }): ()
+						state.clerkPathCache[routeKey] = CloneWaypoints(waypoints)
+					end
+					else nil,
+				nil
+			)
+		end
+	end
+
+	if nav.waypointIndex <= #nav.waypoints then
+		local nextPos, nextFacing = AdvanceNavWaypoints(
+			host,
+			state,
+			agent.floorPos,
+			agent.facing,
+			nav,
+			speed,
+			dt,
+			BRUTE_WALK_TURN_RATE
+		)
+		agent.floorPos = nextPos
+		agent.facing = nextFacing
+	elseif nav.computing then
+		return false
+	elseif nav.fallbackDirect or nav.failCount >= navCfg.FallbackDirectAfterFailures then
+		nav.fallbackDirect = true
+		local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, goalPos, speed, dt)
+		agent.floorPos = nextPos
+		agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
+	elseif now >= nav.nextRetryAt then
+		if HasClearWalkPath(host, state, agent.floorPos, goalPos, navCfg.ClerkAgentRadius, stopRange) then
+			nav.waypoints = { goalPos }
+			nav.waypointIndex = 1
+		else
+			local startAtRequest = agent.floorPos
+			local shouldCache = FlatDistance(startAtRequest, standardStart) <= 6.0
+			RequestNavPathAsync(
+				state,
+				nav,
+				startAtRequest,
+				goalPos,
+				navCfg.ClerkAgentRadius,
+				navCfg.ClerkAgentHeight,
+				stopRange,
+				now,
+				if shouldCache
+					then function(waypoints: { Vector3 }): ()
+						state.clerkPathCache[routeKey] = CloneWaypoints(waypoints)
+					end
+					else nil,
+				nil
+			)
+		end
+	end
+
+	if FlatDistance(agent.floorPos, goalPos) <= stopRange then
+		ResetNav(agent.nav)
+		return true
+	end
+	return false
 end
 
 local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: number, dt: number): boolean
@@ -1880,74 +2484,118 @@ local function StepClerk(host: Host, state: State, agent: ClerkAgent, now: numbe
 	local speed = Config.Automation.Clerk.WalkSpeed
 
 	if agent.state == "IdleAtStation" then
+		ResetNav(agent.nav)
 		agent.facing = SmoothFacing(agent.facing, Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
-		if host.getAutoShelfCount() > 0 then
-			agent.state = "GoToAutoShelf"
+		if host.isCustomerReady() then
+			if host.getAutoShelfCount() > 0 then
+				agent.state = "GoToAutoShelf"
+			elseif agent.carryingPotions > 0 then
+				agent.state = "GoToSigil"
+				agent.retryAt = 0
+			end
 		end
 	elseif agent.state == "GoToAutoShelf" then
 		if host.getAutoShelfCount() <= 0 then
-			agent.state = "ReturnToStation"
+			if agent.carryingPotions > 0 and host.isCustomerReady() then
+				agent.state = "GoToSigil"
+				agent.retryAt = 0
+			else
+				agent.state = "ReturnToStation"
+			end
 		else
 			local pickupPos = AutoShelfPickupFloor()
-			local dist = FlatDistance(agent.floorPos, pickupPos)
-			if dist > Config.Automation.Clerk.PickupRange then
-				local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, pickupPos, speed, dt)
-				agent.floorPos = nextPos
-				agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
-				dist = FlatDistance(agent.floorPos, pickupPos)
-			end
-			if dist <= Config.Automation.Clerk.PickupRange then
+			local arrived = StepClerkMoveTo(
+				host,
+				state,
+				agent,
+				"ToAutoShelf",
+				ClerkSpawnFloor(),
+				pickupPos,
+				Config.Automation.Clerk.PickupRange,
+				speed,
+				now,
+				dt
+			)
+			if arrived then
 				local count, baseValue, qualities, display = host.takeAutoShelf()
 				if count > 0 then
-					agent.carryingPotions = count
-					agent.carryingBaseValue = baseValue
-					agent.carryingQualities = qualities
+					agent.carryingPotions += count
+					agent.carryingBaseValue += baseValue
+					local visualLimit = math.max(1, Config.Customer.CrystalVisualMax or 8)
+					for _, q in qualities do
+						agent.carryingQualityCounts[q] = (agent.carryingQualityCounts[q] or 0) + 1
+						if #agent.carryingQualities < visualLimit then
+							table.insert(agent.carryingQualities, q)
+						end
+					end
 					agent.warnedLimit = false
 					-- 同一属性原子发布取货时间、全量计数和六位展示品质，重试期间保留。
-					agent.model:SetAttribute("ClerkCargo", string.format("%.3f:%d:%s", workspace:GetServerTimeNow(), count, display))
-					agent.facing = SmoothFacing(agent.facing, -Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
+					agent.model:SetAttribute("ClerkCargo", string.format("%.3f:%d:%s", workspace:GetServerTimeNow(), agent.carryingPotions, display))
+					changed = true
+					if host.isCustomerReady() then
+						agent.facing = SmoothFacing(agent.facing, -Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
+						agent.state = "GoToSigil"
+						agent.retryAt = 0
+					else
+						agent.state = "ReturnToStation"
+					end
+				elseif agent.carryingPotions > 0 and host.isCustomerReady() then
 					agent.state = "GoToSigil"
 					agent.retryAt = 0
-					changed = true
 				else
 					agent.state = "ReturnToStation"
 				end
 			end
 		end
 	elseif agent.state == "GoToSigil" then
-		local sigilPos = SigilFloor()
-		local dist = FlatDistance(agent.floorPos, sigilPos)
-		if dist > Config.Automation.Clerk.SubmitRange then
-			local nextPos, nextFacing = AdvanceTowards(host, state, agent.floorPos, agent.facing, sigilPos, speed, dt)
-			agent.floorPos = nextPos
-			agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
-			dist = FlatDistance(agent.floorPos, sigilPos)
+		if not host.isCustomerReady() then
+			agent.state = "ReturnToStation"
 		else
-			agent.facing = SmoothFacing(agent.facing, sigilPos - agent.floorPos, dt, BRUTE_WALK_TURN_RATE)
-		end
-		if dist <= Config.Automation.Clerk.SubmitRange and now >= agent.retryAt then
-			local paid, done = TrySubmitClerkPotions(host, agent)
-			if paid then
-				changed = true
-			end
-			if done then
-				agent.state = "ReturnToStation"
-			else
-				agent.retryAt = now + 1.0
+			local sigilPos = SigilFloor()
+			local arrived = StepClerkMoveTo(
+				host,
+				state,
+				agent,
+				"ToSigil",
+				AutoShelfPickupFloor(),
+				sigilPos,
+				Config.Automation.Clerk.SubmitRange,
+				speed,
+				now,
+				dt
+			)
+			if arrived then
+				agent.facing = SmoothFacing(agent.facing, sigilPos - agent.floorPos, dt, BRUTE_WALK_TURN_RATE)
+				if now >= agent.retryAt then
+					local paid, done = TrySubmitClerkPotions(host, agent)
+					if paid then
+						changed = true
+					end
+					if done then
+						agent.state = "ReturnToStation"
+					elseif not host.isCustomerReady() then
+						agent.state = "ReturnToStation"
+					else
+						agent.retryAt = now + 1.0
+					end
+				end
 			end
 		end
 	elseif agent.state == "ReturnToStation" then
 		local homePos = ClerkSpawnFloor()
-		local dist = FlatDistance(agent.floorPos, homePos)
-		if dist > 0.1 then
-			local nextPos, nextFacing, reached = AdvanceTowards(host, state, agent.floorPos, agent.facing, homePos, speed, dt)
-			agent.floorPos = nextPos
-			agent.facing = SmoothFacing(agent.facing, nextFacing, dt, BRUTE_WALK_TURN_RATE)
-			if reached then
-				agent.state = "IdleAtStation"
-				agent.facing = SmoothFacing(agent.facing, Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)
-			end
-		else
+		local arrived = StepClerkMoveTo(
+			host,
+			state,
+			agent,
+			"ToStation",
+			SigilFloor(),
+			homePos,
+			0.15,
+			speed,
+			now,
+			dt
+		)
+		if arrived then
 			agent.floorPos = homePos
 			agent.state = "IdleAtStation"
 			agent.facing = SmoothFacing(agent.facing, Vector3.zAxis, dt, BRUTE_WALK_TURN_RATE)

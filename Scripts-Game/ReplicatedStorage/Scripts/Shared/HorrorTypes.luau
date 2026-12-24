@@ -20,6 +20,7 @@ export type SettlementSnapshot = {
 	settlementRoundKey: string?,
 	diamondReward: number?,
 	rewardSyncState: DiamondRewardSyncState?,
+	isPersonalDefeat: boolean?,
 }
 export type ZoneKind = "BasementSafe" | "Stair" | "FirstFloorDoor" | "FirstFloor"
 export type DangerStage = "Safe" | "Warn" | "Approach" | "Chase"

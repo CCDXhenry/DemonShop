@@ -215,6 +215,7 @@ function Carry.Detach(item: Types.Item, restoreTool: boolean?): ()
 	item.cageState = nil
 	item.pendingCageCollide = nil
 	item.carryOverflowRecycleAt = nil
+	item.magnetIgnoreUntil = nil
 	item.altarToss = nil
 	item.paintArrival = nil
 	if item.carryTween then item.carryTween:Cancel(); item.carryTween:Destroy(); item.carryTween = nil end

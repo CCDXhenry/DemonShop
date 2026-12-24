@@ -131,6 +131,7 @@ export type View = typeof(setmetatable({} :: {
 	localFolder: Folder?,
 	cachedEggId: string?,
 	cachedEggModel: Model?,
+	eggBarVisible: boolean,
 	debugHitboxEnabled: boolean,
 	onMonsterBRitualReady: (() -> ())?,
 }, MonsterClientView))
@@ -310,6 +311,9 @@ local function EnsureBar(self: View, id: string, kind: string, model: Model): Ta
 		if adornee then
 			existing.billboard.Adornee = adornee
 		end
+		if kind == "MonsterEgg" then
+			existing.billboard.Enabled = self.eggBarVisible
+		end
 		return existing
 	end
 	local uiRoot = ReplicatedStorage:FindFirstChild("UI")
@@ -321,6 +325,9 @@ local function EnsureBar(self: View, id: string, kind: string, model: Model): Ta
 	local bb = tpl:Clone()
 	bb.Name = "HorrorHp_" .. id
 	bb.Adornee = adornee
+	if kind == "MonsterEgg" then
+		bb.Enabled = self.eggBarVisible
+	end
 	local offsetY = model:GetAttribute("BillboardOffsetY")
 	if type(offsetY) == "number" then
 		bb.StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0)
@@ -847,6 +854,7 @@ function MonsterClientView.new(): View
 		localFolder = nil,
 		cachedEggId = nil,
 		cachedEggModel = nil,
+		eggBarVisible = false,
 		debugHitboxEnabled = false,
 		onMonsterBRitualReady = nil,
 	}, MonsterClientView)
@@ -1080,7 +1088,22 @@ function MonsterClientView.OnHorrorHit(self: View, targetId: string, hp: number,
 	end
 end
 
-function MonsterClientView.SyncEggBar(self: View, eggSnap: HorrorTypes.CorpseEggSnapshot?): ()
+function MonsterClientView.SetEggBarVisible(self: View, visible: boolean): ()
+	if self.eggBarVisible == visible then
+		return
+	end
+	self.eggBarVisible = visible
+	for id, bar in self.bars do
+		if string.sub(id, 1, 10) == "Horror:Egg" and bar.billboard.Parent then
+			bar.billboard.Enabled = visible
+		end
+	end
+end
+
+function MonsterClientView.SyncEggBar(self: View, eggSnap: HorrorTypes.CorpseEggSnapshot?, visible: boolean?): ()
+	if visible ~= nil then
+		self.eggBarVisible = visible
+	end
 	if not eggSnap or eggSnap.state ~= "EggActive" then
 		self.cachedEggId = nil
 		self.cachedEggModel = nil
@@ -1096,6 +1119,7 @@ function MonsterClientView.SyncEggBar(self: View, eggSnap: HorrorTypes.CorpseEgg
 	if model then
 		local bar = EnsureBar(self, id, "MonsterEgg", model)
 		if bar then
+			bar.billboard.Enabled = self.eggBarVisible
 			UpdateBarValues(bar, eggSnap.hp, eggSnap.maxHp)
 			UpdateHatchBarValues(bar, eggSnap.hatchElapsed, eggSnap.hatchDuration, eggSnap.warning)
 		end

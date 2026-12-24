@@ -96,6 +96,8 @@ export type Event = typeof(setmetatable({} :: {
 	stowMutatingBody: (itemId: string) -> (),
 	rescueMutatingBody: (itemId: string, dropPosition: Vector3) -> boolean,
 	onPlayerDisplaced: ((player: Player, position: Vector3) -> ())?,
+	onCrisisStarted: ((crisisKey: string, dayIndex: number, crisisType: string) -> ())?,
+	onCrisisEnded: ((crisisKey: string, result: "Resolved" | "Failed") -> ())?,
 	mutating: MutatingBodySession?,
 	activeEgg: ActiveEggSession?,
 	monsterCId: string?,
@@ -277,6 +279,9 @@ function CorpseEggEvent.TryStart(self: Event, now: number, allowFallbackBody: bo
 		mutatingProgress = 0,
 		cocoonDuration = cfg.CocoonDurationSeconds,
 	})
+	if self.onCrisisStarted then
+		self.onCrisisStarted(eggId, dayIndex or 1, "CorpseEgg")
+	end
 	return true
 end
 
@@ -719,8 +724,14 @@ function CorpseEggEvent.ResolveEgg(self: Event, outcome: "Broken" | "Hatched", d
 	})
 	if outcome == "Broken" then
 		self.rescueMutatingBody(egg.sourceItemId, pos)
+		if self.onCrisisEnded then
+			self.onCrisisEnded(egg.eggId, "Resolved")
+		end
 	elseif outcome == "Hatched" then
 		self.destroyMutatingBody(egg.sourceItemId)
+		if self.onCrisisEnded then
+			self.onCrisisEnded(egg.eggId, "Failed")
+		end
 		SpawnMonsterC(self, pos, dayIndex, playerCount)
 	end
 end
@@ -790,6 +801,9 @@ function CorpseEggEvent.ClearAll(self: Event, silent: boolean?): ()
 			position = mut.targetEggPos,
 			reason = if silent then "Reset" else nil,
 		})
+		if self.onCrisisEnded then
+			self.onCrisisEnded(mut.eggId, "Failed")
+		end
 	end
 	if self.activeEgg then
 		local egg = self.activeEgg
@@ -808,6 +822,9 @@ function CorpseEggEvent.ClearAll(self: Event, silent: boolean?): ()
 			position = egg.position,
 			reason = if silent then "Reset" else nil,
 		})
+		if self.onCrisisEnded then
+			self.onCrisisEnded(egg.eggId, "Failed")
+		end
 	end
 	if self.monsterCId then
 		local id = self.monsterCId

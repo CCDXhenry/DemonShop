@@ -26,6 +26,7 @@ for _, name in {
 	"NotifyPlayerLeavedTeam",
 	"NotifyPlayerTeamJoinFailed",
 	"RequestReturnToLobby",
+	"ReportStoreUI",
 } do Ensure(remotes, name, "RemoteEvent") end
 local messages = Ensure(rs, "BindableEvents", "Folder")
 for _, name in { "CloseWindow", "OpenWindow", "LocalPlayerInfoInit", "OtherPlayerInfoInit", "LocalPlayerAcquiredGamePass" } do Ensure(messages, name, "BindableEvent") end

@@ -48,6 +48,7 @@ export type Context = {
 	beginPaint: (player: Player, item: Types.Item, arrivalStarts: number?, existingBatch: { Types.Item }?) -> boolean,
 	endPaint: (player: Player, allowContinuation: boolean?) -> (),
 	launchToAltar: (item: Types.Item, started: number?) -> (),
+	onRunePainted: ((player: Player) -> ())?,
 	replenishPoolVisible: () -> (),
 	spawnPoolBody: (quality: number?) -> Types.Item?,
 	createStationBody: (location: string, stage: string, pose: CFrame, quality: number?) -> Types.Item?,
@@ -158,6 +159,34 @@ local function TakePoolBody(ctx: Context, freshOnly: boolean, settledOnly: boole
 	return nil
 end
 
+local function TakeCarriedBody(
+	ctx: Context,
+	player: Player,
+	freshOnly: boolean,
+	assignedOnly: boolean?
+): (Types.Item?, boolean)
+	for _, item in ctx.carried(player) do
+		if item.stage ~= "Painted"
+			and (not assignedOnly or item.totemId ~= nil)
+			and (not freshOnly or (item.progress == 0 and item.visualState == nil))
+		then
+			return item, false
+		end
+	end
+	if not assignedOnly and ctx.getPlayerCarryOverflowCount(player) > 0 then
+		local quality = ctx.popPlayerCarryOverflow(player)
+		local root = ctx.root(player)
+		local originPose = if root then root.CFrame else Scene.TablePose()
+		local body = ctx.createStationBody("Table", "Painting", originPose, quality)
+		if not body then
+			ctx.pushPlayerCarryOverflowFront(player, quality)
+			return nil, false
+		end
+		return body, true
+	end
+	return nil, false
+end
+
 local function SetPaintArrival(body: Types.Item, from: CFrame, started: number): ()
 	body.paintArrival = {
 		from = from,
@@ -193,7 +222,7 @@ local function FillPaintBatch(
 	end
 	if existingBatch then
 		for _, body in existingBatch do Place(body) end
-	elseif not arrivalStarts then
+	else
 		for _, body in ctx.carried(session.player) do
 			if #batch >= limit - 1 then break end
 			if body.progress == 0 and body.visualState == nil and body.stage ~= "Painted" then
@@ -249,6 +278,9 @@ function PaintSessionController.EndPaint(ctx: Context, player: Player, allowCont
 	elseif item and item.progress >= 1 then
 		SyncBatchPose(session, item)
 		item.stage = "Painted"
+		if ctx.onRunePainted then
+			ctx.onRunePainted(player)
+		end
 		local started = workspace:GetServerTimeNow()
 		ctx.launchToAltar(item, started)
 		local tableClearAt = if item.altarToss then item.altarToss.flightStarts else started
@@ -278,10 +310,22 @@ function PaintSessionController.EndPaint(ctx: Context, player: Player, allowCont
 		end
 		if allowContinuation then
 			local assignedOnly = RuneTotemConfig.IsRandomEnabled() and not RuneTotemConfig.HasEnabled()
-			local nextBody = TakePoolBody(ctx, false, true, assignedOnly)
+			local nextBody, fromCarryOverflow = TakeCarriedBody(ctx, player, false, assignedOnly)
+			local fromPool = false
+			if not nextBody then
+				nextBody = TakePoolBody(ctx, false, true, assignedOnly)
+				fromPool = nextBody ~= nil
+			end
 			if nextBody then
 				if ctx.beginPaint(player, nextBody, tableClearAt) then return end
-				table.insert(ctx.pool, 1, nextBody.id)
+				if fromPool then
+					table.insert(ctx.pool, 1, nextBody.id)
+				elseif fromCarryOverflow then
+					local quality = nextBody.quality or 1
+					ctx.items[nextBody.id] = nil
+					nextBody.model:Destroy()
+					ctx.pushPlayerCarryOverflowFront(player, quality)
+				end
 			elseif altarToss and ctx.root(player) then
 				session.releaseAt = batchEnds
 				Net.FireNotify(player, {
@@ -440,9 +484,8 @@ function PaintSessionController.BeginPaint(
 	FillPaintBatch(ctx, session, item, ctx.getPlayerRuneBatchLimit(player), arrivalStarts, existingBatch)
 	if arrivalStarts and arrivalFrom then
 		SetPaintArrival(item, arrivalFrom, arrivalStarts)
-	else
-		ctx.restack(player)
 	end
+	ctx.restack(player)
 	Painting.UpdateAssist(session, item, Scene.CameraPose(1 + #(session.batch or {})).Position)
 	Net.FireNotify(player, {
 		kind = "BeginPaint",

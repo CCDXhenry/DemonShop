@@ -21,7 +21,7 @@ return {
 	},
 	[3] = {
 		["icon"] = "rbxassetid://78182374965638",
-		["capacity"] = 8,
+		["capacity"] = 5,
 		["cost"] = 1200,
 		["model"] = "CarryRig_T2",
 		["id"] = 3,
@@ -31,7 +31,7 @@ return {
 	},
 	[4] = {
 		["icon"] = "rbxassetid://97316640221708",
-		["capacity"] = 14,
+		["capacity"] = 8,
 		["cost"] = 2800,
 		["model"] = "CarryRig_T3",
 		["id"] = 4,
@@ -41,7 +41,7 @@ return {
 	},
 	[5] = {
 		["icon"] = "rbxassetid://125567727329894",
-		["capacity"] = 20,
+		["capacity"] = 10,
 		["cost"] = 9200,
 		["model"] = "CarryRig_T4",
 		["id"] = 5,

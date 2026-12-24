@@ -26,6 +26,7 @@ export type ExternalTargetInfo = {
 }
 export type Options = {
 	stationModels: { [string]: Instance }?,
+	stationFallbackUsePromptRange: { [string]: boolean }?,
 	registerTarget: ((ExternalTargetInfo) -> () -> ())?,
 	isExternalInputBlocked: (() -> boolean)?,
 }
@@ -69,13 +70,14 @@ type RefreshCache = {
 }
 export type State = { snapshot: Types.Snapshot?, items: {[string]: Types.ItemView}, held: Types.ItemView?, carried: {Types.ItemView}?, carryOverflow: Rules.CarryOverflow?, potions: Rules.Potions?, enabled: boolean }
 export type Manager = typeof(setmetatable({} :: {
-	bindings: {[string]: Binding}, anchors: {[string]: BasePart}, stationModels: {[string]: Instance}, registerTarget: ((ExternalTargetInfo) -> () -> ())?, isExternalInputBlocked: (() -> boolean)?, readState: () -> State, suppressUntil: number, recovering: boolean, cache: RefreshCache?,
+	bindings: {[string]: Binding}, anchors: {[string]: BasePart}, stationModels: {[string]: Instance}, stationFallbackUsePromptRange: { [string]: boolean }, registerTarget: ((ExternalTargetInfo) -> () -> ())?, isExternalInputBlocked: (() -> boolean)?, readState: () -> State, suppressUntil: number, recovering: boolean, cache: RefreshCache?,
 }, Manager))
 function Manager.new(anchors: {[string]: BasePart}, readState: () -> State, options: Options?): Manager
 	return setmetatable({
 		bindings = {},
 		anchors = anchors,
 		stationModels = if options and options.stationModels then options.stationModels else {},
+		stationFallbackUsePromptRange = if options and options.stationFallbackUsePromptRange then options.stationFallbackUsePromptRange else {},
 		registerTarget = if options then options.registerTarget else nil,
 		isExternalInputBlocked = if options then options.isExternalInputBlocked else nil,
 		readState = readState,
@@ -175,6 +177,7 @@ function Manager.Create(self: Manager, target: string, anchor: PromptParent): Bi
 				return Vector3.zero
 			end,
 			maxDistance = surfaceMax,
+			fallbackDistance = if isStation and self.stationFallbackUsePromptRange[target] then surfaceMax else nil,
 			getState = function()
 				if not prompt.Enabled or not binding.textValid then
 					return nil

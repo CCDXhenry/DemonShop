@@ -496,6 +496,16 @@ local function ResolveTablePaintProgress(self: Manager, item: Types.ItemView): n
 	return ownProgress
 end
 
+local function ResolveNightMonsterFaceKey(itemId: string): string
+	local faceCfg = (GameConfig :: any).Npc.Face :: { NightMonsterKeys: { string }? }?
+	local keys = if faceCfg then faceCfg.NightMonsterKeys else nil
+	if not keys or #keys == 0 then
+		return "Panic"
+	end
+	local idHash = HashString(itemId)
+	return keys[(MixUint32(idHash) % #keys) + 1]
+end
+
 local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: number?, now: number, effectiveProgress: number?): string
 	if hitUntil ~= nil and now < hitUntil then
 		return "Hit"
@@ -518,8 +528,12 @@ local function ResolveFaceKey(item: Types.ItemView, source: Model, hitUntil: num
 	if item.hits >= GameConfig.Npc.Street.StunHits or source:GetAttribute("MotionState") == "Down" or item.location ~= "Street" then
 		return "Stunned"
 	end
+	local horrorPhase = workspace:GetAttribute("HorrorPhase")
+	if horrorPhase == "Night" or horrorPhase == "DawnBlocked" then
+		return ResolveNightMonsterFaceKey(item.id)
+	end
 	if source:GetAttribute("InjuryTier") == "Limping" then return "Hit" end
-	if source:GetAttribute("MotionState") == "Fleeing" or workspace:GetAttribute("HorrorPhase")=="Night" or workspace:GetAttribute("HorrorPhase")=="DawnBlocked" or source:GetAttribute("StreetAlert") then
+	if source:GetAttribute("MotionState") == "Fleeing" or source:GetAttribute("StreetAlert") then
 		return "Panic"
 	end
 	local state=source:GetAttribute("BehaviorState")
@@ -668,6 +682,7 @@ local function UpdateItemFace(self: Manager, item: Types.ItemView, now: number):
 end
 
 local function Release(self: Manager, v: BodyView)
+	debug.profilebegin("WhiteBody.Release")
 	self.views[v.id] = nil
 	self.contacts[v.id]=nil
 	self.altarVisualStates[v.id] = nil
@@ -722,6 +737,7 @@ local function Release(self: Manager, v: BodyView)
 		end
 	end
 	table.clear(v.predictionTokens)
+	debug.profileend()
 end
 local function ReleaseManualImpact(self: Manager, id: string): ()
 	local entry = self.manualImpacts[id]
@@ -824,9 +840,15 @@ local function Sanitize(parent: Instance, clone: Model, anchorAll: boolean, keep
 	end
 end
 local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?)
+	debug.profilebegin("WhiteBody.Prepare")
 	local source = v.authorityModel
-	v.sourceJoints = Adapter.Map(source)
+	debug.profilebegin("WhiteBody.SourceMap")
+	local sourceJoints, sourceParts = Adapter.MapWithParts(source)
+	v.sourceJoints = sourceJoints
+	debug.profileend()
+	debug.profilebegin("WhiteBody.Clone")
 	local clone = source:Clone()
+	debug.profileend()
 	assert(clone, "source is not archivable")
 	v.visualModel = clone
 	local clonedRoot = clone:FindFirstChild("HumanoidRootPart")
@@ -839,8 +861,13 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 	local forBruteCarry = v.requested == "BruteCarried"
 	local forCage = v.requested == "Cage"
 	local freezePose = forTable or forArrival or forAltar or forManual or forBruteCarry or forCage or v.requested=="ClientCarry"
+	debug.profilebegin("WhiteBody.Sanitize")
 	Sanitize(clone,clone,freezePose,forTable or forBruteCarry)
-	v.jointMap = Adapter.Map(clone)
+	debug.profileend()
+	debug.profilebegin("WhiteBody.CloneMap")
+	local cloneJoints, cloneParts = Adapter.MapWithParts(clone)
+	v.jointMap = cloneJoints
+	debug.profileend()
 	v.rootTarget = source.PrimaryPart
 	if forTable and not self.items[v.id].paintSlot then
 		self.tableView:Attach(source,clone,v.jointMap.Root.drive,receivedPose)
@@ -855,11 +882,10 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 				end
 			end
 		end
-		for _, node in source:GetDescendants() do
-			if node:IsA("BasePart") then
-				local copy = clone:FindFirstChild(node.Name, true)
-				if copy and copy:IsA("BasePart") then copy.CFrame = node.CFrame end
-			end
+		-- 复用本次关节映射已校验的唯一部件索引，不跨生命周期持有。
+		for name, node in sourceParts do
+			local copy = cloneParts[name]
+			if copy then copy.CFrame = node.CFrame end
 		end
 	else
 		for name, joint in v.jointMap do
@@ -874,21 +900,19 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 	root.CFrame = target.CFrame
 	-- Clone may not copy non-replicated local properties. Transfer each current display value explicitly.
 	local overlayOnly = source:GetAttribute("PaintOverlayOnly") == true
-	for _, node in source:GetDescendants() do
-		if node:IsA("BasePart") then
-			local copy = clone:FindFirstChild(node.Name, true)
-			assert(copy and copy:IsA("BasePart"), "missing visual part "..node.Name)
-			local modifier = node.LocalTransparencyModifier
-			if v.requested=="ClientCarry" then modifier=1 end
-			if forAltar then
-				if not overlayOnly and copy:GetAttribute("PrototypeMesh") ~= true and copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" and copy.Transparency >= 0.99 then
-					copy.Transparency = 0
-				end
-				modifier = 0
+	for name, node in sourceParts do
+		local copy = cloneParts[name]
+		if not copy then error("missing visual part "..name) end
+		local modifier = node.LocalTransparencyModifier
+		v.hidden[node] = modifier
+		if v.requested=="ClientCarry" then modifier=1 end
+		if forAltar then
+			if not overlayOnly and copy:GetAttribute("PrototypeMesh") ~= true and name ~= "HumanoidRootPart" and name ~= "FaceShell" and copy.Transparency >= 0.99 then
+				copy.Transparency = 0
 			end
-			v.hidden[node] = node.LocalTransparencyModifier
-			SetPartVisibility(copy, modifier)
+			modifier = 0
 		end
+		SetPartVisibility(copy, modifier)
 	end
 	local item = self.items[v.id]
 	if item then
@@ -906,6 +930,7 @@ local function Prepare(self: Manager, v: BodyView, receivedPose: Types.BodyPose?
 	end
 	for part in v.hidden do SetPartVisibility(part, 1) end
 	v.mode = v.requested
+	debug.profileend()
 	return true
 end
 -- 街道展示根在本地逐帧收敛，保留本地受击动作和上一帧的位置、朝向。
@@ -3191,8 +3216,10 @@ local function DriveManualToss(self: Manager, item: Types.ItemView, now: number)
 end
 function Manager.Step(self: Manager, now: number, seconds: number, painting: boolean?, hideCarry: boolean?)
 	if self.destroyed then return end
+	debug.profilebegin("WhiteBody.Step")
 	self.step += 1
 	local dt=seconds
+	debug.profilebegin("WhiteBody.Bind")
 	for id,at in self.retiredAt do if now-at>GameConfig.Combat.HitFeedback.PredictionLifetime then self.retiredAt[id]=nil end end
 	SyncAltarSlots(self)
 	for id,item in self.items do
@@ -3201,7 +3228,10 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 			and not v.dirty and v.visualModel and v.visualModel.Parent==workspace and item.model:IsDescendantOf(workspace) then continue end
 		self:Bind(item)
 	end
+	debug.profileend()
+	debug.profilebegin("WhiteBody.Bubble")
 	Bubble.Step(self.bubbles,self.items,now)
+	debug.profileend()
 	debug.profilebegin("WhiteBody.Carry")
 	local resolveBrute = self.resolveBrute
 	if not resolveBrute then
@@ -3220,9 +3250,12 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 	end
 	CarryMotion.Flush(self.batch,self.step,now,dt,Input.TouchEnabled,hideCarry==true,SetPartVisibility)
 	debug.profileend()
+	debug.profilebegin("WhiteBody.Contact")
 	if self.enabled and self.contactEnabled then UpdateContact(self,dt) end
+	debug.profileend()
 	local cfg=Tuning.GetEffectiveConfig()
 	local available=math.floor(if Input.TouchEnabled then cfg.Fall.MobileBodies else cfg.Fall.DesktopBodies)-(if painting or self.tableView.dynamic then 1 else 0)
+	debug.profilebegin("WhiteBody.AppearanceAndToss")
 	SyncAltarSlots(self)
 	for _,item in self.items do
 		DrivePoolToss(item, now)
@@ -3235,8 +3268,12 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		end
 		UpdateItemFace(self, item, now)
 	end
+	debug.profileend()
+	debug.profilebegin("WhiteBody.SoftCages")
 	BindLocalBaffles(self)
 	StepSoftCages(self, dt)
+	debug.profileend()
+	debug.profilebegin("WhiteBody.SelectCages")
 	local cageBudget = if Input.TouchEnabled then Physics.CageSpring.MobileActiveBudget else Physics.CageSpring.DesktopActiveBudget
 	local camPos = LocalRootPosition()
 	local nowClock = os.clock()
@@ -3259,12 +3296,16 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 			return a.distSq < b.distSq
 		end)
 	end
+	debug.profileend()
+	debug.profilebegin("WhiteBody.LocalCages")
 	for index, entry in activeCages do
 		local cv = entry.view
 		local dist = math.sqrt(entry.distSq)
 		local lod = if dist <= Physics.CageSpring.NearLodStuds then 0 elseif dist <= Physics.CageSpring.FarLodStuds then 1 else 2
 		StepLocalCage(self, cv, now, nowClock, dt, lod, index <= cageBudget)
 	end
+	debug.profileend()
+	debug.profilebegin("WhiteBody.Pose")
 	SyncAltarSlots(self)
 	for _,item in self.items do
 		local v = self.views[item.id]
@@ -3402,6 +3443,8 @@ function Manager.Step(self: Manager, now: number, seconds: number, painting: boo
 		local memoryPosture = if typeof(postureAttr) == "string" and postureAttr ~= "" and postureAttr ~= "None" then postureAttr else nil
 		Mixer.Commit(v.jointMap,v.sourceJoints,v.physicsMask,root.CFrame,self.contacts[v.id],rotations,shift,legacy,self.step,v.offsets,dt,cfg.Limits.AngularSpeed,yaw, distance <= 80 and motionState=="Fleeing" and source:GetAttribute("InjuryTier")=="Limping" and not source:GetAttribute("LimpTrackActive"),fallback,if typeof(start)=="number" then now-start else 0,gaitKey,exprKey,now,memoryPosture)
 	end
+	debug.profileend()
+	debug.profileend()
 end
 function Manager.SyncPaintBatch(self: Manager, slotSpecs: { [number]: BodyPlacementMarkers.SlotSpec }?): ()
 	local center = self.tableView.model

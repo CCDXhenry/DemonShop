@@ -694,6 +694,7 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 
 	local function NewWindow(frame: Frame, id: string, actions: UIActions.UIActions): WindowBase.WindowBase
 		ClientPreloadManager.Promote("Shop")
+		NetMsg.FireReportStoreUI(Config.StorePageId.PersonalShop)
 		local window = WindowBase.new(frame, id, actions)
 		local panel = frame:FindFirstChild("PanelFrame") :: ImageLabel
 		local windowText = Text.new()

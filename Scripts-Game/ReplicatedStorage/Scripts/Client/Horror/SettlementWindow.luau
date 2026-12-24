@@ -62,10 +62,10 @@ export type SettlementWindow = WindowBase & {
 	buttonsRow: Frame,
 	lobbyButton: ImageButton,
 	lobbyLabel: TextLabel,
-	rematchButton: ImageButton,
+	rematchButton: ImageButton?,
 	rematchVis: Frame?,
-	rematchMainText: TextLabel,
-	rematchSubText: TextLabel,
+	rematchMainText: TextLabel?,
+	rematchSubText: TextLabel?,
 	resettingBar: Frame,
 	resettingText: TextLabel,
 	errorText: TextLabel,
@@ -333,60 +333,26 @@ local function SyncTeammates(self: SettlementWindow, teammateIds: { number }, ag
 
 		local resolvedCard = card :: TeammateCardEntry
 		resolvedCard.frame.LayoutOrder = index
-		resolvedCard.agreedBadge.Visible = agreedSet[uid] == true
+		resolvedCard.agreedBadge.Visible = false
 		ApplyFriendButtonVisual(resolvedCard, locked)
 	end
 end
 
-local function RefreshRematchButtonText(self: SettlementWindow, snap: HorrorTypes.SettlementSnapshot, agreedSet: { [number]: boolean }): ()
-	local localUserId = if Players.LocalPlayer then Players.LocalPlayer.UserId else 0
-	local totalMembers = #snap.memberUserIds
-	local isSolo = totalMembers <= 1
-	local isVictory = snap.outcome == "Victory"
-	local localAgreed = agreedSet[localUserId] == true
+local function RefreshRematchButtonText(self: SettlementWindow, _snap: HorrorTypes.SettlementSnapshot, _agreedSet: { [number]: boolean }): ()
+	if self.rematchButton then
+		self.rematchButton.Visible = false
+		SetButtonEnabled(self.rematchButton, false)
+	end
+end
 
-	if isSolo then
-		self.rematchSubText.Visible = false
-		self.rematchMainText.Position = UDim2.fromScale(0.5, 0.5)
-		self.rematchMainText.AnchorPoint = Vector2.new(0.5, 0.5)
-		SetFittedText(self.rematchMainText, GameTexts.Settlement.SettlementRematchSolo)
+local function EnsureLobbyButtonCentered(self: SettlementWindow): ()
+	local listLayout = self.buttonsRow:FindFirstChildOfClass("UIListLayout")
+	if listLayout then
+		listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	else
-		self.rematchSubText.Visible = true
-		self.rematchMainText.Position = UDim2.new(0.5, 0, 0, 8)
-		self.rematchMainText.AnchorPoint = Vector2.new(0.5, 0)
-		local mainEntry = if localAgreed then GameTexts.Settlement.SettlementCancelVote else GameTexts.Settlement.SettlementRematch
-		SetFittedText(self.rematchMainText, mainEntry)
-
-		local agreedCount = #snap.agreedUserIds
-		if snap.countdownEndsAt ~= nil then
-			local now = workspace:GetServerTimeNow() + self.serverOffset
-			local rem = math.max(0, math.ceil(snap.countdownEndsAt - now))
-			self.lastTimerDisplaySec = rem
-			SetFittedText(self.rematchSubText, GameTexts.Settlement.SettlementVoteCountTimer, {
-				tostring(agreedCount),
-				tostring(totalMembers),
-				tostring(rem),
-			})
-		else
-			self.lastTimerDisplaySec = nil
-			SetFittedText(self.rematchSubText, GameTexts.Settlement.SettlementVoteCount, {
-				tostring(agreedCount),
-				tostring(totalMembers),
-			})
-		end
+		self.lobbyButton.AnchorPoint = Vector2.new(0.5, 0.5)
+		self.lobbyButton.Position = UDim2.fromScale(0.5, 0.5)
 	end
-
-	if self.rematchVis then
-		self.rematchVis.BackgroundColor3 = if isVictory then COLOR_BTN_VICTORY_BG else COLOR_BTN_DEFEAT_BG
-		local stroke = self.rematchVis:FindFirstChildOfClass("UIStroke")
-		if stroke then
-			stroke.Color = if localAgreed and not isSolo
-				then COLOR_BTN_AGREED_STROKE
-				elseif isVictory then COLOR_BTN_VICTORY_STROKE
-				else COLOR_BTN_DEFEAT_STROKE
-		end
-	end
-	self.rematchSubText.TextColor3 = if isVictory then COLOR_BTN_VICTORY_SUB else COLOR_BTN_DEFEAT_SUB
 end
 
 local function ApplySnapshot(self: SettlementWindow, snap: HorrorTypes.SettlementSnapshot): ()
@@ -400,10 +366,11 @@ local function ApplySnapshot(self: SettlementWindow, snap: HorrorTypes.Settlemen
 		self.skullIcon.Image = skullId
 	end
 	self.titleLabel.TextColor3 = if isVictory then COLOR_VICTORY_GOLD else COLOR_DEFEAT_RED
-	SetFittedText(
-		self.titleLabel,
-		if isVictory then GameTexts.Settlement.SettlementVictoryTitle else GameTexts.Settlement.SettlementDefeatTitle
-	)
+	local titleEntry = if isVictory
+		then GameTexts.Settlement.SettlementVictoryTitle
+		elseif snap.isPersonalDefeat == true then GameTexts.Settlement.SettlementPersonalDefeatTitle
+		else GameTexts.Settlement.SettlementDefeatTitle
+	SetFittedText(self.titleLabel, titleEntry)
 
 	SetFittedText(self.daysLabel, GameTexts.Settlement.SettlementDaysLabel)
 	SetFittedText(self.daysValue, GameTexts.Settlement.SettlementDaysValue, { tostring(snap.survivedDays) })
@@ -481,22 +448,15 @@ local function ApplySnapshot(self: SettlementWindow, snap: HorrorTypes.Settlemen
 	local isResetting = snap.stage == "Resetting"
 	SyncTeammates(self, teammateIds, agreedSet, isResetting)
 	RefreshRematchButtonText(self, snap, agreedSet)
+	EnsureLobbyButtonCentered(self)
 
-	if isResetting then
-		if self.resetStartedAt == nil then
-			self.resetStartedAt = os.clock()
-		end
-		self.buttonsRow.Visible = false
-		self.resettingBar.Visible = true
-		SetFittedText(self.resettingText, GameTexts.Settlement.SettlementResetting)
-		SetButtonEnabled(self.lobbyButton, false)
+	self.resetStartedAt = nil
+	self.buttonsRow.Visible = true
+	self.resettingBar.Visible = false
+	SetButtonEnabled(self.lobbyButton, not self.lobbyPending)
+	if self.rematchButton then
+		self.rematchButton.Visible = false
 		SetButtonEnabled(self.rematchButton, false)
-	else
-		self.resetStartedAt = nil
-		self.buttonsRow.Visible = true
-		self.resettingBar.Visible = false
-		SetButtonEnabled(self.lobbyButton, not self.lobbyPending)
-		SetButtonEnabled(self.rematchButton, true)
 	end
 
 	if self.errorMessageId then
@@ -519,8 +479,11 @@ function SettlementWindow.new(frame: Frame, windowId: string, uiActions: UIActio
 	local buttonsRow = panel:WaitForChild("ButtonsRow") :: Frame
 	local lobbyBtn = buttonsRow:WaitForChild("LobbyButton") :: ImageButton
 	local lobbyVis = lobbyBtn:WaitForChild("VisualFrame") :: Frame
-	local rematchBtn = buttonsRow:WaitForChild("RematchButton") :: ImageButton
-	local rematchVis = rematchBtn:FindFirstChild("VisualFrame")
+	local rematchNode = buttonsRow:FindFirstChild("RematchButton")
+	local rematchBtn: ImageButton? = if rematchNode and rematchNode:IsA("ImageButton") then rematchNode else nil
+	local rematchVis = if rematchBtn then rematchBtn:FindFirstChild("VisualFrame") else nil
+	local rematchMainNode = if rematchVis then rematchVis:FindFirstChild("MainText") elseif rematchBtn then rematchBtn:FindFirstChild("MainText") else nil
+	local rematchSubNode = if rematchVis then rematchVis:FindFirstChild("SubText") elseif rematchBtn then rematchBtn:FindFirstChild("SubText") else nil
 	local resettingBar = panel:WaitForChild("ResettingBar") :: Frame
 
 	self.panelFrame = panel
@@ -559,8 +522,8 @@ function SettlementWindow.new(frame: Frame, windowId: string, uiActions: UIActio
 	self.lobbyLabel = lobbyVis:WaitForChild("ButtonLabel") :: TextLabel
 	self.rematchButton = rematchBtn
 	self.rematchVis = if rematchVis and rematchVis:IsA("Frame") then rematchVis else nil
-	self.rematchMainText = (if rematchVis then rematchVis:WaitForChild("MainText") else rematchBtn:WaitForChild("MainText")) :: TextLabel
-	self.rematchSubText = (if rematchVis then rematchVis:WaitForChild("SubText") else rematchBtn:WaitForChild("SubText")) :: TextLabel
+	self.rematchMainText = if rematchMainNode and rematchMainNode:IsA("TextLabel") then rematchMainNode else nil
+	self.rematchSubText = if rematchSubNode and rematchSubNode:IsA("TextLabel") then rematchSubNode else nil
 	self.resettingBar = resettingBar
 	self.resettingText = resettingBar:WaitForChild("ResettingText") :: TextLabel
 	self.errorText = panel:WaitForChild("ErrorText") :: TextLabel
@@ -600,32 +563,12 @@ function SettlementWindow.OnInit(self: SettlementWindow): ()
 		NetMsg.FireRequestReturnToLobby()
 	end))
 
-	self.scope:Connect(self.rematchButton.Activated:Connect(function(): ()
-		if self.destroyed or self.votePending or self.lobbyPending then
-			return
-		end
-		local snap = self.snapshot
-		if not snap or snap.stage == "Resetting" then
-			return
-		end
-		local localUserId = if Players.LocalPlayer then Players.LocalPlayer.UserId else 0
-		local currentlyAgreed = false
-		for _, uid in snap.agreedUserIds do
-			if uid == localUserId then
-				currentlyAgreed = true
-				break
-			end
-		end
-		local nextAgree = if #snap.memberUserIds <= 1 then true else not currentlyAgreed
-		self.votePending = true
-		self.votePendingAt = os.clock()
-		self.errorMessageId = nil
-		self.errorText.Visible = false
-		HorrorNet.FireRequest({
-			action = "SettlementVote",
-			agree = nextAgree,
-		})
-	end))
+	if self.rematchButton then
+		self.rematchButton.Visible = false
+		SetButtonEnabled(self.rematchButton, false)
+	end
+	self.resettingBar.Visible = false
+	EnsureLobbyButtonCentered(self)
 
 	if self.diamondRetryButton then
 		self.scope:Connect(self.diamondRetryButton.Activated:Connect(function(): ()

@@ -435,7 +435,9 @@ function FirstPersonController.new(options: Options): Controller
 	end))
 
 	RunService:BindToRenderStep(RenderStepKey, Enum.RenderPriority.Camera.Value + 5, function(): ()
+		debug.profilebegin("FP.Camera")
 		StepRender(self)
+		debug.profileend()
 	end)
 
 	return self

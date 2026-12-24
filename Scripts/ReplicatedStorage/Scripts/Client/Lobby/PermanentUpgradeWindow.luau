@@ -374,6 +374,7 @@ function PermanentUpgradeWindow.OnInit(self: PermanentUpgradeWindow): ()
 	end
 
 	RefreshAll(self)
+	NetMsg.FireReportStoreUI(Config.StorePageId.PermanentUpgrade)
 end
 
 function PermanentUpgradeWindow.OnClose(self: PermanentUpgradeWindow): ()

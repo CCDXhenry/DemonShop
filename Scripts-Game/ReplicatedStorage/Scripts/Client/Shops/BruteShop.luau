@@ -7,10 +7,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local Shared = ReplicatedStorage.Scripts.Shared
+local Config = require(Shared.GameConfig)
 local GameData = require(Shared.GameData)
 local GameTexts = require(Shared.GameTexts)
 local Types = require(Shared.GameTypes)
 local Net = require(Shared.ProcessingNet)
+local NetMsg = require(Shared.NetMsg)
 local Lifecycle = require(Shared.LifecycleTool)
 local BruteRules = require(Shared.BruteUpgradeRules)
 local UIManager = require(script.Parent.Parent.UIManager)
@@ -260,6 +262,7 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 
 	local function NewWindow(frame: Frame, id: string, actions: UIActions.UIActions): WindowBase.WindowBase
 		ClientPreloadManager.Promote("Shop")
+		NetMsg.FireReportStoreUI(Config.StorePageId.BruteShop)
 		local window = WindowBase.new(frame, id, actions)
 		local panel = frame:FindFirstChild("PanelFrame") :: ImageLabel
 		local windowText = Text.new()

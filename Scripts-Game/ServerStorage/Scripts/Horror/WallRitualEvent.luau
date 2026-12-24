@@ -59,6 +59,8 @@ export type Event = typeof(setmetatable({} :: {
 	getActivePlayers: () -> { Player },
 	isPlayerDead: (player: Player) -> boolean,
 	isPlayerPaintingTable: (player: Player) -> boolean,
+	onCrisisStarted: ((crisisKey: string, dayIndex: number, crisisType: string) -> ())?,
+	onCrisisEnded: ((crisisKey: string, result: "Resolved" | "Failed") -> ())?,
 	activeRitual: ActiveRitual?,
 	monsterId: string?,
 	lastWallId: string?,
@@ -311,6 +313,9 @@ function WallRitualEvent.Start(self: Event, wallIdOverride: string?, dayIndex: n
 		progress = initialLit / total,
 		activePainterIds = {},
 	})
+	if self.onCrisisStarted then
+		self.onCrisisStarted(ritualId, dayIndex or 1, "WallRitual")
+	end
 	return true
 end
 
@@ -558,7 +563,11 @@ function WallRitualEvent.ResolveRitual(self: Event, outcome: "Cleared" | "Summon
 
 	local wall = ritual.wall
 	local monsterDurationSeconds = ritual.monsterDurationSeconds
+	local ritualId = ritual.ritualId
 	self.activeRitual = nil
+	if self.onCrisisEnded then
+		self.onCrisisEnded(ritualId, if outcome == "Cleared" then "Resolved" else "Failed")
+	end
 	if outcome == "Summoned" then
 		SpawnMonsterB(self, wall, dayIndex, playerCount, monsterDurationSeconds)
 	end
@@ -567,6 +576,7 @@ end
 function WallRitualEvent.ClearAll(self: Event, silent: boolean?): ()
 	if self.activeRitual then
 		local ritual = self.activeRitual
+		local ritualId = ritual.ritualId
 		self:ReleaseAllPainters("Reset")
 		HorrorNet.Broadcast({
 			kind = "WallRitualState",
@@ -580,6 +590,9 @@ function WallRitualEvent.ClearAll(self: Event, silent: boolean?): ()
 			reason = if silent then "Reset" else nil,
 		})
 		self.activeRitual = nil
+		if self.onCrisisEnded then
+			self.onCrisisEnded(ritualId, "Failed")
+		end
 	end
 	if self.monsterId then
 		local id = self.monsterId

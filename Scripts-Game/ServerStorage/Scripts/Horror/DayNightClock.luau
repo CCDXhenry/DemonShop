@@ -28,7 +28,9 @@ export type Callbacks = {
 	onEnterNight: (dayIndex: number, now: number) -> (),
 	onEnterDay: (dayIndex: number, now: number) -> (),
 	onEnterDawnBlocked: (dayIndex: number, reasons: { HorrorTypes.BlockReason }, now: number) -> (),
-	onPlayerDied: (player: Player) -> (),
+	onPlayerDied: (player: Player, dayIndex: number?, phase: string?) -> (),
+	onPlayerRevived: ((player: Player, dayIndex: number, reviveType: string) -> ())?,
+	onPlayerNormalDeath: ((player: Player, now: number) -> ())?,
 	onExecuteRoundReset: () -> (),
 	onWipeTriggered: ((now: number) -> ())?,
 	hasReviveTalisman: ((player: Player) -> (boolean, number))?,
@@ -179,15 +181,29 @@ local function FinalizeNormalDeath(self: Clock, player: Player, now: number): ()
 		return
 	end
 	life.pendingTalismanUntil = nil
-	life.respawnAt = now + Config.Horror.Respawn.DelaySeconds
-	life.respawnInBasement = true
+	life.respawnAt = nil
+	life.respawnInBasement = false
 	HorrorNet.Broadcast({
 		kind = "PlayerRespawnState",
 		userId = player.UserId,
 		dead = true,
-		respawnEndsAt = life.respawnAt,
+		respawnEndsAt = nil,
 	})
-	self:CheckWipe(now)
+	local wiped = self:CheckWipe(now)
+	if not wiped then
+		if self.soloNoWipe and #self.callbacks.getActivePlayers() == 1 then
+			life.respawnAt = now + Config.Horror.Respawn.DelaySeconds
+			life.respawnInBasement = true
+			HorrorNet.Broadcast({
+				kind = "PlayerRespawnState",
+				userId = player.UserId,
+				dead = true,
+				respawnEndsAt = life.respawnAt,
+			})
+		elseif self.callbacks.onPlayerNormalDeath then
+			self.callbacks.onPlayerNormalDeath(player, now)
+		end
+	end
 end
 
 function DayNightClock.CheckWipe(self: Clock, now: number): boolean
@@ -312,6 +328,9 @@ function DayNightClock.HandleTalismanDecision(self: Clock, player: Player, confi
 			position = revivePos,
 			invulnerableUntil = invulnEnds,
 		})
+		if self.callbacks.onPlayerRevived then
+			self.callbacks.onPlayerRevived(player, self.dayIndex, "Talisman")
+		end
 		task.spawn(function(): ()
 			local curPhase: string = self.phase
 			if player.Parent and curPhase ~= "WipeResetting" then
@@ -349,7 +368,7 @@ function DayNightClock.OnPlayerDied(self: Clock, player: Player): ()
 	life.dead = true
 	life.deathCFrame = deathCf
 	life.reviveInPlaceCFrame = nil
-	self.callbacks.onPlayerDied(player)
+	self.callbacks.onPlayerDied(player, self.dayIndex, self.phase)
 
 	if self.callbacks.hasReviveTalisman then
 		local hasTalisman, stock = self.callbacks.hasReviveTalisman(player)

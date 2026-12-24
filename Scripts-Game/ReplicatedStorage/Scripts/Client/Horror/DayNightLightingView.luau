@@ -72,6 +72,7 @@ export type View = typeof(setmetatable({} :: {
 	fogParticle: ParticleEmitter?,
 	baseFogTransparency: NumberSequence?,
 	gogglesFogActive: boolean,
+	restoreTunnelAtmosphere: { () -> () },
 	outdoorLights: { OutdoorLightEntry },
 	outdoorLightsCollected: boolean,
 	currentClock: number,
@@ -87,8 +88,10 @@ local DEFAULT_ATMO_DECAY = Color3.fromRGB(92, 60, 13)
 
 -- 地下室常驻远距深度雾 + 召唤区核心浓雾 + 远景局部球形雾走近淡出参数
 local SUMMONING_CHAMBER_FOG = {
-	OuterRadius = 46, -- 开始由远距雾向核心浓雾收紧的水平距离（studs）
-	InnerRadius = 20, -- 达到最浓召唤雾的内圈水平距离（studs）
+	OuterRadius = 46, -- 未找到雾区发射盒时，回退至以锚点为圆心开始收紧雾效的水平距离（studs）
+	InnerRadius = 20, -- 未找到雾区发射盒时，回退至以锚点为圆心达到最浓雾效的水平距离（studs）
+	OuterSurfaceDistance = 24, -- 距三组雾区最近水平包围盒表面开始向核心浓雾收紧的距离（studs）
+	InnerSurfaceDistance = 4, -- 距三组雾区最近水平包围盒表面达到最浓召唤雾的距离（studs）
 	MaxBasementY = 14.5, -- 地下室高度上限（防止一楼地面正上方误触发），studs
 	EdgeFogStart = 22, -- 上下楼进出边缘时的远距起雾距离（与 Atmosphere 衔接无跳变），studs
 	EdgeFogEnd = 135, -- 上下楼进出边缘时的能见度上限，studs
@@ -98,9 +101,9 @@ local SUMMONING_CHAMBER_FOG = {
 	FullFogEnd = 36, -- 核心区浓稠雾最大能见度，studs
 	FogColor = Color3.fromRGB(32, 16, 52), -- 低饱和烟暗紫深渊雾色（远看后区整体呈混沌紫雾）
 	FadeOutEndThreshold = 122, -- 离开地下室时雾效淡出至该能见度后再恢复 Atmosphere，杜绝瞬跳，studs
-	DistantMistFadeStart = 28, -- 三组远景迷雾粒子开始同步平滑淡出的距离，studs
-	DistantMistFadeEnd = 16, -- 三组远景迷雾粒子完全淡出并硬关停的距离（彻底避免近距 CPU 开销与穿帮），studs
-	DistantMistReenableDistance = 19, -- 走远后重新开启发射器的滞回防抖距离（防止边界来回开关），studs
+	DistantMistFadeStart = 22, -- 各组远景迷雾粒子相对自身包围盒表面开始平滑淡出的距离（studs）
+	DistantMistFadeEnd = 10, -- 各组远景迷雾粒子相对自身包围盒表面完全淡出并硬关停的距离（studs，预留 14~18 studs 粒子半宽余量）
+	DistantMistReenableDistance = 13, -- 走远后重新开启对应发射器的滞回防抖表面距离（防止边界来回开关），studs
 	DistantMistShutdownThreshold = 0.96, -- 淡出比例达到该阈值即执行 Enabled = false + Clear()，近处粒子严格归零
 	DistantMistPrewarmCount = 10, -- 中心核心雾重新开启时的预发射数量
 	WingMistPrewarmCount = 9, -- 左右侧翼迷雾重新开启时的预发射数量
@@ -117,6 +120,52 @@ local function PointInBox(part: BasePart, pos: Vector3): boolean
 	local lp = part.CFrame:PointToObjectSpace(pos)
 	local h = part.Size * 0.5
 	return math.abs(lp.X) <= h.X and math.abs(lp.Y) <= h.Y and math.abs(lp.Z) <= h.Z
+end
+
+local function DistanceToBoxSurface(part: BasePart, worldPos: Vector3): number
+	local lp = part.CFrame:PointToObjectSpace(worldPos)
+	local h = part.Size * 0.5
+	local dx = math.max(0, math.abs(lp.X) - h.X)
+	local dy = math.max(0, math.abs(lp.Y) - h.Y)
+	local dz = math.max(0, math.abs(lp.Z) - h.Z)
+	return math.sqrt(dx * dx + dy * dy + dz * dz)
+end
+
+local function HorizontalDistanceToBoxSurface(part: BasePart, worldPos: Vector3): number
+	local lp = part.CFrame:PointToObjectSpace(worldPos)
+	local h = part.Size * 0.5
+	local dx = math.max(0, math.abs(lp.X) - h.X)
+	local dz = math.max(0, math.abs(lp.Z) - h.Z)
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+local function EnsureSummoningMistZones(self: View): ()
+	local district: Instance? = nil
+	local fogPart: Instance? = nil
+	for _, zone in self.summoningMistZones do
+		local emitter = zone.emitter
+		local emitterPart = zone.part
+		if not emitter or not emitter.Parent or not emitterPart or not emitterPart.Parent then
+			if not district then
+				district = workspace:FindFirstChild("NeonContractDistrict")
+			end
+			if district and not fogPart then
+				local summoning = district:FindFirstChild("summoning")
+				fogPart = if summoning then summoning:FindFirstChild("Fog") else nil
+			end
+			local mistObj = if fogPart then fogPart:FindFirstChild(zone.partName) else nil
+			if mistObj and mistObj:IsA("BasePart") then
+				local pe = mistObj:FindFirstChild(zone.emitterName)
+				if pe and pe:IsA("ParticleEmitter") then
+					zone.part = mistObj
+					zone.emitter = pe
+					zone.baseTransparency = pe.Transparency
+					zone.isShutdown = not pe.Enabled
+					zone.lastFade = -1
+				end
+			end
+		end
+	end
 end
 
 local function IsLocalPlayerBasementSafe(): boolean
@@ -169,32 +218,50 @@ local function SampleSummoningChamberFogOverlay(self: View): SummonFogOverlay?
 		return nil
 	end
 
-	local anchor = self.summoningAnchor
-	if not anchor or not anchor.Parent then
-		local district = workspace:FindFirstChild("NeonContractDistrict")
-		if district then
-			local submitAnchor = district:FindFirstChild("SummoningSubmitAnchor")
-			if submitAnchor and submitAnchor:IsA("BasePart") then
-				anchor = submitAnchor
-			else
-				local summoning = district:FindFirstChild("summoning")
-				local fogPart = if summoning then summoning:FindFirstChild("Fog") else nil
-				if fogPart and fogPart:IsA("BasePart") then
-					anchor = fogPart
-				end
-			end
+	EnsureSummoningMistZones(self)
+	local dist = math.huge
+	local outerDist = SUMMONING_CHAMBER_FOG.OuterSurfaceDistance
+	local innerDist = SUMMONING_CHAMBER_FOG.InnerSurfaceDistance
+	local foundZone = false
+	for _, zone in self.summoningMistZones do
+		local zonePart = zone.part
+		if zonePart and zonePart.Parent then
+			foundZone = true
+			dist = math.min(dist, HorizontalDistanceToBoxSurface(zonePart, pos))
 		end
-		self.summoningAnchor = anchor
-	end
-	if not anchor then
-		return nil
 	end
 
-	local anchorPos = anchor.Position
-	local dx = pos.X - anchorPos.X
-	local dz = pos.Z - anchorPos.Z
-	local dist = math.sqrt(dx * dx + dz * dz)
-	if dist >= SUMMONING_CHAMBER_FOG.OuterRadius then
+	if not foundZone then
+		local anchor = self.summoningAnchor
+		if not anchor or not anchor.Parent then
+			local district = workspace:FindFirstChild("NeonContractDistrict")
+			if district then
+				local submitAnchor = district:FindFirstChild("SummoningSubmitAnchor")
+				if submitAnchor and submitAnchor:IsA("BasePart") then
+					anchor = submitAnchor
+				else
+					local summoning = district:FindFirstChild("summoning")
+					local fogPart = if summoning then summoning:FindFirstChild("Fog") else nil
+					if fogPart and fogPart:IsA("BasePart") then
+						anchor = fogPart
+					end
+				end
+			end
+			self.summoningAnchor = anchor
+		end
+		if not anchor then
+			return nil
+		end
+
+		local anchorPos = anchor.Position
+		local dx = pos.X - anchorPos.X
+		local dz = pos.Z - anchorPos.Z
+		dist = math.sqrt(dx * dx + dz * dz)
+		outerDist = SUMMONING_CHAMBER_FOG.OuterRadius
+		innerDist = SUMMONING_CHAMBER_FOG.InnerRadius
+	end
+
+	if dist >= outerDist then
 		return {
 			fogStart = SUMMONING_CHAMBER_FOG.FarFogStart,
 			fogEnd = SUMMONING_CHAMBER_FOG.FarFogEnd,
@@ -202,8 +269,8 @@ local function SampleSummoningChamberFogOverlay(self: View): SummonFogOverlay?
 		}
 	end
 
-	local span = math.max(0.01, SUMMONING_CHAMBER_FOG.OuterRadius - SUMMONING_CHAMBER_FOG.InnerRadius)
-	local t = math.clamp((SUMMONING_CHAMBER_FOG.OuterRadius - dist) / span, 0, 1)
+	local span = math.max(0.01, outerDist - innerDist)
+	local t = math.clamp((outerDist - dist) / span, 0, 1)
 	local w = t * t * (3 - 2 * t)
 
 	local lookBackWeight = 0
@@ -250,61 +317,30 @@ local function UpdateSkullDistantMist(self: View): ()
 	local camPos: Vector3? = if cam then cam.CFrame.Position else nil
 
 	local inBasement = rootPos ~= nil and rootPos.Y <= SUMMONING_CHAMBER_FOG.MaxBasementY
-	local centerPos: Vector3? = nil
+	EnsureSummoningMistZones(self)
 
+	local fadeSpan = math.max(0.01, SUMMONING_CHAMBER_FOG.DistantMistFadeStart - SUMMONING_CHAMBER_FOG.DistantMistFadeEnd)
 	for _, zone in self.summoningMistZones do
 		local emitter = zone.emitter
 		local emitterPart = zone.part
-		if not emitter or not emitter.Parent or not emitterPart or not emitterPart.Parent then
-			local district = workspace:FindFirstChild("NeonContractDistrict")
-			local summoning = if district then district:FindFirstChild("summoning") else nil
-			local fogPart = if summoning then summoning:FindFirstChild("Fog") else nil
-			local mistObj = if fogPart then fogPart:FindFirstChild(zone.partName) else nil
-			if mistObj and mistObj:IsA("BasePart") then
-				local pe = mistObj:FindFirstChild(zone.emitterName)
-				if pe and pe:IsA("ParticleEmitter") then
-					emitterPart = mistObj
-					emitter = pe
-					zone.part = mistObj
-					zone.emitter = pe
-					zone.baseTransparency = pe.Transparency
-					zone.isShutdown = not pe.Enabled
-					zone.lastFade = -1
-				end
+		if emitter and emitter.Parent and emitterPart and emitterPart.Parent then
+			local zoneDist = math.huge
+			if rootPos then
+				zoneDist = math.min(zoneDist, DistanceToBoxSurface(emitterPart, rootPos))
 			end
-		end
-		if zone.partName == "SkullMistEmitter" and emitterPart then
-			centerPos = emitterPart.Position
-		end
-	end
+			if camPos then
+				zoneDist = math.min(zoneDist, DistanceToBoxSurface(emitterPart, camPos))
+			end
 
-	if not centerPos and self.summoningAnchor and self.summoningAnchor.Parent then
-		centerPos = self.summoningAnchor.Position
-	end
+			local fadeFactor = 0
+			if zoneDist < SUMMONING_CHAMBER_FOG.DistantMistFadeStart then
+				local t = math.clamp((SUMMONING_CHAMBER_FOG.DistantMistFadeStart - zoneDist) / fadeSpan, 0, 1)
+				fadeFactor = t * t * (3 - 2 * t)
+			end
 
-	local dist = math.huge
-	if centerPos then
-		if rootPos then
-			dist = math.min(dist, (rootPos - centerPos).Magnitude)
-		end
-		if camPos then
-			dist = math.min(dist, (camPos - centerPos).Magnitude)
-		end
-	end
-
-	local fadeFactor = 0
-	if dist < SUMMONING_CHAMBER_FOG.DistantMistFadeStart then
-		local span = math.max(0.01, SUMMONING_CHAMBER_FOG.DistantMistFadeStart - SUMMONING_CHAMBER_FOG.DistantMistFadeEnd)
-		local t = math.clamp((SUMMONING_CHAMBER_FOG.DistantMistFadeStart - dist) / span, 0, 1)
-		fadeFactor = t * t * (3 - 2 * t)
-	end
-
-	for _, zone in self.summoningMistZones do
-		local emitter = zone.emitter
-		if emitter and emitter.Parent then
 			local shouldShutdown = (not inBasement)
 				or (fadeFactor >= SUMMONING_CHAMBER_FOG.DistantMistShutdownThreshold)
-				or (zone.isShutdown and dist < SUMMONING_CHAMBER_FOG.DistantMistReenableDistance)
+				or (zone.isShutdown and zoneDist < SUMMONING_CHAMBER_FOG.DistantMistReenableDistance)
 			if shouldShutdown then
 				if not zone.isShutdown then
 					emitter.Enabled = false
@@ -357,6 +393,56 @@ local function FindDescendantByPath(root: Instance, relativePath: string): Insta
 		cur = cur:FindFirstChild(segment)
 	end
 	return cur
+end
+
+-- 第四层位于白人偶淡出终点之后。只用它遮挡远景，避免多层透明幕覆盖同一片屏幕。
+local function ConfigureTunnelAtmosphere(self: View, tunnelName: string): ()
+	local path = "NeonContractDistrict/UpperStreetCompletion/" .. tunnelName .. "/TunnelAtmosphere"
+	local group = FindDescendantByPath(workspace, path)
+	if not group then
+		return
+	end
+	local mist = FindDescendantByPath(group, "TunnelMistEmitter/GroundMist")
+	if not mist or not mist:IsA("ParticleEmitter") then
+		return
+	end
+	local curtains: { BasePart } = {}
+	local original: { number } = {}
+	for i = 1, 4 do
+		local part = group:FindFirstChild("TunnelShadowCurtain_" .. i)
+		if not part or not part:IsA("BasePart") then
+			return
+		end
+		curtains[i] = part
+		original[i] = part.Transparency
+	end
+
+	-- 缩小粒子覆盖面积，降低发射率，同时加深单颗雾粒以保留入口雾感。
+	local rate, size, transparency = mist.Rate, mist.Size, mist.Transparency
+	local sizes, alphas = {}, {}
+	for _, key in size.Keypoints do
+		table.insert(sizes, NumberSequenceKeypoint.new(key.Time, key.Value * 0.75, key.Envelope * 0.75))
+	end
+	for _, key in transparency.Keypoints do
+		table.insert(alphas, NumberSequenceKeypoint.new(key.Time, key.Value ^ 2, key.Envelope))
+	end
+	mist.Size = NumberSequence.new(sizes)
+	mist.Transparency = NumberSequence.new(alphas)
+	mist.Rate = math.min(rate, 6)
+	for i, part in curtains do
+		part.Transparency = if i == 4 then 0 else 1
+	end
+
+	table.insert(self.restoreTunnelAtmosphere, function()
+		for i, part in curtains do
+			if part.Parent then
+				part.Transparency = original[i]
+			end
+		end
+		if mist.Parent then
+			mist.Rate, mist.Size, mist.Transparency = rate, size, transparency
+		end
+	end)
 end
 
 local function CollectOutdoorLights(self: View): ()
@@ -539,6 +625,7 @@ function DayNightLightingView.new(): View
 		fogParticle = nil,
 		baseFogTransparency = nil,
 		gogglesFogActive = false,
+		restoreTunnelAtmosphere = {},
 		outdoorLights = {},
 		outdoorLightsCollected = false,
 		currentClock = initClock,
@@ -549,6 +636,8 @@ function DayNightLightingView.new(): View
 		currentHaze = if atmo then atmo.Haze else haze,
 	}, DayNightLightingView)
 	EnsureFogEmitter(view)
+	ConfigureTunnelAtmosphere(view, "EastTunnel")
+	ConfigureTunnelAtmosphere(view, "WestTunnel")
 	CollectOutdoorLights(view)
 	return view
 end
@@ -788,6 +877,10 @@ function DayNightLightingView.Destroy(self: View): ()
 	if staleCC then
 		staleCC:Destroy()
 	end
+	for _, restore in self.restoreTunnelAtmosphere do
+		restore()
+	end
+	table.clear(self.restoreTunnelAtmosphere)
 	for _, entry in self.outdoorLights do
 		if entry.light.Parent then
 			entry.light.Enabled = entry.baseEnabled

@@ -18,8 +18,45 @@ local scope: Lifecycle.Lifecycle? = nil
 local closing = false
 local gaReady = false
 local nextFlush = 0
+local gameContextProvider: (() -> (string?, number?))? = nil
+local function ResolveProjectId(): string
+	local configured = Config.System.Analytics.ProjectId
+	if configured ~= "" then
+		return configured
+	end
+	return tostring(game.GameId)
+end
 local function Enabled(): boolean
-	return Config.System.Analytics.Enabled and not RunService:IsStudio() and Config.System.Analytics.Endpoint ~= "" and Config.System.Analytics.ProjectId ~= ""
+	return Config.System.Analytics.Enabled and not RunService:IsStudio() and Config.System.Analytics.Endpoint ~= "" and ResolveProjectId() ~= ""
+end
+local function ResolveSceneName(gameId: string?): string
+	local sceneType = Config.GetCurrentSceneType()
+	if sceneType == Config.SceneType.Lobby then
+		return "Lobby"
+	elseif sceneType == Config.SceneType.Game then
+		return "Game"
+	end
+	return if gameId and gameId ~= "" then "Game" else "Lobby"
+end
+local function BuildBuyGoodsParams(goodsId: number, purchaseId: string, spent: number): { [string]: string }
+	local gameId: string? = nil
+	local waveId: number? = nil
+	if gameContextProvider then
+		gameId, waveId = gameContextProvider()
+	end
+	local scene = ResolveSceneName(gameId)
+	local isGame = scene == "Game"
+	return {
+		Scene = scene,
+		GoodsId = tostring(goodsId),
+		PurchaseId = purchaseId,
+		Spent = tostring(spent),
+		GameId = if isGame and gameId then gameId else "",
+		WaveId = if isGame and waveId then tostring(waveId) else "",
+	}
+end
+function Analytics.SetGameContextProvider(provider: (() -> (string?, number?))?): ()
+	gameContextProvider = provider
 end
 function Analytics.GetPendingEventCount(): number
 	local count = 0
@@ -59,8 +96,13 @@ function Analytics.Flush(): boolean
 		batch.inFlight = true
 		active:Spawn(function(): ()
 			local ok, result = pcall(function(): boolean
-				local response =
-					HttpService:RequestAsync({ Url = Config.System.Analytics.Endpoint, Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = body })
+				local response = HttpService:RequestAsync({
+					Url = Config.System.Analytics.Endpoint,
+					Method = "POST",
+					Headers = { ["Content-Type"] = "application/json" },
+					Body = body,
+					Compress = Enum.HttpCompression.None,
+				})
 				return response.Success
 			end)
 			if ok and result then
@@ -112,17 +154,35 @@ function Analytics.Init(): ()
 	end
 end
 function Analytics.AddEvent(player: Player, eventName: string, parameters: { [string]: string }?): ()
-	if not scope or closing or not Enabled() then
+	if not scope or closing or not Config.System.Analytics.Enabled then
 		return
 	end
 	local info = Info.GetPlayerInfo(player)
 	if not info then
 		return
 	end
+	local heartTime = math.floor(info.gameTime)
+	local params: { EventParam } = {
+		{ filed = "heart_time", value = tostring(heartTime) },
+	}
+	local values: { [string]: string } = parameters or {}
+	for key, value in values do
+		if key == "heart_time" then
+			params[1].value = value
+		else
+			table.insert(params, { filed = key, value = value })
+		end
+	end
+	if Config.System.Analytics.ShowDebugLog ~= false then
+		print("AnalyticsAddCustomEvent", "EventName=" .. eventName, "EventParams=" .. HttpService:JSONEncode(params))
+	end
+	if not Enabled() then
+		return
+	end
 	local batch = batches[player]
 	if not batch then
 		batch = {
-			proj_id = Config.System.Analytics.ProjectId,
+			proj_id = ResolveProjectId(),
 			user_id = tostring(player.UserId),
 			first_time = info.firstEnterTime,
 			version = info.firstEnterVersion,
@@ -134,12 +194,7 @@ function Analytics.AddEvent(player: Player, eventName: string, parameters: { [st
 		}
 		batches[player] = batch
 	end
-	local params: { EventParam } = {}
-	local values: { [string]: string } = parameters or {}
-	for key, value in values do
-		table.insert(params, { filed = key, value = value })
-	end
-	table.insert(batch.events, { event_name = eventName, event_time = os.time(), total_time = math.floor(info.gameTime), event_params = params })
+	table.insert(batch.events, { event_name = eventName, event_time = os.time(), total_time = heartTime, event_params = params })
 end
 function Analytics.AddPlayer(player: Player): ()
 	Analytics.AddEvent(player, "PlayerAdded")
@@ -157,23 +212,24 @@ end
 Analytics.AddPlayerEnterGameEvent = Analytics.AddPlayer
 Analytics.AddPlayerLeaveGameEvent = Analytics.RemovePlayer
 function Analytics.AddProductPurchaseEvent(player: Player, receipt: Config.ReceiptInfo): ()
-	Analytics.AddEvent(
-		player,
-		"GamePurchase",
-		{ purchase_id = receipt.PurchaseId, player_id = tostring(receipt.PlayerId), product_id = tostring(receipt.ProductId), spent = tostring(
-			receipt.CurrencySpent
-		) }
-	)
+	Analytics.AddEvent(player, "BuyGoods", BuildBuyGoodsParams(receipt.ProductId, receipt.PurchaseId, receipt.CurrencySpent))
 	if gaReady then
 		GameAnalytics:ProcessReceiptCallback(receipt)
 	end
 end
-function Analytics.AddPassPurchaseEvent(player: Player, id: number, price: number?): ()
-	Analytics.AddEvent(
-		player,
-		"GamePurchase",
-		{ purchase_id = HttpService:GenerateGUID(false), player_id = tostring(player.UserId), product_id = tostring(id), spent = tostring(price or 0) }
-	)
+function Analytics.AddPassPurchaseEvent(player: Player, id: number, _price: number?): ()
+	-- 通行证配置价不作实付统计，Spent 固定上报 0
+	Analytics.AddEvent(player, "BuyGoods", BuildBuyGoodsParams(id, HttpService:GenerateGUID(false), 0))
+end
+function Analytics.AddStoreUIEvent(player: Player, pageId: number): ()
+	local gameId: string? = nil
+	if gameContextProvider then
+		gameId = gameContextProvider()
+	end
+	Analytics.AddEvent(player, "StoreUI", {
+		Scene = ResolveSceneName(gameId),
+		PageId = tostring(pageId),
+	})
 end
 function Analytics.AddTeleportData(players: { Instance }, teleportData: { [string]: unknown }): ()
 	if not gaReady then

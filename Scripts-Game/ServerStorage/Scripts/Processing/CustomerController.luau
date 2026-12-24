@@ -13,6 +13,7 @@ export type PendingPayout = {
 	baseValue: number,
 	dueAt: number,
 	warnIfBlocked: boolean,
+	sellType: "Manual" | "Auto",
 }
 
 export type State = {
@@ -113,6 +114,7 @@ function CustomerController.BeginTrade(
 		baseValue = baseValue,
 		dueAt = now + math.max(0, Config.Customer.PayoutDelaySeconds),
 		warnIfBlocked = warnIfBlocked,
+		sellType = if submitterUserId ~= nil then "Manual" else "Auto",
 	})
 	return {
 		tradeId = state.tradeSeq,
@@ -125,12 +127,12 @@ function CustomerController.BeginTrade(
 	}
 end
 
-function CustomerController.Step(state: State, now: number, payCallback: (baseValue: number, warnIfBlocked: boolean) -> boolean): boolean
+function CustomerController.Step(state: State, now: number, payCallback: (baseValue: number, warnIfBlocked: boolean, sellType: "Manual" | "Auto") -> boolean): boolean
 	for i = #state.pendingPayouts, 1, -1 do
 		local entry = state.pendingPayouts[i]
 		if now >= entry.dueAt then
 			table.remove(state.pendingPayouts, i)
-			payCallback(entry.baseValue, entry.warnIfBlocked)
+			payCallback(entry.baseValue, entry.warnIfBlocked, entry.sellType)
 		end
 	end
 
@@ -170,14 +172,14 @@ function CustomerController.Step(state: State, now: number, payCallback: (baseVa
 	return changed
 end
 
-function CustomerController.FlushPayouts(state: State, payCallback: (baseValue: number, warnIfBlocked: boolean) -> boolean): ()
+function CustomerController.FlushPayouts(state: State, payCallback: (baseValue: number, warnIfBlocked: boolean, sellType: "Manual" | "Auto") -> boolean): ()
 	if #state.pendingPayouts == 0 then
 		return
 	end
 	local list = table.clone(state.pendingPayouts)
 	table.clear(state.pendingPayouts)
 	for _, entry in list do
-		payCallback(entry.baseValue, entry.warnIfBlocked)
+		payCallback(entry.baseValue, entry.warnIfBlocked, entry.sellType)
 	end
 end
 

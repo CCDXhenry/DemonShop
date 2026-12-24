@@ -9,6 +9,7 @@
 - UI 设计、模板、文本拟合与适配：`.agents/skills/roblox-ui-system/SKILL.md`。
 - 明确要求优质模型、UI、VFX：`.agents/skills/quality-instance-workflow/SKILL.md`。
 - 音频：`.agents/skills/roblox-audio-workflow/SKILL.md`。
+- 动画与动作预览：`.agents/skills/roblox-animation-workflow/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit/Skills/roblox-animation-workflow`）。本项目独立动作预览场景 `72800180534599`（Edit 模式），配套插件 `Plugins/DemonShop/AnimPreviewStudio.plugin.lua`（`ProjectToolsBridge_v2`：`演出与动画 → Edit 动画动态预览`），动画群组发布归属 `33977495`（二次调优优先 `CreateAssetVersionAsync` 原地覆盖）。
 - 角色配音、剧情台词和情绪化语音默认使用公共库 `audio-voxcpm2-voice`（[voxcpm2-voice](.agents/skills/voxcpm2-voice/SKILL.md)）。龙头沿用[恶魔 A 版声线与复现参数](.agents/skills/roblox-audio-workflow/references/demon-voice.md)。已选定台词复用正式 WAV，部署遵循项目音频工作流。
 - 本地化：`.agents/skills/roblox-localization-workflow/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit/Skills/roblox-localization-workflow`）。
 - Excel 配表生成与美化：`.agents/skills/roblox-excel-table-workflow/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit/Skills/roblox-excel-table-workflow`）。

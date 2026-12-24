@@ -95,11 +95,12 @@ export type Context = {
 	replenishAutoPaintedVisible: (now: number?) -> (),
 	takeAutoPaintedOverflow: () -> number,
 	markAutoPaintedAppearance: (item: Types.Item) -> (),
-	payPotionSale: (baseValue: number, warnIfBlocked: boolean) -> boolean,
+	payPotionSale: (baseValue: number, warnIfBlocked: boolean, sellType: ("Manual" | "Auto")?) -> boolean,
 	canPayPotionSale: (baseValue: number) -> boolean,
 	isCustomerReady: () -> boolean,
-	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?) -> boolean,
+	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?, qualityCounts: { [number]: number }?) -> boolean,
 	applyBruteGunPassives: ((bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, now: number) -> ())?,
+	onFacilityUnlocked: ((player: Player, facilityId: number, cost: number) -> ())?,
 	changed: () -> (),
 }
 
@@ -904,8 +905,8 @@ function AutomationController.EnsureAgents(ctx: Context): AutomationAgents.State
 			ctx.incrementAutoShelfTakeSerial()
 			return totalCount, baseValue, qualities, table.concat(display, ",")
 		end,
-		payPotionSale = function(baseValue: number, warnIfBlocked: boolean): boolean
-			return ctx.payPotionSale(baseValue, warnIfBlocked)
+		payPotionSale = function(baseValue: number, warnIfBlocked: boolean, sellType: ("Manual" | "Auto")?): boolean
+			return ctx.payPotionSale(baseValue, warnIfBlocked, sellType or "Auto")
 		end,
 		canPayPotionSale = function(baseValue: number): boolean
 			return ctx.canPayPotionSale(baseValue)
@@ -913,8 +914,8 @@ function AutomationController.EnsureAgents(ctx: Context): AutomationAgents.State
 		isCustomerReady = function(): boolean
 			return ctx.isCustomerReady()
 		end,
-		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?): boolean
-			return ctx.beginCustomerTrade(submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities)
+		beginCustomerTrade = function(submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?, qualityCounts: { [number]: number }?): boolean
+			return ctx.beginCustomerTrade(submitterUserId, fromPosition, count, baseValue, warnIfBlocked, qualities, qualityCounts)
 		end,
 		pushChuteItem = function(item: Types.Item): ()
 			ctx.pushChuteItem(item, false)
@@ -1141,6 +1142,9 @@ function AutomationController.TryUnlockFacility(ctx: Context, player: Player, fa
 	ctx.unlockedFacilities[facilityId] = true
 	AutomationController.ApplyFacilityWorldState(ctx, facilityId)
 	ctx.unlockLocks[facilityId] = nil
+	if ctx.onFacilityUnlocked then
+		ctx.onFacilityUnlocked(player, facilityId, def.cost)
+	end
 	local okName, displayName = pcall(function(): string
 		return player.DisplayName
 	end)

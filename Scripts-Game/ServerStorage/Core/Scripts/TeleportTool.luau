@@ -19,7 +19,7 @@ function TeleportTool.IsPlayerTeleporting(playerId: number): boolean
 	return teleportingPlayers[playerId]
 end
 
-function TeleportTool.SafeTeleport(placeId: number, players: { Instance }, teleportOptions: Instance?): (boolean, any)
+function TeleportTool.SafeTeleport(placeId: number, players: { Player }, teleportOptions: Instance?): (boolean, any)
 	for playerIndex: number, player: Instance in players do
 		if player:IsA("Player") then
 			teleportingPlayers[player.UserId] = true
@@ -47,7 +47,9 @@ local function HandleFailedTeleport(
 		end
 		error(("Invalid teleport [%s]: %s"):format(teleportResult.Name, errorMessage))
 	end
-	TeleportTool.SafeTeleport(targetPlaceId, { player }, teleportOptions)
+	if player:IsA("Player") then
+		TeleportTool.SafeTeleport(targetPlaceId, { player }, teleportOptions)
+	end
 end
 
 local function OnPlayerRemoving(player: Player)

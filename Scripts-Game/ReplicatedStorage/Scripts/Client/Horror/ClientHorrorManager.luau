@@ -181,6 +181,9 @@ end
 
 local function HandleSettlementState(self: Manager, snap: HorrorTypes.SettlementSnapshot): ()
 	self.activeSettlement = snap
+	self.talismanPendingEndsAt = nil
+	self.spectator:Exit(false)
+	self.spectatorView:Update(false, nil, nil)
 	self.hud:SetWipeOverlay(false)
 	self.hud:ClearTransientAlerts()
 	self.wallRitual:SetLocked(false)
@@ -382,6 +385,10 @@ local function IsPositionInBasementOrStair(pos: Vector3): boolean
 		end
 	end
 	return pos.Y <= 16.5
+end
+
+local function IsEggBarVisible(inBasementOrStair: boolean): boolean
+	return inBasementOrStair or workspace:GetAttribute("NightFilmKind") == "Egg"
 end
 
 local function ResolveObservedPosition(self: Manager, isSpectatingTarget: boolean): Vector3?
@@ -833,7 +840,8 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		end
 		self.lastWarnedStage = snap.myFogState.stage
 		self.respawnEndsAt = snap.respawnEndsAt
-		self.dead = snap.respawnEndsAt ~= nil
+		local localUserId = if Players.LocalPlayer then Players.LocalPlayer.UserId else 0
+		self.dead = (self.deadUserIds[localUserId] == true)
 		self.canUseDebug = snap.canUseDebug
 
 		self.audioReady = true
@@ -845,17 +853,13 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		self.lastEggOrigin = if snap.activeEgg and snap.activeEgg.state == "EggActive" then snap.activeEgg.position else nil
 		self.corpseEgg:ApplyState(snap.activeEgg)
 		self.monstersView:ApplyMonstersList(snap.monsters)
-		self.monstersView:SyncEggBar(snap.activeEgg)
+		self.monstersView:SyncEggBar(snap.activeEgg, IsEggBarVisible(self:IsObserverInBasementOrStair()))
 		if self.quickCommand then
 			self.quickCommand:SetEnabled(self.gui, snap.canUseDebug)
 			self.quickCommand:UpdateHorrorMonitor(snap.debugPlayers, snap.soloNoWipe)
 		end
 		self.ui:SetHorrorState(self.wallRitual.locked, self.dead, nil)
-		if self.dead and not IsRoundEndedPhase(self.phase) then
-			self.spectator:Enter(false)
-		else
-			self.spectator:Exit(false)
-		end
+		self.spectator:Exit(false)
 		if snap.settlement then
 			HandleSettlementState(self, snap.settlement)
 		else
@@ -1025,7 +1029,7 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 				self.lastEggOrigin = snap.position
 			end
 			self.corpseEgg:ApplyState(snap)
-			self.monstersView:SyncEggBar(snap)
+			self.monstersView:SyncEggBar(snap, IsEggBarVisible(self:IsObserverInBasementOrStair()))
 			local isMutating = snap.state == "Mutating"
 			if notice.escapeStarted and self.eggEscapePlayed ~= snap.eggId then
 				self.eggEscapePlayed = snap.eggId
@@ -1139,7 +1143,6 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		end
 		local localUserId = if Players.LocalPlayer then Players.LocalPlayer.UserId else 0
 		if notice.userId == localUserId then
-			local wasDead = self.dead
 			self.dead = notice.dead == true
 			self.respawnEndsAt = if self.dead then notice.respawnEndsAt else nil
 			if not self.dead or self.respawnEndsAt ~= nil then
@@ -1149,19 +1152,9 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 				self.wallRitual:SetLocked(false)
 			end
 			self.ui:SetHorrorState(self.wallRitual.locked, self.dead, nil)
-			if self.dead then
-				if not IsRoundEndedPhase(self.phase) then
-					if not wasDead then
-						self.spectator:Enter(true)
-					else
-						self.spectator:Refresh()
-					end
-				end
-			else
+			if not self.dead then
 				self.spectator:Exit(not IsRoundEndedPhase(self.phase))
 			end
-		elseif self.dead then
-			self.spectator:Refresh()
 		end
 	elseif kind == "SettlementState" and notice.settlement then
 		if notice.serverNow then
@@ -1369,6 +1362,8 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 
 	local obsPos = ResolveObservedPosition(self, isSpectatingTarget)
 	local inBasementOrStair = if obsPos then IsPositionInBasementOrStair(obsPos) else false
+	local eggBarVisible = IsEggBarVisible(inBasementOrStair)
+	self.monstersView:SetEggBarVisible(eggBarVisible)
 	local zones = GetCachedZones()
 	local summonFogOverlay = self.summonFog:Update(dt, {
 		theme = fogTheme,
@@ -1385,7 +1380,7 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	self.lighting:Update(dt, serverNow)
 	if self.activeEgg and self.activeEgg.state == "EggActive" then
 		self.activeEgg.hatchElapsed = math.min(self.activeEgg.hatchDuration, self.activeEgg.hatchElapsed + (if workspace:GetAttribute("NightFilmKind") == "Egg" then 0 else dt))
-		self.monstersView:SyncEggBar(self.activeEgg)
+		self.monstersView:SyncEggBar(self.activeEgg, eggBarVisible)
 	end
 	local basementEvents = BuildBasementEventsHudState(self)
 	local isFirstFloor = obsPos ~= nil and not inBasementOrStair
@@ -1412,8 +1407,7 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 		cityPop,
 		cityPopMax
 	)
-	local respawnRem = if self.respawnEndsAt ~= nil then math.max(0, self.respawnEndsAt - serverNow) else nil
-	self.spectatorView:Update(isSpectatingTarget, targetName, respawnRem)
+	self.spectatorView:Update(false, nil, nil)
 	self.wallRitual:Update(dt)
 	self.corpseEgg:Update(dt)
 	self.monstersView:Update(dt)
@@ -1429,6 +1423,15 @@ function ClientHorrorManager.Update(self: Manager, dt: number): ()
 	if self.quickCommand then
 		self.quickCommand:RefreshHorrorStatus(self.dayIndex, self.phase, rem, self.blockedReasons, #self:GetCombatTargets())
 	end
+end
+
+function ClientHorrorManager.IsObserverInBasementOrStair(self: Manager): boolean
+	local _, isSpectatingTarget = ResolveEffectiveFogState(self)
+	local obsPos = ResolveObservedPosition(self, isSpectatingTarget)
+	if not obsPos then
+		return false
+	end
+	return IsPositionInBasementOrStair(obsPos)
 end
 
 function ClientHorrorManager.Destroy(self: Manager): ()

@@ -43,6 +43,25 @@ export type Host = {
 	returnPlayerToLobby: ((player: Player) -> ())?,
 	resetSession: () -> (),
 	resetSessionCoins: () -> (),
+	analytics: {
+		recordGameStart: (roundKey: string, activePlayers: { Player }) -> (),
+		recordWaveStartAll: (dayIndex: number, activePlayers: { Player }) -> (),
+		recordNightStart: (dayIndex: number, activePlayers: { Player }, producedCount: number) -> (),
+		recordWaveEnd: (dayIndex: number, activePlayers: { Player }, endType: number, producedCount: number) -> (),
+		recordCrisisStart: (crisisKey: string, dayIndex: number, crisisType: string, activePlayers: { Player }) -> (),
+		recordCrisisEnd: (crisisKey: string, result: "Resolved" | "Failed", activePlayers: { Player }) -> (),
+		recordMonsterDamage: (player: Player, monsterKind: string) -> (),
+		recordPlayerDied: (player: Player, dayIndex: number, phase: string) -> (),
+		recordPlayerRevived: (player: Player, dayIndex: number, reviveType: string) -> (),
+		recordSettlement: (
+			outcome: "Victory" | "Defeat",
+			dayIndex: number,
+			survivedNights: number,
+			producedCount: number,
+			memberPlayers: { Player },
+			getGemCountForPlayer: (player: Player) -> number
+		) -> (),
+	}?,
 }
 
 type PlayerDiamondState = {
@@ -57,6 +76,11 @@ type PlayerDiamondState = {
 	settledRecordExists: boolean,
 	persistInFlight: boolean?,
 	lastRetryAt: number?,
+}
+
+type PlayerSettlementEntry = {
+	state: SettlementRules.SettlementState,
+	isPersonalDefeat: boolean,
 }
 
 export type Manager = typeof(setmetatable({} :: {
@@ -75,6 +99,7 @@ export type Manager = typeof(setmetatable({} :: {
 	hitboxDebugPlayers: { [Player]: boolean },
 	debugHost: HorrorDebugService.Host,
 	settlement: SettlementRules.SettlementState?,
+	playerSettlements: { [number]: PlayerSettlementEntry },
 	settlementRoundSeq: number,
 	settlementResetInFlight: boolean,
 	currentRoundKey: string,
@@ -127,7 +152,8 @@ end
 local function BuildSettlementSnapshot(
 	state: SettlementRules.SettlementState,
 	now: number,
-	rewardState: PlayerDiamondState?
+	rewardState: PlayerDiamondState?,
+	isPersonalDefeat: boolean?
 ): HorrorTypes.SettlementSnapshot
 	return {
 		roundId = state.roundId,
@@ -143,17 +169,30 @@ local function BuildSettlementSnapshot(
 		settlementRoundKey = if rewardState then rewardState.roundKey else nil,
 		diamondReward = if rewardState and rewardState.syncState == "Confirmed" then rewardState.amount else nil,
 		rewardSyncState = if rewardState then rewardState.syncState else nil,
+		isPersonalDefeat = isPersonalDefeat == true,
 	}
 end
 
 local function SendSettlementStateToPlayer(self: Manager, player: Player, now: number): ()
+	if not player.Parent then
+		return
+	end
+	local uid = player.UserId
+	local personal = self.playerSettlements[uid]
+	if personal then
+		HorrorNet.FireNotify(player, {
+			kind = "SettlementState",
+			settlement = BuildSettlementSnapshot(personal.state, now, self.playerDiamondStates[uid], personal.isPersonalDefeat),
+		})
+		return
+	end
 	local state = self.settlement
-	if not state or not player.Parent then
+	if not state then
 		return
 	end
 	HorrorNet.FireNotify(player, {
 		kind = "SettlementState",
-		settlement = BuildSettlementSnapshot(state, now, self.playerDiamondStates[player.UserId]),
+		settlement = BuildSettlementSnapshot(state, now, self.playerDiamondStates[uid], false),
 	})
 end
 
@@ -163,7 +202,9 @@ local function BroadcastSettlementState(self: Manager, now: number): ()
 		return
 	end
 	for _, player in Players:GetPlayers() do
-		SendSettlementStateToPlayer(self, player, now)
+		if self.playerSettlements[player.UserId] == nil then
+			SendSettlementStateToPlayer(self, player, now)
+		end
 	end
 end
 
@@ -333,6 +374,99 @@ local function BeginSettlementReset(self: Manager, now: number): ()
 	end)
 end
 
+local function EnsurePlayerDiamondStateForSettlement(
+	self: Manager,
+	player: Player,
+	roundKey: string,
+	survivedDays: number
+): PlayerDiamondState?
+	local uid = player.UserId
+	local existing = self.playerDiamondStates[uid]
+	if not existing then
+		local dData = ServerGameInfo.GetDiamondData(player)
+		local firstClaimed = if dData then dData.firstSettlementClaimed == true else false
+		local previewAmount, consumeFirst = ProfileRules.ComputeSettlementDiamondReward(survivedDays, true, firstClaimed)
+		local entry: PlayerDiamondState = {
+			roundKey = roundKey,
+			amount = previewAmount,
+			grantedAmount = 0,
+			consumeFirst = consumeFirst,
+			syncState = "Syncing",
+			survivedNights = survivedDays,
+			isNormal = true,
+			grantedInMemory = false,
+			settledRecordExists = false,
+			persistInFlight = false,
+			lastRetryAt = nil,
+		}
+		self.playerDiamondStates[uid] = entry
+		return entry
+	elseif existing.roundKey == roundKey and not existing.isNormal then
+		local dData = ServerGameInfo.GetDiamondData(player)
+		local firstClaimed = if dData then dData.firstSettlementClaimed == true else false
+		local targetAmount, targetConsumeFirst = ProfileRules.ComputeSettlementDiamondReward(survivedDays, true, firstClaimed)
+		if targetAmount > existing.grantedAmount or targetConsumeFirst then
+			existing.isNormal = true
+			existing.survivedNights = survivedDays
+			existing.amount = math.max(existing.grantedAmount, targetAmount)
+			existing.consumeFirst = existing.consumeFirst or targetConsumeFirst
+			existing.syncState = "Syncing"
+			existing.grantedInMemory = false
+			return existing
+		end
+	end
+	return nil
+end
+
+local function TriggerPersonalDefeat(self: Manager, player: Player, now: number): ()
+	if self.settlement ~= nil or not player.Parent then
+		return
+	end
+	local uid = player.UserId
+	if self.playerSettlements[uid] ~= nil then
+		return
+	end
+
+	local startedAt, producedCount = self.host.getRoundMetrics()
+	local durationSeconds = if startedAt > 0 then math.max(0, now - startedAt) else 0
+	local survivedDays = SettlementRules.ComputeOutcomeSurvivedDays(self.clock.dayIndex, "Defeat", HorrorRules.SurvivalDays)
+
+	local memberUserIds: { number } = {}
+	local hasSelf = false
+	for _, p in self.host.getActivePlayers() do
+		table.insert(memberUserIds, p.UserId)
+		if p.UserId == uid then
+			hasSelf = true
+		end
+	end
+	if not hasSelf then
+		table.insert(memberUserIds, uid)
+	end
+
+	self.settlementRoundSeq += 1
+	local roundKey = self.currentRoundKey
+	local state = SettlementRules.CreateState(
+		self.settlementRoundSeq,
+		"Defeat",
+		survivedDays,
+		durationSeconds,
+		producedCount,
+		memberUserIds
+	)
+	self.playerSettlements[uid] = {
+		state = state,
+		isPersonalDefeat = true,
+	}
+
+	local diamondEntry = EnsurePlayerDiamondStateForSettlement(self, player, roundKey, survivedDays)
+	SendSettlementStateToPlayer(self, player, now)
+	if diamondEntry then
+		self.scope:Spawn(function(): ()
+			PersistPlayerSettlementDiamonds(self, player, diamondEntry)
+		end)
+	end
+end
+
 local function TriggerSettlement(self: Manager, outcome: SettlementRules.SettlementOutcome, now: number): boolean
 	if self.settlement ~= nil then
 		return false
@@ -362,43 +496,16 @@ local function TriggerSettlement(self: Manager, outcome: SettlementRules.Settlem
 	local roundKey = self.currentRoundKey
 	local pendingPersists: { { player: Player, entry: PlayerDiamondState } } = {}
 	for _, uid in memberUserIds do
+		if self.playerSettlements[uid] ~= nil then
+			continue
+		end
 		local player = Players:GetPlayerByUserId(uid)
 		if not player then
 			continue
 		end
-		local existing = self.playerDiamondStates[uid]
-		if not existing then
-			local dData = ServerGameInfo.GetDiamondData(player)
-			local firstClaimed = if dData then dData.firstSettlementClaimed == true else false
-			local previewAmount, consumeFirst = ProfileRules.ComputeSettlementDiamondReward(survivedDays, true, firstClaimed)
-			local entry: PlayerDiamondState = {
-				roundKey = roundKey,
-				amount = previewAmount,
-				grantedAmount = 0,
-				consumeFirst = consumeFirst,
-				syncState = "Syncing",
-				survivedNights = survivedDays,
-				isNormal = true,
-				grantedInMemory = false,
-				settledRecordExists = false,
-				persistInFlight = false,
-				lastRetryAt = nil,
-			}
-			self.playerDiamondStates[uid] = entry
+		local entry = EnsurePlayerDiamondStateForSettlement(self, player, roundKey, survivedDays)
+		if entry then
 			table.insert(pendingPersists, { player = player, entry = entry })
-		elseif existing.roundKey == roundKey and not existing.isNormal then
-			local dData = ServerGameInfo.GetDiamondData(player)
-			local firstClaimed = if dData then dData.firstSettlementClaimed == true else false
-			local targetAmount, targetConsumeFirst = ProfileRules.ComputeSettlementDiamondReward(survivedDays, true, firstClaimed)
-			if targetAmount > existing.grantedAmount or targetConsumeFirst then
-				existing.isNormal = true
-				existing.survivedNights = survivedDays
-				existing.amount = math.max(existing.grantedAmount, targetAmount)
-				existing.consumeFirst = existing.consumeFirst or targetConsumeFirst
-				existing.syncState = "Syncing"
-				existing.grantedInMemory = false
-				table.insert(pendingPersists, { player = player, entry = existing })
-			end
 		end
 	end
 	self.settlement = SettlementRules.CreateState(
@@ -410,6 +517,20 @@ local function TriggerSettlement(self: Manager, outcome: SettlementRules.Settlem
 		memberUserIds
 	)
 	self.settlementResetInFlight = false
+	if self.host.analytics then
+		local memberPlayers: { Player } = {}
+		for _, uid in memberUserIds do
+			local p = Players:GetPlayerByUserId(uid)
+			if p then
+				table.insert(memberPlayers, p)
+			end
+		end
+		local waveId = if outcome == "Victory" then HorrorRules.SurvivalDays else math.clamp(self.clock.dayIndex, 1, HorrorRules.SurvivalDays)
+		self.host.analytics.recordSettlement(outcome, waveId, survivedDays, producedCount, memberPlayers, function(p: Player): number
+			local dState = self.playerDiamondStates[p.UserId]
+			return if dState then dState.amount else 0
+		end)
+	end
 	BroadcastSettlementState(self, now)
 	for _, item in pendingPersists do
 		self.scope:Spawn(function(): ()
@@ -438,6 +559,7 @@ function HorrorManager.new(host: Host): Manager
 		hitboxDebugPlayers = {},
 		debugHost = nil :: any,
 		settlement = nil,
+		playerSettlements = {},
 		settlementRoundSeq = 0,
 		settlementResetInFlight = false,
 		currentRoundKey = HttpService:GenerateGUID(false),
@@ -457,15 +579,31 @@ function HorrorManager.new(host: Host): Manager
 	self.monsterCore = MonsterCore.new(
 		host.runtime,
 		IsPlayerAlive,
-		function(player: Player, _damage: number, _kind: HorrorTypes.MonsterKind): ()
+		function(player: Player, _damage: number, kind: HorrorTypes.MonsterKind): ()
+			if host.analytics then
+				host.analytics.recordMonsterDamage(player, kind)
+			end
 			self.ritual:ExitPainterLocked(player, "Damaged")
 		end,
-		function(player: Player, _kind: HorrorTypes.MonsterKind): ()
+		function(player: Player, kind: HorrorTypes.MonsterKind): ()
+			if host.analytics then
+				host.analytics.recordMonsterDamage(player, kind)
+			end
 			self.clock:OnPlayerDied(player)
 		end
 	)
 	self.fog = FogHuntEvent.new(self.monsterCore, host.getActivePlayers, IsPlayerDead)
 	self.ritual = WallRitualEvent.new(self.monsterCore, host.getActivePlayers, IsPlayerDead, host.isPlayerPaintingTable)
+	self.ritual.onCrisisStarted = function(crisisKey: string, dayIndex: number, crisisType: string): ()
+		if host.analytics then
+			host.analytics.recordCrisisStart(crisisKey, dayIndex, crisisType, host.getActivePlayers())
+		end
+	end
+	self.ritual.onCrisisEnded = function(crisisKey: string, result: "Resolved" | "Failed"): ()
+		if host.analytics then
+			host.analytics.recordCrisisEnd(crisisKey, result, host.getActivePlayers())
+		end
+	end
 	self.egg = CorpseEggEvent.new(
 		host.runtime,
 		self.monsterCore,
@@ -477,6 +615,16 @@ function HorrorManager.new(host: Host): Manager
 		host.rescueMutatingBody,
 		host.onPlayerDisplaced
 	)
+	self.egg.onCrisisStarted = function(crisisKey: string, dayIndex: number, crisisType: string): ()
+		if host.analytics then
+			host.analytics.recordCrisisStart(crisisKey, dayIndex, crisisType, host.getActivePlayers())
+		end
+	end
+	self.egg.onCrisisEnded = function(crisisKey: string, result: "Resolved" | "Failed"): ()
+		if host.analytics then
+			host.analytics.recordCrisisEnd(crisisKey, result, host.getActivePlayers())
+		end
+	end
 
 	self.clock = DayNightClock.new({
 		getActivePlayers = host.getActivePlayers,
@@ -490,6 +638,10 @@ function HorrorManager.new(host: Host): Manager
 			self.cooldownUntil = now + dayCfg.initialNightDelay
 			self.nextScheduleCheckAt = self.cooldownUntil
 			self.fog:StartNight(dayIndex, #host.getActivePlayers())
+			if host.analytics then
+				local _, producedCount = host.getRoundMetrics()
+				host.analytics.recordNightStart(dayIndex, host.getActivePlayers(), producedCount)
+			end
 		end,
 		onEnterDay = function(dayIndex: number, now: number): ()
 			NightFilm.Stop(false)
@@ -499,16 +651,32 @@ function HorrorManager.new(host: Host): Manager
 			self.wasActiveCrisis = false
 			if dayIndex > HorrorRules.SurvivalDays and self.settlement == nil then
 				TriggerSettlement(self, "Victory", now)
+			elseif host.analytics and dayIndex > 1 and dayIndex <= HorrorRules.SurvivalDays then
+				local active = host.getActivePlayers()
+				local _, producedCount = host.getRoundMetrics()
+				host.analytics.recordWaveEnd(dayIndex - 1, active, 2, producedCount)
+				host.analytics.recordWaveStartAll(dayIndex, active)
 			end
 		end,
 		onEnterDawnBlocked = function(_dayIndex: number, _reasons: { HorrorTypes.BlockReason }, _now: number): ()
 			-- 黑夜归零进入阻塞态：停止新预约，保留现有浓雾与危机直至解除
 			self.cooldownUntil = math.huge
 		end,
-		onPlayerDied = function(player: Player): ()
+		onPlayerDied = function(player: Player, dayIndex: number?, phase: string?): ()
+			if host.analytics then
+				host.analytics.recordPlayerDied(player, dayIndex or self.clock.dayIndex, phase or self.clock.phase)
+			end
 			self.ritual:ExitPainterLocked(player, "Died")
 			host.releasePlayer(player)
 			self.fog:SyncStatesToViewer(player)
+		end,
+		onPlayerRevived = function(player: Player, dayIndex: number, reviveType: string): ()
+			if host.analytics then
+				host.analytics.recordPlayerRevived(player, dayIndex, reviveType)
+			end
+		end,
+		onPlayerNormalDeath = function(player: Player, now: number): ()
+			TriggerPersonalDefeat(self, player, now)
 		end,
 		hasReviveTalisman = function(player: Player): (boolean, number)
 			local info = ServerGameInfo.GetPlayerInfo(player)
@@ -523,8 +691,15 @@ function HorrorManager.new(host: Host): Manager
 			self.soulSearchMissCount = 0
 			self.currentRoundKey = HttpService:GenerateGUID(false)
 			table.clear(self.playerDiamondStates)
+			table.clear(self.playerSettlements)
 			host.resetSession()
 			host.resetSessionCoins()
+			if host.analytics then
+				local active = host.getActivePlayers()
+				if #active > 0 then
+					host.analytics.recordGameStart(self.currentRoundKey, active)
+				end
+			end
 		end,
 		onWipeTriggered = function(wipeNow: number): ()
 			TriggerSettlement(self, "Defeat", wipeNow)
@@ -702,7 +877,7 @@ function HorrorManager.new(host: Host): Manager
 	end
 
 	scope:Connect(NetMsg.ConnectRequestRetrySettlementReward(function(player: Player, roundId: string): ()
-		if self.destroyed or not self.settlement or roundId ~= self.currentRoundKey then
+		if self.destroyed or (not self.settlement and not self.playerSettlements[player.UserId]) or roundId ~= self.currentRoundKey then
 			return
 		end
 		local entry = self.playerDiamondStates[player.UserId]
@@ -737,6 +912,13 @@ end
 function HorrorManager.BuildSnapshotFor(self: Manager, player: Player): HorrorTypes.HorrorSnapshot
 	local now = workspace:GetServerTimeNow()
 	local canDebug = HorrorDebugService.IsAllowed(player.UserId)
+	local personal = self.playerSettlements[player.UserId]
+	local settlementSnap: HorrorTypes.SettlementSnapshot? = nil
+	if personal then
+		settlementSnap = BuildSettlementSnapshot(personal.state, now, self.playerDiamondStates[player.UserId], personal.isPersonalDefeat)
+	elseif self.settlement then
+		settlementSnap = BuildSettlementSnapshot(self.settlement, now, self.playerDiamondStates[player.UserId], false)
+	end
 	return {
 		dayIndex = self.clock.dayIndex,
 		phase = self.clock.phase,
@@ -755,7 +937,7 @@ function HorrorManager.BuildSnapshotFor(self: Manager, player: Player): HorrorTy
 		soloNoWipe = self.clock.soloNoWipe,
 		canUseDebug = canDebug,
 		debugPlayers = if canDebug then BuildDebugPlayers(self) else nil,
-		settlement = if self.settlement then BuildSettlementSnapshot(self.settlement, now, self.playerDiamondStates[player.UserId]) else nil,
+		settlement = settlementSnap,
 	}
 end
 
@@ -783,36 +965,29 @@ function HorrorManager.OnAltarBodyConverted(self: Manager): boolean
 	return false
 end
 
-function HorrorManager.HandleSettlementVote(self: Manager, player: Player, agree: boolean): ()
-	local state = self.settlement
-	if not state or self.settlementResetInFlight then
-		return
-	end
-	local now = workspace:GetServerTimeNow()
-	local res = SettlementRules.SetVote(state, player.UserId, agree, now, Config.Horror.Settlement.VoteCountdownSeconds)
-	if not res.changed then
-		return
-	end
-	if res.startReset then
-		BeginSettlementReset(self, now)
-	else
-		BroadcastSettlementState(self, now)
-	end
+function HorrorManager.HandleSettlementVote(_self: Manager, _player: Player, _agree: boolean): ()
+	return
 end
 
 function HorrorManager.PrepareReturnToLobby(self: Manager, player: Player): ()
-	if self.settlement == nil then
+	if self.settlement == nil and self.playerSettlements[player.UserId] == nil then
 		SettleEarlyLeaveForPlayer(self, player)
 	end
 end
 
 function HorrorManager.OnPlayerReturningToLobby(self: Manager, player: Player): ()
+	local uid = player.UserId
+	if self.playerSettlements[uid] ~= nil then
+		self.playerSettlements[uid] = nil
+		HorrorNet.FireNotify(player, { kind = "SettlementResetReady" })
+		return
+	end
 	if self.settlement == nil then
 		SettleEarlyLeaveForPlayer(self, player)
 		return
 	end
 	if self.settlement then
-		local res = SettlementRules.RemoveMember(self.settlement, player.UserId)
+		local res = SettlementRules.RemoveMember(self.settlement, uid)
 		HorrorNet.FireNotify(player, { kind = "SettlementResetReady" })
 		if res.allLeft then
 			ResetSettlementToPlayable(self, workspace:GetServerTimeNow())
@@ -833,15 +1008,17 @@ function HorrorManager.AddPlayer(self: Manager, player: Player): ()
 end
 
 function HorrorManager.RemovePlayer(self: Manager, player: Player): ()
-	if self.settlement == nil then
+	local uid = player.UserId
+	if self.settlement == nil and self.playerSettlements[uid] == nil then
 		SettleEarlyLeaveForPlayer(self, player)
 	end
+	self.playerSettlements[uid] = nil
 	self.hitboxDebugPlayers[player] = nil
 	self.ritual:ExitPainterLocked(player, "PlayerRemoving")
 	self.fog:RemovePlayer(player)
 	self.clock:RemovePlayer(player)
 	if self.settlement then
-		local res = SettlementRules.RemoveMember(self.settlement, player.UserId)
+		local res = SettlementRules.RemoveMember(self.settlement, uid)
 		if res.allLeft then
 			ResetSettlementToPlayable(self, workspace:GetServerTimeNow())
 		elseif res.startReset and not self.settlementResetInFlight then
@@ -893,7 +1070,23 @@ function HorrorManager.ApplyMeleeHit(self: Manager, player: Player, id: string, 
 end
 
 function HorrorManager.StartClock(self: Manager): ()
+	if self.host.analytics then
+		self.host.analytics.recordGameStart(self.currentRoundKey, self.host.getActivePlayers())
+	end
 	self.clock:Start(workspace:GetServerTimeNow())
+end
+
+function HorrorManager.GetCurrentRoundKey(self: Manager): string
+	return self.currentRoundKey
+end
+
+function HorrorManager.GetCurrentDayIndex(self: Manager): number
+	return self.clock.dayIndex
+end
+
+function HorrorManager.GetPlayerSettlementGemCount(self: Manager, player: Player): number
+	local dState = self.playerDiamondStates[player.UserId]
+	return if dState then dState.amount else 0
 end
 
 function HorrorManager.Step(self: Manager, dt: number, now: number): ()

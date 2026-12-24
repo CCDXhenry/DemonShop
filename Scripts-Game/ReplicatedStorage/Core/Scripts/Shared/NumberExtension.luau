@@ -107,4 +107,22 @@ function NumberExtension.FormatBigNumberAA(num: unknown): string
 	return base .. getAASuffix(aaIndex)
 end
 
+--格式化小数：四舍五入到指定位数后去掉末尾0
+function NumberExtension.FormatDecimal(value: number, maxDecimalPlaces: number): string
+	if value ~= value or value == math.huge or value == -math.huge then
+		return "0"
+	end
+	local formattedText: string = string.format("%." .. tostring(maxDecimalPlaces) .. "f", value)
+	local decimalPointIndex: number? = string.find(formattedText, ".", 1, true)
+	if decimalPointIndex == nil then
+		return formattedText
+	end
+	formattedText = string.gsub(formattedText, "0+$", "")
+	formattedText = string.gsub(formattedText, "%.$", "")
+	if formattedText == "-0" then
+		return "0"
+	end
+	return formattedText
+end
+
 return NumberExtension

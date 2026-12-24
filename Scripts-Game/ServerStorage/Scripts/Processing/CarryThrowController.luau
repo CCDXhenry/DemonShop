@@ -88,6 +88,8 @@ export type Context = {
 	replenishAutoPaintedVisible: (now: number?) -> (),
 	stepAutomation: (now: number) -> boolean,
 	freezeLandedInCage: (item: Types.Item, kind: "Pool" | "Chute", position: Vector3) -> (),
+	onBodyPickedUp: ((player: Player) -> ())?,
+	onBodyDeposited: ((player: Player) -> ())?,
 	placeIntoCageKinematic: (
 		item: Types.Item,
 		cage: "Pool" | "Chute",
@@ -221,6 +223,9 @@ function CarryThrowController.TakeBody(ctx: Context, player: Player, item: Types
 	if #stack < Config.Player.Interaction.CarryVisibleLimit then
 		if not Carry.Take(item, player, #stack, carryLevel) then return false end
 		ctx.restack(player)
+		if ctx.onBodyPickedUp then
+			ctx.onBodyPickedUp(player)
+		end
 		return true
 	end
 	-- 可见实体已达上限时，新拾取白膜直接进入对应溢出队列，不替换或重建背上已有实体。
@@ -239,6 +244,9 @@ function CarryThrowController.TakeBody(ctx: Context, player: Player, item: Types
 		NPC.StopMotion(item)
 		ctx.items[item.id] = nil
 		item.model:Destroy()
+	end
+	if ctx.onBodyPickedUp then
+		ctx.onBodyPickedUp(player)
 	end
 	return true
 end
@@ -490,6 +498,9 @@ function CarryThrowController.LaunchNextDeposit(ctx: Context, player: Player, no
 		if batch.kind == "Chute" then
 			ctx.stepAutomation(now)
 		end
+		if ctx.onBodyDeposited then
+			ctx.onBodyDeposited(player)
+		end
 	end
 	if not HasValidBatchItem(ctx, player, batch) then
 		ctx.setPlayerDepositQueue(player, nil)
@@ -571,6 +582,9 @@ local function EnqueueDeposit(ctx: Context, player: Player, kind: "Pool" | "Chut
 	end
 	if transferredOverflow and kind == "Chute" then
 		ctx.stepAutomation(now)
+	end
+	if transferredOverflow and ctx.onBodyDeposited then
+		ctx.onBodyDeposited(player)
 	end
 	if #depositIds == 0 then
 		if existing then
@@ -678,6 +692,7 @@ function CarryThrowController.SettleThrown(ctx: Context, item: Types.Item): ()
 	end
 	local cage = item.model:GetAttribute("CageContained") :: string?
 	Carry.FinishGround(item, cage ~= nil and Scene.CageRetains(cage, position))
+	item.magnetIgnoreUntil = workspace:GetServerTimeNow() + Config.PermanentTuning.MagnetThrowIgnoreSeconds
 end
 
 function CarryThrowController.SweepThrow(
@@ -814,7 +829,7 @@ function CarryThrowController.ReleasePlayer(ctx: Context, player: Player): ()
 	ctx.changed()
 end
 
-function CarryThrowController.StepMagnetPickup(ctx: Context, _now: number): boolean
+function CarryThrowController.StepMagnetPickup(ctx: Context, now: number): boolean
 	if ctx.isClosing() then
 		return false
 	end
@@ -839,6 +854,9 @@ function CarryThrowController.StepMagnetPickup(ctx: Context, _now: number): bool
 		local candidates: { { item: Types.Item, dist: number, pos: Vector3 } } = {}
 		for _, item in ctx.items do
 			if item.kind ~= "Body" or item.holder ~= nil or item.poolToss ~= nil or item.altarToss ~= nil or item.stage == "Mutating" then
+				continue
+			end
+			if item.magnetIgnoreUntil ~= nil and now < item.magnetIgnoreUntil then
 				continue
 			end
 			local loc = item.location

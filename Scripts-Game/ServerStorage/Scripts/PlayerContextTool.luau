@@ -2,15 +2,17 @@
 --!strict
 local LocalizationService = game:GetService("LocalizationService")
 local ConfigService = game:GetService("ConfigService")
-local Config = require(game:GetService("ReplicatedStorage").Scripts.Shared.GameConfig)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RetryAsync = require(ReplicatedStorage.Core.Scripts.Shared.RetryAsync)
+local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local Tool = {}
 function Tool.Get(player: Player): (string, Config.PlayerConfigInfo)
-	local ok, region = pcall(function(): string
+	local ok, region = RetryAsync(function(): string
 		return LocalizationService:GetCountryRegionForPlayerAsync(player)
-	end)
+	end, 5, 1)
 	local result = table.clone(Config.System.RemoteConfig.DefaultPlayerConfig)
 	-- AB 版本仅对新于配置版本的玩家生效；在加载资料后单独解析。
-	return (if ok then region else "unknown"), result
+	return (if ok and type(region) == "string" then region else "unknown"), result
 end
 function Tool.ResolveConfig(player: Player, firstVersion: string): Config.PlayerConfigInfo
 	local result = table.clone(Config.System.RemoteConfig.DefaultPlayerConfig)

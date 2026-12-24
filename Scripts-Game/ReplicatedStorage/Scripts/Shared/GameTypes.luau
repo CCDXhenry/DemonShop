@@ -295,6 +295,7 @@ export type Item = {
 	cageState: CageState?,
 	pendingCageCollide: boolean?,
 	carryOverflowRecycleAt: number?,
+	magnetIgnoreUntil: number?,
 	altarToss: AltarToss?,
 	poolRecoverAt: number?,
 	cageEnteredAt: number?,

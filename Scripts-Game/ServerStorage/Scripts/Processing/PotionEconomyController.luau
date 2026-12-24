@@ -53,14 +53,18 @@ export type Context = {
 	grantStack: (player: Player, quality: number, count: number) -> Tool?,
 	ownedPotion: (player: Player, quality: number) -> Types.Item?,
 	ownedPotions: (player: Player) -> ({ Types.Item }, number),
-	payPotionSale: (baseValue: number, warnIfBlocked: boolean) -> boolean,
+	payPotionSale: (baseValue: number, warnIfBlocked: boolean, sellType: ("Manual" | "Auto")?) -> boolean,
 	canPayPotionSale: (baseValue: number) -> boolean,
 	isCustomerReady: () -> boolean,
-	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?) -> boolean,
+	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?, qualityCounts: { [number]: number }?) -> boolean,
 	giveWeapon: (player: Player, level: number) -> (),
 	syncPersonal: (player: Player) -> (),
 	isFacilityUnlocked: (facilityId: number) -> boolean,
 	syncBruteUpgrades: (variant: number, weaponLevel: number, carryToolLevel: number) -> (),
+	onCoinsPaid: ((player: Player, sellType: "Manual" | "Auto", amount: number) -> ())?,
+	onManualPotionSold: ((player: Player, qualityCounts: { [number]: number }) -> ())?,
+	onPersonalUpgraded: ((player: Player, category: string, level: number, cost: number) -> ())?,
+	onBruteUpgraded: ((player: Player, category: string, level: number, cost: number) -> ())?,
 }
 
 local PotionEconomyController = {}
@@ -630,8 +634,9 @@ function PotionEconomyController.CanPayPotionSale(ctx: Context, baseValue: numbe
 	return false
 end
 
-function PotionEconomyController.PayPotionSale(ctx: Context, baseValue: number, warnIfBlocked: boolean): boolean
+function PotionEconomyController.PayPotionSale(ctx: Context, baseValue: number, warnIfBlocked: boolean, sellType: ("Manual" | "Auto")?): boolean
 	local paid = false
+	local resolvedSellType: "Manual" | "Auto" = sellType or "Manual"
 	local blocked: { Player } = {}
 	local burstTargets: { Player } = {}
 	for _, other in Players:GetPlayers() do
@@ -639,6 +644,9 @@ function PotionEconomyController.PayPotionSale(ctx: Context, baseValue: number, 
 			local hasGoldPouch = other:GetAttribute("Perm_PERM02") == true
 			local amount = PersonalRules.ComputePlayerPayout(baseValue, ctx.getPlayerSellBonusLevel(other), hasGoldPouch)
 			if ctx.data.CanAddCoins(other, amount) and ctx.data.AddCoins(other, amount) then
+				if ctx.onCoinsPaid then
+					ctx.onCoinsPaid(other, resolvedSellType, amount)
+				end
 				ctx.tell(other, "CoinsAwarded", { NumberExtension.FormatBigNumberAA(amount) })
 				paid = true
 				if hasGoldPouch then
@@ -677,11 +685,13 @@ function PotionEconomyController.Submit(ctx: Context, player: Player): boolean
 	end
 	local baseValue = 0
 	local qualities: { number } = {}
+	local qualityCounts: { [number]: number } = {}
 	local visualLimit = math.max(1, Config.Customer.CrystalVisualMax or 8)
 	for _, potion in potions do
 		local quality = potion.quality or GameData.DefaultWhiteBodyId
 		local stackCount = math.max(1, potion.stack or 1)
 		baseValue += stackCount * GameData.GetPotionSellPrice(quality)
+		qualityCounts[quality] = (qualityCounts[quality] or 0) + stackCount
 		for _ = 1, stackCount do
 			if #qualities >= visualLimit then
 				break
@@ -696,7 +706,7 @@ function PotionEconomyController.Submit(ctx: Context, player: Player): boolean
 	local character = player.Character
 	local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	local fromPos = if hrp and hrp:IsA("BasePart") then hrp.Position else Vector3.zero
-	if not ctx.beginCustomerTrade(player.UserId, fromPos, totalCount, baseValue, false, qualities) then
+	if not ctx.beginCustomerTrade(player.UserId, fromPos, totalCount, baseValue, false, qualities, qualityCounts) then
 		ctx.tell(player, "CustomerNotReady")
 		return false
 	end
@@ -704,6 +714,9 @@ function PotionEconomyController.Submit(ctx: Context, player: Player): boolean
 		ctx.items[potion.id] = nil
 		potion.stage = "Consumed"
 		potion.model:Destroy()
+	end
+	if ctx.onManualPotionSold then
+		ctx.onManualPotionSold(player, qualityCounts)
 	end
 	ctx.stationVersions.Sigil += 1
 	return true
@@ -738,6 +751,9 @@ function PotionEconomyController.TryPersonalUpgrade(ctx: Context, player: Player
 	if category and level and cost and spend then
 		if spend(player, cost) then
 			levels[category] = level
+			if ctx.onPersonalUpgraded then
+				ctx.onPersonalUpgraded(player, category, level, cost)
+			end
 			if category == "weapon" then ctx.giveWeapon(player, level) end
 			if category == "carryTool" then
 				PotionEconomyController.SyncPersonal(ctx, player, levels, true)
@@ -774,6 +790,9 @@ function PotionEconomyController.TryBruteUpgrade(ctx: Context, player: Player, r
 	end
 	if category and level and cost and spend and spend(player, cost) then
 		levels[category] = level
+		if ctx.onBruteUpgraded then
+			ctx.onBruteUpgraded(player, category, level, cost)
+		end
 		ctx.syncBruteUpgrades(variant, levels.weapon or 1, levels.carryTool or 1)
 		Net.Broadcast({ kind = "BruteUpgrades", bruteUpgrades = BruteRules.CloneState(ctx.bruteUpgrades) })
 		ctx.changed()

@@ -51,6 +51,8 @@ export type State = {
 	lastLock: number,
 	dockFrom: CFrame,
 	shelf: { [number]: CFrame },
+	trail: { Vector3 },
+	catchingUp: boolean,
 }
 local function Ease(x: number): number
 	x = math.clamp(x, 0, 1)
@@ -88,6 +90,8 @@ function View.new(folder: Folder): State
 		lastLock = 0,
 		dockFrom = Identity,
 		shelf = {},
+		trail = {},
+		catchingUp = false,
 	}
 end
 
@@ -102,6 +106,8 @@ local function ClearCargo(self: State)
 	end
 	table.clear(self.cargo)
 	table.clear(self.waves)
+	table.clear(self.trail)
+	self.catchingUp = false
 	self.token = nil
 end
 
@@ -187,6 +193,8 @@ local function Bind(self: State, bot: Model, root: BasePart)
 	self.phase = ""
 	self.delivered = -10
 	self.last = 0
+	table.clear(self.trail)
+	self.catchingUp = false
 end
 
 local function Source(self: State, q: number): CFrame
@@ -406,22 +414,66 @@ function View.Step(self: State, now: number)
 		else
 			target = from:Lerp(target, Ease(clock / 0.31))
 		end
-		-- 客户端追上持续移动的服务端根，取货表演不阻塞支付或重试。
+		-- 客户端追上持续移动的服务端根，取货表演不阻塞支付或重试；沿轨迹点追赶防止切穿障碍。
 		local travel = math.max(0, elapsed - finish)
-		if travel == 0 then
-			body = target
-		else
-			local launch = Ease(travel / LaunchSeconds)
-			local rotation = target.Rotation:Lerp(body.Rotation, Ease(travel / 0.64))
-			-- 按真实帧间隔限制位移，避免将不断变远的根位置乘以变化的插值权重。
-			local offset = body.Position - anchor.CFrame.Position
-			local distanceLeft = offset.Magnitude
-			local budget = CatchUpSpeed * dt * launch
-			if distanceLeft > budget then
-				body = C(anchor.CFrame.Position + offset.Unit * budget) * rotation
-			else
-				body = C(body.Position) * rotation
+		local trailSpacing = Config.Automation.Navigation.ClerkCatchUpTrailSpacing
+		if travel == 0 or self.catchingUp then
+			if #self.trail == 0 or (base.Position - self.trail[#self.trail]).Magnitude >= trailSpacing then
+				if #self.trail >= 64 then
+					table.remove(self.trail, 1)
+				end
+				table.insert(self.trail, base.Position)
 			end
+		end
+		if travel == 0 then
+			self.catchingUp = true
+			body = target
+		elseif self.catchingUp then
+			local launch = Ease(travel / LaunchSeconds)
+			local budget = CatchUpSpeed * dt * launch
+			local curPos = anchor.CFrame.Position
+			local moveDir: Vector3? = nil
+			while #self.trail > 0 and budget > 0 do
+				local offset = self.trail[1] - curPos
+				local dist = offset.Magnitude
+				if dist <= math.max(0.5, budget) then
+					if dist > 0.01 then
+						moveDir = offset / dist
+					end
+					curPos = self.trail[1]
+					budget -= dist
+					table.remove(self.trail, 1)
+				else
+					local dir = offset / dist
+					moveDir = dir
+					curPos += dir * budget
+					budget = 0
+				end
+			end
+			if #self.trail == 0 then
+				local offset = body.Position - curPos
+				local distanceLeft = offset.Magnitude
+				if distanceLeft <= math.max(0.15, budget) then
+					curPos = body.Position
+					self.catchingUp = false
+				elseif budget > 0 then
+					local dir = offset / distanceLeft
+					moveDir = dir
+					curPos += dir * budget
+				end
+			end
+			local desiredRot = body.Rotation
+			if self.catchingUp and moveDir then
+				local flatDir = Vector3.new(moveDir.X, 0, moveDir.Z)
+				if flatDir.Magnitude > 0.01 then
+					local yaw = math.atan2(-flatDir.X, -flatDir.Z)
+					desiredRot = CFrame.Angles(0, yaw, 0)
+				end
+			end
+			local rotation = if travel < 0.64
+				then target.Rotation:Lerp(desiredRot, Ease(travel / 0.64))
+				else anchor.CFrame.Rotation:Lerp(desiredRot, 1 - math.exp(-10 * dt))
+			body = C(curPos) * rotation
 		end
 	end
 	local j = self.joints

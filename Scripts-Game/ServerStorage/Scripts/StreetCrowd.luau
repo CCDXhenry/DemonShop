@@ -210,7 +210,7 @@ function StreetCrowd.ReservePoi(
 	random: Random,
 	routeCheck: RouteCheck
 ): Scene.InterestPoint?
-	if #points == 0 then
+	if #points == 0 or Life.Night() then
 		return nil
 	end
 	self:ReleasePoi(itemId, now, false)
@@ -1057,7 +1057,7 @@ function StreetCrowd.Schedule(self:Crowd,items:{[string]:Types.Item},now:number)
 				return
 			end
 		end
-		if #vending >= 1 then
+		if not Life.Night() and #vending >= 1 then
 			if self:ReserveMicroEvent("VendingTap", { vending[1] }, items, now, self.random) then
 				return
 			end

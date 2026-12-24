@@ -65,11 +65,16 @@ function Life.Track(i: Item, key: string): AnimationTrack?
 		return nil
 	end
 	local isWalk = key:sub(1, 4) == "Walk"
+	local isZombieIdle = key:sub(1, 10) == "ZombieIdle"
+	local isZombieMove = key:sub(1, 10) == "ZombieWalk" or key:sub(1, 9) == "ZombieRun"
 	track.Priority = if key == "SocialWave"
 		then Enum.AnimationPriority.Action2
-		elseif key == "LimpRun" or isWalk then Enum.AnimationPriority.Movement
+		elseif isZombieIdle then Enum.AnimationPriority.Idle
+		elseif key == "LimpRun" or isWalk or isZombieMove then Enum.AnimationPriority.Movement
 		else Enum.AnimationPriority.Action
 	track.Looped = isWalk
+		or isZombieIdle
+		or isZombieMove
 		or key == "LimpRun"
 		or key == "SitBench"
 		or key == "LeanWall"

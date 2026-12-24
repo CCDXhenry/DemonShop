@@ -7,6 +7,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Shared = game:GetService("ReplicatedStorage").Scripts.Shared
 local Lifecycle = require(Shared.LifecycleTool)
 local Config = require(Shared.GameConfig)
+local PermanentUpgradeData = require(Shared.GameConfig.PermanentUpgradeData) :: { [number]: { id: number, upgradeKey: string, level: number } }
 local Net = require(Shared.NetMsg)
 local GMConfig = require(ServerStorage.Core.Scripts.GMConfig)
 local Info = require(script.Parent.ServerGameInfo)
@@ -68,6 +69,15 @@ export type ServerGameManager = Manager
 
 local activeManager: Manager? = nil
 local closeBound = false
+
+local function ResolvePermanentUpgradeBuyId(upgradeKey: string, targetLevel: number): number
+	for _, row in PermanentUpgradeData do
+		if row.upgradeKey == upgradeKey and row.level == targetLevel then
+			return row.id
+		end
+	end
+	return targetLevel
+end
 
 local function ResolveSceneModuleScript(): ModuleScript?
 	local serverScripts = script.Parent
@@ -331,6 +341,11 @@ function Manager.Init(self: Manager): ()
 		end
 		local ok, errCode = Info.PurchasePermanentUpgrade(player, upgradeKey, expectedLevel, requestId)
 		if ok and errCode ~= "DuplicateRequest" then
+			local buyId = ResolvePermanentUpgradeBuyId(upgradeKey, expectedLevel + 1)
+			Analytics.AddEvent(player, "SpendGems", {
+				Reason = "2003",
+				BuyId = tostring(buyId),
+			})
 			self.scope:Spawn(function(): ()
 				self:SavePlayer(player)
 			end)
@@ -352,6 +367,12 @@ function Manager.Init(self: Manager): ()
 				self:SavePlayer(player)
 			end)
 		end
+	end))
+	self.scope:Connect(Net.ConnectReportStoreUI(function(player: Player, pageId: number): ()
+		if self.closing or self.removing[player] or not self.players[player] then
+			return
+		end
+		Analytics.AddStoreUIEvent(player, pageId)
 	end))
 	if self.scene then
 		self.scene:Init()

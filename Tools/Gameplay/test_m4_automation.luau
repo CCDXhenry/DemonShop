@@ -181,7 +181,7 @@ do
 	local observedBend = false
 
 	local observedCarryWeaponIdle = false
-	for _ = 1, 140 do
+	for _ = 1, 200 do
 		B.now += 0.1
 		manager:Update()
 		if (brute1.state == 'LiftBody' or brute1.state == 'CarryToChute') and brute1.weaponIdleTrack and brute1.weaponIdleTrack.IsPlaying then
@@ -234,6 +234,7 @@ do
 		end
 	end
 
+	check(brute1.state == 'PostPickupCooldown' or brute1.state == 'CarryToChute' or manager:ChuteCount() == 1, 'Brute1 transitions cleanly after pickup')
 	check(observedCarried and rejectedPlayerSteal, 'Brute1 stuns, carries and blocks player steal attempt')
 	check(observedCarryWeaponIdle, 'Brute1 keeps right-hand weaponIdleTrack playing during LiftBody/CarryToChute')
 	check(observedBend and observedIntermediateLift and observedShoulderHandoff, 'Brute1 bends, lifts the body across simulation steps and then carries it')
@@ -832,6 +833,200 @@ do
 	unlock(F.Brute1)
 	check(facade.Transparency == 0.25 and facade.CanCollide and prompt.Enabled, 'BruteShop can be unlocked again after reset')
 	shop:Destroy()
+end
+
+-- 8. 打手拾取后冷却状态机与配置开关回归测试
+do
+	B.now = 500
+	local origCd = Config.Automation.Brute.PickupCooldownSeconds
+	Config.Automation.Brute.PickupCooldownSeconds = 3.0
+	local manager = makeTestManager()
+	local player, _, _, root = B.CreatePlayer(701, Scene.UnlockPads[F.FastChute].TriggerZone.Position)
+	player:SetAttribute('Coins', 10000)
+	manager:AddPlayer(player)
+	check(manager:TryUnlockFacility(player, F.FastChute), 'unlock chute for cooldown test')
+	root.Position = Scene.UnlockPads[F.Brute1].TriggerZone.Position
+	check(manager:TryUnlockFacility(player, F.Brute1), 'unlock Brute1 for cooldown test')
+	local brute = manager.agents.brutes.Brute1
+	local body1 = makeStreetBody(manager, Vector3.new(-35, 23.0, -60), Config.Npc.Street.StunHits)
+	local body2 = makeStreetBody(manager, Vector3.new(-33, 23.0, -60), 0)
+	local Agents = require('./AutomationAgents')
+	brute.floorPos = Vector3.new(-35, 20.08, -60)
+	brute.facing = -Vector3.zAxis
+	brute.waypoints, brute.waypointIndex = {}, 1
+	brute.state = 'SeekTarget'
+	brute.targetId = body1.id
+	brute.pickupReadyAt = 0
+	manager.agents.targetLocks[body1.id] = brute.id
+
+	Agents.Step(manager.agents, B.now)
+	check(brute.state == 'LiftBody', 'cooldown test enters LiftBody first')
+	local planted = brute.floorPos
+	local enteredCd = false
+	for _ = 1, 20 do
+		B.now += 0.1
+		Agents.Step(manager.agents, B.now)
+		if brute.state == 'PostPickupCooldown' then
+			enteredCd = true
+			break
+		end
+	end
+	check(enteredCd, 'Brute1 enters PostPickupCooldown after lift finishes')
+	check(brute.targetId == nil and body2.hits == 0, 'Brute1 holds no lock and does not attack next body when entering cooldown')
+	local cdStartedAt = B.now
+	while B.now < cdStartedAt + 2.5 do
+		B.now += 0.1
+		Agents.Step(manager.agents, B.now)
+		check(brute.state == 'PostPickupCooldown', 'Brute1 stays in PostPickupCooldown before timer expires')
+		check((brute.floorPos - planted).Magnitude < 0.01, 'Brute1 stays stationary during cooldown')
+		check(brute.targetId == nil and body2.hits == 0, 'Brute1 does not target or hit next body during cooldown')
+	end
+	for _ = 1, 10 do
+		B.now += 0.1
+		Agents.Step(manager.agents, B.now)
+		if brute.state ~= 'PostPickupCooldown' then
+			break
+		end
+	end
+	check(brute.state == 'CarryToChute', 'Lv1 full-capacity Brute1 leaves cooldown to CarryToChute')
+	manager:Destroy()
+
+	-- 验证 PickupCooldownSeconds = 0 时跳过冷却直接衔接后续状态
+	B.now = 600
+	Config.Automation.Brute.PickupCooldownSeconds = 0
+	local manager2 = makeTestManager()
+	local p2, _, _, root2 = B.CreatePlayer(702, Scene.UnlockPads[F.FastChute].TriggerZone.Position)
+	p2:SetAttribute('Coins', 10000)
+	manager2:AddPlayer(p2)
+	check(manager2:TryUnlockFacility(p2, F.FastChute), 'unlock chute for zero cooldown test')
+	root2.Position = Scene.UnlockPads[F.Brute1].TriggerZone.Position
+	check(manager2:TryUnlockFacility(p2, F.Brute1), 'unlock Brute1 for zero cooldown test')
+	local brute2 = manager2.agents.brutes.Brute1
+	local bZero = makeStreetBody(manager2, Vector3.new(-35, 23.0, -60), Config.Npc.Street.StunHits)
+	brute2.floorPos = Vector3.new(-35, 20.08, -60)
+	brute2.facing = -Vector3.zAxis
+	brute2.waypoints, brute2.waypointIndex = {}, 1
+	brute2.state = 'SeekTarget'
+	brute2.targetId = bZero.id
+	brute2.pickupReadyAt = 0
+	manager2.agents.targetLocks[bZero.id] = brute2.id
+	for _ = 1, 20 do
+		B.now += 0.1
+		Agents.Step(manager2.agents, B.now)
+		check(brute2.state ~= 'PostPickupCooldown', 'zero cooldown skips PostPickupCooldown')
+		if brute2.state == 'CarryToChute' then
+			break
+		end
+	end
+	check(brute2.state == 'CarryToChute', 'zero cooldown directly transitions to CarryToChute')
+	manager2:Destroy()
+	Config.Automation.Brute.PickupCooldownSeconds = origCd
+end
+
+-- 9. A05 自动售货员仅在商人就绪时出发取货、携货返航与合并补拿回归测试
+do
+	B.now = 700
+	local manager, coinsEarned = makeTestManager()
+	local p1, _, _, root1 = B.CreatePlayer(801, Scene.UnlockPads[F.AutoClerk].TriggerZone.Position)
+	p1:SetAttribute('Coins', 25000)
+	manager:AddPlayer(p1)
+	unlockClerkLine(manager, p1, root1)
+	local clerk = manager.agents.clerk
+	local Agents = require('./AutomationAgents')
+
+	-- 9a. 商人未就绪且自动货架有货时，机器人停留在 IdleAtStation，不取货
+	manager.customer.phase = 'Waiting'
+	manager.customer.phaseEnds = B.now + 30
+	manager.autoShelfCounts[1] = 2
+	stepSeconds(manager, 2.0, 0.1)
+	check(clerk.state == 'IdleAtStation' and clerk.carryingPotions == 0 and manager:AutoShelfCount() == 2,
+		'A05 stays IdleAtStation while customer is not Ready')
+
+	-- 9b. 商人就绪后进入 GoToAutoShelf；途中商人离开仍完成取货，随后直接携货 ReturnToStation -> IdleAtStation
+	manager.customer.phase = 'Ready'
+	manager.customer.phaseEnds = 0
+	B.now += 0.1
+	Agents.Step(manager.agents, B.now)
+	check(clerk.state == 'GoToAutoShelf', 'A05 departs to auto shelf once customer is Ready')
+	manager.customer.phase = 'Leaving'
+	manager.customer.phaseEnds = B.now + 30
+	local sawReturnWithCargo = false
+	local returnedIdleWithCargo = false
+	for _ = 1, math.ceil(100 * clerkWindowScale) do
+		B.now += 0.1
+		Agents.Step(manager.agents, B.now)
+		if clerk.state == 'ReturnToStation' and clerk.carryingPotions == 2 then
+			sawReturnWithCargo = true
+		end
+		if sawReturnWithCargo and clerk.state == 'IdleAtStation' then
+			returnedIdleWithCargo = true
+			break
+		end
+	end
+	local firstBatchValue = 2 * GameData.GetPotionSellPrice(1)
+	check(sawReturnWithCargo and returnedIdleWithCargo, 'A05 finishes pickup after customer leaves and returns home carrying cargo')
+	check(manager:AutoShelfCount() == 0 and clerk.carryingPotions == 2 and clerk.carryingBaseValue == firstBatchValue,
+		'A05 keeps first batch value and clears shelf after mid-approach departure')
+	local firstCargo = clerk.model:GetAttribute('ClerkCargo')
+	check(firstCargo ~= nil and firstCargo:match(':2:'), 'A05 keeps ClerkCargo attribute while waiting with cargo')
+	check((coinsEarned[p1] or 0) == 0, 'A05 does not submit while customer is not Ready')
+
+	-- 9c. 携货待机期间新商人就绪且货架有新药水时，先补拿合并再一次性提交全额
+	manager.autoShelfCounts[2] = 3
+	manager.customer.phase = 'Waiting'
+	manager.customer.phaseEnds = B.now + 30
+	stepSeconds(manager, 1.0, 0.1)
+	check(clerk.state == 'IdleAtStation' and clerk.carryingPotions == 2 and manager:AutoShelfCount() == 3,
+		'A05 keeps waiting with cargo when new stock arrives while customer is absent')
+
+	manager.customer.phase = 'Ready'
+	manager.customer.phaseEnds = 0
+	B.now += 0.1
+	Agents.Step(manager.agents, B.now)
+	check(clerk.state == 'GoToAutoShelf', 'A05 goes to shelf to merge new stock before submitting')
+	local sawMerged = false
+	for _ = 1, math.ceil(150 * clerkWindowScale) do
+		B.now += 0.1
+		manager:Update()
+		if clerk.state == 'GoToSigil' and clerk.carryingPotions == 5 then
+			local mergedValue = 2 * GameData.GetPotionSellPrice(1) + 3 * GameData.GetPotionSellPrice(2)
+			check(clerk.carryingBaseValue == mergedValue, 'A05 merges base value across batches')
+			local mergedCargo = clerk.model:GetAttribute('ClerkCargo')
+			check(mergedCargo ~= nil and mergedCargo:match(':5:'), 'A05 updates ClerkCargo total count after merge')
+			sawMerged = true
+			break
+		end
+	end
+	check(sawMerged, 'A05 merged both batches and headed to sigil')
+
+	-- 9d. 在 GoToSigil 飞往召唤阵途中商人离开时，立即切回 ReturnToStation 携货返航，不提交、不清空货物
+	manager.customer.phase = 'Leaving'
+	manager.customer.phaseEnds = B.now + 30
+	B.now += 0.1
+	Agents.Step(manager.agents, B.now)
+	check(clerk.state == 'ReturnToStation' and clerk.carryingPotions == 5, 'A05 immediately aborts GoToSigil to ReturnToStation when customer leaves')
+	check(clerk.model:GetAttribute('ClerkCargo') ~= nil and (coinsEarned[p1] or 0) == 0,
+		'A05 keeps cargo intact and skips payout on GoToSigil abort')
+	for _ = 1, math.ceil(100 * clerkWindowScale) do
+		B.now += 0.1
+		Agents.Step(manager.agents, B.now)
+		if clerk.state == 'IdleAtStation' then
+			break
+		end
+	end
+	check(clerk.state == 'IdleAtStation' and clerk.carryingPotions == 5, 'A05 returns to IdleAtStation still holding merged cargo')
+
+	-- 再次就绪且货架为空时，直接携带合并存货前往召唤阵一次性结算全额
+	manager.customer.phase = 'Ready'
+	manager.customer.phaseEnds = 0
+	B.now += 0.1
+	Agents.Step(manager.agents, B.now)
+	check(clerk.state == 'GoToSigil', 'A05 goes straight to sigil when customer is Ready and shelf is empty')
+	stepSeconds(manager, 15.0 * clerkWindowScale, 0.1)
+	local expectedTotal = 2 * GameData.GetPotionSellPrice(1) + 3 * GameData.GetPotionSellPrice(2)
+	check(coinsEarned[p1] == expectedTotal and clerk.carryingPotions == 0 and clerk.model:GetAttribute('ClerkCargo') == nil,
+		'A05 submits full merged batch once customer returns')
+	manager:Destroy()
 end
 
 print('PASS: M4 automation checks =', checks)
