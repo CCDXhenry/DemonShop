@@ -43,9 +43,24 @@ export type WarmupOptions = {
 	batchSize: number?,
 	heavyPerBatch: number?,
 	holdFrames: number?,
+	imageLoadTimeout: number?,
+	maxPinnedImages: number?,
+	pinMaxPriority: number?,
 	heavyKinds: { [string]: boolean }?,
 	stageName: string?,
+	pinStageName: string?,
 	onTaskDone: ((key: string | Instance, kind: string, success: boolean) -> ())?,
+}
+
+export type ImageDiagnostics = {
+	pinnedCount: number,
+	maxPinnedImages: number,
+	timedOutUris: { string },
+}
+
+type PendingImage = {
+	label: ImageLabel,
+	uri: string,
 }
 
 type WarmupEntry = {
@@ -57,6 +72,7 @@ type WarmupEntry = {
 	priority: number,
 	groups: { [string]: boolean },
 	done: boolean,
+	succeeded: boolean?,
 }
 
 type Waiter = {
@@ -68,16 +84,25 @@ type WarmupState = {
 	batchSize: number,
 	heavyPerBatch: number,
 	holdFrames: number,
+	imageLoadTimeout: number,
+	maxPinnedImages: number,
+	pinMaxPriority: number,
 	heavyKinds: { [string]: boolean },
 	stageName: string,
+	pinStageName: string,
 	onTaskDone: ((key: string | Instance, kind: string, success: boolean) -> ())?,
 	handlers: { [string]: WarmupHandler },
+	defaultImageHandler: WarmupHandler,
 	entries: { WarmupEntry },
 	byKey: { [string | Instance]: WarmupEntry },
 	promoted: { [string]: boolean },
 	temporary: { [Instance]: boolean },
 	stageGui: ScreenGui?,
 	stageWorld: Folder?,
+	pinGui: ScreenGui?,
+	pinnedImages: { [string]: ImageLabel },
+	pinnedCount: number,
+	timedOutImageUris: { [string]: boolean },
 	animator: Animator?,
 	waiters: { Waiter },
 	statsByPriority: { [number]: PriorityWarmupStats },
@@ -95,12 +120,20 @@ export type Warmup = typeof(setmetatable({} :: WarmupState, AssetWarmup))
 local DefaultBatchSize = 12
 local DefaultHeavyPerBatch = 2
 local DefaultHoldFrames = 2
+local DefaultImageLoadTimeout = 1.5
+local DefaultMaxPinnedImages = 160
+local DefaultPinMaxPriority = 2
+local DefaultPinStageName = "PreloadUiTexturePin"
 local DefaultPriority = 3
 local WarmupDisplayOrder = -100
 local WarmupTransparency = 0.98
+local PinTransparency = 0.99
+local PinGridColumns = 32
 local AnimationWeight = 0.0001
 local EffectWarmupPose = CFrame.new(0, 5000, 0)
 local PixelSize = UDim2.fromOffset(2, 2)
+local ImageWarmupPx = 4
+local ImageWarmupSize = UDim2.fromOffset(ImageWarmupPx, ImageWarmupPx)
 local LogPrefix = "[AssetWarmup]"
 
 local function NormalizePriority(priority: number?): number
@@ -158,6 +191,78 @@ local function ReleaseStage(self: Warmup): ()
 		self.stageWorld = nil
 	end
 	self.animator = nil
+end
+
+local function ReleasePinStage(self: Warmup): ()
+	if self.pinGui then
+		self.pinGui:Destroy()
+		self.pinGui = nil
+	end
+	table.clear(self.pinnedImages)
+	self.pinnedCount = 0
+end
+
+local function EnsurePinStage(self: Warmup, playerGui: Instance): ScreenGui
+	if self.pinGui and self.pinGui.Parent == playerGui then
+		return self.pinGui
+	end
+	ReleasePinStage(self)
+
+	local screen = Instance.new("ScreenGui")
+	screen.Name = self.pinStageName
+	screen.ResetOnSpawn = false
+	screen.DisplayOrder = WarmupDisplayOrder
+	screen.ScreenInsets = Enum.ScreenInsets.None
+	screen.IgnoreGuiInset = true
+	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screen.Parent = playerGui
+	self.pinGui = screen
+	return screen
+end
+
+local function AcquirePinnedImage(self: Warmup, playerGui: Instance, uri: string): ImageLabel?
+	local existing = self.pinnedImages[uri]
+	if existing and self.pinGui and existing.Parent == self.pinGui then
+		return existing
+	end
+	if existing then
+		self.pinnedImages[uri] = nil
+		self.pinnedCount = math.max(0, self.pinnedCount - 1)
+	end
+	if self.pinnedCount >= self.maxPinnedImages then
+		return nil
+	end
+	local pinGui = EnsurePinStage(self, playerGui)
+	local index = self.pinnedCount
+	local label = Instance.new("ImageLabel")
+	label.Name = "Pin_" .. tostring(index + 1)
+	label.Size = ImageWarmupSize
+	label.Position = UDim2.fromOffset((index % PinGridColumns) * ImageWarmupPx, math.floor(index / PinGridColumns) * ImageWarmupPx)
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.ImageTransparency = PinTransparency
+	label.Active = false
+	label.Interactable = false
+	label.AutoLocalize = false
+	label.Image = uri
+	label.Parent = pinGui
+	self.pinnedImages[uri] = label
+	self.pinnedCount += 1
+	return label
+end
+
+local function CreateTempImageLabel(parent: GuiObject, uri: string): ImageLabel
+	local label = Instance.new("ImageLabel")
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.Size = ImageWarmupSize
+	label.ImageTransparency = PinTransparency
+	label.Active = false
+	label.Interactable = false
+	label.AutoLocalize = false
+	label.Image = uri
+	label.Parent = parent
+	return label
 end
 
 local function EnsureStage(self: Warmup, playerGui: Instance): (ScreenGui, Animator)
@@ -264,12 +369,7 @@ local function BuildDefaultHandlers(): { [string]: WarmupHandler }
 		if not taskItem.uri or taskItem.uri == "" then
 			return
 		end
-		local label = Instance.new("ImageLabel")
-		label.BackgroundTransparency = 1
-		label.Size = PixelSize
-		label.ImageTransparency = WarmupTransparency
-		label.Image = taskItem.uri
-		label.Parent = context.slot
+		CreateTempImageLabel(context.slot, taskItem.uri)
 	end
 
 	handlers.Decal = function(taskItem: WarmupTask, context: WarmupContext)
@@ -363,15 +463,20 @@ local function BuildDefaultHandlers(): { [string]: WarmupHandler }
 end
 
 local function EffectiveRank(self: Warmup, entry: WarmupEntry): number
+	local baseRank: number
 	if entry.priority <= 1 then
-		return 1
-	end
-	for group in entry.groups do
-		if self.promoted[group] then
-			return 2
+		baseRank = 1
+	else
+		local isPromoted = false
+		for group in entry.groups do
+			if self.promoted[group] then
+				isPromoted = true
+				break
+			end
 		end
+		baseRank = if isPromoted then 2 else entry.priority + 1
 	end
-	return entry.priority + 1
+	return baseRank * 2 + (if entry.kind == "Image" then 0 else 1)
 end
 
 local function FindNextRank(self: Warmup): number?
@@ -449,16 +554,44 @@ local function RunWarmupBatch(self: Warmup, rank: number, playerGui: Instance, g
 	end
 
 	local startedEntries: { WarmupEntry } = {}
+	local pendingImages: { PendingImage } = {}
 	for index, entry in batch do
 		entry.done = true
 		local handler = self.handlers[entry.kind]
 		if not handler then
+			entry.succeeded = false
 			self.totalFailed += 1
 			EnsurePriorityStats(self, entry.priority).failed += 1
 			warn(LogPrefix, "未注册预热处理器", entry.kind)
 			if self.onTaskDone then
 				self.onTaskDone(entry.key, entry.kind, false)
 			end
+			continue
+		end
+
+		if entry.kind == "Image" and handler == self.defaultImageHandler then
+			local uri = entry.uri
+			if uri and uri ~= "" then
+				local pinned: ImageLabel? = nil
+				if entry.priority <= self.pinMaxPriority then
+					pinned = AcquirePinnedImage(self, playerGui, uri)
+				end
+				if pinned then
+					table.insert(pendingImages, { label = pinned, uri = uri })
+				else
+					local slot = Instance.new("Frame")
+					slot.Size = ImageWarmupSize
+					slot.Position = UDim2.new(0, (index - 1) * ImageWarmupPx, 1, -ImageWarmupPx)
+					slot.BackgroundTransparency = 1
+					slot.Active = false
+					slot.Interactable = false
+					slot.Parent = screen
+					TrackBatch(slot)
+					local tempLabel = CreateTempImageLabel(slot, uri)
+					table.insert(pendingImages, { label = tempLabel, uri = uri })
+				end
+			end
+			table.insert(startedEntries, entry)
 			continue
 		end
 
@@ -492,6 +625,7 @@ local function RunWarmupBatch(self: Warmup, rank: number, playerGui: Instance, g
 		if ok then
 			table.insert(startedEntries, entry)
 		else
+			entry.succeeded = false
 			self.totalFailed += 1
 			EnsurePriorityStats(self, entry.priority).failed += 1
 			warn(LogPrefix, "预热失败", entry.uri or entry.kind, reason)
@@ -508,8 +642,34 @@ local function RunWarmupBatch(self: Warmup, rank: number, playerGui: Instance, g
 		end
 	end
 
+	if #pendingImages > 0 then
+		local waitDeadline = os.clock() + self.imageLoadTimeout
+		while not self.cancelled and self.generation == generation do
+			local allLoaded = true
+			for _, item in pendingImages do
+				if item.label.Parent ~= nil and not item.label.IsLoaded then
+					allLoaded = false
+					break
+				end
+			end
+			if allLoaded or os.clock() >= waitDeadline then
+				break
+			end
+			RunService.PreRender:Wait()
+		end
+		if self.cancelled or self.generation ~= generation then
+			return false
+		end
+		for _, item in pendingImages do
+			if item.label.Parent ~= nil and not item.label.IsLoaded then
+				self.timedOutImageUris[item.uri] = true
+			end
+		end
+	end
+
 	ReleaseInstances(self, batchOwned)
 	for _, entry in startedEntries do
+		entry.succeeded = true
 		self.totalWarmed += 1
 		EnsurePriorityStats(self, entry.priority).warmed += 1
 		if self.onTaskDone then
@@ -560,20 +720,30 @@ end
 function AssetWarmup.new(options: WarmupOptions?): Warmup
 	local opts: WarmupOptions = options or {}
 	local heavyKinds = opts.heavyKinds or { Model = true, Effect = true, Sky = true }
+	local handlers = BuildDefaultHandlers()
 	local state: WarmupState = {
 		batchSize = if opts.batchSize and opts.batchSize >= 1 then math.floor(opts.batchSize) else DefaultBatchSize,
 		heavyPerBatch = if opts.heavyPerBatch and opts.heavyPerBatch >= 1 then math.floor(opts.heavyPerBatch) else DefaultHeavyPerBatch,
 		holdFrames = if opts.holdFrames and opts.holdFrames >= 1 then math.floor(opts.holdFrames) else DefaultHoldFrames,
+		imageLoadTimeout = if opts.imageLoadTimeout and opts.imageLoadTimeout > 0 then opts.imageLoadTimeout else DefaultImageLoadTimeout,
+		maxPinnedImages = if opts.maxPinnedImages and opts.maxPinnedImages >= 0 then math.floor(opts.maxPinnedImages) else DefaultMaxPinnedImages,
+		pinMaxPriority = if opts.pinMaxPriority then NormalizePriority(opts.pinMaxPriority) else DefaultPinMaxPriority,
 		heavyKinds = heavyKinds,
 		stageName = opts.stageName or "PreloadImageWarmup",
+		pinStageName = opts.pinStageName or DefaultPinStageName,
 		onTaskDone = opts.onTaskDone,
-		handlers = BuildDefaultHandlers(),
+		handlers = handlers,
+		defaultImageHandler = handlers.Image,
 		entries = {},
 		byKey = {},
 		promoted = {},
 		temporary = {},
 		stageGui = nil,
 		stageWorld = nil,
+		pinGui = nil,
+		pinnedImages = {},
+		pinnedCount = 0,
+		timedOutImageUris = {},
 		animator = nil,
 		waiters = {},
 		statsByPriority = {},
@@ -622,6 +792,7 @@ function AssetWarmup.Enqueue(self: Warmup, taskItem: WarmupTask): ()
 		priority = priority,
 		groups = groups,
 		done = false,
+		succeeded = nil,
 	}
 	self.byKey[taskItem.key] = entry
 	table.insert(self.entries, entry)
@@ -680,6 +851,40 @@ function AssetWarmup.GetStats(self: Warmup): WarmupStats
 	}
 end
 
+function AssetWarmup.GetPriorityKindStats(self: Warmup, maxPriority: number, kind: string): PriorityWarmupStats
+	local queued = 0
+	local warmed = 0
+	local failed = 0
+	for _, entry in self.entries do
+		if entry.priority <= maxPriority and entry.kind == kind then
+			queued += 1
+			if entry.succeeded == true then
+				warmed += 1
+			elseif entry.succeeded == false then
+				failed += 1
+			end
+		end
+	end
+	return {
+		queued = queued,
+		warmed = warmed,
+		failed = failed,
+	}
+end
+
+function AssetWarmup.GetImageDiagnostics(self: Warmup): ImageDiagnostics
+	local timedOutUris: { string } = {}
+	for uri in self.timedOutImageUris do
+		table.insert(timedOutUris, uri)
+	end
+	table.sort(timedOutUris)
+	return {
+		pinnedCount = self.pinnedCount,
+		maxPinnedImages = self.maxPinnedImages,
+		timedOutUris = timedOutUris,
+	}
+end
+
 function AssetWarmup.Cancel(self: Warmup): ()
 	if self.cancelled then
 		return
@@ -688,6 +893,7 @@ function AssetWarmup.Cancel(self: Warmup): ()
 	self.running = false
 	self.generation += 1
 	ReleaseStage(self)
+	ReleasePinStage(self)
 	for instance in self.temporary do
 		instance:Destroy()
 	end
@@ -701,6 +907,7 @@ function AssetWarmup.Destroy(self: Warmup): ()
 	table.clear(self.byKey)
 	table.clear(self.promoted)
 	table.clear(self.statsByPriority)
+	table.clear(self.timedOutImageUris)
 end
 
 return AssetWarmup

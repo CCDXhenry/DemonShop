@@ -129,6 +129,9 @@ export type ReconnectOfferPayload = {
 	coins: number, -- 展示局内金币
 	expiresAt: number, -- 个人重连截止 Unix 时间戳（秒）
 	lookupFailed: boolean, -- 是否因公共表查表异常进入兜底重试态
+	abandonDiamonds: number, -- 当前立即放弃或过期可结算的提前离场钻数量（含首局保底判定）
+	maxPotentialDiamonds: number, -- 重连并完成对局最高可获得的钻石数量（动态取 SettlementDiamondRewards 最大值）
+	firstFloorActive: boolean, -- 本次提前离场结算是否触发首局保底
 }
 
 -- 大厅断线重连操作结果载荷（服务端 → 客户端）
@@ -633,6 +636,9 @@ GameConfig.Combat = {
 	},
 	Headshot = { -- 武器爆头/暴击判定与表现反馈参数
 		FallbackTopRatio = 0.25, -- 无独立 Head 部件怪物以模型顶部多少比例作为头部判定区（0～1）
+		ClientHeadEdgeBuffer = 0.28, -- 客户端准星射线擦过头部边缘时的球形宽容缓冲半径，studs
+		HeadRadiusScale = 0.55, -- 根据 Head 部件最大边长计算头部基础判定球半径的比例系数（0～1）
+		MinHeadRadius = 0.55, -- 头部基础判定球最小半径下限，studs
 		ServerHeadRadiusTolerance = 3.2, -- 服务端校验白膜 NPC 头部命中的球形距离容差，studs
 		ServerMonsterHeadMargin = 2.2, -- 服务端校验恐怖怪物头部命中的 Y 轴下方容差，studs
 		HitmarkerColor = Color3.fromRGB(255, 52, 52), -- 爆头命中时准星 Hitmarker 的高亮红色
@@ -650,7 +656,7 @@ GameConfig.Combat = {
 		StackWindowSeconds = 0.45, -- 同一目标归入连击垂直堆叠的时间窗，秒
 		HorizontalJitter = 16, -- 新生成漂屏相对受击投影中心的水平随机抖动半径，px
 		NormalScale = 1.2, -- 普通伤害漂屏基准缩放倍率
-		HeadshotScale = 1.52, -- 爆头/暴击伤害漂屏放大倍率
+		HeadshotScale = 1.85, -- 爆头/暴击伤害漂屏放大倍率
 		DotScale = 0.82, -- 燃烧 DOT/连锁闪电等持续元素伤害漂屏缩放倍率
 		RemoteScale = 0.9, -- 非本地玩家来源伤害漂屏缩放倍率
 		RemoteTransparencyOffset = 0.2, -- 非本地玩家来源伤害漂屏额外透明度偏移（0～1）
@@ -1038,7 +1044,7 @@ GameConfig.Paint = {
 			BurstScale = 0.85, -- 大区 3D 光环相对 100% 整体完成爆发的尺寸倍率
 			BurstSparks = 16, -- 大区达标瞬间发射的 2D 辐射星芒粒子数量
 			HighlightSeconds = 0, -- 已移除发灰模型 Highlight 蒙版，由 2D 粒子爆发与贴图炽光脉冲承担表现（保留字段防外部引用报错）
-			SoundName = "PaintComplete", -- 大区局部完成音效在 ReplicatedStorage.Sounds 下的模板名
+			SoundName = "", -- 大区局部完成音效在 ReplicatedStorage.Sounds 下的模板名；留空时不播放局部完成音效，避免与整体完成音效重复
 			SoundVolumeMultiplier = 0.62, -- 大区局部完成音效的音量倍率（低于 100% 整体完成）
 			SoundPitchBase = 0.96, -- 第 1 个大区完成时的基础播放音高
 			SoundPitchStep = 0.08, -- 每多完成 1 个大区递增的播放音高步进（第 1~5 区：0.96~1.28）
@@ -1727,6 +1733,7 @@ export type PermanentItemConfig = {
 	slot_t: string, -- 槽位与形态源文案（配表驱动，供自动本地化）
 	desc_t: string, -- 效果说明源文案（配表驱动）
 	standSubtitle_t: string, -- 展台 3D 信息卡副标题源文案（配表驱动，供自动本地化）
+	standSubtitleLines_t: { string }, -- 展台与画笔商店副标题要点列表源文案（配表支持单字符串或 JSON 数组，供逐条本地化）
 	standBullets_t: { string }, -- 展台 3D 信息卡要点列表源文案（配表驱动，支持任意条数，供自动本地化）
 	priceRobux: number, -- 当前售卖 Robux 价格
 	originalPriceRobux: number?, -- 划线原价（可选，用于限时折扣展示）
@@ -1809,6 +1816,35 @@ local function ParsePermanentStringList(rawValue: unknown): { string }
 	return table.freeze(out) :: { string }
 end
 
+local function ParsePermanentSubtitleLines(rawValue: unknown): { string }
+	local out: { string } = {}
+	if typeof(rawValue) == "table" then
+		for _, entry in rawValue :: { unknown } do
+			if typeof(entry) == "string" then
+				local trimmed = string.match(entry, "^%s*(.-)%s*$")
+				if trimmed and trimmed ~= "" then
+					table.insert(out, trimmed)
+				end
+			end
+		end
+	elseif typeof(rawValue) == "string" then
+		local trimmed = string.match(rawValue, "^%s*(.-)%s*$")
+		if trimmed and trimmed ~= "" then
+			if string.sub(trimmed, 1, 1) == "[" then
+				for quoted in string.gmatch(trimmed, '"([^"]+)"') do
+					local item = string.match(quoted, "^%s*(.-)%s*$")
+					if item and item ~= "" then
+						table.insert(out, item)
+					end
+				end
+			else
+				table.insert(out, trimmed)
+			end
+		end
+	end
+	return table.freeze(out) :: { string }
+end
+
 local permanentItemsMap: { [number]: PermanentItemConfig } = {}
 local permanentItemOrderList: { number } = {}
 local parsedPermanentRows: { PermanentItemConfig } = {}
@@ -1833,6 +1869,8 @@ for index, row in rawPermanentItems do
 	local skinRaw = row.unlockBrushSkinId
 	local unlockSkinId: string? = if typeof(skinRaw) == "string" and skinRaw ~= "" then skinRaw else nil
 
+	local subtitleLines = ParsePermanentSubtitleLines(row.standSubtitle_t)
+
 	local entry: PermanentItemConfig = table.freeze({
 		id = id,
 		productId = productId,
@@ -1843,7 +1881,8 @@ for index, row in rawPermanentItems do
 		name_t = if typeof(row.name_t) == "string" then row.name_t else tostring(id),
 		slot_t = if typeof(row.slot_t) == "string" then row.slot_t else "",
 		desc_t = if typeof(row.desc_t) == "string" then row.desc_t else "",
-		standSubtitle_t = if typeof(row.standSubtitle_t) == "string" then row.standSubtitle_t else "",
+		standSubtitle_t = if #subtitleLines > 0 then table.concat(subtitleLines, "\n") else "",
+		standSubtitleLines_t = subtitleLines,
 		standBullets_t = ParsePermanentStringList(row.standBullets_t),
 		priceRobux = if typeof(row.priceRobux) == "number" then row.priceRobux else 0,
 		originalPriceRobux = originalPrice,
@@ -1900,7 +1939,7 @@ GameConfig.PermanentBrushSkins = {
 		id = "BloodMoon", -- 血月猩红符文刷（StarterGearBox id=1 解锁）
 		effectModelName = "PaintBrush_BloodMoon", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_BloodMoon
 		accentColor = Color3.fromRGB(255, 72, 92),
-		paintRadiusScale = 1.0, -- 血月笔刷白膜画符半径倍率（1.0 = 0.16 studs）
+		paintRadiusScale = 1.5, -- 血月笔刷白膜画符半径倍率（1.0 = 0.16 studs）
 		paintSpeedScale = 1.0, -- 血月笔刷白膜画符速度倍率（1.0 = 550 px/s）
 		ritualRadiusScale = 1.0, -- 血月笔刷夜间法阵擦除半径倍率（1.0 = 0.042 UV）
 		ritualSpeedScale = 1.0, -- 血月笔刷夜间法阵擦除速度倍率（1.0）
@@ -1910,7 +1949,7 @@ GameConfig.PermanentBrushSkins = {
 		id = "MasterAbyss", -- 大师级深渊符文刷（MasterRuneBrush id=3 解锁）
 		effectModelName = "PaintBrush_MasterAbyss", -- 对应 ReplicatedStorage.Models.Effects.PaintBrush_MasterAbyss
 		accentColor = Color3.fromRGB(255, 185, 65),
-		paintRadiusScale = 1.0, -- 深渊笔刷白膜画符半径倍率（1.0 = 0.16 studs）
+		paintRadiusScale = 2.0, -- 深渊笔刷白膜画符半径倍率（1.0 = 0.16 studs）
 		paintSpeedScale = 1.0, -- 深渊笔刷白膜画符速度倍率（1.0 = 550 px/s）
 		ritualRadiusScale = 1.35, -- 深渊笔刷夜间法阵擦除半径倍率（+35%）
 		ritualSpeedScale = 1.30, -- 深渊笔刷夜间法阵擦除速度倍率（+30%）
@@ -2333,9 +2372,9 @@ end
 -- 断线重连系统全局配置（纯 DataStore 双表 + 复用原始 ReservedServerAccessCode）
 GameConfig.Reconnect = {
 	StoreName = "MatchReconnectStore", -- 独立房间公共表 DataStore 名称
-	PersonalWindowSeconds = 600, -- 玩家个人断线重连有效窗口时长，秒（10 分钟）
+	PersonalWindowSeconds = 300, -- 玩家个人断线重连有效窗口时长，秒（5 分钟）
 	ActiveRoomTtlSeconds = 3600, -- 对局进行中公共表记录逻辑保底有效时长，秒（1 小时，防长局误过期）
-	ClosingRoomTtlSeconds = 600, -- 关服 BindToClose 落盘时收紧的公共表有效时长，秒（10 分钟）
+	ClosingRoomTtlSeconds = 300, -- 关服 BindToClose 落盘时收紧的公共表有效时长，秒（5 分钟）
 	MinWriteIntervalSeconds = 6, -- 同一 matchId 写入 MatchReconnectStore 的最小节流间隔，秒
 	DawnBlockedRebuildBufferSeconds = 20, -- 关服处于 DawnBlocked 阶段时重建回退至黑夜末尾的缓冲时长，秒
 	QualityBucketCount = 3, -- 紧凑品质计数数组固定长度（1=普通、2=金色、3=钻石）

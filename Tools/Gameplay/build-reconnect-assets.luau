@@ -1,7 +1,14 @@
--- 大厅断线重连 Edit 资源构建器：幂等增量补齐 4 个 RemoteEvents（共享包）与暗紫赛博霓虹 ReconnectWindow 模态模板（大厅独占）
+-- 大厅断线重连 Edit 资源构建器：幂等增量补齐 4 个 RemoteEvents（共享包）与恶魔暗紫霓虹立体卡片 ReconnectWindow 模态模板（大厅独占）
 assert(game.PlaceId == 110812537538556 and not game:GetService("RunService"):IsRunning(), "DemonShop Lobby Edit required")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ICONS = {
+	emblem = "rbxassetid://94711377875780",
+	day = "rbxassetid://129924519988774",
+	coins = "rbxassetid://76062704260198",
+	timer = "rbxassetid://98770780523151",
+}
 
 local function Ensure(parent: Instance, name: string, className: string): Instance
 	local existing = parent:FindFirstChild(name)
@@ -27,16 +34,17 @@ for _, name in reconnectRemotes do
 	Ensure(remotes, name, "RemoteEvent")
 end
 
--- 2. 大厅独占 ReplicatedStorage.UI.ReconnectWindow 模板（暗紫赛博霓虹风格，固定 1920x1080 画布）
+-- 2. 大厅独占 ReplicatedStorage.UI.ReconnectWindow 模板（恶魔暗紫霓虹 + 立体卡片 + 发光钻石横幅，固定 1920x1080 画布）
 local uiFolder = Ensure(ReplicatedStorage, "UI", "Folder")
 local existingWin = uiFolder:FindFirstChild("ReconnectWindow")
 if existingWin then
 	existingWin:Destroy()
 end
 
-local fontHeavy = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
-local fontExtraBold = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.ExtraBold)
-local fontBold = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold)
+local FONT_FAMILY = "rbxasset://fonts/families/GothamSSm.json"
+local FONT_HEAVY = Font.new(FONT_FAMILY, Enum.FontWeight.Heavy)
+local FONT_EXTRABOLD = Font.new(FONT_FAMILY, Enum.FontWeight.ExtraBold)
+local FONT_BOLD = Font.new(FONT_FAMILY, Enum.FontWeight.Bold)
 
 local function AddCorner(parent: GuiObject, radius: number): UICorner
 	local c = Instance.new("UICorner")
@@ -45,13 +53,14 @@ local function AddCorner(parent: GuiObject, radius: number): UICorner
 	return c
 end
 
-local function AddScaledStroke(parent: Instance, color: Color3, thickness: number, transparency: number?): UIStroke
+local function AddScaledStroke(parent: GuiObject, color: Color3, thickness: number, transparency: number?, mode: Enum.ApplyStrokeMode?): UIStroke
 	local s = Instance.new("UIStroke")
 	s.Color = color
 	s.StrokeSizingMode = Enum.StrokeSizingMode.ScaledSize
 	s.Thickness = thickness
 	s.Transparency = transparency or 0
-	s.ApplyStrokeMode = if parent:IsA("TextLabel") then Enum.ApplyStrokeMode.Contextual else Enum.ApplyStrokeMode.Border
+	s.LineJoinMode = Enum.LineJoinMode.Round
+	s.ApplyStrokeMode = mode or (if parent:IsA("TextLabel") then Enum.ApplyStrokeMode.Contextual else Enum.ApplyStrokeMode.Border)
 	s.Parent = parent
 	return s
 end
@@ -64,6 +73,87 @@ local function AddGradient(parent: GuiObject, topColor: Color3, bottomColor: Col
 	return g
 end
 
+local function AddShimmerOverlay(parent: GuiObject, gradientName: string, cornerRadius: number, zIndex: number, peakTransparency: number): UIGradient
+	local clip = Instance.new("Frame")
+	clip.Name = gradientName .. "Clip"
+	clip.Size = UDim2.fromScale(1, 1)
+	clip.BackgroundTransparency = 1
+	clip.BorderSizePixel = 0
+	clip.ClipsDescendants = true
+	clip.ZIndex = zIndex
+	clip.Parent = parent
+	AddCorner(clip, cornerRadius)
+
+	local band = Instance.new("Frame")
+	band.Name = "ShimmerBand"
+	band.Size = UDim2.fromScale(1, 1)
+	band.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	band.BackgroundTransparency = 0
+	band.BorderSizePixel = 0
+	band.ZIndex = zIndex
+	band.Parent = clip
+
+	local grad = Instance.new("UIGradient")
+	grad.Name = gradientName
+	grad.Rotation = 18
+	grad.Offset = Vector2.new(-1.2, 0)
+	grad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.38, 1),
+		NumberSequenceKeypoint.new(0.5, peakTransparency),
+		NumberSequenceKeypoint.new(0.62, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	grad.Parent = band
+	return grad
+end
+
+local function CreateLabel(props: {
+	name: string,
+	parent: Instance,
+	size: UDim2,
+	pos: UDim2,
+	anchor: Vector2?,
+	text: string,
+	color: Color3,
+	font: Font,
+	designSize: number,
+	autoLocalize: boolean,
+	fitText: boolean?,
+	xAlign: Enum.TextXAlignment?,
+	strokeColor: Color3?,
+	strokeThickness: number?,
+	zIndex: number,
+	visible: boolean?,
+}): TextLabel
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = props.name
+	lbl.Size = props.size
+	lbl.Position = props.pos
+	lbl.AnchorPoint = props.anchor or Vector2.new(0.5, 0.5)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = props.text
+	lbl.TextColor3 = props.color
+	lbl.FontFace = props.font
+	lbl.TextSize = props.designSize
+	lbl.TextScaled = false
+	lbl.TextWrapped = false
+	lbl.TextXAlignment = props.xAlign or Enum.TextXAlignment.Center
+	lbl.TextYAlignment = Enum.TextYAlignment.Center
+	lbl.AutoLocalize = props.autoLocalize
+	lbl.Visible = if props.visible ~= nil then props.visible else true
+	lbl.ZIndex = props.zIndex
+	lbl:SetAttribute("DesignTextSize", props.designSize)
+	if props.fitText then
+		lbl:SetAttribute("FitText", true)
+	end
+	if props.strokeThickness and props.strokeThickness > 0 then
+		AddScaledStroke(lbl, props.strokeColor or Color3.fromRGB(20, 10, 38), props.strokeThickness, 0, Enum.ApplyStrokeMode.Contextual)
+	end
+	lbl.Parent = props.parent
+	return lbl
+end
+
 local root = Instance.new("Frame")
 root.Name = "ReconnectWindow"
 root.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -74,105 +164,177 @@ root.BorderSizePixel = 0
 root.Active = false
 root.Parent = uiFolder
 
--- 主面板：深紫圆角赛博霓虹面板 + 粗描边
+local animScale = Instance.new("UIScale")
+animScale.Name = "AnimationScale"
+animScale.Scale = 1
+animScale.Parent = root
+
+-- 柔和底层投影，让主卡片浮出大厅背景
+local panelShadow = Instance.new("Frame")
+panelShadow.Name = "PanelShadow"
+panelShadow.AnchorPoint = Vector2.new(0.5, 0.5)
+panelShadow.Position = UDim2.new(0.5, 0, 0.5, 34)
+panelShadow.Size = UDim2.fromOffset(836, 482)
+panelShadow.BackgroundColor3 = Color3.fromRGB(10, 4, 20)
+panelShadow.BackgroundTransparency = 0.45
+panelShadow.BorderSizePixel = 0
+panelShadow.ZIndex = 1
+panelShadow.Parent = root
+AddCorner(panelShadow, 36)
+
+-- 主面板：深紫双层渐变立体卡片 + 霓虹紫粗描边
 local panel = Instance.new("Frame")
 panel.Name = "PanelFrame"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.fromScale(0.5, 0.5)
-panel.Size = UDim2.fromOffset(760, 460)
-panel.BackgroundColor3 = Color3.fromRGB(24, 15, 44)
+panel.Position = UDim2.new(0.5, 0, 0.5, 20)
+panel.Size = UDim2.fromOffset(820, 470)
+panel.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 panel.BorderSizePixel = 0
 panel.Active = true
+panel.ClipsDescendants = false
 panel.ZIndex = 2
 panel.Parent = root
-AddCorner(panel, 26)
-AddScaledStroke(panel, Color3.fromRGB(148, 96, 240), 0.012, 0)
-AddGradient(panel, Color3.fromRGB(38, 22, 68), Color3.fromRGB(18, 11, 34), 90)
+AddCorner(panel, 32)
+AddScaledStroke(panel, Color3.fromRGB(168, 108, 255), 0.009, 0)
+AddGradient(panel, Color3.fromRGB(48, 24, 86), Color3.fromRGB(20, 10, 38), 90)
 
--- 顶部外发光饰条
+-- 内层细霓虹线框，强化立体层级
+local innerFrame = Instance.new("Frame")
+innerFrame.Name = "InnerFrame"
+innerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+innerFrame.Position = UDim2.fromScale(0.5, 0.5)
+innerFrame.Size = UDim2.new(1, -22, 1, -22)
+innerFrame.BackgroundTransparency = 1
+innerFrame.BorderSizePixel = 0
+innerFrame.ZIndex = 3
+innerFrame.Parent = panel
+AddCorner(innerFrame, 24)
+AddScaledStroke(innerFrame, Color3.fromRGB(132, 82, 224), 0.003, 0.35)
+
+-- 顶部发光饰条
 local topGlow = Instance.new("Frame")
 topGlow.Name = "TopGlowBar"
 topGlow.AnchorPoint = Vector2.new(0.5, 0)
 topGlow.Position = UDim2.new(0.5, 0, 0, 0)
-topGlow.Size = UDim2.new(0.86, 0, 0, 4)
-topGlow.BackgroundColor3 = Color3.fromRGB(184, 126, 255)
+topGlow.Size = UDim2.new(0.76, 0, 0, 5)
+topGlow.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 topGlow.BorderSizePixel = 0
-topGlow.ZIndex = 3
+topGlow.ZIndex = 4
 topGlow.Parent = panel
-AddCorner(topGlow, 2)
+AddCorner(topGlow, 3)
+local topGlowGrad = Instance.new("UIGradient")
+topGlowGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(92, 210, 255)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(214, 152, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(92, 210, 255)),
+})
+topGlowGrad.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.85),
+	NumberSequenceKeypoint.new(0.5, 0),
+	NumberSequenceKeypoint.new(1, 0.85),
+})
+topGlowGrad.Parent = topGlow
 
--- 顶部浮出圆角标题栏：Rejoin?（静态纯英文，AutoLocalize = true）
-local titleBadge = Instance.new("Frame")
-titleBadge.Name = "TitleBadge"
-titleBadge.AnchorPoint = Vector2.new(0.5, 0.5)
-titleBadge.Position = UDim2.new(0.5, 0, 0, 0)
-titleBadge.Size = UDim2.fromOffset(320, 74)
-titleBadge.BackgroundColor3 = Color3.fromRGB(82, 42, 160)
-titleBadge.BorderSizePixel = 0
-titleBadge.ZIndex = 6
-titleBadge.Parent = panel
-AddCorner(titleBadge, 20)
-AddScaledStroke(titleBadge, Color3.fromRGB(204, 164, 255), 0.045, 0)
-AddGradient(titleBadge, Color3.fromRGB(128, 72, 232), Color3.fromRGB(68, 34, 138), 90)
+-- 顶部探出式卡通恶魔头（纯大号贴纸，对齐游戏 SettlementWindow 风格，无圆底光环）
+local emblemIcon = Instance.new("ImageLabel")
+emblemIcon.Name = "EmblemIcon"
+emblemIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+emblemIcon.Position = UDim2.new(0.5, 0, 0, -22)
+emblemIcon.Size = UDim2.fromOffset(168, 168)
+emblemIcon.BackgroundTransparency = 1
+emblemIcon.ScaleType = Enum.ScaleType.Fit
+emblemIcon.Image = ICONS.emblem
+emblemIcon.ZIndex = 12
+emblemIcon.Parent = panel
 
-local titleText = Instance.new("TextLabel")
-titleText.Name = "TitleText"
-titleText.Size = UDim2.fromScale(1, 1)
-titleText.BackgroundTransparency = 1
-titleText.Text = "Rejoin?"
-titleText.TextColor3 = Color3.fromRGB(255, 255, 255)
-titleText.FontFace = fontHeavy
-titleText.TextSize = 42
-titleText.TextScaled = false
-titleText.AutoLocalize = true
-titleText.ZIndex = 7
-titleText.Parent = titleBadge
-AddScaledStroke(titleText, Color3.fromRGB(34, 16, 72), 0.07, 0)
-
--- 右上角浮出方形关闭键：X 图标（纯图标，AutoLocalize = false；行为等价 No, thanks）
+-- 右上角浮出方形关闭键（纯图标 X，AutoLocalize = false；等价 No, thanks）
 local closeBtn = Instance.new("TextButton")
 closeBtn.Name = "CloseButton"
 closeBtn.AnchorPoint = Vector2.new(0.5, 0.5)
 closeBtn.Position = UDim2.new(1, -18, 0, 18)
 closeBtn.Size = UDim2.fromOffset(64, 64)
-closeBtn.BackgroundColor3 = Color3.fromRGB(218, 56, 86)
+closeBtn.BackgroundTransparency = 1
 closeBtn.BorderSizePixel = 0
-closeBtn.Text = "X"
-closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-closeBtn.FontFace = fontHeavy
-closeBtn.TextSize = 34
-closeBtn.TextScaled = false
+closeBtn.Text = ""
 closeBtn.AutoButtonColor = false
 closeBtn.AutoLocalize = false
-closeBtn.ZIndex = 8
+closeBtn.ZIndex = 12
+closeBtn:SetAttribute("HasInteractionEffect", true)
 closeBtn.Parent = panel
-AddCorner(closeBtn, 16)
-AddScaledStroke(closeBtn, Color3.fromRGB(255, 178, 196), 0.055, 0)
-AddGradient(closeBtn, Color3.fromRGB(246, 84, 112), Color3.fromRGB(178, 34, 64), 90)
 
--- 副标题：You left your game!（静态纯英文，AutoLocalize = true）
-local subtitle = Instance.new("TextLabel")
-subtitle.Name = "SubtitleLabel"
-subtitle.AnchorPoint = Vector2.new(0.5, 0)
-subtitle.Position = UDim2.new(0.5, 0, 0, 68)
-subtitle.Size = UDim2.new(0.86, 0, 0, 42)
-subtitle.BackgroundTransparency = 1
-subtitle.Text = "You left your game!"
-subtitle.TextColor3 = Color3.fromRGB(224, 210, 255)
-subtitle.FontFace = fontBold
-subtitle.TextSize = 28
-subtitle.TextScaled = false
-subtitle.AutoLocalize = true
-subtitle.ZIndex = 4
-subtitle.Parent = panel
-AddScaledStroke(subtitle, Color3.fromRGB(18, 10, 38), 0.055, 0)
+local closeVisual = Instance.new("Frame")
+closeVisual.Name = "VisualFrame"
+closeVisual.AnchorPoint = Vector2.new(0.5, 0.5)
+closeVisual.Position = UDim2.fromScale(0.5, 0.5)
+closeVisual.Size = UDim2.fromScale(1, 1)
+closeVisual.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+closeVisual.BorderSizePixel = 0
+closeVisual.ZIndex = 12
+closeVisual.Parent = closeBtn
+AddCorner(closeVisual, 16)
+AddScaledStroke(closeVisual, Color3.fromRGB(255, 186, 202), 0.055, 0)
+AddGradient(closeVisual, Color3.fromRGB(250, 88, 118), Color3.fromRGB(178, 32, 62), 90)
 
--- 三枚横向等高居中信息胶囊（动态文案，AutoLocalize = false）
+local closeScale = Instance.new("UIScale")
+closeScale.Name = "UIScale"
+closeScale.Scale = 1
+closeScale.Parent = closeVisual
+
+CreateLabel({
+	name = "CloseIconLabel",
+	parent = closeVisual,
+	size = UDim2.fromScale(1, 1),
+	pos = UDim2.fromScale(0.5, 0.5),
+	text = "X",
+	color = Color3.fromRGB(255, 255, 255),
+	font = FONT_HEAVY,
+	designSize = 36,
+	autoLocalize = false,
+	fitText = false,
+	strokeColor = Color3.fromRGB(82, 12, 28),
+	strokeThickness = 0.08,
+	zIndex = 13,
+})
+
+-- 主标题 & 副标题（静态纯英文，AutoLocalize = true）
+CreateLabel({
+	name = "TitleText",
+	parent = panel,
+	size = UDim2.fromOffset(520, 56),
+	pos = UDim2.new(0.5, 0, 0, 92),
+	text = "Rejoin?",
+	color = Color3.fromRGB(255, 255, 255),
+	font = FONT_HEAVY,
+	designSize = 48,
+	autoLocalize = true,
+	fitText = true,
+	strokeColor = Color3.fromRGB(28, 12, 62),
+	strokeThickness = 0.075,
+	zIndex = 6,
+})
+
+CreateLabel({
+	name = "SubtitleLabel",
+	parent = panel,
+	size = UDim2.fromOffset(620, 32),
+	pos = UDim2.new(0.5, 0, 0, 136),
+	text = "You left your game!",
+	color = Color3.fromRGB(216, 198, 252),
+	font = FONT_BOLD,
+	designSize = 24,
+	autoLocalize = true,
+	fitText = true,
+	strokeColor = Color3.fromRGB(18, 8, 38),
+	strokeThickness = 0.055,
+	zIndex = 6,
+})
+
+-- 1. 三枚横向等高立体数据卡（Icon + 静态英文小标题 + 动态大号数值）
 local infoRow = Instance.new("Frame")
 infoRow.Name = "InfoRow"
 infoRow.AnchorPoint = Vector2.new(0.5, 0)
-infoRow.Position = UDim2.new(0.5, 0, 0, 128)
-infoRow.Size = UDim2.fromOffset(664, 72)
+infoRow.Position = UDim2.new(0.5, 0, 0, 168)
+infoRow.Size = UDim2.fromOffset(720, 90)
 infoRow.BackgroundTransparency = 1
 infoRow.ZIndex = 4
 infoRow.Parent = panel
@@ -185,152 +347,255 @@ rowLayout.Padding = UDim.new(0, 18)
 rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
 rowLayout.Parent = infoRow
 
-local function CreateInfoChip(
+local function CreateStatCard(props: {
 	name: string,
-	valueName: string,
 	layoutOrder: number,
-	width: number,
-	bgColor: Color3,
+	iconUri: string,
+	titleName: string,
+	titleText: string,
+	valueName: string,
+	valueText: string,
+	bgTop: Color3,
+	bgBottom: Color3,
 	strokeColor: Color3,
-	textColor: Color3,
-	sampleText: string
-): Frame
-	local chip = Instance.new("Frame")
-	chip.Name = name
-	chip.LayoutOrder = layoutOrder
-	chip.Size = UDim2.fromOffset(width, 64)
-	chip.BackgroundColor3 = bgColor
-	chip.BorderSizePixel = 0
-	chip.ZIndex = 4
-	chip.Parent = infoRow
-	AddCorner(chip, 16)
-	AddScaledStroke(chip, strokeColor, 0.04, 0)
+	titleColor: Color3,
+	valueColor: Color3,
+}): Frame
+	local card = Instance.new("Frame")
+	card.Name = props.name
+	card.LayoutOrder = props.layoutOrder
+	card.Size = UDim2.fromOffset(228, 90)
+	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	card.BorderSizePixel = 0
+	card.ZIndex = 4
+	card.Parent = infoRow
+	AddCorner(card, 18)
+	AddScaledStroke(card, props.strokeColor, 0.032, 0)
+	AddGradient(card, props.bgTop, props.bgBottom, 90)
 
-	local valueLabel = Instance.new("TextLabel")
-	valueLabel.Name = valueName
-	valueLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-	valueLabel.Position = UDim2.fromScale(0.5, 0.5)
-	valueLabel.Size = UDim2.new(1, -20, 1, -12)
-	valueLabel.BackgroundTransparency = 1
-	valueLabel.Text = sampleText
-	valueLabel.TextColor3 = textColor
-	valueLabel.FontFace = fontExtraBold
-	valueLabel.TextSize = 26
-	valueLabel.TextScaled = false
-	valueLabel.AutoLocalize = false
-	valueLabel.ZIndex = 5
-	valueLabel.Parent = chip
-	AddScaledStroke(valueLabel, Color3.fromRGB(16, 10, 32), 0.06, 0)
-	return chip
+	local icon = Instance.new("ImageLabel")
+	icon.Name = "CardIcon"
+	icon.AnchorPoint = Vector2.new(0, 0.5)
+	icon.Position = UDim2.new(0, 14, 0.5, 0)
+	icon.Size = UDim2.fromOffset(52, 52)
+	icon.BackgroundTransparency = 1
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.Image = props.iconUri
+	icon.ZIndex = 6
+	icon.Parent = card
+
+	CreateLabel({
+		name = props.titleName,
+		parent = card,
+		size = UDim2.fromOffset(140, 22),
+		pos = UDim2.new(0, 74, 0, 26),
+		anchor = Vector2.new(0, 0.5),
+		text = props.titleText,
+		color = props.titleColor,
+		font = FONT_BOLD,
+		designSize = 15,
+		autoLocalize = true,
+		fitText = true,
+		xAlign = Enum.TextXAlignment.Left,
+		strokeColor = Color3.fromRGB(16, 8, 30),
+		strokeThickness = 0.05,
+		zIndex = 6,
+	})
+
+	CreateLabel({
+		name = props.valueName,
+		parent = card,
+		size = UDim2.fromOffset(142, 36),
+		pos = UDim2.new(0, 74, 0, 56),
+		anchor = Vector2.new(0, 0.5),
+		text = props.valueText,
+		color = props.valueColor,
+		font = FONT_HEAVY,
+		designSize = 27,
+		autoLocalize = false,
+		fitText = true,
+		xAlign = Enum.TextXAlignment.Left,
+		strokeColor = Color3.fromRGB(14, 6, 28),
+		strokeThickness = 0.065,
+		zIndex = 6,
+	})
+
+	return card
 end
 
-CreateInfoChip(
-	"DayChip",
-	"DayValueLabel",
-	1,
-	190,
-	Color3.fromRGB(46, 28, 86),
-	Color3.fromRGB(156, 114, 248),
-	Color3.fromRGB(242, 232, 255),
-	"Day 1"
-)
-CreateInfoChip(
-	"CoinsChip",
-	"CoinsValueLabel",
-	2,
-	210,
-	Color3.fromRGB(22, 54, 48),
-	Color3.fromRGB(72, 232, 168),
-	Color3.fromRGB(118, 255, 186),
-	"$0"
-)
-CreateInfoChip(
-	"TimerChip",
-	"TimerValueLabel",
-	3,
-	224,
-	Color3.fromRGB(58, 34, 72),
-	Color3.fromRGB(255, 186, 86),
-	Color3.fromRGB(255, 222, 132),
-	"10:00 left"
-)
+CreateStatCard({
+	name = "DayChip",
+	layoutOrder = 1,
+	iconUri = ICONS.day,
+	titleName = "DayTitleLabel",
+	titleText = "PROGRESS",
+	valueName = "DayValueLabel",
+	valueText = "Day 3",
+	bgTop = Color3.fromRGB(64, 36, 118),
+	bgBottom = Color3.fromRGB(36, 20, 72),
+	strokeColor = Color3.fromRGB(166, 118, 255),
+	titleColor = Color3.fromRGB(204, 178, 255),
+	valueColor = Color3.fromRGB(255, 255, 255),
+})
+
+CreateStatCard({
+	name = "CoinsChip",
+	layoutOrder = 2,
+	iconUri = ICONS.coins,
+	titleName = "CoinsTitleLabel",
+	titleText = "MATCH CASH",
+	valueName = "CoinsValueLabel",
+	valueText = "$1.25K",
+	bgTop = Color3.fromRGB(78, 56, 24),
+	bgBottom = Color3.fromRGB(44, 30, 14),
+	strokeColor = Color3.fromRGB(255, 204, 82),
+	titleColor = Color3.fromRGB(255, 224, 146),
+	valueColor = Color3.fromRGB(255, 236, 142),
+})
+
+CreateStatCard({
+	name = "TimerChip",
+	layoutOrder = 3,
+	iconUri = ICONS.timer,
+	titleName = "TimerTitleLabel",
+	titleText = "TIME LEFT",
+	valueName = "TimerValueLabel",
+	valueText = "9:59 left",
+	bgTop = Color3.fromRGB(68, 36, 86),
+	bgBottom = Color3.fromRGB(42, 22, 58),
+	strokeColor = Color3.fromRGB(255, 184, 78),
+	titleColor = Color3.fromRGB(255, 206, 134),
+	valueColor = Color3.fromRGB(255, 232, 168),
+})
 
 -- 动态状态与错误提示（AutoLocalize = false，默认隐藏）
-local statusLabel = Instance.new("TextLabel")
-statusLabel.Name = "StatusLabel"
-statusLabel.AnchorPoint = Vector2.new(0.5, 0)
-statusLabel.Position = UDim2.new(0.5, 0, 0, 214)
-statusLabel.Size = UDim2.new(0.86, 0, 0, 32)
-statusLabel.BackgroundTransparency = 1
-statusLabel.Text = ""
-statusLabel.TextColor3 = Color3.fromRGB(255, 168, 128)
-statusLabel.FontFace = fontBold
-statusLabel.TextSize = 20
-statusLabel.TextScaled = false
-statusLabel.Visible = false
-statusLabel.AutoLocalize = false
-statusLabel.ZIndex = 4
-statusLabel.Parent = panel
+CreateLabel({
+	name = "StatusLabel",
+	parent = panel,
+	size = UDim2.fromOffset(700, 26),
+	pos = UDim2.new(0.5, 0, 0, 278),
+	text = "",
+	color = Color3.fromRGB(255, 174, 136),
+	font = FONT_BOLD,
+	designSize = 19,
+	autoLocalize = false,
+	fitText = true,
+	strokeColor = Color3.fromRGB(22, 10, 32),
+	strokeThickness = 0.05,
+	zIndex = 6,
+	visible = false,
+})
 
--- 主操作按钮：Rejoin（大尺寸高对比确认态，静态纯英文 AutoLocalize = true）
+-- 2. 底部操作按钮区（外层透明按钮固定点击热区，内层 VisualFrame + UIScale 承载 UIManager 统一悬停/按压缩放）
 local rejoinBtn = Instance.new("ImageButton")
 rejoinBtn.Name = "RejoinButton"
 rejoinBtn.AnchorPoint = Vector2.new(0.5, 0)
-rejoinBtn.Position = UDim2.new(0.5, 0, 0, 260)
-rejoinBtn.Size = UDim2.fromOffset(420, 88)
-rejoinBtn.BackgroundColor3 = Color3.fromRGB(48, 212, 124)
+rejoinBtn.Position = UDim2.new(0.5, 0, 0, 298)
+rejoinBtn.Size = UDim2.fromOffset(440, 84)
+rejoinBtn.BackgroundTransparency = 1
 rejoinBtn.BorderSizePixel = 0
 rejoinBtn.Image = ""
 rejoinBtn.AutoButtonColor = false
-rejoinBtn.ZIndex = 5
+rejoinBtn.ZIndex = 6
+rejoinBtn:SetAttribute("HasInteractionEffect", true)
 rejoinBtn.Parent = panel
-AddCorner(rejoinBtn, 20)
-AddScaledStroke(rejoinBtn, Color3.fromRGB(168, 255, 212), 0.045, 0)
-AddGradient(rejoinBtn, Color3.fromRGB(74, 240, 148), Color3.fromRGB(26, 168, 96), 90)
 
-local rejoinLabel = Instance.new("TextLabel")
-rejoinLabel.Name = "ButtonLabel"
-rejoinLabel.Size = UDim2.fromScale(1, 1)
-rejoinLabel.BackgroundTransparency = 1
-rejoinLabel.Text = "Rejoin"
-rejoinLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-rejoinLabel.FontFace = fontHeavy
-rejoinLabel.TextSize = 38
-rejoinLabel.TextScaled = false
-rejoinLabel.AutoLocalize = true
-rejoinLabel.ZIndex = 6
-rejoinLabel.Parent = rejoinBtn
-AddScaledStroke(rejoinLabel, Color3.fromRGB(14, 72, 42), 0.075, 0)
+local rejoinVisual = Instance.new("Frame")
+rejoinVisual.Name = "VisualFrame"
+rejoinVisual.AnchorPoint = Vector2.new(0.5, 0.5)
+rejoinVisual.Position = UDim2.fromScale(0.5, 0.5)
+rejoinVisual.Size = UDim2.fromScale(1, 1)
+rejoinVisual.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+rejoinVisual.BorderSizePixel = 0
+rejoinVisual.ZIndex = 6
+rejoinVisual.Parent = rejoinBtn
+AddCorner(rejoinVisual, 22)
+AddScaledStroke(rejoinVisual, Color3.fromRGB(178, 255, 220), 0.04, 0)
+AddGradient(rejoinVisual, Color3.fromRGB(68, 242, 146), Color3.fromRGB(20, 162, 92), 90)
 
--- 次操作按钮：No, thanks（底部小尺寸警示态，静态纯英文 AutoLocalize = true）
+local rejoinScale = Instance.new("UIScale")
+rejoinScale.Name = "UIScale"
+rejoinScale.Scale = 1
+rejoinScale.Parent = rejoinVisual
+
+-- 主按钮顶部柔和镜面高光带
+local rejoinGloss = Instance.new("Frame")
+rejoinGloss.Name = "GlossHighlight"
+rejoinGloss.AnchorPoint = Vector2.new(0.5, 0)
+rejoinGloss.Position = UDim2.new(0.5, 0, 0, 5)
+rejoinGloss.Size = UDim2.new(0.92, 0, 0, 22)
+rejoinGloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+rejoinGloss.BackgroundTransparency = 0.82
+rejoinGloss.BorderSizePixel = 0
+rejoinGloss.ZIndex = 7
+rejoinGloss.Parent = rejoinVisual
+AddCorner(rejoinGloss, 12)
+
+-- 主按钮错峰扫光层
+AddShimmerOverlay(rejoinVisual, "RejoinShimmerGradient", 22, 7, 0.72)
+
+CreateLabel({
+	name = "ButtonLabel",
+	parent = rejoinVisual,
+	size = UDim2.fromScale(0.9, 0.9),
+	pos = UDim2.fromScale(0.5, 0.5),
+	text = "Rejoin",
+	color = Color3.fromRGB(255, 255, 255),
+	font = FONT_HEAVY,
+	designSize = 38,
+	autoLocalize = true,
+	fitText = true,
+	strokeColor = Color3.fromRGB(12, 68, 40),
+	strokeThickness = 0.08,
+	zIndex = 8,
+})
+
 local abandonBtn = Instance.new("ImageButton")
 abandonBtn.Name = "AbandonButton"
 abandonBtn.AnchorPoint = Vector2.new(0.5, 0)
-abandonBtn.Position = UDim2.new(0.5, 0, 0, 368)
-abandonBtn.Size = UDim2.fromOffset(228, 56)
-abandonBtn.BackgroundColor3 = Color3.fromRGB(186, 46, 72)
+abandonBtn.Position = UDim2.new(0.5, 0, 0, 396)
+abandonBtn.Size = UDim2.fromOffset(240, 50)
+abandonBtn.BackgroundTransparency = 1
 abandonBtn.BorderSizePixel = 0
 abandonBtn.Image = ""
 abandonBtn.AutoButtonColor = false
-abandonBtn.ZIndex = 5
+abandonBtn.ZIndex = 6
+abandonBtn:SetAttribute("HasInteractionEffect", true)
 abandonBtn.Parent = panel
-AddCorner(abandonBtn, 14)
-AddScaledStroke(abandonBtn, Color3.fromRGB(255, 162, 180), 0.045, 0)
-AddGradient(abandonBtn, Color3.fromRGB(220, 62, 90), Color3.fromRGB(148, 28, 52), 90)
 
-local abandonLabel = Instance.new("TextLabel")
-abandonLabel.Name = "ButtonLabel"
-abandonLabel.Size = UDim2.fromScale(1, 1)
-abandonLabel.BackgroundTransparency = 1
-abandonLabel.Text = "No, thanks"
-abandonLabel.TextColor3 = Color3.fromRGB(255, 240, 244)
-abandonLabel.FontFace = fontExtraBold
-abandonLabel.TextSize = 24
-abandonLabel.TextScaled = false
-abandonLabel.AutoLocalize = true
-abandonLabel.ZIndex = 6
-abandonLabel.Parent = abandonBtn
-AddScaledStroke(abandonLabel, Color3.fromRGB(72, 12, 24), 0.065, 0)
+local abandonVisual = Instance.new("Frame")
+abandonVisual.Name = "VisualFrame"
+abandonVisual.AnchorPoint = Vector2.new(0.5, 0.5)
+abandonVisual.Position = UDim2.fromScale(0.5, 0.5)
+abandonVisual.Size = UDim2.fromScale(1, 1)
+abandonVisual.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+abandonVisual.BorderSizePixel = 0
+abandonVisual.ZIndex = 6
+abandonVisual.Parent = abandonBtn
+AddCorner(abandonVisual, 14)
+AddScaledStroke(abandonVisual, Color3.fromRGB(255, 168, 186), 0.045, 0.15)
+AddGradient(abandonVisual, Color3.fromRGB(204, 58, 86), Color3.fromRGB(134, 24, 48), 90)
+
+local abandonScale = Instance.new("UIScale")
+abandonScale.Name = "UIScale"
+abandonScale.Scale = 1
+abandonScale.Parent = abandonVisual
+
+CreateLabel({
+	name = "ButtonLabel",
+	parent = abandonVisual,
+	size = UDim2.fromScale(0.88, 0.88),
+	pos = UDim2.fromScale(0.5, 0.5),
+	text = "No, thanks",
+	color = Color3.fromRGB(255, 240, 244),
+	font = FONT_EXTRABOLD,
+	designSize = 23,
+	autoLocalize = true,
+	fitText = true,
+	strokeColor = Color3.fromRGB(68, 12, 24),
+	strokeThickness = 0.065,
+	zIndex = 8,
+})
 
 return string.format(
 	"OK: verified %d RemoteEvents and built ReconnectWindow (%d descendants)",

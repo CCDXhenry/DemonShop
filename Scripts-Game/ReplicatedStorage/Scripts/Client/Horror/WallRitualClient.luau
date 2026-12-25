@@ -3826,6 +3826,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	end
 
 	-- 2. 驱动本地画符输入（复用白模 StepPointer 减速阻力）与世界拖尾
+	local steppedLocalBrush = false
 	local demoCam = workspace.CurrentCamera
 	if self.demoPoint and self.wallSurface and demoCam then
 		-- 只驱动画笔模型与拖尾，教学不经过输入采样与联网擦除。
@@ -3905,8 +3906,11 @@ function WallRitualClient.Update(self: View, dt: number): ()
 			self.localBrush:SetTemplateName(ResolveBrushTemplateByUser(localUid))
 			self.localBrush:SetScaleMultiplier(GetBrushVisualScaleForUser(self, localUid))
 			self.localBrush:SetRangeRingRadius(ringRadiusStuds)
-			self.localBrush:SetLocalState(worldHit, normal, self.drawing, true, camRight, camUp)
-			PaintEffects2D.UpdateRangeRing(worldHit, ringRadiusStuds, BRUSH_STYLE_LOCAL.color, self.drawing, true, true, "WallRitual")
+			self.localBrush:SetLocalState(worldHit, normal, self.drawing, true, camRight, camUp, true)
+			self.localBrush:Step(dt)
+			steppedLocalBrush = true
+			local ringAnchorWorld = self.localBrush:GetTipWorldPosition() or worldHit
+			PaintEffects2D.UpdateRangeRing(ringAnchorWorld, ringRadiusStuds, BRUSH_STYLE_LOCAL.color, self.drawing, true, true, "WallRitual")
 
 			if self.drawing then
 				UpdateWorldTrail(self, worldHit, normal)
@@ -4079,7 +4083,9 @@ function WallRitualClient.Update(self: View, dt: number): ()
 	end
 	self.shakeIntensity = ComputeDesiredShake(self)
 
-	self.localBrush:Step(dt)
+	if not steppedLocalBrush then
+		self.localBrush:Step(dt)
+	end
 	for uid, entry in self.remoteBrushes do
 		if now - entry.lastSeenAt > 1.5 then
 			entry.controller:Destroy()

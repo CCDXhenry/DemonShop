@@ -9,6 +9,7 @@ local Config = require(Shared.GameConfig)
 local NetMsg = require(Shared.NetMsg)
 local LifecycleTool = require(Shared.LifecycleTool)
 local ReconnectRules = require(Shared.ReconnectRules)
+local PlayerProfileRules = require(Shared.PlayerProfileRules)
 local TeleportTool = require(ServerStorage.Core.Scripts.TeleportTool)
 local Info = require(script.Parent.Parent.ServerGameInfo)
 local ServerReconnectStore = require(script.Parent.Parent.ServerReconnectStore)
@@ -67,6 +68,39 @@ local function SettleEarlyLeaveAndClear(self: Manager, player: Player, data: Con
 		end)
 	end
 	return awarded
+end
+
+local function GetMaxPotentialDiamonds(): number
+	local maxDiamonds = 0
+	for _, tier in Config.SettlementDiamondRewards do
+		local tierMax = math.max(tier.normalDiamonds, tier.firstSettlementFloor)
+		if tierMax > maxDiamonds then
+			maxDiamonds = tierMax
+		end
+	end
+	return maxDiamonds
+end
+
+local function BuildOfferPayload(
+	player: Player,
+	data: Config.ReconnectSaveData,
+	dayIndex: number,
+	lookupFailed: boolean
+): Config.ReconnectOfferPayload
+	local diamondData = Info.GetDiamondData(player)
+	local firstClaimed = diamondData ~= nil and diamondData.firstSettlementClaimed == true
+	local survivedNights = ReconnectRules.ComputeSurvivedNightsForEarlyLeave(data.leftDayIndex)
+	local abandonDiamonds, firstFloorActive = PlayerProfileRules.ComputeSettlementDiamondReward(survivedNights, false, firstClaimed)
+	return {
+		matchId = data.matchId,
+		dayIndex = dayIndex,
+		coins = data.coins,
+		expiresAt = data.expiresAt,
+		lookupFailed = lookupFailed,
+		abandonDiamonds = abandonDiamonds,
+		maxPotentialDiamonds = GetMaxPotentialDiamonds(),
+		firstFloorActive = firstFloorActive,
+	}
 end
 
 local function GetEffectiveReconnectData(self: Manager, player: Player): Config.ReconnectSaveData?
@@ -182,13 +216,7 @@ local function HandleAccept(self: Manager, player: Player, matchId: string): ()
 			end
 			return
 		end
-		local refreshedOffer: Config.ReconnectOfferPayload = {
-			matchId = data.matchId,
-			dayIndex = record.d,
-			coins = data.coins,
-			expiresAt = data.expiresAt,
-			lookupFailed = false,
-		}
+		local refreshedOffer = BuildOfferPayload(player, data, record.d, false)
 		self.activeOffers[uid] = refreshedOffer
 		NetMsg.FireNotifyReconnectOffer(player, refreshedOffer)
 	end
@@ -332,13 +360,7 @@ function Manager.OnPlayerAdded(self: Manager, player: Player): boolean
 				potions = { 0, 0, 0 },
 			}
 			self.mockPlayers[uid] = mockData
-			local mockOffer: Config.ReconnectOfferPayload = {
-				matchId = mockData.matchId,
-				dayIndex = mockData.leftDayIndex,
-				coins = mockData.coins,
-				expiresAt = mockData.expiresAt,
-				lookupFailed = false,
-			}
+			local mockOffer = BuildOfferPayload(player, mockData, mockData.leftDayIndex, false)
 			self.activeOffers[uid] = mockOffer
 			SetPendingCheckAttribute(player, true)
 			NetMsg.FireNotifyReconnectOffer(player, mockOffer)
@@ -366,13 +388,7 @@ function Manager.OnPlayerAdded(self: Manager, player: Player): boolean
 		if not lookupOk then
 			-- 查表瞬时失败：不清空 reconnectData、维持锁态，直接下发兜底 offer（主按钮切换为 Retry）防死锁
 			self.pendingCheckUserIds[uid] = nil
-			local fallbackOffer: Config.ReconnectOfferPayload = {
-				matchId = data.matchId,
-				dayIndex = data.leftDayIndex,
-				coins = data.coins,
-				expiresAt = data.expiresAt,
-				lookupFailed = true,
-			}
+			local fallbackOffer = BuildOfferPayload(player, data, data.leftDayIndex, true)
 			self.activeOffers[uid] = fallbackOffer
 			NetMsg.FireNotifyReconnectOffer(player, fallbackOffer)
 			return
@@ -382,13 +398,7 @@ function Manager.OnPlayerAdded(self: Manager, player: Player): boolean
 			return
 		end
 		self.pendingCheckUserIds[uid] = nil
-		local offer: Config.ReconnectOfferPayload = {
-			matchId = data.matchId,
-			dayIndex = record.d,
-			coins = data.coins,
-			expiresAt = data.expiresAt,
-			lookupFailed = false,
-		}
+		local offer = BuildOfferPayload(player, data, record.d, false)
 		self.activeOffers[uid] = offer
 		NetMsg.FireNotifyReconnectOffer(player, offer)
 	end

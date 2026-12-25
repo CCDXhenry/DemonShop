@@ -248,12 +248,17 @@ local function ResolveEffectiveFogState(self: Manager): (HorrorTypes.FogPlayerSt
 	return fogState, true, target.displayName, target.id
 end
 
-local function SyncAmbience(self: Manager): ()
+local function SyncAmbience(self: Manager, immediate: boolean?): ()
 	local lp = Players.LocalPlayer
 	local cutsceneActive = lp ~= nil and (lp:GetAttribute("CutsceneActive") == true or lp:GetAttribute("OpeningFadeActive") == true)
+	local paintActive = lp ~= nil and lp:GetAttribute("PaintActive") == true
 	local enabled = self.audioReady and not IsRoundEndedPhase(self.phase) and not cutsceneActive
-	local ambience = if enabled then (if self.phase == "Day" then "DayAmbience" else "NightAmbience") else nil
-	self.ambience = Audio.SyncLoop(self.ambience, ambience)
+	local ambience = if enabled and not paintActive then (if self.phase == "Day" then "DayAmbience" else "NightAmbience") else nil
+	if immediate then
+		self.ambience = Audio.SyncLoop(self.ambience, ambience)
+	else
+		self.ambience = Audio.SyncLoopFaded(self.ambience, ambience, nil, 0.18, 0.22)
+	end
 	self.fogAudio = Audio.SyncLoop(self.fogAudio, if enabled and self.fogActive then "FogAmbience" else nil)
 	if not enabled then
 		self.heartbeatIntensity = 0
@@ -545,6 +550,9 @@ function ClientHorrorManager.new(
 				SyncAmbience(self)
 			end))
 		end
+		scope:Connect(localPlayer:GetAttributeChangedSignal("PaintActive"):Connect(function(): ()
+			SyncAmbience(self)
+		end))
 		scope:Connect(localPlayer.CharacterAdded:Connect(function(character: Model): ()
 			if os.clock() > self.pendingRoundResetCameraUntil then
 				return
@@ -715,6 +723,8 @@ function ClientHorrorManager.GetCombatTargets(self: Manager): { BulletHitbox.Tar
 			headPosition = entry.headPosition,
 			headRadius = entry.headRadius,
 			headMinY = entry.headMinY,
+			headPart = entry.headPart,
+			model = entry.model,
 			allowHeadshot = entry.allowHeadshot,
 		})
 	end
@@ -1465,7 +1475,8 @@ function ClientHorrorManager.Destroy(self: Manager): ()
 	CloseSettlementWindow(self)
 	self.spectator:Destroy()
 	self.spectatorView:Destroy()
-	SyncAmbience(self)
+	SyncAmbience(self, true)
+	Audio.StopAllFading()
 	Sound.StopBGM()
 	self.scope:Destroy()
 	self.summonFog:Destroy()

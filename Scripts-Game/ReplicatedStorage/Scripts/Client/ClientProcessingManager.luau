@@ -679,8 +679,8 @@ function Client.CancelHitFeedback(self: Client): ()
 	ClientCombatController.CancelHitFeedback(AsCombatState(self))
 end
 
-function Client.HitFeedback(self: Client, now: number, final: boolean, upgrade: boolean): ()
-	ClientCombatController.HitFeedback(AsCombatState(self), CombatCallbacks(self), now, final, upgrade)
+function Client.HitFeedback(self: Client, now: number, final: boolean, upgrade: boolean, headshot: boolean?): ()
+	ClientCombatController.HitFeedback(AsCombatState(self), CombatCallbacks(self), now, final, upgrade, headshot)
 end
 
 function Client.Attack(self: Client, now: number, tool: Tool, level: number): ()
@@ -979,7 +979,6 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 			end
 			if isLocal and isHeadshot and self.gun and damageSource == "Melee" then
 				self.gun:ShowHitmarker(true)
-				self.gun:PlayHeadshotSound()
 			end
 		end)
 	end
@@ -1122,14 +1121,41 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 						end
 						local headPos = if headPart then headPart.Position else (part.Position + Vector3.new(0, 1.4, 0))
 						local headRadius = if headPart
-							then math.max(0.75, math.max(headPart.Size.X, headPart.Size.Y, headPart.Size.Z) * 0.65)
-							else 0.9
+							then math.max(
+								Config.Combat.Headshot.MinHeadRadius,
+								math.max(headPart.Size.X, headPart.Size.Y, headPart.Size.Z) * Config.Combat.Headshot.HeadRadiusScale
+							)
+							else 0.7
+						local visualModel = (if self.bodies then self.bodies:GetVisualModel(id) else nil) or item.model
+						local inHitReact = (if self.bodies then self.bodies:IsInHitReaction(id) else false)
+							or (item.model:GetAttribute("MotionState") == "Hit")
+						local secondaryHeadPos: Vector3? = nil
+						if inHitReact then
+							local rootPart = if self.bodies then self.bodies:GetVisualPart(id, "HumanoidRootPart") else nil
+							if not rootPart and item.model then
+								local primary = item.model.PrimaryPart
+								if primary and primary:IsA("BasePart") then
+									rootPart = primary
+								end
+							end
+							if rootPart then
+								local standingHeadOffsetY = if headPart then math.clamp(headPart.Size.Y * 2.0, 1.9, 2.4) else 2.1
+								secondaryHeadPos = Vector3.new(
+									rootPart.Position.X,
+									rootPart.Position.Y + standingHeadOffsetY,
+									rootPart.Position.Z
+								)
+							end
+						end
 						table.insert(list, {
 							id = id,
 							position = part.Position,
 							radius = 1.6,
 							headPosition = headPos,
+							secondaryHeadPosition = secondaryHeadPos,
 							headRadius = headRadius,
+							headPart = headPart,
+							model = visualModel,
 							allowHeadshot = true,
 						})
 					end
@@ -1674,8 +1700,8 @@ CombatCallbacks = function(self: Client): ClientCombatController.Callbacks
 		cancelHitFeedback = function(): ()
 			self:CancelHitFeedback()
 		end,
-		hitFeedback = function(now: number, final: boolean, upgrade: boolean): ()
-			self:HitFeedback(now, final, upgrade)
+		hitFeedback = function(now: number, final: boolean, upgrade: boolean, headshot: boolean?): ()
+			self:HitFeedback(now, final, upgrade, headshot)
 		end,
 		attack = function(now: number, tool: Tool, level: number): ()
 			self:Attack(now, tool, level)

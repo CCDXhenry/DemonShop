@@ -1,0 +1,33 @@
+{
+  "icon_reconnect_emblem": {
+    "sha256": "5f59a11304a092e78b53b8cdfca7a671cb54442008d9b73a68236b26025465fe",
+    "decalId": "101969682767355",
+    "imageId": "94711377875780",
+    "assetUri": "rbxassetid://94711377875780"
+  },
+  "icon_reconnect_diamond": {
+    "sha256": "a182bfca8565231fd6fcfbf64a83ee897b8062ff4da3e9251bb22b0a4a72e290",
+    "decalId": "98470694251597",
+    "imageId": "120498687588015",
+    "assetUri": "rbxassetid://120498687588015",
+    "reusedFrom": "Assets/UI/Horror/icon_diamond_currency.png"
+  },
+  "icon_reconnect_day": {
+    "sha256": "1ab2a1f259ea29cf601bfcd674e1dfaa44f6763fff5feb90c5777cfc1cc7a89e",
+    "decalId": "106486455120399",
+    "imageId": "129924519988774",
+    "assetUri": "rbxassetid://129924519988774"
+  },
+  "icon_reconnect_coins": {
+    "sha256": "a63c61208734085a0c51e46f2c982fb3ad57665180a89960892646a294e303a3",
+    "decalId": "131270065999410",
+    "imageId": "76062704260198",
+    "assetUri": "rbxassetid://76062704260198"
+  },
+  "icon_reconnect_timer": {
+    "sha256": "ff061739b74b91fd0cf63f40fb7a78e3970458ea40db268140b0053eaac56dda",
+    "decalId": "83347370386227",
+    "imageId": "98770780523151",
+    "assetUri": "rbxassetid://98770780523151"
+  }
+}

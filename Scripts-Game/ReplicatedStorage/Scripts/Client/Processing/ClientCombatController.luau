@@ -13,6 +13,7 @@ local HitRules = require(Shared.HitFeedbackRules)
 local HorrorRules = require(Shared.HorrorRules)
 local MeleeHitbox = require(Shared.MeleeHitbox)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
+local ProfileRules = require(Shared:WaitForChild("PlayerProfileRules"))
 local BulletHitbox = require(Shared.BulletHitbox)
 local UIManager = require(script.Parent.Parent.UIManager)
 local WhiteBodies = require(script.Parent.Parent.WhiteBodyPresentationManager)
@@ -27,7 +28,7 @@ export type Callbacks = {
 	shoulderOccupied: () -> boolean,
 	isCombatInputAllowed: () -> boolean,
 	cancelHitFeedback: () -> (),
-	hitFeedback: (now: number, final: boolean, upgrade: boolean) -> (),
+	hitFeedback: (now: number, final: boolean, upgrade: boolean, headshot: boolean?) -> (),
 	attack: (now: number, tool: Tool, level: number) -> (),
 	updateMelee: (now: number) -> (),
 }
@@ -229,7 +230,7 @@ function ClientCombatController.CancelHitFeedback(state: CombatState): ()
 	state.hitView:ResetCamera()
 end
 
-function ClientCombatController.HitFeedback(state: CombatState, callbacks: Callbacks, now: number, final: boolean, upgrade: boolean): ()
+function ClientCombatController.HitFeedback(state: CombatState, callbacks: Callbacks, now: number, final: boolean, upgrade: boolean, headshot: boolean?): ()
 	if state.paintId or callbacks.shoulderOccupied() then return end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -241,7 +242,13 @@ function ClientCombatController.HitFeedback(state: CombatState, callbacks: Callb
 		state.characterView:HitStop(now, final)
 	end
 	if not state.bodies.pureModel then state.hitView:Shake(now, final, upgrade) end
-	Sound.Play(if final then "BodyStun" else "HitImpact")
+	if final then
+		Sound.Play("BodyStun")
+	elseif headshot and state.gun then
+		state.gun:PlayHeadshotSound()
+	else
+		Sound.Play("HitImpact")
+	end
 end
 
 function ClientCombatController.Attack(state: CombatState, now: number, tool: Tool, level: number): ()
@@ -315,7 +322,11 @@ function ClientCombatController.UpdateMelee(state: CombatState, callbacks: Callb
 		end
 		prediction.played, prediction.playedAt = true, now
 		local pose = root.CFrame
-		local matches = SelectMeleeTargets(state, pose, PersonalRules.GetWeaponTier(level).range)
+		local tier = PersonalRules.GetWeaponTier(level)
+		local rawDamageLevel = player:GetAttribute("Upgrade_BonusDamage")
+		local bonusDamageLevel = if type(rawDamageLevel) == "number" then rawDamageLevel else 0
+		local meleeDamage = ProfileRules.ApplyBonusAttackDamage(tier.damage, bonusDamageLevel)
+		local matches = SelectMeleeTargets(state, pose, tier.range)
 		local targetIds: { string } = {}
 		local headshotTargets: { string } = {}
 		local hitPositions: { [string]: Vector3 } = {}
@@ -324,7 +335,7 @@ function ClientCombatController.UpdateMelee(state: CombatState, callbacks: Callb
 		local camRayOrigin: Vector3? = nil
 		local camRayDir: Vector3? = nil
 		local camRayEnd: Vector3? = nil
-		local weaponRange = PersonalRules.GetWeaponTier(level).range
+		local weaponRange = tier.range
 		if camera then
 			local unitRay = camera:ViewportPointToRay(camera.ViewportSize.X * 0.5, camera.ViewportSize.Y * 0.5)
 			camRayOrigin = unitRay.Origin
@@ -387,6 +398,7 @@ function ClientCombatController.UpdateMelee(state: CombatState, callbacks: Callb
 			end
 		end
 		HitRules.SetTargets(state.hitState, sequence, targetIds)
+		local predictedFinal = false
 		for index, id in targetIds do
 			local position = hitPositions[id] or matches[index].position
 			local delta = position - pose.Position
@@ -399,6 +411,11 @@ function ClientCombatController.UpdateMelee(state: CombatState, callbacks: Callb
 			local item = state.items[id]
 			local model = item.model
 			if not model then continue end
+			local isHead = hitHeads[id] == true and tier.headshotMultiplier > 1
+			local finalDamage = if isHead then math.max(1, math.round(meleeDamage * tier.headshotMultiplier)) else meleeDamage
+			if PersonalRules.RemainingNpcHp(item.hp, item.hits, finalDamage, item.maxHp) <= 0 then
+				predictedFinal = true
+			end
 			local predictedHits = math.min(item.hits + 1, Config.Npc.Street.StunHits - 1)
 			state.bodies:TrackPrediction(id, sequence, prediction)
 			if not state.bodies:Hit(id, player.UserId, sequence, item.version + 1, predictedHits, direction, position, now, false, true) then
@@ -406,7 +423,13 @@ function ClientCombatController.UpdateMelee(state: CombatState, callbacks: Callb
 			end
 			if not state.bodies.pureModel then state.hitView:Burst(id, position, direction, hitHeads[id] == true, now) end
 		end
-		if #targetIds > 0 then callbacks.hitFeedback(now, false, false) end
+		if #targetIds > 0 then
+			prediction.hitSoundPlayed = true
+			if predictedFinal then
+				prediction.finalFeedbackPlayed = true
+			end
+			callbacks.hitFeedback(now, predictedFinal, false, #headshotTargets > 0)
+		end
 		Net.FireRequest({
 			action = "Attack",
 			attackSequence = sequence,
@@ -463,7 +486,6 @@ function ClientCombatController.OnHit(state: CombatState, callbacks: Callbacks, 
 	end
 	if localActor and notice.isHeadshot == true and notice.damageSource == "Melee" and state.gun then
 		state.gun:ShowHitmarker(true)
-		state.gun:PlayHeadshotSound()
 	end
 	if Config.System.DebugAttackLog and localActor then
 		print(string.format("[Attack][Client] HitConfirm seq=%s id=%s hp=%s/%s hits=%d replay=%s",
@@ -484,13 +506,15 @@ function ClientCombatController.OnHit(state: CombatState, callbacks: Callbacks, 
 		end
 	end
 	if localActor then
-		if final and prediction and prediction.deferred then
-			if state.meleeTool and not prediction.finalFeedbackPlayed then
-				prediction.finalFeedbackPlayed = true
-				callbacks.hitFeedback(now, true, false)
+		local alreadyPlayed = prediction ~= nil and prediction.hitSoundPlayed == true
+		if not alreadyPlayed and replay then
+			if prediction then
+				prediction.hitSoundPlayed = true
+				if final then
+					prediction.finalFeedbackPlayed = true
+				end
 			end
-		elseif replay then
-			callbacks.hitFeedback(now, final, false)
+			callbacks.hitFeedback(now, final, false, notice.isHeadshot == true)
 		end
 	end
 end

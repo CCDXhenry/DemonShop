@@ -970,6 +970,9 @@ end
 function ClientPaintController.ExitView(state: PaintState, cb: Callbacks, env: Env, altarIntakeEnds: number?): ()
 	local id = state.paintId
 	if not id then
+		if player:GetAttribute("PaintActive") == true then
+			player:SetAttribute("PaintActive", false)
+		end
 		return
 	end
 	CancelVision(state)
@@ -1031,6 +1034,7 @@ function ClientPaintController.ExitView(state: PaintState, cb: Callbacks, env: E
 	state.touchGuiEnabled = nil
 	state.ui:SetPainting(false)
 	UIManager.SetExternalMouseUnlock("Paint", false)
+	player:SetAttribute("PaintActive", false)
 	Sound.ClearBGMLayer("Paint")
 end
 
@@ -1154,6 +1158,7 @@ function ClientPaintController.EnterView(
 	HidePlayersForPaint(state)
 	state.ui:SetPainting(true)
 	UIManager.SetExternalMouseUnlock("Paint", true, false)
+	player:SetAttribute("PaintActive", true)
 	Sound.SetBGMLayer("Paint", Sound.BGMPriority.Paint, Config.System.PaintBGMTemplate, {
 		looped = true,
 		allowSilent = true,
@@ -1376,6 +1381,7 @@ end
 
 function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks, env: Env, now: number, dt: number): ()
 	local curved = state.view.curved
+	local steppedLocalBrush = false
 	if state.paintId and curved and curved.failed and not curved.textures[state.paintId] then
 		cb.requestPaintEnd()
 		warn("Paint surface unavailable; exiting paint view.")
@@ -1403,7 +1409,10 @@ function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks,
 			local camFrame = camera.CFrame
 			local accentColor = TotemConfig.Get(state.paintTotemId).brush.color
 			state.brush3D:SetLocalState(tipWorld, surfaceNormal, pressed, tipWorld ~= nil, camFrame.RightVector, camFrame.UpVector, true)
-			PaintEffects2D.UpdateRangeRing(tipWorld, brushRadius, accentColor, pressed, onBody, tipWorld ~= nil, "Paint")
+			state.brush3D:Step(dt)
+			steppedLocalBrush = true
+			local ringAnchorWorld = state.brush3D:GetTipWorldPosition() or tipWorld
+			PaintEffects2D.UpdateRangeRing(ringAnchorWorld, brushRadius, accentColor, pressed, onBody, ringAnchorWorld ~= nil, "Paint")
 			if tipWorld and state.session then
 				local stateChanged = not state.brushNetVisible or state.brushNetPressed ~= pressed or state.pendingBrushGlow
 				if stateChanged or now - state.brushNetSentAt >= 0.048 then
@@ -1441,7 +1450,7 @@ function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks,
 		state.brushNetPressed = false
 		state.pendingBrushGlow = false
 	end
-	if state.brush3D then
+	if state.brush3D and not steppedLocalBrush then
 		state.brush3D:Step(dt)
 	end
 	if state.remoteBrush3D then

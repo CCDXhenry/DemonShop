@@ -5,6 +5,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
 local Lifecycle = require(Shared.LifecycleTool)
+local ModelTemplates = require(Shared.ModelTemplates)
 local Info = require(script.Parent.Parent.ServerGameInfo)
 local ServerMsg = require(script.Parent.Parent.ServerMsg)
 
@@ -34,10 +35,8 @@ export type Manager = typeof(setmetatable({} :: {
 }, Manager))
 
 local function GetPreviewTemplate(modelName: string): Model?
-	local models = ReplicatedStorage:FindFirstChild("Models")
-	local previews = if models then models:FindFirstChild("Previews") else nil
-	local node = if previews then previews:FindFirstChild(modelName) else nil
-	return if node and node:IsA("Model") and node.PrimaryPart then node else nil
+	local node = ModelTemplates.FindPreview(modelName)
+	return if node and node.PrimaryPart then node else nil
 end
 
 local function IsNightPhase(rawPhase: unknown): boolean

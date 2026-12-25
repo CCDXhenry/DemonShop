@@ -34,6 +34,7 @@ export type Manager = typeof(setmetatable(
 		upgradeShopController: ClientLobbyUpgradeShopController.Controller?,
 		cyberpunkEffects: ClientLobbyCyberpunkEffects.Controller?,
 		lobbyFrame: LobbyFrameController.Controller?,
+		lastReconnectDiamondOrigin: Vector2?,
 	},
 	Manager
 ))
@@ -46,6 +47,7 @@ function Manager.new(): Manager
 		upgradeShopController = nil,
 		cyberpunkEffects = nil,
 		lobbyFrame = nil,
+		lastReconnectDiamondOrigin = nil,
 	}, Manager)
 end
 
@@ -183,14 +185,39 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		UIManager.OpenWindow(Config.WindowId.Reconnect, offer)
 	end))
 
+	ReconnectWindow.SetAbandonSubmittingHandler(function(originAbsolutePos: Vector2?): ()
+		self.lastReconnectDiamondOrigin = originAbsolutePos
+		if self.lobbyFrame then
+			self.lobbyFrame:HoldDiamondDisplay(2.5)
+		end
+	end)
+
 	self.scope:Connect(Net.ConnectNotifyReconnectResult(function(result: Config.ReconnectResultPayload): ()
 		if not self.lobbyFrame then
 			return
 		end
 		if result.action == "Abandon" and result.ok then
-			self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectAbandonedNotice)
+			local awarded = if type(result.diamondsAwarded) == "number" then math.floor(result.diamondsAwarded) else 0
+			local origin = self.lastReconnectDiamondOrigin
+			self.lastReconnectDiamondOrigin = nil
+			if awarded > 0 then
+				self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectAbandonedClaimedNotice, 4, { tostring(awarded) })
+				self.lobbyFrame:PlayDiamondFlyIn(awarded, origin)
+			else
+				self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectAbandonedNotice)
+				self.lobbyFrame:ReleaseDiamondDisplay()
+			end
 		elseif result.action == "Expire" and result.ok then
-			self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectExpiredNotice)
+			local awarded = if type(result.diamondsAwarded) == "number" then math.floor(result.diamondsAwarded) else 0
+			local origin = self.lastReconnectDiamondOrigin
+			self.lastReconnectDiamondOrigin = nil
+			if awarded > 0 then
+				self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectExpiredClaimedNotice, 4, { tostring(awarded) })
+				self.lobbyFrame:PlayDiamondFlyIn(awarded, origin)
+			else
+				self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectExpiredNotice)
+				self.lobbyFrame:ReleaseDiamondDisplay()
+			end
 		elseif result.action == "Accept" and result.ok then
 			self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectJoining, 5)
 		end
@@ -227,6 +254,8 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 end
 
 function Manager.Destroy(self: Manager): ()
+	ReconnectWindow.SetAbandonSubmittingHandler(nil)
+	self.lastReconnectDiamondOrigin = nil
 	self.scope:Destroy()
 	if self.lobbyFrame then
 		self.lobbyFrame:Destroy()

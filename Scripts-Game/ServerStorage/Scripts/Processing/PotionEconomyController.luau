@@ -57,7 +57,7 @@ export type Context = {
 	canPayPotionSale: (baseValue: number) -> boolean,
 	isCustomerReady: () -> boolean,
 	beginCustomerTrade: (submitterUserId: number?, fromPosition: Vector3, count: number, baseValue: number, warnIfBlocked: boolean, qualities: { number }?, qualityCounts: { [number]: number }?) -> boolean,
-	giveWeapon: (player: Player, level: number) -> (),
+	giveWeapon: (player: Player, level: number, autoEquip: boolean?) -> (),
 	syncPersonal: (player: Player) -> (),
 	isFacilityUnlocked: (facilityId: number) -> boolean,
 	syncBruteUpgrades: (variant: number, weaponLevel: number, carryToolLevel: number) -> (),
@@ -755,7 +755,7 @@ function PotionEconomyController.TryPersonalUpgrade(ctx: Context, player: Player
 			if ctx.onPersonalUpgraded then
 				ctx.onPersonalUpgraded(player, category, level, cost)
 			end
-			if category == "weapon" then ctx.giveWeapon(player, level) end
+			if category == "weapon" then ctx.giveWeapon(player, level, true) end
 			if category == "carryTool" then
 				PotionEconomyController.SyncPersonal(ctx, player, levels, true)
 				return

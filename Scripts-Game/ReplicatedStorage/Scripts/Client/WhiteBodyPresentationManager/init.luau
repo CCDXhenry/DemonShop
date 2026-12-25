@@ -258,6 +258,14 @@ function Manager.GetVisualPart(self: Manager, id: string, name: string): BasePar
 	local part = model and model:FindFirstChild(name)
 	return if part and part:IsA("BasePart") then part else nil
 end
+function Manager.IsInHitReaction(self: Manager, id: string): boolean
+	local v = self.views[id]
+	if v and v.mode == "Street" then
+		return next(v.impacts) ~= nil or v.authorityModel:GetAttribute("MotionState") == "Hit"
+	end
+	local auth = self:GetAuthorityModel(id)
+	return auth ~= nil and auth:GetAttribute("MotionState") == "Hit"
+end
 function Manager.GetPaintModel(self: Manager, id: string): Model?
 	return self:GetVisualModel(id)
 end

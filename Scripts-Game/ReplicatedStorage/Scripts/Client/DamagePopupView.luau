@@ -34,19 +34,8 @@ export type View = typeof(setmetatable({} :: {
 	destroyed: boolean,
 }, DamagePopupView))
 
-local NORMAL_GRADIENT = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 246, 170)),
-	ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 190, 58)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(240, 118, 22)),
-})
-local NORMAL_STROKE = Color3.fromRGB(58, 22, 6)
-
-local HEADSHOT_GRADIENT = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 250, 165)),
-	ColorSequenceKeypoint.new(0.45, Color3.fromRGB(255, 108, 42)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(220, 22, 22)),
-})
-local HEADSHOT_STROKE = Color3.fromRGB(88, 10, 10)
+local DIRECT_DAMAGE_GRADIENT = ColorSequence.new(Color3.fromRGB(255, 52, 52))
+local DIRECT_DAMAGE_STROKE = Color3.fromRGB(88, 10, 10)
 
 local BURN_GRADIENT = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 214, 140)),
@@ -197,8 +186,8 @@ function DamagePopupView.Spawn(
 
 	local styleScale: number
 	if showHeadshot then
-		entry.gradient.Color = HEADSHOT_GRADIENT
-		entry.stroke.Color = HEADSHOT_STROKE
+		entry.gradient.Color = DIRECT_DAMAGE_GRADIENT
+		entry.stroke.Color = DIRECT_DAMAGE_STROKE
 		entry.critBadge.Visible = true
 		entry.frame.ZIndex = 25
 		styleScale = cfg.HeadshotScale
@@ -215,8 +204,8 @@ function DamagePopupView.Spawn(
 		entry.frame.ZIndex = 14
 		styleScale = cfg.DotScale
 	else
-		entry.gradient.Color = NORMAL_GRADIENT
-		entry.stroke.Color = NORMAL_STROKE
+		entry.gradient.Color = DIRECT_DAMAGE_GRADIENT
+		entry.stroke.Color = DIRECT_DAMAGE_STROKE
 		entry.critBadge.Visible = false
 		entry.frame.ZIndex = 18
 		styleScale = cfg.NormalScale

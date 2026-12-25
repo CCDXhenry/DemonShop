@@ -84,6 +84,9 @@ type GunAimResult = {
 	lockedHitNormal: Vector3?,
 	lockedIsHeadshot: boolean?,
 	aimPoint: Vector3?,
+	cameraRayOrigin: Vector3?,
+	cameraRayDir: Vector3?,
+	cameraRayEnd: Vector3?,
 }
 
 type StatusHighlightEntry = {
@@ -326,6 +329,9 @@ local function ResolveGunAim(
 				lockedHitNormal = hit.hitNormal,
 				lockedIsHeadshot = hit.isHeadshot == true,
 				aimPoint = hit.hitPosition,
+				cameraRayOrigin = unitRay.Origin,
+				cameraRayDir = unitRay.Direction,
+				cameraRayEnd = camEnd,
 			}
 		end
 	end
@@ -361,6 +367,9 @@ local function ResolveGunAim(
 				lockedHitNormal = -GetHorizontalDirection(aimDir.X, aimDir.Z),
 				lockedIsHeadshot = false,
 				aimPoint = bestCand.position,
+				cameraRayOrigin = unitRay.Origin,
+				cameraRayDir = unitRay.Direction,
+				cameraRayEnd = camEnd,
 			}
 		end
 	end
@@ -384,6 +393,9 @@ local function ResolveGunAim(
 				lockedHitPos = nil,
 				lockedHitNormal = nil,
 				aimPoint = envPos,
+				cameraRayOrigin = unitRay.Origin,
+				cameraRayDir = unitRay.Direction,
+				cameraRayEnd = camEnd,
 			}
 		end
 	end
@@ -398,6 +410,9 @@ local function ResolveGunAim(
 		lockedHitPos = nil,
 		lockedHitNormal = nil,
 		aimPoint = nil,
+		cameraRayOrigin = unitRay.Origin,
+		cameraRayDir = unitRay.Direction,
+		cameraRayEnd = camEnd,
 	}
 end
 
@@ -1166,8 +1181,18 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 				}
 			end
 		end
-		local baseDir = resolvedAim.aimDirection
-		local rayRadius = GetCachedBulletRadius(self, bulletModelName) + radiusBonus
+		local useCamRay = resolvedAim.cameraRayOrigin ~= nil and resolvedAim.cameraRayDir ~= nil
+		local baseDir = if useCamRay then resolvedAim.cameraRayDir :: Vector3 else resolvedAim.aimDirection
+		local camera = workspace.CurrentCamera
+		local flatCamLook = if camera
+			then GetHorizontalDirection(camera.CFrame.LookVector.X, camera.CFrame.LookVector.Z)
+			else fallbackFacing
+		local isKbm = IsKeyboardAndMousePreferred()
+		local candidateMap: { [string]: BulletHitbox.TargetCandidate } = {}
+		for _, cand in candidates do
+			candidateMap[cand.id] = cand
+		end
+		local rayRadius = if useCamRay then radiusBonus else (GetCachedBulletRadius(self, bulletModelName) + radiusBonus)
 		local maxHitsPerBullet = if pierceCount < 0 then Config.Combat.Melee.MaxTargets else (1 + pierceCount)
 		local netBullets: { Types.FireBulletNetInfo } = {}
 		local anyHit = false
@@ -1176,25 +1201,75 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 		local function FireOneHitscan(dir: Vector3, scatterIndex: number): ()
 			local bulletId = self.nextBulletId
 			self.nextBulletId += 1
-			local unitDir = if dir.Magnitude > AimDirectionEpsilon then dir.Unit else fallbackFacing
-			local wallHit = workspace:Raycast(rayStart, unitDir * tier.range, rayParams)
-			local rayEnd = if wallHit then wallHit.Position else rayStart + unitDir * tier.range
-			local rawHits = BulletHitbox.QueryRayTargets3D(rayStart, rayEnd, rayRadius, Config.Combat.Gun.HitboxHeight, candidates)
 			local acceptedHits: { BulletHitbox.SegmentHitResult } = {}
 			local seenTargets: { [string]: boolean } = {}
-			for _, hit in rawHits do
-				if not seenTargets[hit.id] then
+			local wallHit: RaycastResult? = nil
+			local rayEnd: Vector3
+			local unitDir: Vector3
+			local stoppedByTarget = false
+
+			if useCamRay then
+				local camOrigin = resolvedAim.cameraRayOrigin :: Vector3
+				local camDir = if dir.Magnitude > AimDirectionEpsilon then dir.Unit else baseDir.Unit
+				local camMaxDist = math.min(600, (root.Position - camOrigin).Magnitude + tier.range + 40)
+				local camWallHit = workspace:Raycast(camOrigin, camDir * camMaxDist, rayParams)
+				local camRayEnd = if camWallHit then camWallHit.Position else camOrigin + camDir * camMaxDist
+				local rawHits = BulletHitbox.QueryRayTargets3D(camOrigin, camRayEnd, rayRadius, Config.Combat.Gun.HitboxHeight, candidates)
+				for _, hit in rawHits do
+					if seenTargets[hit.id] then
+						continue
+					end
+					local cand = candidateMap[hit.id]
+					if not cand then
+						continue
+					end
+					if not isKbm then
+						local rel = hit.hitPosition - root.Position
+						if rel.X * flatCamLook.X + rel.Z * flatCamLook.Z < -1.0 then
+							continue
+						end
+					end
+					local candRadius = cand.radius or 0
+					if math.max(0, (cand.position - rayStart).Magnitude - candRadius) > tier.range then
+						continue
+					end
+					if not (HasClearClientLOS(rayStart, hit.hitPosition, rayParams) or HasClearClientLOS(rayStart, cand.position, rayParams)) then
+						continue
+					end
 					seenTargets[hit.id] = true
 					table.insert(acceptedHits, hit)
 					if #acceptedHits >= maxHitsPerBullet then
 						break
 					end
 				end
+				if camWallHit and (camWallHit.Position - rayStart).Magnitude <= tier.range then
+					wallHit = camWallHit
+					rayEnd = camWallHit.Position
+				else
+					local toCamEnd = camRayEnd - rayStart
+					local clampedDir = if toCamEnd.Magnitude > AimDirectionEpsilon then toCamEnd.Unit else fallbackFacing
+					rayEnd = rayStart + clampedDir * tier.range
+				end
+			else
+				local fallbackUnitDir = if dir.Magnitude > AimDirectionEpsilon then dir.Unit else fallbackFacing
+				wallHit = workspace:Raycast(rayStart, fallbackUnitDir * tier.range, rayParams)
+				rayEnd = if wallHit then wallHit.Position else rayStart + fallbackUnitDir * tier.range
+				local rawHits = BulletHitbox.QueryRayTargets3D(rayStart, rayEnd, rayRadius, Config.Combat.Gun.HitboxHeight, candidates)
+				for _, hit in rawHits do
+					if not seenTargets[hit.id] then
+						seenTargets[hit.id] = true
+						table.insert(acceptedHits, hit)
+						if #acceptedHits >= maxHitsPerBullet then
+							break
+						end
+					end
+				end
 			end
+
 			local lockedId = resolvedAim.lockedTargetId
 			if scatterIndex == 0 and lockedId ~= nil and not seenTargets[lockedId] then
 				local lockedPos = resolvedAim.lockedHitPos or rayEnd
-				local lockedNormal = resolvedAim.lockedHitNormal or -GetHorizontalDirection(unitDir.X, unitDir.Z)
+				local lockedNormal = resolvedAim.lockedHitNormal or -GetHorizontalDirection(lockedPos.X - rayStart.X, lockedPos.Z - rayStart.Z)
 				local fallbackHit: BulletHitbox.SegmentHitResult = {
 					id = lockedId,
 					distance = (lockedPos - rayStart).Magnitude,
@@ -1208,8 +1283,10 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 				end
 			end
 
-			local stoppedByTarget = pierceCount >= 0 and #acceptedHits > pierceCount
+			stoppedByTarget = pierceCount >= 0 and #acceptedHits > pierceCount
 			local finalEndPos = if stoppedByTarget then acceptedHits[#acceptedHits].hitPosition else rayEnd
+			local finalDelta = finalEndPos - rayStart
+			unitDir = if finalDelta.Magnitude > AimDirectionEpsilon then finalDelta.Unit else fallbackFacing
 			local netHits: { Types.FireBulletHitNetInfo }? = nil
 			if #acceptedHits > 0 then
 				anyHit = true

@@ -19,6 +19,7 @@ local Controller = {}
 Controller.__index = Controller
 
 local PROMPT_THROTTLE_SECONDS = 1.0
+local BILLBOARD_SHOWCASE_CLEARANCE = 1.15 -- 标牌下边缘相对展品最高点的额外净空（studs，兼顾远距离像素偏移与底部尖角）
 
 export type ExternalStandPromptRegistration = {
 	standId: string,
@@ -45,6 +46,9 @@ type StandView = {
 	anchorCF: CFrame,
 	spinSpeed: number,
 	bobAmplitude: number,
+	displayYawOffset: number,
+	swingAmplitude: number,
+	swingSpeed: number,
 	showcaseModel: Model?,
 	billboard: BillboardGui?,
 	origPriceBadge: Frame?,
@@ -282,26 +286,138 @@ local function CreateStandBillboard(
 
 		local subtitleNode = cardFrame:FindFirstChild("SubtitleText")
 		if subtitleNode and subtitleNode:IsA("TextLabel") then
-			if cfg.standSubtitle_t ~= "" then
-				subtitleNode.Visible = true
-				local accentHex = Color3ToHex(cfg.accentColor)
-				local lastFormattedSubtitle = ""
-				local function FormatSubtitle(): ()
-					local current = subtitleNode.Text
-					if current == lastFormattedSubtitle then
+			local existingList = cardFrame:FindFirstChild("SubtitleListFrame")
+			if existingList then
+				existingList:Destroy()
+			end
+			local subtitleLines = cfg.standSubtitleLines_t
+			local accentHex = Color3ToHex(cfg.accentColor)
+			local function BindFormattedSubtitle(label: TextLabel, sourceText: string): ()
+				local lastFormatted = ""
+				local function FormatLabel(): ()
+					local current = label.Text
+					if current == lastFormatted then
 						return
 					end
 					local formatted = FormatBulletRichText(current, accentHex)
-					lastFormattedSubtitle = formatted
+					lastFormatted = formatted
 					if current ~= formatted then
-						subtitleNode.Text = formatted
+						label.Text = formatted
 					end
 				end
-				TranslationTool.CustomAutoLocalizeTextLabel(subtitleNode, cfg.standSubtitle_t)
-				FormatSubtitle()
-				scope:Connect(subtitleNode:GetPropertyChangedSignal("Text"):Connect(FormatSubtitle))
-			else
+				TranslationTool.CustomAutoLocalizeTextLabel(label, sourceText)
+				FormatLabel()
+				scope:Connect(label:GetPropertyChangedSignal("Text"):Connect(FormatLabel))
+			end
+			local function CopyChildConstraint(sourceLabel: TextLabel, targetLabel: TextLabel, className: string): ()
+				local child = sourceLabel:FindFirstChildWhichIsA(className)
+				if child then
+					child:Clone().Parent = targetLabel
+				end
+			end
+
+			if #subtitleLines == 0 then
 				subtitleNode.Visible = false
+			elseif #subtitleLines == 1 then
+				subtitleNode.Visible = true
+				BindFormattedSubtitle(subtitleNode, subtitleLines[1])
+			else
+				-- 多行列表：保持原 BillboardGui 尺寸，重分配 CardFrame 内部垂直空间并确保 TextScaled 正常生效
+				if titleLabel and titleLabel:IsA("TextLabel") then
+					titleLabel.Position = UDim2.new(titleLabel.Position.X.Scale, titleLabel.Position.X.Offset, 0.05, 0)
+					titleLabel.Size = UDim2.new(titleLabel.Size.X.Scale, titleLabel.Size.X.Offset, 0.30, 0)
+				end
+
+				subtitleNode.Visible = false
+				local listFrame = Instance.new("Frame")
+				listFrame.Name = "SubtitleListFrame"
+				listFrame.AnchorPoint = subtitleNode.AnchorPoint
+				listFrame.Position = UDim2.new(subtitleNode.Position.X.Scale, subtitleNode.Position.X.Offset, 0.37, 0)
+				listFrame.Size = UDim2.new(subtitleNode.Size.X.Scale, subtitleNode.Size.X.Offset, 0.40, 0)
+				listFrame.BackgroundTransparency = 1
+				listFrame.BorderSizePixel = 0
+				listFrame.ZIndex = subtitleNode.ZIndex
+				listFrame.LayoutOrder = subtitleNode.LayoutOrder
+				listFrame.Parent = cardFrame
+				scope:Own(listFrame)
+
+				local padding = Instance.new("UIPadding")
+				padding.PaddingLeft = UDim.new(0.04, 0)
+				padding.PaddingRight = UDim.new(0.04, 0)
+				padding.Parent = listFrame
+
+				local rowGapScale = 0.08
+				local layout = Instance.new("UIListLayout")
+				layout.FillDirection = Enum.FillDirection.Vertical
+				layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+				layout.VerticalAlignment = Enum.VerticalAlignment.Center
+				layout.SortOrder = Enum.SortOrder.LayoutOrder
+				layout.Padding = UDim.new(rowGapScale, 0)
+				layout.Parent = listFrame
+
+				local rowHeightScale = math.max(0.1, (1 - rowGapScale * (#subtitleLines - 1)) / #subtitleLines)
+				for index, line in subtitleLines do
+					local rowFrame = Instance.new("Frame")
+					rowFrame.Name = "SubtitleRow_" .. tostring(index)
+					rowFrame.Size = UDim2.fromScale(1, rowHeightScale)
+					rowFrame.BackgroundTransparency = 1
+					rowFrame.BorderSizePixel = 0
+					rowFrame.ZIndex = subtitleNode.ZIndex
+					rowFrame.LayoutOrder = index
+					rowFrame.Parent = listFrame
+
+					local bulletDot = Instance.new("TextLabel")
+					bulletDot.Name = "BulletDot"
+					bulletDot.AutoLocalize = false
+					bulletDot.BackgroundTransparency = 1
+					bulletDot.AnchorPoint = Vector2.new(0, 0.5)
+					bulletDot.Position = UDim2.fromScale(0, 0.5)
+					bulletDot.Size = UDim2.fromScale(0.06, 1)
+					bulletDot.Text = "•"
+					bulletDot.TextColor3 = cfg.accentColor
+					bulletDot.FontFace = subtitleNode.FontFace
+					bulletDot.TextWrapped = true
+					bulletDot.TextScaled = true
+					bulletDot.TextStrokeColor3 = subtitleNode.TextStrokeColor3
+					bulletDot.TextStrokeTransparency = subtitleNode.TextStrokeTransparency
+					bulletDot.TextXAlignment = Enum.TextXAlignment.Center
+					bulletDot.TextYAlignment = Enum.TextYAlignment.Center
+					bulletDot.ZIndex = subtitleNode.ZIndex
+					bulletDot.Parent = rowFrame
+					CopyChildConstraint(subtitleNode, bulletDot, "UIStroke")
+					local bulletStroke = bulletDot:FindFirstChildWhichIsA("UIStroke")
+					if bulletStroke then
+						bulletStroke.Thickness *= 0.72
+					end
+
+					local itemLabel = Instance.new("TextLabel")
+					itemLabel.Name = "ItemText"
+					itemLabel.AutoLocalize = false
+					itemLabel.BackgroundTransparency = 1
+					itemLabel.Position = UDim2.fromScale(0.07, 0)
+					itemLabel.Size = UDim2.fromScale(0.93, 1)
+					itemLabel.FontFace = subtitleNode.FontFace
+					itemLabel.TextColor3 = subtitleNode.TextColor3
+					itemLabel.TextTransparency = subtitleNode.TextTransparency
+					itemLabel.TextStrokeColor3 = subtitleNode.TextStrokeColor3
+					itemLabel.TextStrokeTransparency = subtitleNode.TextStrokeTransparency
+					itemLabel.TextSize = subtitleNode.TextSize
+					itemLabel.TextWrapped = true
+					itemLabel.TextScaled = true
+					itemLabel.RichText = true
+					itemLabel.TextXAlignment = Enum.TextXAlignment.Left
+					itemLabel.TextYAlignment = Enum.TextYAlignment.Center
+					itemLabel.ZIndex = subtitleNode.ZIndex
+					itemLabel.Parent = rowFrame
+					CopyChildConstraint(subtitleNode, itemLabel, "UIStroke")
+					local itemStroke = itemLabel:FindFirstChildWhichIsA("UIStroke")
+					if itemStroke then
+						itemStroke.Thickness *= 0.72
+					end
+					CopyChildConstraint(subtitleNode, itemLabel, "UITextSizeConstraint")
+
+					BindFormattedSubtitle(itemLabel, line)
+				end
 			end
 		end
 	end
@@ -458,8 +574,11 @@ function Controller.Init(self: Controller): ()
 							end
 						end
 					else
+						local rawBob = child:GetAttribute("BobAmplitude")
+						local bobAmplitude = if type(rawBob) == "number" then rawBob else 0.22
 						local tpl = FindPreviewTemplate(cfg.previewModel)
 						local showcase: Model? = nil
+						local showcaseTopOffsetY = 0
 						if tpl then
 							local clone = tpl:Clone()
 							clone.Name = "ShowcasePreview_" .. tostring(itemId)
@@ -501,7 +620,15 @@ function Controller.Init(self: Controller): ()
 							outline.OutlineTransparency = 0.32
 							outline.Adornee = clone
 							outline.Parent = clone
-							clone:PivotTo(anchor.CFrame)
+							local rawDisplayYaw = child:GetAttribute("DisplayYawOffset")
+							local rawTplYaw = tpl:GetAttribute("DisplayYawOffset")
+							local displayYawOffset = if type(rawDisplayYaw) == "number"
+								then rawDisplayYaw
+								elseif type(rawTplYaw) == "number" then rawTplYaw
+								else 0
+							clone:PivotTo(anchor.CFrame * CFrame.Angles(0, math.rad(displayYawOffset), 0))
+							local placedCF, placedSize = clone:GetBoundingBox()
+							showcaseTopOffsetY = math.max(0, (placedCF.Position.Y + placedSize.Y * 0.5) - anchor.Position.Y)
 							clone.Parent = child
 							scope:Own(clone)
 							showcase = clone
@@ -521,6 +648,17 @@ function Controller.Init(self: Controller): ()
 						if (mountedBillboard or billboardTemplate) and playerGui then
 							billboard, origBadge, origLabel, applyOrigStrike, buyButton, buttonGradient, buttonStroke, robuxIcon, priceLabel =
 								CreateStandBillboard(mountedBillboard, billboardTemplate, playerGui, anchor, cfg, scope)
+							if billboard then
+								local baseOffsetY = if billboard.StudsOffsetWorldSpace.Y > 0
+									then billboard.StudsOffsetWorldSpace.Y
+									else billboard.StudsOffset.Y
+								local billboardHalfHeightStuds = billboard.Size.Y.Scale * 0.5
+								local requiredCenterY = showcaseTopOffsetY + bobAmplitude + billboardHalfHeightStuds + BILLBOARD_SHOWCASE_CLEARANCE
+								local targetOffsetY = math.max(baseOffsetY, requiredCenterY)
+								billboard.AlwaysOnTop = false
+								billboard.StudsOffset = Vector3.new(billboard.StudsOffset.X, 0, billboard.StudsOffset.Z)
+								billboard.StudsOffsetWorldSpace = Vector3.new(billboard.StudsOffsetWorldSpace.X, targetOffsetY, billboard.StudsOffsetWorldSpace.Z)
+							end
 						end
 
 						local promptAnchor = child:FindFirstChild("PromptAnchor")
@@ -530,14 +668,34 @@ function Controller.Init(self: Controller): ()
 						end
 
 						local rawSpin = child:GetAttribute("SpinSpeed")
-						local rawBob = child:GetAttribute("BobAmplitude")
+						local rawStandYaw = child:GetAttribute("DisplayYawOffset")
+						local rawTplYaw = if tpl then tpl:GetAttribute("DisplayYawOffset") else nil
+						local displayYawOffset = if type(rawStandYaw) == "number"
+							then rawStandYaw
+							elseif type(rawTplYaw) == "number" then rawTplYaw
+							else 0
+						local rawStandSwingAmp = child:GetAttribute("SwingAmplitude")
+						local rawTplSwingAmp = if tpl then tpl:GetAttribute("SwingAmplitude") else nil
+						local swingAmplitude = if type(rawStandSwingAmp) == "number"
+							then rawStandSwingAmp
+							elseif type(rawTplSwingAmp) == "number" then rawTplSwingAmp
+							else 0
+						local rawStandSwingSpd = child:GetAttribute("SwingSpeed")
+						local rawTplSwingSpd = if tpl then tpl:GetAttribute("SwingSpeed") else nil
+						local swingSpeed = if type(rawStandSwingSpd) == "number" and rawStandSwingSpd > 0
+							then rawStandSwingSpd
+							elseif type(rawTplSwingSpd) == "number" and rawTplSwingSpd > 0 then rawTplSwingSpd
+							else 1.4
 
 						local standView: StandView = {
 							itemId = itemId,
 							model = child,
 							anchorCF = anchor.CFrame,
 							spinSpeed = if type(rawSpin) == "number" then rawSpin else 42,
-							bobAmplitude = if type(rawBob) == "number" then rawBob else 0.22,
+							bobAmplitude = bobAmplitude,
+							displayYawOffset = displayYawOffset,
+							swingAmplitude = swingAmplitude,
+							swingSpeed = swingSpeed,
 							showcaseModel = showcase,
 							billboard = billboard,
 							origPriceBadge = origBadge,
@@ -582,8 +740,11 @@ function Controller.Init(self: Controller): ()
 		for _, stand in self.stands do
 			if stand.showcaseModel then
 				local bob = math.sin(self.elapsed * 2.2 + stand.phaseOffset) * stand.bobAmplitude
-				local yaw = math.rad(self.elapsed * stand.spinSpeed)
-				stand.showcaseModel:PivotTo(stand.anchorCF * CFrame.new(0, bob, 0) * CFrame.Angles(0, yaw, 0))
+				local baseYaw = math.rad(stand.displayYawOffset)
+				local dynamicYaw = if stand.swingAmplitude > 0
+					then math.rad(math.sin(self.elapsed * stand.swingSpeed + stand.phaseOffset) * stand.swingAmplitude)
+					else math.rad(self.elapsed * stand.spinSpeed)
+				stand.showcaseModel:PivotTo(stand.anchorCF * CFrame.new(0, bob, 0) * CFrame.Angles(0, baseYaw + dynamicYaw, 0))
 			end
 		end
 	end))

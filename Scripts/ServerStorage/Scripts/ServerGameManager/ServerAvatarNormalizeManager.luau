@@ -11,8 +11,10 @@ Manager.__index = Manager
 local CHECKED_ATTR = "AvatarComplianceChecked"
 local NORMALIZING_ATTR = "AvatarNormalizing"
 local WARRIOR_APPLIED_ATTR = "ChristmasWarriorAvatarApplied"
+local OPENING_ORIG_TRANSPARENCY_ATTR = "OpeningGuardOrigTransparency"
+local AVATAR_BASE_HIDDEN_ATTR = "AvatarBaseHidden"
 local VISUAL_FOLDER_NAME = "ChristmasWarriorAvatarVisual"
-local FALLBACK_DELAY_SECONDS = 0.6
+local FALLBACK_DELAY_SECONDS = 3.0
 local HUMANOID_WAIT_SECONDS = 5
 
 -- 合规体检阈值（任意一项超标即触发剑士制服替身）
@@ -72,8 +74,12 @@ local function EvaluateAvatarCompliance(character: Model, humanoid: Humanoid): (
 	end
 	for _, partName in CORE_VISIBILITY_PARTS do
 		local part = character:FindFirstChild(partName)
-		if part and part:IsA("BasePart") and part.Transparency >= MAX_PART_TRANSPARENCY then
-			return false, "InvisiblePart(" .. partName .. ")"
+		if part and part:IsA("BasePart") then
+			local origAlpha = part:GetAttribute(OPENING_ORIG_TRANSPARENCY_ATTR)
+			local effectiveTransparency = if typeof(origAlpha) == "number" then origAlpha else part.Transparency
+			if effectiveTransparency >= MAX_PART_TRANSPARENCY then
+				return false, "InvisiblePart(" .. partName .. ")"
+			end
 		end
 	end
 	return true, "Compliant"
@@ -120,9 +126,11 @@ local function HideBaseCharacterVisuals(character: Model): ()
 	for _, partName in R15_BODY_PARTS do
 		local part = character:FindFirstChild(partName)
 		if part and part:IsA("BasePart") then
+			part:SetAttribute(AVATAR_BASE_HIDDEN_ATTR, true)
 			part.Transparency = 1
 			for _, child in part:GetChildren() do
 				if child:IsA("Decal") then
+					child:SetAttribute(AVATAR_BASE_HIDDEN_ATTR, true)
 					child.Transparency = 1
 				end
 			end
@@ -194,7 +202,8 @@ local function EnforceCompliance(
 	player: Player,
 	character: Model,
 	pScope: Lifecycle.Lifecycle,
-	forceRecheck: boolean
+	forceRecheck: boolean,
+	isFallback: boolean
 ): ()
 	if not pScope.alive or not player.Parent or player.Character ~= character then
 		return
@@ -221,6 +230,15 @@ local function EnforceCompliance(
 	if not humanoid or not pScope.alive or not player.Parent or player.Character ~= character then
 		self.inFlight[character] = nil
 		return
+	end
+
+	if isFallback and not player:HasAppearanceLoaded() then
+		local upperTorso = character:FindFirstChild("UpperTorso")
+		local head = character:FindFirstChild("Head")
+		if humanoid.HipHeight <= 0 or not upperTorso or not head then
+			self.inFlight[character] = nil
+			return
+		end
 	end
 
 	local compliant, reason = EvaluateAvatarCompliance(character, humanoid)
@@ -315,11 +333,11 @@ end
 
 local function HandleCharacterAdded(self: Manager, player: Player, character: Model, pScope: Lifecycle.Lifecycle): ()
 	if player:HasAppearanceLoaded() then
-		task.spawn(EnforceCompliance, self, player, character, pScope, false)
+		task.spawn(EnforceCompliance, self, player, character, pScope, false, false)
 	else
 		task.delay(FALLBACK_DELAY_SECONDS, function(): ()
 			if pScope.alive and player.Parent and player.Character == character and character:GetAttribute(CHECKED_ATTR) ~= true then
-				EnforceCompliance(self, player, character, pScope, false)
+				EnforceCompliance(self, player, character, pScope, false, true)
 			end
 		end)
 	end
@@ -334,7 +352,7 @@ local function BindPlayer(self: Manager, player: Player): ()
 	self.playerScopes[player] = pScope
 
 	pScope:Connect(player.CharacterAppearanceLoaded:Connect(function(character: Model): ()
-		task.spawn(EnforceCompliance, self, player, character, pScope, true)
+		task.spawn(EnforceCompliance, self, player, character, pScope, true, false)
 	end))
 	pScope:Connect(player.CharacterAdded:Connect(function(character: Model): ()
 		HandleCharacterAdded(self, player, character, pScope)

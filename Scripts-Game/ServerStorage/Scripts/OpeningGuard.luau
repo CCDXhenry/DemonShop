@@ -2,6 +2,8 @@
 --!strict
 local Players = game:GetService("Players")
 local Guard = {}
+local ORIG_TRANSPARENCY_ATTR = "OpeningGuardOrigTransparency"
+local AVATAR_BASE_HIDDEN_ATTR = "AvatarBaseHidden"
 local active: { [Player]: () -> () } = {}
 function Guard.Finish(p: Player)
 	local release = active[p]
@@ -16,6 +18,7 @@ function Guard.Begin(p: Player)
 	p:SetAttribute("OpeningActive", true)
 	local cons: { RBXScriptConnection } = {}
 	local undo: { () -> () } = {}
+	local hidden: { [Instance]: boolean } = {}
 	local current: Model? = nil
 	local function release()
 		if active[p] ~= release then
@@ -32,8 +35,13 @@ function Guard.Begin(p: Player)
 	end
 	active[p] = release
 	local function hide(v: Instance)
+		if hidden[v] then
+			return
+		end
+		hidden[v] = true
 		if v:IsA("BasePart") then
 			local alpha, collide, touch, anchor = v.Transparency, v.CanCollide, v.CanTouch, v.Anchored
+			v:SetAttribute(ORIG_TRANSPARENCY_ATTR, alpha)
 			v.Transparency = 1
 			v.CanCollide = false
 			v.CanTouch = false
@@ -41,7 +49,10 @@ function Guard.Begin(p: Player)
 				v.Anchored = true
 			end
 			table.insert(undo, function()
-				v.Transparency = alpha
+				v:SetAttribute(ORIG_TRANSPARENCY_ATTR, nil)
+				if v:GetAttribute(AVATAR_BASE_HIDDEN_ATTR) ~= true then
+					v.Transparency = alpha
+				end
 				v.CanCollide = collide
 				v.CanTouch = touch
 				if v.Name == "HumanoidRootPart" then
@@ -50,9 +61,13 @@ function Guard.Begin(p: Player)
 			end)
 		elseif v:IsA("Decal") then
 			local a = v.Transparency
+			v:SetAttribute(ORIG_TRANSPARENCY_ATTR, a)
 			v.Transparency = 1
 			table.insert(undo, function()
-				v.Transparency = a
+				v:SetAttribute(ORIG_TRANSPARENCY_ATTR, nil)
+				if v:GetAttribute(AVATAR_BASE_HIDDEN_ATTR) ~= true then
+					v.Transparency = a
+				end
 			end)
 		elseif v:IsA("Humanoid") then
 			local mode = v.DisplayDistanceType

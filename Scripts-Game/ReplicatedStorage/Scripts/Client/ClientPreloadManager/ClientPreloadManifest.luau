@@ -122,6 +122,11 @@ Manifest.Tiers = {
 		configSounds = {
 			Config.Assets.Sounds.WeaponSlash,
 		},
+		configImages = {
+			-- 常驻被动 Buff HUD 图标
+			{ uri = "rbxassetid://138072742205915" },
+			{ uri = "rbxassetid://88813927619308" },
+		} :: { UriRule },
 	},
 	High = {
 		-- 街道可选动作后台预热，不阻塞首屏和交互。
@@ -188,6 +193,18 @@ Manifest.Tiers = {
 			{ uri = Config.Assets.Icons.StarLit, groups = { Manifest.Groups.Shop } },
 			{ uri = Config.Assets.Icons.StarEmpty, groups = { Manifest.Groups.Shop } },
 			{ uri = Config.Assets.Icons.StarSpark, groups = { Manifest.Groups.Shop } },
+			-- 随身商店画笔皮肤图标
+			{ uri = "rbxassetid://118323335608246", groups = { Manifest.Groups.Shop } },
+			{ uri = "rbxassetid://87799771525900", groups = { Manifest.Groups.Shop } },
+			{ uri = "rbxassetid://129481996027233", groups = { Manifest.Groups.Shop } },
+			-- 永久商店商品图标（与 P1 重复项会自动去重并保留 P1）
+			{ uri = "rbxassetid://88813927619308", groups = { Manifest.Groups.Shop } },
+			{ uri = "rbxassetid://138072742205915", groups = { Manifest.Groups.Shop } },
+			{ uri = "rbxassetid://123970560332014", groups = { Manifest.Groups.Shop } },
+			{ uri = "rbxassetid://84143860639238", groups = { Manifest.Groups.Shop } },
+			{ uri = "rbxassetid://114993430318504", groups = { Manifest.Groups.Shop } },
+			-- 升级反馈发光贴图
+			{ uri = "rbxassetid://138956535013725", groups = { Manifest.Groups.Shop } },
 		} :: { UriRule },
 	},
 }
@@ -418,6 +435,17 @@ local function AddConfigAssets(bundle: Bundle): ()
 		end
 	end
 
+	for _, item in Manifest.Tiers.Critical.configImages do
+		if item.uri ~= "" then
+			table.insert(bundle.uris, {
+				uri = item.uri,
+				kind = "Image",
+				priority = Manifest.Priority.Critical,
+				groups = item.groups,
+			})
+		end
+	end
+
 	for _, item in Manifest.Tiers.High.configImages do
 		if item.uri ~= "" then
 			table.insert(bundle.uris, {
@@ -529,12 +557,12 @@ function Manifest.Collect(): Bundle
 		trees = {},
 		uris = {},
 	}
-	AddModelTemplates(bundle)
 	AddUiTemplates(bundle)
-	AddSounds(bundle)
-	AddSkies(bundle)
 	AddConfigAssets(bundle)
 	AddCatalogAssets(bundle)
+	AddModelTemplates(bundle)
+	AddSounds(bundle)
+	AddSkies(bundle)
 	return bundle
 end
 

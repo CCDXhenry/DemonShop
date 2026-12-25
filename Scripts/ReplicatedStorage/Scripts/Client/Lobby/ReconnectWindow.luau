@@ -21,10 +21,28 @@ type WindowBase = WindowBase.WindowBase
 type UIActions = UIActions.UIActions
 
 local TimerRefreshInterval = 0.25
+local UrgentTimerThresholdSeconds = 60
+local ShimmerPeriodSeconds = 3.2
+
+local DefaultTimerBgColor = Color3.fromRGB(54, 30, 72)
+local DefaultTimerStrokeColor = Color3.fromRGB(255, 184, 78)
+local DefaultTimerTitleColor = Color3.fromRGB(255, 206, 134)
+local DefaultTimerValueColor = Color3.fromRGB(255, 232, 168)
+
+local UrgentTimerBgColor = Color3.fromRGB(92, 22, 38)
+local UrgentTimerStrokeColor = Color3.fromRGB(255, 76, 104)
+local UrgentTimerTitleColor = Color3.fromRGB(255, 148, 168)
+local UrgentTimerValueColor = Color3.fromRGB(255, 224, 228)
 
 local ReconnectWindow = {}
 setmetatable(ReconnectWindow, WindowBase)
 ReconnectWindow.__index = ReconnectWindow
+
+local abandonSubmittingHandler: ((originAbsolutePos: Vector2?) -> ())? = nil
+
+function ReconnectWindow.SetAbandonSubmittingHandler(handler: ((originAbsolutePos: Vector2?) -> ())?): ()
+	abandonSubmittingHandler = handler
+end
 
 export type ReconnectWindow = WindowBase & {
 	offer: Config.ReconnectOfferPayload?,
@@ -34,15 +52,44 @@ export type ReconnectWindow = WindowBase & {
 	allowExternalClose: boolean,
 	lastTimerRefreshAt: number,
 	lastTimerText: string,
+	isUrgentTimer: boolean,
+	animStartClock: number,
 	closeButton: GuiButton?,
 	dayValueLabel: TextLabel?,
 	coinsValueLabel: TextLabel?,
 	timerValueLabel: TextLabel?,
+	timerChip: Frame?,
+	timerStroke: UIStroke?,
+	timerTitleLabel: TextLabel?,
+	panelFrame: GuiObject?,
+	rejoinShimmer: UIGradient?,
 	statusLabel: TextLabel?,
 	rejoinButton: GuiButton?,
 	rejoinButtonLabel: TextLabel?,
 	abandonButton: GuiButton?,
 }
+
+local function ApplyTimerUrgentStyle(self: ReconnectWindow, urgent: boolean): ()
+	if self.isUrgentTimer == urgent then
+		return
+	end
+	self.isUrgentTimer = urgent
+	if self.timerChip then
+		self.timerChip.BackgroundColor3 = if urgent then UrgentTimerBgColor else DefaultTimerBgColor
+	end
+	if self.timerStroke then
+		self.timerStroke.Color = if urgent then UrgentTimerStrokeColor else DefaultTimerStrokeColor
+		if not urgent then
+			self.timerStroke.Transparency = 0
+		end
+	end
+	if self.timerTitleLabel then
+		self.timerTitleLabel.TextColor3 = if urgent then UrgentTimerTitleColor else DefaultTimerTitleColor
+	end
+	if self.timerValueLabel then
+		self.timerValueLabel.TextColor3 = if urgent then UrgentTimerValueColor else DefaultTimerValueColor
+	end
+end
 
 local function SetButtonsInteractable(self: ReconnectWindow, enabled: boolean): ()
 	if self.rejoinButton then
@@ -59,6 +106,19 @@ local function SetButtonsInteractable(self: ReconnectWindow, enabled: boolean): 
 	end
 end
 
+local function NotifyAbandonOrigin(self: ReconnectWindow): ()
+	local handler = abandonSubmittingHandler
+	if not handler then
+		return
+	end
+	local originObj: GuiObject? = self.panelFrame
+	local originPos: Vector2? = nil
+	if originObj then
+		originPos = originObj.AbsolutePosition + originObj.AbsoluteSize * 0.5
+	end
+	handler(originPos)
+end
+
 local function RefreshTimer(self: ReconnectWindow): ()
 	local offer = self.offer
 	if not offer or self.isClosed then
@@ -66,6 +126,7 @@ local function RefreshTimer(self: ReconnectWindow): ()
 	end
 	local remaining = offer.expiresAt - os.time()
 	if remaining <= 0 then
+		ApplyTimerUrgentStyle(self, true)
 		if self.timerValueLabel then
 			local zeroText = ReconnectRules.FormatCountdown(0)
 			if zeroText ~= self.lastTimerText then
@@ -79,10 +140,12 @@ local function RefreshTimer(self: ReconnectWindow): ()
 			self.expireSent = true
 			self.busy = true
 			SetButtonsInteractable(self, false)
+			NotifyAbandonOrigin(self)
 			NetMsg.FireRequestAbandonReconnect(offer.matchId, true)
 		end
 		return
 	end
+	ApplyTimerUrgentStyle(self, remaining < UrgentTimerThresholdSeconds)
 	local formatted = ReconnectRules.FormatCountdown(remaining)
 	if formatted ~= self.lastTimerText and self.timerValueLabel then
 		self.lastTimerText = formatted
@@ -149,6 +212,7 @@ local function SubmitAbandon(self: ReconnectWindow): ()
 	end
 	self.busy = true
 	SetButtonsInteractable(self, false)
+	NotifyAbandonOrigin(self)
 	NetMsg.FireRequestAbandonReconnect(offer.matchId, false)
 end
 
@@ -178,8 +242,11 @@ function ReconnectWindow.new(
 	self.allowExternalClose = false
 	self.lastTimerRefreshAt = 0
 	self.lastTimerText = ""
+	self.isUrgentTimer = false
+	self.animStartClock = os.clock()
 
 	local panel = frame:FindFirstChild("PanelFrame") or frame
+	self.panelFrame = if panel:IsA("GuiObject") then panel else nil
 	local closeInst = frame:FindFirstChild("CloseButton", true)
 	self.closeButton = if closeInst and closeInst:IsA("GuiButton") then closeInst else nil
 	local dayInst = panel:FindFirstChild("DayValueLabel", true)
@@ -188,6 +255,14 @@ function ReconnectWindow.new(
 	self.coinsValueLabel = if coinsInst and coinsInst:IsA("TextLabel") then coinsInst else nil
 	local timerInst = panel:FindFirstChild("TimerValueLabel", true)
 	self.timerValueLabel = if timerInst and timerInst:IsA("TextLabel") then timerInst else nil
+	local timerChipInst = panel:FindFirstChild("TimerChip", true)
+	self.timerChip = if timerChipInst and timerChipInst:IsA("Frame") then timerChipInst else nil
+	local timerStrokeInst = if self.timerChip then self.timerChip:FindFirstChildOfClass("UIStroke") else nil
+	self.timerStroke = if timerStrokeInst and timerStrokeInst:IsA("UIStroke") then timerStrokeInst else nil
+	local timerTitleInst = if self.timerChip then self.timerChip:FindFirstChild("TimerTitleLabel", true) else nil
+	self.timerTitleLabel = if timerTitleInst and timerTitleInst:IsA("TextLabel") then timerTitleInst else nil
+	local rejoinShimmerInst = panel:FindFirstChild("RejoinShimmerGradient", true)
+	self.rejoinShimmer = if rejoinShimmerInst and rejoinShimmerInst:IsA("UIGradient") then rejoinShimmerInst else nil
 	local statusInst = panel:FindFirstChild("StatusLabel", true)
 	self.statusLabel = if statusInst and statusInst:IsA("TextLabel") then statusInst else nil
 	local rejoinInst = panel:FindFirstChild("RejoinButton", true)
@@ -257,7 +332,21 @@ function ReconnectWindow.OnInit(self: ReconnectWindow): ()
 	end))
 
 	self.scope:Connect(RunService.Heartbeat:Connect(function(): ()
+		if self.isClosed then
+			return
+		end
 		local now = os.clock()
+		local elapsed = now - self.animStartClock
+		-- 周期扫光微动效：主按钮柔和扫过
+		if self.rejoinShimmer then
+			local phase = ((elapsed + ShimmerPeriodSeconds * 0.5) % ShimmerPeriodSeconds) / ShimmerPeriodSeconds
+			local sweep = if phase < 0.40 then -1.2 + (phase / 0.40) * 2.4 else 1.2
+			self.rejoinShimmer.Offset = Vector2.new(sweep, 0)
+		end
+		-- 倒计时 <60s 紧急态柔和边框脉冲警示
+		if self.isUrgentTimer and self.timerStroke then
+			self.timerStroke.Transparency = 0.225 - 0.225 * math.cos(elapsed * math.pi * 2.6)
+		end
 		if now - self.lastTimerRefreshAt < TimerRefreshInterval then
 			return
 		end

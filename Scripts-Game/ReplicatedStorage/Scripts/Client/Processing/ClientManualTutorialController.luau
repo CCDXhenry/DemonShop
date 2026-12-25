@@ -595,7 +595,7 @@ local function ResolveTargetAndInput(
 					lockedStreetDist = dist
 				end
 			end
-		elseif item.stage ~= "Painted" and item.location == "Pool" and item.toss == nil then
+		elseif item.stage ~= "Painted" and item.location == "Pool" then
 			local pos = ItemWorldPosition(item)
 			if pos then
 				local dist = (pos - playerPos).Magnitude
@@ -609,7 +609,15 @@ local function ResolveTargetAndInput(
 					lockedPoolDist = dist
 				end
 			end
-		elseif item.stage ~= "Painted" and (item.location == "Ground" or (item.location == "Street" and item.hits >= Config.Npc.Street.StunHits)) then
+		elseif
+			item.stage ~= "Painted"
+			and (
+				item.location == "Ground"
+				or item.location == "Thrown"
+				or item.location == "Chute"
+				or (item.location == "Street" and item.hits >= Config.Npc.Street.StunHits)
+			)
+		then
 			local pos = ItemWorldPosition(item)
 			if pos then
 				local dist = (pos - playerPos).Magnitude
@@ -700,7 +708,7 @@ local function ResolveTargetAndInput(
 		hasStunnedBody = chosenStunnedPos ~= nil,
 		carryingUnfinishedBody = carryingUnfinished,
 		tableHasOwnUnfinishedBody = tableHasOwnUnfinished,
-		poolCount = if snapshot then snapshot.pool else 0,
+		poolCount = math.max(if snapshot then snapshot.pool else 0, if chosenPoolBodyPos ~= nil then 1 else 0),
 		altarBusy = snapshot ~= nil and snapshot.altarId ~= nil,
 		shelfCount = if snapshot then snapshot.shelf else 0,
 		playerPotionCount = input.potions.stored,

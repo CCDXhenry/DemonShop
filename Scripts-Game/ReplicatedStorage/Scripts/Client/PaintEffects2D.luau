@@ -51,8 +51,8 @@ local LIGHT_POOL_LIMIT = 12
 
 local WARM_GOLD_CORE = Color3.fromRGB(255, 232, 165)
 local DEEP_INK_CONTRAST = Color3.fromRGB(48, 8, 24)
-local OFF_BODY_RING_COLOR = Color3.fromRGB(235, 238, 250)
-local OFF_BODY_GLOW_COLOR = Color3.fromRGB(190, 200, 230)
+local RANGE_RING_COLOR = Color3.fromRGB(255, 224, 56)
+local RANGE_RING_GLOW_COLOR = Color3.fromRGB(255, 198, 28)
 
 local rng = Random.new()
 
@@ -551,7 +551,7 @@ end
 function PaintEffects2D.UpdateRangeRing(
 	tipWorld: Vector3?,
 	radiusStuds: number?,
-	accentColor: Color3,
+	_accentColor: Color3,
 	pressed: boolean,
 	onBody: boolean,
 	visible: boolean,
@@ -590,27 +590,27 @@ function PaintEffects2D.UpdateRangeRing(
 
 	if not onBody then
 		diameterScale = 0.92
-		ringColor = OFF_BODY_RING_COLOR
-		glowColor = OFF_BODY_GLOW_COLOR
-		fillColor = OFF_BODY_RING_COLOR
+		ringColor = RANGE_RING_COLOR
+		glowColor = RANGE_RING_GLOW_COLOR
+		fillColor = RANGE_RING_COLOR
 		ringTrans = 0.58
 		glowTrans = 0.85
-		bgTrans = 0.98
+		bgTrans = 0.85
 	elseif pressed then
 		diameterScale = 1 + 0.04 * math.sin(os.clock() * 14)
-		ringColor = accentColor:Lerp(WARM_GOLD_CORE, 0.22)
-		glowColor = accentColor
-		fillColor = accentColor
+		ringColor = RANGE_RING_COLOR:Lerp(WARM_GOLD_CORE, 0.15)
+		glowColor = RANGE_RING_GLOW_COLOR
+		fillColor = RANGE_RING_COLOR
 		ringTrans = 0.04
 		glowTrans = 0.36
-		bgTrans = 0.90
+		bgTrans = 0.58
 	else
-		ringColor = accentColor:Lerp(WARM_GOLD_CORE, 0.45)
-		glowColor = accentColor
-		fillColor = accentColor
+		ringColor = RANGE_RING_COLOR
+		glowColor = RANGE_RING_GLOW_COLOR
+		fillColor = RANGE_RING_COLOR
 		ringTrans = 0.22
 		glowTrans = 0.62
-		bgTrans = 0.95
+		bgTrans = 0.72
 	end
 
 	local diameter = baseDiameter * diameterScale

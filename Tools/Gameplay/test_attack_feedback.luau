@@ -659,6 +659,114 @@ Check(#missHits == 0, "3D ray misses cylinders outside radius")
 local vertHits = BulletHitbox.QueryRayTargets3D(R.Vector3.new(0, 10, -10), R.Vector3.new(0, -2, -10), 0.1, 6, { cands[2] })
 Check(#vertHits == 1 and vertHits[1].hitNormal.Y > 0.9, "near-vertical ray hits cylinder top cap")
 
+-- Headshot precision tests (head center, edge buffer, chest exclusion, tall monster head above halfHeight)
+local headTarget = {
+	id = "HeadTarget",
+	position = R.Vector3.new(0, 2, -10),
+	radius = 1.6,
+	halfHeight = 3.0,
+	headPosition = R.Vector3.new(0, 3.8, -10),
+	headRadius = 0.65,
+	allowHeadshot = true,
+}
+local centerHeadHits = BulletHitbox.QueryRayTargets3D(
+	R.Vector3.new(0, 3.8, 0),
+	R.Vector3.new(0, 3.8, -20),
+	0,
+	6,
+	{ headTarget }
+)
+Check(
+	#centerHeadHits == 1 and centerHeadHits[1].isHeadshot == true and (centerHeadHits[1].hitPosition - headTarget.headPosition).Magnitude < 0.05,
+	"headshot center ray hits headPosition directly rather than outer cylinder wall"
+)
+local edgeOffset = headTarget.headRadius + 0.25 -- within ClientHeadEdgeBuffer (0.28)
+local edgeHeadHits = BulletHitbox.QueryRayTargets3D(
+	R.Vector3.new(edgeOffset, 3.8, 0),
+	R.Vector3.new(edgeOffset, 3.8, -20),
+	0,
+	6,
+	{ headTarget }
+)
+Check(#edgeHeadHits == 1 and edgeHeadHits[1].isHeadshot == true, "ray grazing head edge within buffer counts as headshot")
+local chestHits = BulletHitbox.QueryRayTargets3D(
+	R.Vector3.new(0, 2.4, 0),
+	R.Vector3.new(0, 2.4, -20),
+	0,
+	6,
+	{ headTarget }
+)
+Check(#chestHits == 1 and chestHits[1].isHeadshot == false, "ray hitting chest must not count as headshot")
+local shoulderHits = BulletHitbox.QueryRayTargets3D(
+	R.Vector3.new(1.1, 3.5, 0),
+	R.Vector3.new(1.1, 3.5, -20),
+	0,
+	6,
+	{ headTarget }
+)
+Check(#shoulderHits == 1 and shoulderHits[1].isHeadshot == false, "ray hitting shoulder outside head buffer must not count as headshot")
+local tallMonster = {
+	id = "TallMonster",
+	position = R.Vector3.new(0, 3, -15),
+	radius = 2.0,
+	halfHeight = 3.0, -- top cap = 6.0, below headPosition.Y = 7.5
+	headPosition = R.Vector3.new(0, 7.5, -15),
+	headRadius = 0.85,
+	allowHeadshot = true,
+}
+local tallHeadHits = BulletHitbox.QueryRayTargets3D(
+	R.Vector3.new(0, 7.5, 0),
+	R.Vector3.new(0, 7.5, -25),
+	0,
+	6,
+	{ tallMonster }
+)
+Check(#tallHeadHits == 1 and tallHeadHits[1].isHeadshot == true, "tall monster head above default halfHeight is still hittable as headshot")
+
+-- Hit-reaction headshot precision tests (leaning back beyond cylinder, standing head capsule, midpoint, chest exclusion)
+local hitReactTarget = {
+	id = "HitReactNpc",
+	position = R.Vector3.new(0, 2, -10),
+	radius = 1.6,
+	halfHeight = 3.0,
+	headPosition = R.Vector3.new(0, 3.2, -11.4), -- leaned back 1.4 studs and crouched during hit-reaction
+	secondaryHeadPosition = R.Vector3.new(0, 3.8, -10), -- original standing head reference
+	headRadius = 0.65,
+	allowHeadshot = true,
+}
+local leanBackHeadHits = BulletHitbox.QueryRayTargets3D(
+	R.Vector3.new(0, 3.2, 0),
+	R.Vector3.new(0, 3.2, -20),
+	0,
+	6,
+	{ hitReactTarget }
+)
+Check(#leanBackHeadHits == 1 and leanBackHeadHits[1].isHeadshot == true, "hit-reaction leaning-back head position counts as headshot")
+local standingHeadHits = BulletHitbox.QueryRayTargets3D(
+	R.Vector3.new(0, 3.8, 0),
+	R.Vector3.new(0, 3.8, -20),
+	0,
+	6,
+	{ hitReactTarget }
+)
+Check(#standingHeadHits == 1 and standingHeadHits[1].isHeadshot == true, "follow-up shot staying on standing head counts as headshot during hit-reaction")
+local capsuleMidHits = BulletHitbox.QueryRayTargets3D(
+	R.Vector3.new(-10, 3.5, -10.7),
+	R.Vector3.new(10, 3.5, -10.7),
+	0,
+	6,
+	{ hitReactTarget }
+)
+Check(#capsuleMidHits == 1 and capsuleMidHits[1].isHeadshot == true, "ray passing midpoint of hit-reaction head capsule counts as headshot")
+local hitReactChestHits = BulletHitbox.QueryRayTargets3D(
+	R.Vector3.new(0, 2.0, 0),
+	R.Vector3.new(0, 2.0, -20),
+	0,
+	6,
+	{ hitReactTarget }
+)
+Check(#hitReactChestHits == 1 and hitReactChestHits[1].isHeadshot == false, "chest hit during hit-reaction must not count as headshot")
+
 -- ProcessingNet hitscan FireBullets validation
 local NetValidate = require("./VisualProtocol").Validate
 Check(NetValidate({

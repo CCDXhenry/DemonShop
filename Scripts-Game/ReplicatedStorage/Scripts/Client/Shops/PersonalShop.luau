@@ -787,10 +787,93 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 			primaryLabel.Position = UDim2.new(0, 8, 0, 0)
 			primaryLabel.Size = UDim2.new(1, -16, 1, 0)
 			primaryLabel.TextYAlignment = Enum.TextYAlignment.Center
+			local existingList = compare:FindFirstChild("SubtitleListFrame")
+			if existingList then
+				existingList:Destroy()
+			end
 			local standCfg = if spec.itemId ~= nil then Config.PermanentItems[spec.itemId] else nil
-			if standCfg and standCfg.standSubtitle_t ~= "" then
-				windowText:BindSource(primaryLabel, standCfg.standSubtitle_t)
+			local subtitleLines: { string } = if standCfg then standCfg.standSubtitleLines_t else {}
+			if #subtitleLines >= 2 then
+				primaryLabel.Visible = false
+				local listFrame = Instance.new("Frame")
+				listFrame.Name = "SubtitleListFrame"
+				listFrame.Position = UDim2.new(0, 12, 0, 4)
+				listFrame.Size = UDim2.new(1, -24, 1, -8)
+				listFrame.BackgroundTransparency = 1
+				listFrame.BorderSizePixel = 0
+				listFrame.ZIndex = primaryLabel.ZIndex
+				listFrame.Parent = compare
+				window.scope:Own(listFrame)
+
+				local layout = Instance.new("UIListLayout")
+				layout.FillDirection = Enum.FillDirection.Vertical
+				layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+				layout.VerticalAlignment = Enum.VerticalAlignment.Center
+				layout.SortOrder = Enum.SortOrder.LayoutOrder
+				layout.Padding = UDim.new(0, 2)
+				layout.Parent = listFrame
+
+				local rowHeightScale = 1 / #subtitleLines
+				local rowTextSize = math.min(primaryLabel.TextSize, 26)
+				local strokeTemplate = primaryLabel:FindFirstChildWhichIsA("UIStroke")
+				for index, line in subtitleLines do
+					local rowFrame = Instance.new("Frame")
+					rowFrame.Name = "SubtitleRow_" .. tostring(index)
+					rowFrame.Size = UDim2.new(1, 0, rowHeightScale, -2)
+					rowFrame.BackgroundTransparency = 1
+					rowFrame.BorderSizePixel = 0
+					rowFrame.ZIndex = primaryLabel.ZIndex
+					rowFrame.LayoutOrder = index
+					rowFrame.Parent = listFrame
+
+					local bulletDot = Instance.new("TextLabel")
+					bulletDot.Name = "BulletDot"
+					bulletDot.AutoLocalize = false
+					bulletDot.BackgroundTransparency = 1
+					bulletDot.Size = UDim2.new(0, 16, 1, 0)
+					bulletDot.Text = "•"
+					bulletDot.FontFace = primaryLabel.FontFace
+					bulletDot.TextColor3 = primaryLabel.TextColor3
+					bulletDot.TextSize = rowTextSize
+					bulletDot.TextStrokeColor3 = primaryLabel.TextStrokeColor3
+					bulletDot.TextStrokeTransparency = primaryLabel.TextStrokeTransparency
+					bulletDot.TextXAlignment = Enum.TextXAlignment.Center
+					bulletDot.TextYAlignment = Enum.TextYAlignment.Center
+					bulletDot.ZIndex = primaryLabel.ZIndex
+					bulletDot.Parent = rowFrame
+					if strokeTemplate then
+						strokeTemplate:Clone().Parent = bulletDot
+					end
+
+					local itemLabel = Instance.new("TextLabel")
+					itemLabel.Name = "ItemText"
+					itemLabel.AutoLocalize = false
+					itemLabel.BackgroundTransparency = 1
+					itemLabel.Position = UDim2.new(0, 18, 0, 0)
+					itemLabel.Size = UDim2.new(1, -18, 1, 0)
+					itemLabel.FontFace = primaryLabel.FontFace
+					itemLabel.TextColor3 = primaryLabel.TextColor3
+					itemLabel.TextSize = rowTextSize
+					itemLabel.TextScaled = false
+					itemLabel.TextWrapped = false
+					itemLabel.TextTruncate = Enum.TextTruncate.None
+					itemLabel.TextStrokeColor3 = primaryLabel.TextStrokeColor3
+					itemLabel.TextStrokeTransparency = primaryLabel.TextStrokeTransparency
+					itemLabel.TextXAlignment = Enum.TextXAlignment.Left
+					itemLabel.TextYAlignment = Enum.TextYAlignment.Center
+					itemLabel.ZIndex = primaryLabel.ZIndex
+					itemLabel.Parent = rowFrame
+					if strokeTemplate then
+						strokeTemplate:Clone().Parent = itemLabel
+					end
+
+					windowText:BindSource(itemLabel, line)
+				end
+			elseif #subtitleLines == 1 then
+				primaryLabel.Visible = true
+				windowText:BindSource(primaryLabel, subtitleLines[1])
 			else
+				primaryLabel.Visible = true
 				windowText:Bind(primaryLabel, { textId = spec.fallbackDescId })
 			end
 			local buy = card:FindFirstChild("BuyButton") :: ImageButton

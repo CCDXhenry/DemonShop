@@ -1707,7 +1707,7 @@ function Manager.SyncReviveTalismanTool(self: Manager, player: Player): ()
 	clone.Parent = backpack
 end
 
-function Manager.GiveWeapon(self: Manager, player: Player, level: number): ()
+function Manager.GiveWeapon(self: Manager, player: Player, level: number, autoEquip: boolean?): ()
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local backpack = player:FindFirstChild("Backpack")
@@ -1730,16 +1730,21 @@ function Manager.GiveWeapon(self: Manager, player: Player, level: number): ()
 			end
 		end
 	end
+	local isBlocked = (self.paint ~= nil and self.paint.player == player)
+		or (self.horror ~= nil and (self.horror:IsPlayerWallLocked(player) or self.horror:IsPlayerDead(player)))
+		or character:GetAttribute("AvatarNormalizing") == true
 	if existingSame then
 		existingSame:SetAttribute("WeaponLevel", level)
+		if autoEquip == true and not isBlocked and existingSame.Parent ~= character then
+			humanoid:EquipTool(existingSame)
+		end
 		return
 	end
 	local weapon = template:Clone()
 	weapon:SetAttribute("WeaponLevel", level)
 	EnsureGunCombat(self):BindWeaponTool(weapon)
-	local canEquip = not self:Held(player) and not (self.paint and self.paint.player == player)
 	weapon.Parent = backpack
-	if wasHoldingWeapon and canEquip then
+	if (autoEquip == true and not isBlocked) or (wasHoldingWeapon and not self:Held(player) and not isBlocked) then
 		humanoid:EquipTool(weapon)
 	end
 end
@@ -3631,8 +3636,8 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 			local buyId = GameAnalyticsTracker.ResolveBruteBuyId(category, level)
 			self.analyticsTracker:RecordBuyUpgrade(player, dayIndex, upgradeType, buyId, level, cost)
 		end,
-		giveWeapon = function(player: Player, level: number): ()
-			self:GiveWeapon(player, level)
+		giveWeapon = function(player: Player, level: number, autoEquip: boolean?): ()
+			self:GiveWeapon(player, level, autoEquip)
 		end,
 		syncPersonal = function(player: Player): ()
 			local record = self.players[player]

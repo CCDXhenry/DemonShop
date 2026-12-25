@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
@@ -10,6 +11,7 @@ local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.Translatio
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
 local GameTexts = require(Shared.GameTexts)
+local GameSoundTool = require(Shared.GameSoundTool)
 local NetMsg = require(Shared.NetMsg)
 local LifecycleTool = require(Shared.LifecycleTool)
 local ProfileRules = require(Shared.PlayerProfileRules)
@@ -21,6 +23,23 @@ local UIManager = require(Client.UIManager)
 local TextFitting = require(Client.UIManager.TextFitting)
 
 local attr = Config.LobbyTeamAreaAttribute
+
+local DefaultDiamondIconUri = "rbxassetid://120498687588015"
+local DiamondBounceTweenInfo = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+type FlyDiamondParticle = {
+	icon: ImageLabel,
+	scale: UIScale,
+	startPos: Vector2,
+	burstPos: Vector2,
+	controlPos: Vector2,
+	endPos: Vector2,
+	burstDuration: number,
+	delayAfterBurst: number,
+	flyDuration: number,
+	elapsed: number,
+	arrived: boolean,
+}
 
 local Controller = {}
 Controller.__index = Controller
@@ -36,8 +55,19 @@ export type Controller = typeof(setmetatable({} :: {
 	leaveTeamButton: ImageButton?,
 	noticeBanner: Frame?,
 	noticeBannerText: TextLabel?,
+	diamondsFrame: Frame?,
+	diamondsIcon: ImageLabel?,
+	diamondsScale: UIScale?,
 	diamondsLabel: TextLabel?,
 	diamondsShadow: TextLabel?,
+	flyLayer: Frame?,
+	flyParticles: { FlyDiamondParticle },
+	flyConnection: RBXScriptConnection?,
+	diamondBounceTween: Tween?,
+	diamondHoldToken: number,
+	diamondHoldActive: boolean,
+	heldDisplayDiamonds: number?,
+	lastFlySoundAt: number,
 	upgradeButton: ImageButton?,
 	upgradeButtonText: TextLabel?,
 	upgradeRedDot: GuiObject?,
@@ -90,8 +120,19 @@ function Controller.new(): Controller
 		leaveTeamButton = nil,
 		noticeBanner = nil,
 		noticeBannerText = nil,
+		diamondsFrame = nil,
+		diamondsIcon = nil,
+		diamondsScale = nil,
 		diamondsLabel = nil,
 		diamondsShadow = nil,
+		flyLayer = nil,
+		flyParticles = {},
+		flyConnection = nil,
+		diamondBounceTween = nil,
+		diamondHoldToken = 0,
+		diamondHoldActive = false,
+		heldDisplayDiamonds = nil,
+		lastFlySoundAt = 0,
 		upgradeButton = nil,
 		upgradeButtonText = nil,
 		upgradeRedDot = nil,
@@ -107,17 +148,17 @@ function Controller.new(): Controller
 	}, Controller)
 end
 
-function Controller.RefreshDiamonds(self: Controller): ()
+local function GetAuthoritativeDiamonds(): number
 	local localPlayer = Players.LocalPlayer
 	local attrDiamonds = if localPlayer then localPlayer:GetAttribute("Diamonds") else nil
-	local diamondData = ClientGameInfo.GetDiamondData()
-	local diamonds: number
 	if type(attrDiamonds) == "number" then
-		diamonds = attrDiamonds
-	else
-		diamonds = diamondData.diamonds
+		return math.max(0, math.floor(attrDiamonds))
 	end
-	local formatted = NumberExtension.FormatBigNumberAA(diamonds)
+	return math.max(0, math.floor(ClientGameInfo.GetDiamondData().diamonds))
+end
+
+local function SetDisplayedDiamonds(self: Controller, diamonds: number): ()
+	local formatted = NumberExtension.FormatBigNumberAA(math.max(0, math.floor(diamonds)))
 	if self.diamondsLabel then
 		self.diamondsLabel.Text = formatted
 		TextFitting.FitTextLabel(self.diamondsLabel)
@@ -128,12 +169,234 @@ function Controller.RefreshDiamonds(self: Controller): ()
 			self.diamondsShadow.TextSize = self.diamondsLabel.TextSize
 		end
 	end
+end
+
+local function GetFlyLayerScale(layer: Frame): number
+	local scale = 1
+	local current: Instance? = layer
+	while current ~= nil do
+		local uiScale = current:FindFirstChildOfClass("UIScale")
+		if uiScale and uiScale:IsA("UIScale") and uiScale.Scale > 0 then
+			scale *= uiScale.Scale
+		end
+		current = current.Parent
+	end
+	return math.max(0.01, scale)
+end
+
+local function AbsToLayerOffset(layer: Frame, absPos: Vector2): Vector2
+	local scale = GetFlyLayerScale(layer)
+	return (absPos - layer.AbsolutePosition) / scale
+end
+
+local function ClearActiveFlyParticles(self: Controller): ()
+	if self.flyConnection then
+		self.flyConnection:Disconnect()
+		self.flyConnection = nil
+	end
+	for _, p in self.flyParticles do
+		if p.icon.Parent then
+			p.icon:Destroy()
+		end
+	end
+	table.clear(self.flyParticles)
+end
+
+local function TriggerDiamondBarBounce(self: Controller): ()
+	local sc = self.diamondsScale
+	if not sc then
+		return
+	end
+	if self.diamondBounceTween then
+		self.diamondBounceTween:Cancel()
+		self.diamondBounceTween = nil
+	end
+	sc.Scale = 1.18
+	local tw = TweenService:Create(sc, DiamondBounceTweenInfo, { Scale = 1 })
+	self.diamondBounceTween = tw
+	tw:Play()
+end
+
+function Controller.RefreshDiamonds(self: Controller): ()
+	local diamondData = ClientGameInfo.GetDiamondData()
+	if not self.diamondHoldActive then
+		SetDisplayedDiamonds(self, GetAuthoritativeDiamonds())
+	end
 	if self.upgradeRedDot then
 		self.upgradeRedDot.Visible = ProfileRules.HasAffordableUpgrade(diamondData)
 	end
 end
 
-function Controller.ShowNotice(self: Controller, entry: GameTexts.Entry, durationSec: number?): ()
+-- 锁定右侧钻石数字显示，避免领钻请求回包先于飞钻动画触发数字瞬变
+function Controller.HoldDiamondDisplay(self: Controller, timeoutSec: number?): ()
+	if not self.diamondHoldActive then
+		self.heldDisplayDiamonds = GetAuthoritativeDiamonds()
+		self.diamondHoldActive = true
+	end
+	self.diamondHoldToken += 1
+	local token = self.diamondHoldToken
+	local scope = self.scope
+	if scope then
+		scope:Delay(timeoutSec or 2.5, function(): ()
+			if self.diamondHoldToken == token and self.diamondHoldActive then
+				self:ReleaseDiamondDisplay()
+			end
+		end)
+	end
+end
+
+function Controller.ReleaseDiamondDisplay(self: Controller): ()
+	self.diamondHoldToken += 1
+	self.diamondHoldActive = false
+	self.heldDisplayDiamonds = nil
+	self:RefreshDiamonds()
+end
+
+-- 可复用大厅飞钻过渡动画：从指定屏幕绝对坐标爆散并沿二次贝塞尔弧线错峰飞入右侧钻石栏
+function Controller.PlayDiamondFlyIn(self: Controller, awarded: number, originAbsolutePos: Vector2?): ()
+	local amount = math.max(0, math.floor(awarded))
+	local layer = self.flyLayer
+	local targetObj: GuiObject? = self.diamondsIcon or self.diamondsFrame
+	if amount <= 0 or not layer or not targetObj or not layer.Parent then
+		self:ReleaseDiamondDisplay()
+		return
+	end
+
+	ClearActiveFlyParticles(self)
+	self.diamondHoldToken += 1
+	local runToken = self.diamondHoldToken
+	self.diamondHoldActive = true
+
+	local targetDiamonds = GetAuthoritativeDiamonds()
+	local startDiamonds = if self.heldDisplayDiamonds ~= nil
+		then math.min(self.heldDisplayDiamonds, math.max(0, targetDiamonds - amount))
+		else math.max(0, targetDiamonds - amount)
+	if startDiamonds >= targetDiamonds then
+		startDiamonds = math.max(0, targetDiamonds - amount)
+	end
+	SetDisplayedDiamonds(self, startDiamonds)
+
+	local layerScale = GetFlyLayerScale(layer)
+	local startAbs = originAbsolutePos or (layer.AbsolutePosition + layer.AbsoluteSize * 0.5)
+	local endAbs = targetObj.AbsolutePosition + targetObj.AbsoluteSize * 0.5
+	local startLocal = AbsToLayerOffset(layer, startAbs)
+	local endLocal = AbsToLayerOffset(layer, endAbs)
+
+	local imageUri = if self.diamondsIcon and self.diamondsIcon.Image ~= ""
+		then self.diamondsIcon.Image
+		else DefaultDiamondIconUri
+	local count = math.clamp(amount, 5, 12)
+	local arrivedCount = 0
+
+	for i = 1, count do
+		local img = Instance.new("ImageLabel")
+		img.Name = "FlyDiamond_" .. tostring(i)
+		img.AnchorPoint = Vector2.new(0.5, 0.5)
+		img.Size = UDim2.fromOffset(48, 48)
+		img.Position = UDim2.fromOffset(startLocal.X, startLocal.Y)
+		img.BackgroundTransparency = 1
+		img.ScaleType = Enum.ScaleType.Fit
+		img.Image = imageUri
+		img.ZIndex = 205
+		img.Parent = layer
+
+		local sc = Instance.new("UIScale")
+		sc.Name = "UIScale"
+		sc.Scale = 0.35
+		sc.Parent = img
+
+		local angle = ((i - 1) / count) * math.pi * 2 + (math.random() - 0.5) * 0.45
+		local burstDist = 52 + math.random() * 44
+		local burstPos = startLocal + Vector2.new(math.cos(angle) * burstDist, math.sin(angle) * burstDist * 0.8)
+		local mid = (burstPos + endLocal) * 0.5
+		local perpOffset = (if i % 2 == 0 then -1 else 1) * (55 + math.random() * 75)
+		local controlPos = mid + Vector2.new(perpOffset * 0.35, -math.abs(perpOffset) - 30)
+
+		-- Guard against zero layerScale warning
+		local _ = layerScale
+		table.insert(self.flyParticles, {
+			icon = img,
+			scale = sc,
+			startPos = startLocal,
+			burstPos = burstPos,
+			controlPos = controlPos,
+			endPos = endLocal,
+			burstDuration = 0.14,
+			delayAfterBurst = (i - 1) * 0.045,
+			flyDuration = 0.46 + (i % 3) * 0.06,
+			elapsed = 0,
+			arrived = false,
+		})
+	end
+
+	-- 兜底防卡死超时解锁
+	if self.scope then
+		self.scope:Delay(2.4, function(): ()
+			if self.diamondHoldToken == runToken and self.diamondHoldActive then
+				ClearActiveFlyParticles(self)
+				self:ReleaseDiamondDisplay()
+			end
+		end)
+	end
+
+	self.flyConnection = RunService.Heartbeat:Connect(function(dt: number): ()
+		if self.diamondHoldToken ~= runToken then
+			ClearActiveFlyParticles(self)
+			return
+		end
+		local activeRemaining = 0
+		for _, p in self.flyParticles do
+			if p.arrived then
+				continue
+			end
+			p.elapsed += dt
+			local tBurst = p.burstDuration
+			local tDelayEnd = tBurst + p.delayAfterBurst
+			local tFlyEnd = tDelayEnd + p.flyDuration
+			if p.elapsed < tBurst then
+				local alpha = math.clamp(p.elapsed / tBurst, 0, 1)
+				local eased = 1 - (1 - alpha) ^ 3
+				local pos = p.startPos:Lerp(p.burstPos, eased)
+				p.icon.Position = UDim2.fromOffset(pos.X, pos.Y)
+				p.scale.Scale = 0.35 + 0.80 * eased
+				activeRemaining += 1
+			elseif p.elapsed < tDelayEnd then
+				p.icon.Position = UDim2.fromOffset(p.burstPos.X, p.burstPos.Y)
+				p.scale.Scale = 1.15
+				activeRemaining += 1
+			elseif p.elapsed < tFlyEnd then
+				local alpha = math.clamp((p.elapsed - tDelayEnd) / p.flyDuration, 0, 1)
+				-- 加速汇入二次贝塞尔曲线
+				local eased = alpha * alpha * (3 - 2 * alpha)
+				local inv = 1 - eased
+				local pos = inv * inv * p.burstPos + 2 * inv * eased * p.controlPos + eased * eased * p.endPos
+				p.icon.Position = UDim2.fromOffset(pos.X, pos.Y)
+				p.scale.Scale = 1.15 - 0.43 * eased
+				p.icon.Rotation = math.sin(alpha * math.pi) * 20
+				activeRemaining += 1
+			else
+				p.arrived = true
+				p.icon:Destroy()
+				arrivedCount += 1
+				local shown = math.floor(startDiamonds + amount * (arrivedCount / count))
+				SetDisplayedDiamonds(self, shown)
+				TriggerDiamondBarBounce(self)
+				local now = os.clock()
+				if now - self.lastFlySoundAt >= 0.08 then
+					self.lastFlySoundAt = now
+					GameSoundTool.Play("UIClick")
+				end
+			end
+		end
+		if activeRemaining == 0 then
+			ClearActiveFlyParticles(self)
+			GameSoundTool.Play("UIUpgradeSuccess")
+			self:ReleaseDiamondDisplay()
+		end
+	end)
+end
+
+function Controller.ShowNotice(self: Controller, entry: GameTexts.Entry, durationSec: number?, params: { string }?): ()
 	local banner = self.noticeBanner
 	local textLabel = self.noticeBannerText
 	if not banner or not textLabel then
@@ -141,7 +404,8 @@ function Controller.ShowNotice(self: Controller, entry: GameTexts.Entry, duratio
 	end
 	self.noticeToken += 1
 	local token = self.noticeToken
-	TranslationTool.CustomAutoLocalizeTextLabel(textLabel, entry.source)
+	local textKey: string? = if entry.key ~= "" then entry.key else nil
+	TranslationTool.CustomAutoLocalizeTextLabel(textLabel, entry.source, textKey, params)
 	banner.Visible = true
 	local scope = self.scope
 	if scope then
@@ -285,12 +549,40 @@ function Controller.Init(self: Controller, gui: ScreenGui): ()
 	end
 
 	local diamondsFrame = lobbyFrame:FindFirstChild("DiamondsFrame")
-	if diamondsFrame then
-		local dText = diamondsFrame:FindFirstChild("DiamondsText")
-		local sText = diamondsFrame:FindFirstChild("ShadowText")
+	self.diamondsFrame = if diamondsFrame and diamondsFrame:IsA("Frame") then diamondsFrame else nil
+	if self.diamondsFrame then
+		local dIcon = self.diamondsFrame:FindFirstChild("DiamondIcon")
+		self.diamondsIcon = if dIcon and dIcon:IsA("ImageLabel") then dIcon else nil
+		local existingScale = self.diamondsFrame:FindFirstChildOfClass("UIScale")
+		if existingScale and existingScale:IsA("UIScale") then
+			self.diamondsScale = existingScale
+		else
+			local sc = Instance.new("UIScale")
+			sc.Name = "UIScale"
+			sc.Scale = 1
+			sc.Parent = self.diamondsFrame
+			self.diamondsScale = sc
+		end
+		local dText = self.diamondsFrame:FindFirstChild("DiamondsText")
+		local sText = self.diamondsFrame:FindFirstChild("ShadowText")
 		self.diamondsLabel = if dText and dText:IsA("TextLabel") then dText else nil
 		self.diamondsShadow = if sText and sText:IsA("TextLabel") then sText else nil
 	end
+
+	-- 跨窗口高层飞钻动画容器（挂在 OverlayCanvas 下避免被窗口裁剪或遮挡）
+	local flyParent: Instance = if overlay and overlay:IsA("GuiObject") then overlay else center
+	local flyLayer = Instance.new("Frame")
+	flyLayer.Name = "DiamondFlyLayer"
+	flyLayer.AnchorPoint = Vector2.new(0.5, 0.5)
+	flyLayer.Position = UDim2.fromScale(0.5, 0.5)
+	flyLayer.Size = UDim2.fromScale(1, 1)
+	flyLayer.BackgroundTransparency = 1
+	flyLayer.BorderSizePixel = 0
+	flyLayer.Active = false
+	flyLayer.ZIndex = 200
+	flyLayer.Parent = flyParent
+	self.flyLayer = flyLayer
+	scope:Own(flyLayer)
 
 	local upgradeBtn = lobbyFrame:FindFirstChild("PermanentUpgradeButton")
 	self.upgradeButton = if upgradeBtn and upgradeBtn:IsA("ImageButton") then upgradeBtn else nil
@@ -405,6 +697,11 @@ function Controller.Init(self: Controller, gui: ScreenGui): ()
 end
 
 function Controller.Destroy(self: Controller): ()
+	ClearActiveFlyParticles(self)
+	if self.diamondBounceTween then
+		self.diamondBounceTween:Cancel()
+		self.diamondBounceTween = nil
+	end
 	if self.teamAttrScope then
 		self.teamAttrScope:Destroy()
 		self.teamAttrScope = nil
@@ -421,8 +718,14 @@ function Controller.Destroy(self: Controller): ()
 	self.leaveTeamButton = nil
 	self.noticeBanner = nil
 	self.noticeBannerText = nil
+	self.diamondsFrame = nil
+	self.diamondsIcon = nil
+	self.diamondsScale = nil
 	self.diamondsLabel = nil
 	self.diamondsShadow = nil
+	self.flyLayer = nil
+	self.diamondHoldActive = false
+	self.heldDisplayDiamonds = nil
 	self.upgradeButton = nil
 	self.upgradeButtonText = nil
 	self.upgradeRedDot = nil

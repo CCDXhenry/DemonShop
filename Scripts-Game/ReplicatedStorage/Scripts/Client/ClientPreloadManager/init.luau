@@ -33,6 +33,12 @@ local WarmupUriKinds: { [AssetPreloader.AssetKind]: boolean } = {
 	Video = true,
 }
 
+local CRITICAL_DOWNLOAD_WEIGHT = 0.85
+local CRITICAL_UI_WARMUP_WEIGHT = 0.15
+local CRITICAL_UI_WARMUP_TIMEOUT = 2.0
+local MAX_LOGGED_TIMEOUT_URIS = 5
+local LOG_PREFIX = "[ClientPreloadManager]"
+
 local session: Session? = nil
 local earlyPromotions: { [string]: boolean } = {}
 
@@ -165,25 +171,105 @@ function Manager.PrepareGame(): ()
 		player:SetAttribute("PreloadCriticalDone", false)
 		player:SetAttribute("PreloadCriticalProgress", 0)
 	end
-	local warmup = AssetWarmup.new()
-	local unitWarmups: { [Instance]: UnitWarmupKind } = {}
-
+	local startedAt = os.clock()
+	local criticalDownloadFinishedAt: number? = nil
+	local criticalDownloadsDone = false
 	local criticalDone = false
-	local function ReportCritical(snapshot: AssetPreloader.ProgressSnapshot): ()
-		if not player or criticalDone then
+	local criticalTimeoutScheduled = false
+	local unitWarmups: { [Instance]: UnitWarmupKind } = {}
+	local run: Session
+	local warmup: AssetWarmup.Warmup
+	local preloader: AssetPreloader.Preloader
+
+	local function FinishCritical(timedOut: boolean): ()
+		if criticalDone or session ~= run then
 			return
 		end
-		local critical = snapshot.byPriority[1]
-		local progress = if critical and critical.total > 0 then critical.completed / critical.total else 1
-		player:SetAttribute("PreloadCriticalProgress", progress)
-		if progress == 1 then
-			criticalDone = true
+		criticalDone = true
+		if player then
+			player:SetAttribute("PreloadCriticalProgress", 1)
 			player:SetAttribute("PreloadCriticalDone", true)
+		end
+		local finishedAt = os.clock()
+		local dlElapsed = (criticalDownloadFinishedAt or finishedAt) - startedAt
+		local uiElapsed = finishedAt - (criticalDownloadFinishedAt or finishedAt)
+		local uiStats = warmup:GetPriorityKindStats(1, "Image")
+		local diag = warmup:GetImageDiagnostics()
+		local timeoutSuffix = ""
+		if #diag.timedOutUris > 0 then
+			local sampleCount = math.min(#diag.timedOutUris, MAX_LOGGED_TIMEOUT_URIS)
+			local samples = table.create(sampleCount)
+			for index = 1, sampleCount do
+				samples[index] = diag.timedOutUris[index]
+			end
+			timeoutSuffix = string.format(" | 超时样例: %s", table.concat(samples, ", "))
+		end
+		print(
+			string.format(
+				"%s P1 放行 | 下载=%.2fs UI预热=%.2fs 超时兜底=%s | P1Image=%d/%d 保活=%d/%d IsLoaded超时=%d%s",
+				LOG_PREFIX,
+				dlElapsed,
+				uiElapsed,
+				tostring(timedOut),
+				uiStats.warmed + uiStats.failed,
+				uiStats.queued,
+				diag.pinnedCount,
+				diag.maxPinnedImages,
+				#diag.timedOutUris,
+				timeoutSuffix
+			)
+		)
+	end
+
+	local function UpdateCriticalReadiness(snapshot: AssetPreloader.ProgressSnapshot?): ()
+		if criticalDone or session ~= run then
+			return
+		end
+		local current = snapshot or preloader:GetProgress()
+		local critical = current.byPriority[1]
+		local dlRatio = if critical and critical.total > 0 then critical.completed / critical.total else 1
+		if not criticalDownloadsDone and dlRatio >= 1 then
+			criticalDownloadsDone = true
+			criticalDownloadFinishedAt = os.clock()
+		end
+		if not criticalDownloadsDone then
+			if player then
+				player:SetAttribute("PreloadCriticalProgress", math.clamp(dlRatio * CRITICAL_DOWNLOAD_WEIGHT, 0, CRITICAL_DOWNLOAD_WEIGHT))
+			end
+			return
+		end
+		local uiStats = warmup:GetPriorityKindStats(1, "Image")
+		local uiDone = uiStats.warmed + uiStats.failed
+		if uiStats.queued == 0 or uiDone >= uiStats.queued then
+			FinishCritical(false)
+			return
+		end
+		if player then
+			local uiRatio = math.clamp(uiDone / uiStats.queued, 0, 1)
+			player:SetAttribute("PreloadCriticalProgress", CRITICAL_DOWNLOAD_WEIGHT + CRITICAL_UI_WARMUP_WEIGHT * uiRatio)
+		end
+		if not criticalTimeoutScheduled then
+			criticalTimeoutScheduled = true
+			task.delay(CRITICAL_UI_WARMUP_TIMEOUT, function()
+				if session == run and not criticalDone then
+					FinishCritical(true)
+				end
+			end)
 		end
 	end
 
-	local preloader = AssetPreloader.new({
-		onProgress = ReportCritical,
+	warmup = AssetWarmup.new({
+		onTaskDone = function(_key: string | Instance, kind: string, _success: boolean)
+			if kind == "Image" and criticalDownloadsDone and not criticalDone then
+				UpdateCriticalReadiness(nil)
+			end
+		end,
+	})
+
+	preloader = AssetPreloader.new({
+		onProgress = function(snapshot: AssetPreloader.ProgressSnapshot)
+			UpdateCriticalReadiness(snapshot)
+		end,
 		onUriReady = function(uri: string, kind: AssetPreloader.AssetKind, success: boolean, groups: { [string]: boolean }, priority: number)
 			if not success or not WarmupUriKinds[kind] then
 				return
@@ -220,7 +306,7 @@ function Manager.PrepareGame(): ()
 	end
 	table.clear(earlyPromotions)
 
-	local run: Session = {
+	run = {
 		preloader = preloader,
 		warmup = warmup,
 		unitWarmups = unitWarmups,
@@ -230,8 +316,8 @@ function Manager.PrepareGame(): ()
 	session = run
 
 	RegisterBusinessAssets(run)
-	-- 注册结束后才计算分母；没有 P1 下载时直接完成该阶段。
-	ReportCritical(preloader:GetProgress())
+	-- 注册结束后才计算分母；没有 P1 下载时直接进入 UI 预热或完成阶段。
+	UpdateCriticalReadiness(preloader:GetProgress())
 	BindEquipment(run)
 	warmup:Start()
 	preloader:Start()
@@ -239,7 +325,20 @@ function Manager.PrepareGame(): ()
 	if not preloader:WaitForIdle() or session ~= run then
 		return
 	end
-	warmup:WaitForIdle()
+	if not warmup:WaitForIdle() or session ~= run then
+		return
+	end
+	local diag = warmup:GetImageDiagnostics()
+	print(
+		string.format(
+			"%s 后台预热完成 | 总耗时=%.2fs 保活=%d/%d IsLoaded超时=%d",
+			LOG_PREFIX,
+			os.clock() - startedAt,
+			diag.pinnedCount,
+			diag.maxPinnedImages,
+			#diag.timedOutUris
+		)
+	)
 end
 
 return Manager

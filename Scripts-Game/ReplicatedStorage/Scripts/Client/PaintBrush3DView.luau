@@ -18,6 +18,7 @@ local DEFAULT_SWAY_STRENGTH = 0.65
 local DEFAULT_SWAY_FREQUENCY = 15.0
 local DEFAULT_SMEAR_ROLL_DEG = 10.0
 local MAX_DRAG_RAD = math.rad(14)
+local TIP_CORE_YELLOW = Color3.fromRGB(255, 224, 56)
 
 export type Controller = typeof(setmetatable({} :: {
 	name: string,
@@ -45,6 +46,7 @@ export type Controller = typeof(setmetatable({} :: {
 	smoothedTip: Vector3?,
 	smoothedNormal: Vector3?,
 	prevSmoothedTip: Vector3?,
+	renderedTipWorld: Vector3?,
 	smoothedVel: Vector3,
 	viewRight: Vector3?,
 	viewUp: Vector3?,
@@ -109,7 +111,7 @@ local function ApplyStyle(self: Controller): ()
 	local coreColor = color:Lerp(Color3.new(1, 1, 1), 0.3)
 	local inkColor = ColorSequence.new(color)
 	if self.tipLight then self.tipLight.Color = color end
-	if self.glowCore then self.glowCore.BackgroundColor3 = coreColor end
+	if self.glowCore then self.glowCore.BackgroundColor3 = TIP_CORE_YELLOW end
 	if self.tipSparkles then self.tipSparkles.Color = ColorSequence.new(coreColor, color) end
 	if self.flowTrail then ApplyFlowTrailTuning(self.flowTrail, color, coreColor) end
 	if self.inkDrops then self.inkDrops.Color = inkColor end
@@ -220,9 +222,10 @@ local function SetVisualAttached(self: Controller, attached: boolean): ()
 			self.tipLight.Enabled = true
 		end
 		if self.tipBillboard then
-			self.tipBillboard.Enabled = true
+			self.tipBillboard.Enabled = self.remote or self.rangeRingRadius == nil
 		end
 	else
+		self.renderedTipWorld = nil
 		SetStrokeFlowEnabled(self, false, 0)
 		if self.flowTrail then
 			self.flowTrail:Clear()
@@ -267,6 +270,7 @@ function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush, scaleM
 		smoothedTip = nil,
 		smoothedNormal = nil,
 		prevSmoothedTip = nil,
+		renderedTipWorld = nil,
 		smoothedVel = Vector3.zero,
 		viewRight = nil,
 		viewUp = nil,
@@ -443,10 +447,18 @@ function PaintBrush3DView.Hide(self: Controller): ()
 	self.smoothedTip = nil
 	self.smoothedNormal = nil
 	self.prevSmoothedTip = nil
+	self.renderedTipWorld = nil
 	self.smoothedVel = Vector3.zero
 	self.currentTwistRad = 0
 	self.glowStarted = nil
 	SetVisualAttached(self, false)
+end
+
+function PaintBrush3DView.GetTipWorldPosition(self: Controller): Vector3?
+	if not self.visible then
+		return nil
+	end
+	return self.renderedTipWorld or self.targetTip
 end
 
 local function UpdateGlowVisual(self: Controller, now: number): ()
@@ -586,10 +598,21 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 	local orthoSide = SafeUnit(baseAxis:Cross(leanTangent), Vector3.zAxis)
 	local rightVec = SafeUnit(finalAxis:Cross(orthoSide), leanTangent)
 	local lookVec = SafeUnit(rightVec:Cross(finalAxis), orthoSide)
-	local tipPosition = if self.pinContact then targetTip else smoothedTip + surfaceNormal * math.max(0, self.currentLift + pressCadence)
+	local liftAxis = surfaceNormal
+	if not self.remote then
+		local camera = workspace.CurrentCamera
+		if camera then
+			local towardCam = camera.CFrame.Position - smoothedTip
+			if towardCam.Magnitude > 1e-4 then
+				liftAxis = towardCam.Unit
+			end
+		end
+	end
+	local tipPosition = if self.pinContact then targetTip else smoothedTip + liftAxis * math.max(0, self.currentLift + pressCadence)
 	local targetTipCFrame = CFrame.fromMatrix(tipPosition, rightVec, finalAxis, lookVec) * CFrame.Angles(0, self.currentTwistRad, 0)
 
 	model:PivotTo(targetTipCFrame * self.tipLocalOffset:Inverse())
+	self.renderedTipWorld = tipPosition
 	SetStrokeFlowEnabled(self, self.pressed, speed)
 	UpdateGlowVisual(self, os.clock())
 end
