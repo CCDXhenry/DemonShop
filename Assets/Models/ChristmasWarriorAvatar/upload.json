@@ -1,0 +1,32 @@
+{
+  "ChristmasWarriorAvatar": {
+    "sha256": "0010105bfb4ca18c8894ad9c1c5b1eaceb0f65109ad2ba8dd7dbff31cfd40b4e",
+    "groupId": "33977495",
+    "operation": "operations/5a9f028b-dd54-4e22-8cfc-904e4297c5c0",
+    "result": {
+      "path": "operations/5a9f028b-dd54-4e22-8cfc-904e4297c5c0",
+      "operationId": "5a9f028b-dd54-4e22-8cfc-904e4297c5c0",
+      "done": true,
+      "response": {
+        "path": "assets/117271983683142",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-25T01:32:30.966Z",
+        "assetId": "117271983683142",
+        "displayName": "DemonShop_ChristmasWarriorAvatar_v1",
+        "description": "Original holiday swordsman, blocky R15 in-game fallback costume",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "117271983683142"
+  }
+}

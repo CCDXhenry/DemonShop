@@ -8,7 +8,6 @@ local Shared = game:GetService("ReplicatedStorage").Scripts.Shared
 local Config = require(Shared.GameConfig)
 local Lifecycle = require(Shared.LifecycleTool)
 local Net = require(Shared.ProcessingNet)
-local Rules = require(Shared.PersonalUpgradeRules)
 
 local Sprint = {}
 local player = Players.LocalPlayer
@@ -45,7 +44,6 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 		if not canSprint then Request(false) end
 		local active = character ~= nil and character:GetAttribute("PersonalSprinting") == true
 		local energy = if character then character:GetAttribute("PersonalStamina") :: number? else nil
-		local level = if character then character:GetAttribute("Upgrade_moveSpeed") :: number? else nil
 		button.Visible = canSprint and UserInputService.PreferredInput == Enum.PreferredInput.Touch
 		local buttonColor = if active then activeColor else idleColor
 		if icon and icon:IsA("ImageLabel") then
@@ -55,7 +53,7 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 		else
 			button.ImageColor3 = buttonColor
 		end
-		local unlimited = Rules.GetMoveTier(level or 1).unlimited or player:GetAttribute("Perm_PERM04") == true
+		local unlimited = player:GetAttribute("Perm_PERM04") == true
 		stamina.Visible = canSprint and energy ~= nil and not unlimited
 			and (active or energy < Config.Player.Sprint.stamina)
 		fill.Size = UDim2.fromScale(math.clamp((energy or Config.Player.Sprint.stamina) / Config.Player.Sprint.stamina, 0, 1), 1)
@@ -75,7 +73,7 @@ function Sprint.Init(hud: Frame, button: ImageButton, modal: GuiButton?, scope: 
 		end
 		humanoid = nil
 		characterScope:Connect(character.ChildAdded:Connect(OnHumanoid))
-		for _, attribute in {"PersonalSprinting", "PersonalStamina", "Upgrade_moveSpeed"} do
+		for _, attribute in {"PersonalSprinting", "PersonalStamina"} do
 			characterScope:Connect(character:GetAttributeChangedSignal(attribute):Connect(Refresh))
 		end
 		OnHumanoid()

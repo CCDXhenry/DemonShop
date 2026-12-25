@@ -9,6 +9,7 @@ local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
 local ProfileRules = require(Shared.PlayerProfileRules)
+local PersonalRules = require(Shared.PersonalUpgradeRules)
 local WallRitualPatternData = require(Shared.WallRitualPatternData)
 local WallRitualSigilData = require(Shared.WallRitualSigilData)
 local HorrorZoneService = require(script.Parent.HorrorZoneService)
@@ -420,7 +421,13 @@ function WallRitualEvent.HandleRequest(self: Event, player: Player, req: HorrorT
 			local speedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(skinId, brushSpeedLevel)
 			local baseMaxDots = if brushCfg.ritualSpeedScale > 1 then Config.PermanentTuning.MasterBrushRitualMaxDotsPerPacket else 24
 			local maxDots = math.clamp(math.max(baseMaxDots, math.ceil(24 * speedMult)), 24, 48)
-			local ritualRadiusScale = ProfileRules.ComputeWallRitualRadiusScale(skinId)
+			local rawRangeLevel = player:GetAttribute("Upgrade_runeRange")
+			if typeof(rawRangeLevel) ~= "number" and player.Character then
+				rawRangeLevel = player.Character:GetAttribute("Upgrade_runeRange")
+			end
+			local rangeLevel = if typeof(rawRangeLevel) == "number" then rawRangeLevel else 1
+			local rangeMult = PersonalRules.GetRuneRangeMultiplier(rangeLevel)
+			local ritualRadiusScale = ProfileRules.ComputeWallRitualRadiusScale(skinId, rangeMult)
 			local radiusScale: number? = if math.abs(ritualRadiusScale - 1) > 1e-4 then ritualRadiusScale else nil
 			local accepted = 0
 			for _, dot in req.eraseDots do

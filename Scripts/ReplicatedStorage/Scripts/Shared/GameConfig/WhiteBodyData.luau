@@ -25,7 +25,7 @@ return {
 		["sellPrice"] = 60,
 		["code"] = "Diamond",
 		["id"] = 3,
-		["maxHp"] = 120,
+		["maxHp"] = 90,
 		["name_t"] = "Diamond Crystal",
 		["model"] = "WhiteR15-Diamond",
 	},

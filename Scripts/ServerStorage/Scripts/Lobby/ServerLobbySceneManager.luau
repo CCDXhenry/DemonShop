@@ -7,6 +7,7 @@ local LobbyFolder = script.Parent
 local FriendManager = require(LobbyFolder.ServerPlayerFriendManager)
 local LobbyPlayerManager = require(LobbyFolder.ServerLobbyPlayerManager)
 local LobbyTeamAreaManager = require(LobbyFolder.ServerLobbyTeamAreaManager)
+local LobbyReconnectManager = require(LobbyFolder.ServerLobbyReconnectManager)
 
 export type ServerSceneHost = {
 	IsClosing: () -> boolean,
@@ -24,14 +25,18 @@ export type Manager = typeof(setmetatable(
 		friendManager: FriendManager.Manager,
 		lobbyTeamAreaManager: LobbyTeamAreaManager.Manager,
 		lobbyPlayerManager: LobbyPlayerManager.Manager,
+		reconnectManager: LobbyReconnectManager.Manager,
 	},
 	Manager
 ))
 
 function Manager.new(host: ServerSceneHost): Manager
 	local friendManager = FriendManager.new()
+	local reconnectManager = LobbyReconnectManager.new(host)
 	local teamAreaManager = LobbyTeamAreaManager.new(friendManager, function(player: Player): ()
 		host.SavePlayer(player)
+	end, function(player: Player): boolean
+		return reconnectManager:IsPlayerLocked(player)
 	end)
 	local lobbyPlayerManager = LobbyPlayerManager.new(function(player: Player): ()
 		teamAreaManager:HandlePlayerDeadOrRemoving(player, false)
@@ -41,12 +46,14 @@ function Manager.new(host: ServerSceneHost): Manager
 		friendManager = friendManager,
 		lobbyTeamAreaManager = teamAreaManager,
 		lobbyPlayerManager = lobbyPlayerManager,
+		reconnectManager = reconnectManager,
 	}, Manager)
 end
 
 function Manager.Init(self: Manager): ()
 	self.friendManager:Init()
 	self.lobbyPlayerManager:Init()
+	self.reconnectManager:Init()
 	self.lobbyTeamAreaManager:Init()
 end
 
@@ -54,8 +61,9 @@ function Manager.OnPlayerJoinStart(_self: Manager, _player: Player): ()
 end
 
 function Manager.AddPlayer(self: Manager, player: Player): ()
+	local suppressAutoOpen = self.reconnectManager:OnPlayerAdded(player)
 	local shouldAutoOpen = false
-	if not RunService:IsStudio() then
+	if not suppressAutoOpen and not RunService:IsStudio() then
 		local ok, joinData = pcall(function(): any
 			return player:GetJoinData()
 		end)
@@ -73,6 +81,7 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 end
 
 function Manager.RemovePlayer(self: Manager, player: Player): ()
+	self.reconnectManager:RemovePlayer(player)
 	self.lobbyTeamAreaManager:HandlePlayerDeadOrRemoving(player, false)
 	self.lobbyPlayerManager:RemovePlayer(player)
 	self.friendManager:RemovePlayer(player)
@@ -87,6 +96,7 @@ end
 
 function Manager.Destroy(self: Manager): ()
 	self.lobbyTeamAreaManager:Destroy()
+	self.reconnectManager:Destroy()
 	self.lobbyPlayerManager:Destroy()
 	self.friendManager:Destroy()
 end

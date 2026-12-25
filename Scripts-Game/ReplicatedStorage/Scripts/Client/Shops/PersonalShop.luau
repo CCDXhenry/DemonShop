@@ -24,6 +24,7 @@ local WindowBase = require(script.Parent.Parent.UIManager.WindowBase)
 local UIActions = require(script.Parent.Parent.UIManager.UIActions)
 local Text = require(script.Parent.Parent.ProcessingTextTool)
 local Sprint = require(script.Parent.SprintController)
+local ShopStarBar = require(script.Parent.ShopStarBar)
 local FirstPersonInteractionController = require(script.Parent.Parent.FirstPersonInteractionController)
 local ClientPreloadManager = require(script.Parent.Parent.ClientPreloadManager)
 
@@ -43,7 +44,7 @@ local UPGRADE_GUIDE_CYCLE = 1.3 -- 单拍弹性脉冲+扫光+光环周期（秒�
 local UPGRADE_GUIDE_SCALE_AMPLITUDE = 0.08 -- 单拍弹起最大缩放增幅
 local UPGRADE_GUIDE_HALO_COLOR = Color3.fromRGB(255, 218, 72) -- 外扩光环亮金色
 local UPGRADE_GUIDE_SWEEP_COLOR = Color3.fromRGB(255, 250, 224) -- 表面高光扫光暖白色
-local AbilityCategories: {GameData.UpgradeCategory} = {"moveSpeed", "runeBatch", "sellBonus"}
+local AbilityCategories: {GameData.UpgradeCategory} = {"runeRange", "runeBatch", "sellBonus"}
 local ToolCategories: {GameData.UpgradeCategory} = {"weapon", "carryTool"}
 type BrushSpec = {
 	skinId: string,
@@ -84,7 +85,7 @@ local function ResolveBrushState(spec: BrushSpec): (boolean, boolean)
 	return unlocked, equipped
 end
 local Titles: {[string]: GameTexts.TextId} = {
-	moveSpeed = "ShopMove", runeBatch = "ShopRunes", sellBonus = "ShopSales",
+	runeRange = "ShopRuneRange", runeBatch = "ShopRunes", sellBonus = "ShopSales",
 }
 local function ComputeWeaponDps(damage: number, fireInterval: number): number
 	if fireInterval > 0 then
@@ -101,13 +102,12 @@ end
 
 local function RefreshComparison(text: Text.Controller, card: ImageLabel, category: string, current: number, nextLevel: number?): ()
 	local compare = card:FindFirstChild("CompareFrame") :: ImageLabel
-	if category == "moveSpeed" then
-		local now = Rules.GetMoveTier(current)
+	if category == "runeRange" then
+		local now = math.round(Rules.GetRuneRangeBonus(current) * 100)
 		if nextLevel then
-			local next = Rules.GetMoveTier(nextLevel)
-			Bind(text, compare, "PrimaryText", if next.unlimited then "ShopMoveUnlimitedCompare" else "ShopMoveCompare", now.walk, next.walk)
+			Bind(text, compare, "PrimaryText", "ShopRuneRangeCompare", now, math.round(Rules.GetRuneRangeBonus(nextLevel) * 100))
 		else
-			Bind(text, compare, "PrimaryText", "ShopMoveUnlimitedValue", now.walk)
+			Bind(text, compare, "PrimaryText", "ShopRuneRangeValue", now)
 		end
 	elseif category == "runeBatch" then
 		local now = Rules.GetRuneBatch(current)
@@ -132,17 +132,26 @@ local function RefreshComparison(text: Text.Controller, card: ImageLabel, catego
 			local now = Rules.GetWeaponTier(current)
 			icon.Image = now.icon
 			text:BindSource(title, now.name_t)
+			ShopStarBar.UpdateStarBar(card, now.star, now.maxStar, now.groupKey, "personal")
 			text:Bind(currentStat, {
 				textId = "ShopCurrentWeapon",
 				args = { NumberExtension.FormatBigNumberAA(ComputeWeaponDps(now.damage, now.fireInterval)) },
 			})
 			if nextLevel then
 				local next = Rules.GetWeaponTier(nextLevel)
-				text:Bind(primary, {
-					textId = "ShopNextWeapon",
-					args = { next.name_t, NumberExtension.FormatBigNumberAA(ComputeWeaponDps(next.damage, next.fireInterval)) },
-					argSources = { next.name_t },
-				})
+				local nextDps = NumberExtension.FormatBigNumberAA(ComputeWeaponDps(next.damage, next.fireInterval))
+				if Rules.IsSameWeaponGroup(current, nextLevel) then
+					text:Bind(primary, {
+						textId = "ShopNextWeaponStat",
+						args = { nextDps },
+					})
+				else
+					text:Bind(primary, {
+						textId = "ShopNextWeapon",
+						args = { next.name_t, nextDps },
+						argSources = { next.name_t },
+					})
+				end
 			else
 				text:Bind(primary, { textId = "ShopMax" })
 			end
@@ -150,17 +159,26 @@ local function RefreshComparison(text: Text.Controller, card: ImageLabel, catego
 			local now = Rules.GetCarryTier(current)
 			icon.Image = now.icon
 			text:BindSource(title, now.name_t)
+			ShopStarBar.UpdateStarBar(card, now.star, now.maxStar, now.groupKey, "personal")
 			text:Bind(currentStat, {
 				textId = "ShopCurrentCarry",
 				args = { NumberExtension.FormatBigNumberAA(now.capacity) },
 			})
 			if nextLevel then
 				local next = Rules.GetCarryTier(nextLevel)
-				text:Bind(primary, {
-					textId = "ShopNextCarry",
-					args = { next.name_t, NumberExtension.FormatBigNumberAA(next.capacity) },
-					argSources = { next.name_t },
-				})
+				local nextCap = NumberExtension.FormatBigNumberAA(next.capacity)
+				if Rules.IsSameCarryGroup(current, nextLevel) then
+					text:Bind(primary, {
+						textId = "ShopNextCarryStat",
+						args = { nextCap },
+					})
+				else
+					text:Bind(primary, {
+						textId = "ShopNextCarry",
+						args = { next.name_t, nextCap },
+						argSources = { next.name_t },
+					})
+				end
 			else
 				text:Bind(primary, { textId = "ShopMax" })
 			end
@@ -726,7 +744,7 @@ function Shop.Init(gui: ScreenGui, sprintButton: ImageButton, scope: Lifecycle.L
 		Bind(windowText, brushVisual, "TitleText", "ShopBrushes")
 		for _, category in GameData.GetPersonalUpgradeOrder() do
 			local page = if category == "weapon" or category == "carryTool" then toolPage else abilityPage
-			local card = page:FindFirstChild(category) :: ImageLabel
+			local card = (page:FindFirstChild(category) or (if category == "runeRange" then page:FindFirstChild("moveSpeed") else nil)) :: ImageLabel
 			cards[category] = card
 			local titleId = Titles[category]
 			if titleId then Bind(windowText, card, "TitleText", titleId :: GameTexts.TextId) end

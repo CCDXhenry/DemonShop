@@ -507,6 +507,46 @@ do
 		check(after and after.complete, entry.id .. ' all visible cells suffice without painting through the knee')
 		check(count < mask.totalCells, 'occluded cells remain unpainted')
 	end
+	-- 验证手脚装饰像素：视觉有效性探针仍放行，未覆盖探针（防假减速）与计分盖章均严格跳过。
+	do
+		local demonMask = MaskData.Get('DemonCrest')
+		local footPart = liveModel:FindFirstChild('LeftFoot')
+		local footScale = Curve.RestScale(footPart)
+		local footSource = Data.Parts.LeftFoot
+		local footRest: Vector3? = nil
+		local radius = Config.Paint.Brush.Radius
+		for _, tri in Curve.Geometry(footPart).triangles do
+			if not tri.allowed or Curve.FlatSideDot(tri.normal, liveSide) < Curve.FlatCoverageMinDot then continue end
+			local centerLocal = (tri.a + tri.b + tri.c) / 3
+			local restPt = Curve.PaintRestPoint(footPart, centerLocal)
+			if MaskData.HasAnyValidCell(demonMask, restPt.X, restPt.Y, radius, footScale, 'LeftFoot') then
+				footRest = restPt
+				break
+			end
+		end
+		if not footRest then
+			for gy = 0, demonMask.gridSize - 1 do
+				for gx = 0, demonMask.gridSize - 1 do
+					if MaskData.IsValidCell(demonMask, gx, gy) then
+						local x = demonMask.minX + ((gx + 0.5) / demonMask.gridSize) * (demonMask.maxX - demonMask.minX)
+						local y = demonMask.maxY - ((gy + 0.5) / demonMask.gridSize) * (demonMask.maxY - demonMask.minY)
+						if math.abs(x - footSource.restOffset.X) <= footSource.size.X * 0.6 and math.abs(y - footSource.restOffset.Y) <= footSource.size.Y * 0.6 then
+							if MaskData.HasAnyValidCell(demonMask, x, y, radius, footScale, 'LeftFoot') then
+								footRest = Roblox.Vector3.new(x, y, 0)
+								break
+							end
+						end
+					end
+				end
+				if footRest then break end
+			end
+		end
+		assert(footRest ~= nil, 'expected at least one DemonCrest valid cell near LeftFoot')
+		local footCovered = {}
+		check(MaskData.HasAnyValidCell(demonMask, footRest.X, footRest.Y, radius, footScale, 'LeftFoot') == true, 'LeftFoot keeps HasAnyValidCell true for visual stroke recording')
+		check(MaskData.HasAnyUncoveredCell(demonMask, footRest.X, footRest.Y, radius, footCovered, footScale, 'LeftFoot') == false, 'LeftFoot never triggers permanent HasAnyUncoveredCell slowdown')
+		check(MaskData.StampCircle(demonMask, footRest.X, footRest.Y, radius, footCovered, footScale, 'LeftFoot') == 0, 'LeftFoot does not contribute to authoritative coverage count')
+	end
 	liveModel:Destroy()
 end
 local sourceInk=Curve.CopyInk(nil)

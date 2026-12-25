@@ -25,6 +25,7 @@ export type State = {
 	deck: { string },
 	tradeSeq: number,
 	pendingPayouts: { PendingPayout },
+	lastVoiceByGroup: { [string]: number },
 }
 
 local function WalkDuration(): number
@@ -61,6 +62,33 @@ local function ApplyInitialPhase(state: State, now: number): ()
 	state.phaseEnds = if initialReady then 0 else now + WalkDuration()
 end
 
+local function PickVoiceLine(state: State, templateName: string): (string?, string?, number?)
+	local groupMap = Config.Customer.VoiceGroupByTemplate
+	local linesMap = Config.Customer.VoiceLines
+	if not groupMap or not linesMap then
+		return nil, nil, nil
+	end
+	local groupKey = groupMap[templateName]
+	if not groupKey then
+		return nil, nil, nil
+	end
+	local lines = linesMap[groupKey]
+	if not lines or #lines == 0 then
+		return nil, nil, nil
+	end
+	local idx = 1
+	if #lines > 1 then
+		local prevIdx = state.lastVoiceByGroup[groupKey]
+		idx = rng:NextInteger(1, #lines)
+		if prevIdx ~= nil and idx == prevIdx then
+			idx = (idx % #lines) + 1
+		end
+	end
+	state.lastVoiceByGroup[groupKey] = idx
+	local entry = lines[idx]
+	return entry.soundName, entry.text, entry.duration
+end
+
 function CustomerController.New(now: number): State
 	local state: State = {
 		phase = "Ready",
@@ -71,6 +99,7 @@ function CustomerController.New(now: number): State
 		deck = ShuffleDeck(Config.Customer.TemplateNames, nil),
 		tradeSeq = 0,
 		pendingPayouts = {},
+		lastVoiceByGroup = {},
 	}
 	state.templateName = PopNextCustomer(state)
 	ApplyInitialPhase(state, now)
@@ -104,9 +133,17 @@ function CustomerController.BeginTrade(
 	if state.phase ~= "Ready" or potionCount <= 0 then
 		return nil
 	end
+	local voiceSoundName, voiceText, voiceDuration = PickVoiceLine(state, state.templateName)
+	local baseLeave = math.max(0, Config.Customer.LeaveDelaySeconds)
+	local leaveDelay = baseLeave
+	if voiceDuration ~= nil and voiceDuration > 0 then
+		local voiceDelay = math.max(0, Config.Customer.VoiceDelaySeconds or Config.Customer.CoinTossDelaySeconds or 0)
+		local voicePad = math.max(0, Config.Customer.VoiceLeavePadSeconds or 0)
+		leaveDelay = math.max(baseLeave, voiceDelay + voiceDuration + voicePad)
+	end
 	state.phase = "Trading"
 	state.phaseStarted = now
-	state.phaseEnds = now + math.max(0, Config.Customer.LeaveDelaySeconds)
+	state.phaseEnds = now + leaveDelay
 	state.serial += 1
 	state.tradeSeq += 1
 	table.insert(state.pendingPayouts, {
@@ -124,6 +161,9 @@ function CustomerController.BeginTrade(
 		potionCount = potionCount,
 		qualities = qualities,
 		started = now,
+		voiceSoundName = voiceSoundName,
+		voiceText = voiceText,
+		voiceDuration = voiceDuration,
 	}
 end
 
@@ -203,6 +243,7 @@ end
 
 function CustomerController.Reset(state: State, now: number): ()
 	table.clear(state.pendingPayouts)
+	table.clear(state.lastVoiceByGroup)
 	state.templateName = ""
 	state.deck = ShuffleDeck(Config.Customer.TemplateNames, nil)
 	state.templateName = PopNextCustomer(state)

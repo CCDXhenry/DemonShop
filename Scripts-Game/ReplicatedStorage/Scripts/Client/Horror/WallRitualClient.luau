@@ -18,12 +18,14 @@ local HorrorTypes = require(Shared.HorrorTypes)
 local HorrorRules = require(Shared.HorrorRules)
 local HorrorNet = require(Shared.HorrorNet)
 local ProfileRules = require(Shared.PlayerProfileRules)
+local PersonalRules = require(Shared.PersonalUpgradeRules)
 local WallRitualPatternData = require(Shared.WallRitualPatternData)
 local WallRitualSigilData = require(Shared.WallRitualSigilData)
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
 local PaintCamera = require(script.Parent.Parent.PaintCamera)
 local PaintBrush3DView = require(script.Parent.Parent.PaintBrush3DView)
 local PaintBrushContact = require(script.Parent.Parent.PaintBrushContact)
+local PaintEffects2D = require(script.Parent.Parent.PaintEffects2D)
 local UIManager = require(script.Parent.Parent.UIManager)
 local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
 local FirstPersonInteractionController = require(script.Parent.Parent.FirstPersonInteractionController)
@@ -338,10 +340,31 @@ local function ResolveBrushTemplateByUser(uid: number?): string
 	return ResolveBrushConfigByUser(uid).effectModelName
 end
 
+local function GetLocalRuneRangeMultiplier(): number
+	local lp = Players.LocalPlayer
+	if not lp then
+		return 1
+	end
+	local raw = lp:GetAttribute("Upgrade_runeRange")
+	if typeof(raw) ~= "number" and lp.Character then
+		raw = lp.Character:GetAttribute("Upgrade_runeRange")
+	end
+	local level = if typeof(raw) == "number" then raw else 1
+	return PersonalRules.GetRuneRangeMultiplier(level)
+end
+
 local function GetBrushRadiusUV(self: View): number
 	local baseRadius = GetBaseBrushRadiusUV(self)
 	local localUid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
-	return baseRadius * ProfileRules.ComputeWallRitualRadiusScale(ResolveBrushSkinIdByUser(localUid))
+	return baseRadius * ProfileRules.ComputeWallRitualRadiusScale(ResolveBrushSkinIdByUser(localUid), GetLocalRuneRangeMultiplier())
+end
+
+-- 将原始屏幕指针向上偏移一个擦除范围圈的屏幕投影半径，使指针贴合绘画圆最下沿
+local function OffsetScreenToBrushCenter(self: View, surface: BasePart, rawScreen: Vector2): Vector2
+	local ringRadiusStuds = GetBrushRadiusUV(self) * math.min(surface.Size.X, surface.Size.Y)
+	local surfaceCenter = surface.Position + surface.CFrame.LookVector * (surface.Size.Z * 0.5)
+	local radiusPx = PaintEffects2D.ComputeRangeRingScreenRadius(surfaceCenter, ringRadiusStuds)
+	return Vector2.new(rawScreen.X, rawScreen.Y - radiusPx)
 end
 
 local function GetGroundVisualScale(self: View): number
@@ -352,9 +375,8 @@ local function GetGroundVisualScale(self: View): number
 	return 1
 end
 
-local function GetBrushVisualScaleForUser(self: View, uid: number?): number
-	local base = GetGroundVisualScale(self)
-	return base * ProfileRules.ComputeWallRitualRadiusScale(ResolveBrushSkinIdByUser(uid))
+local function GetBrushVisualScaleForUser(self: View, _uid: number?): number
+	return GetGroundVisualScale(self)
 end
 
 local function GetDemoBrushDistanceScale(self: View, camPos: Vector3, normal: Vector3): number
@@ -3438,7 +3460,7 @@ function WallRitualClient.ApplyDelta(self: View, notice: HorrorTypes.HorrorNotif
 		local gridSize = sigil.MicroGridSize
 		local microMap = sigil.MicroMap
 		for _, dot in notice.eraseDots do
-			local dotRadius = baseRadius * math.clamp(dot.radiusScale or 1, 0.5, 2.0)
+			local dotRadius = baseRadius * math.clamp(dot.radiusScale or 1, 0.5, 3.0)
 			local hits = HorrorRules.FindMicroCellsInRadius(dot.u, dot.v, dotRadius, gridSize, microMap)
 			for _, mid in hits do
 				ApplyErasedCell(self, mid)
@@ -3532,6 +3554,7 @@ function WallRitualClient.SetLocked(self: View, locked: boolean): ()
 		end)
 	else
 		HideWorldTrail(self)
+		PaintEffects2D.HideRangeRing("WallRitual")
 		self.ui:SetHorrorState(false, false, nil)
 		self.camera:Exit(false)
 		if self.camera.saved == nil then
@@ -3586,20 +3609,24 @@ function WallRitualClient.OnInputBegan(self: View, input: InputObject, processed
 	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		self.drawing = true
-		self.pointerScreen = UserInputService:GetMouseLocation()
-		self.drawPointer = self.pointerScreen
+		local rawPt = UserInputService:GetMouseLocation()
+		self.pointerScreen = rawPt
+		local aimPt = if self.wallSurface then OffsetScreenToBrushCenter(self, self.wallSurface, rawPt) else rawPt
+		self.drawPointer = aimPt
 		self.lastQueuedDot = nil
-		if self.wallSurface and self.pointerScreen then
-			EraseAtScreenPoint(self, self.wallSurface, self.pointerScreen)
+		if self.wallSurface then
+			EraseAtScreenPoint(self, self.wallSurface, aimPt)
 		end
 	elseif input.UserInputType == Enum.UserInputType.Touch then
 		self.drawing = true
 		self.activeTouch = input
-		self.pointerScreen = Vector2.new(input.Position.X, input.Position.Y) + GuiService:GetGuiInset()
-		self.drawPointer = self.pointerScreen
+		local rawPt = Vector2.new(input.Position.X, input.Position.Y) + GuiService:GetGuiInset()
+		self.pointerScreen = rawPt
+		local aimPt = if self.wallSurface then OffsetScreenToBrushCenter(self, self.wallSurface, rawPt) else rawPt
+		self.drawPointer = aimPt
 		self.lastQueuedDot = nil
-		if self.wallSurface and self.pointerScreen then
-			EraseAtScreenPoint(self, self.wallSurface, self.pointerScreen)
+		if self.wallSurface then
+			EraseAtScreenPoint(self, self.wallSurface, aimPt)
 		end
 	end
 end
@@ -3807,6 +3834,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		local demoScale = GetDemoBrushDistanceScale(self, demoCam.CFrame.Position, normal)
 		self.localBrush:SetTemplateName(ResolveBrushTemplateByUser(uid))
 		self.localBrush:SetScaleMultiplier(GetBrushVisualScaleForUser(self, uid) * demoScale)
+		self.localBrush:SetRangeRingRadius(nil)
 		self.localBrush:SetLocalState(self.demoPoint, normal, true, true,
 			demoCam.CFrame.RightVector, demoCam.CFrame.UpVector, true)
 		UpdateWorldTrail(self, self.demoPoint, normal, demoScale)
@@ -3816,9 +3844,10 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		if not screenPt and UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
 			screenPt = UserInputService:GetMouseLocation()
 		end
+		local aimScreenPt = if screenPt then OffsetScreenToBrushCenter(self, surface, screenPt) else nil
 
-		local activeScreenPt = screenPt
-		if self.drawing and screenPt then
+		local activeScreenPt = aimScreenPt
+		if self.drawing and aimScreenPt then
 			local cam = workspace.CurrentCamera
 			local viewport = if cam then cam.ViewportSize else Vector2.new(1920, 1080)
 			local size = surface.Size
@@ -3842,12 +3871,12 @@ function WallRitualClient.Update(self: View, dt: number): ()
 				end
 				return false
 			end
-			local prevDrawPt = self.drawPointer or screenPt
+			local prevDrawPt = self.drawPointer or aimScreenPt
 			local localUid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
 			local localSkinId = ResolveBrushSkinIdByUser(localUid)
 			local brushSpeedMult = ProfileRules.ComputeWallRitualSpeedMultiplier(localSkinId, GetLocalBrushSpeedLevel())
 			local speedScale = math.max(0.05, Config.Horror.WallRitual.EraseSpeedScale) * brushSpeedMult
-			local nextDrawPt = PaintBrushContact.StepPointer(prevDrawPt, screenPt, dt, viewport, hasLitAt, speedScale)
+			local nextDrawPt = PaintBrushContact.StepPointer(prevDrawPt, aimScreenPt, dt, viewport, hasLitAt, speedScale)
 			self.drawPointer = nextDrawPt
 			activeScreenPt = nextDrawPt
 
@@ -3872,9 +3901,12 @@ function WallRitualClient.Update(self: View, dt: number): ()
 			local camUp = if cam then cam.CFrame.UpVector else Vector3.yAxis
 			local normal = surface.CFrame.LookVector
 			local localUid = if Players.LocalPlayer then Players.LocalPlayer.UserId else nil
+			local ringRadiusStuds = GetBrushRadiusUV(self) * math.min(surface.Size.X, surface.Size.Y)
 			self.localBrush:SetTemplateName(ResolveBrushTemplateByUser(localUid))
 			self.localBrush:SetScaleMultiplier(GetBrushVisualScaleForUser(self, localUid))
+			self.localBrush:SetRangeRingRadius(ringRadiusStuds)
 			self.localBrush:SetLocalState(worldHit, normal, self.drawing, true, camRight, camUp)
+			PaintEffects2D.UpdateRangeRing(worldHit, ringRadiusStuds, BRUSH_STYLE_LOCAL.color, self.drawing, true, true, "WallRitual")
 
 			if self.drawing then
 				UpdateWorldTrail(self, worldHit, normal)
@@ -3895,6 +3927,7 @@ function WallRitualClient.Update(self: View, dt: number): ()
 		else
 			self.lastLocalPointerUV = nil
 			self.localBrush:Hide()
+			PaintEffects2D.HideRangeRing("WallRitual")
 			HideWorldTrail(self)
 		end
 

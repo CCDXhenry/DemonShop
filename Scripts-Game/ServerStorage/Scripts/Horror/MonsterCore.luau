@@ -144,9 +144,10 @@ export type CombatTarget = {
 	model: Model?,
 	getPosition: () -> Vector3?,
 	getHitBounds: (() -> (number, number))?,
+	getHeadInfo: (() -> (number?, boolean))?,
 	getHp: () -> (number, number),
 	isAlive: () -> boolean,
-	onDamaged: (attacker: Player?, damage: number, hitPos: Vector3, weaponLevel: number) -> boolean,
+	onDamaged: (attacker: Player?, damage: number, hitPos: Vector3, weaponLevel: number, isHeadshot: boolean?, damageSource: string?) -> boolean,
 }
 
 export type MonsterSpec = {
@@ -541,7 +542,7 @@ function MonsterCore.UnregisterCombatTarget(self: Core, id: string): ()
 	self.combatTargets[id] = nil
 end
 
-function MonsterCore.GetCombatTarget(self: Core, id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?
+function MonsterCore.GetCombatTarget(self: Core, id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number?, headY: number?, allowHeadshot: boolean? }?
 	local target = self.combatTargets[id]
 	if not target or not target.isAlive() then
 		return nil
@@ -555,11 +556,18 @@ function MonsterCore.GetCombatTarget(self: Core, id: string): { position: Vector
 	if target.getHitBounds then
 		radius, halfHeight = target.getHitBounds()
 	end
+	local headY: number? = nil
+	local allowHeadshot = false
+	if target.getHeadInfo then
+		headY, allowHeadshot = target.getHeadInfo()
+	end
 	return {
 		position = pos,
 		alive = true,
 		radius = radius,
 		halfHeight = halfHeight,
+		headY = headY,
+		allowHeadshot = allowHeadshot,
 	}
 end
 
@@ -600,13 +608,15 @@ function MonsterCore.DamageCombatTarget(
 	id: string,
 	damage: number,
 	hitPos: Vector3,
-	weaponLevel: number
+	weaponLevel: number,
+	isHeadshot: boolean?,
+	damageSource: string?
 ): boolean
 	local target = self.combatTargets[id]
 	if not target or not target.isAlive() then
 		return false
 	end
-	return target.onDamaged(attacker, damage, hitPos, weaponLevel)
+	return target.onDamaged(attacker, damage, hitPos, weaponLevel, isHeadshot, damageSource)
 end
 
 function MonsterCore.ApplyFreeze(self: Core, id: string, duration: number, slowFactor: number): boolean
@@ -626,7 +636,10 @@ function MonsterCore.ApplyMeleeHit(
 	id: string,
 	damage: number,
 	maxRange: number,
-	origin: Vector3
+	origin: Vector3,
+	isHeadshot: boolean?,
+	damageSource: string?,
+	requestedHitPos: Vector3?
 ): boolean
 	local target = self.combatTargets[id]
 	if not target or not target.isAlive() then
@@ -648,13 +661,20 @@ function MonsterCore.ApplyMeleeHit(
 			math.clamp(origin.Y + 1.0, pos.Y - tHalfHeight, pos.Y + tHalfHeight),
 			pos.Z + dir.Z * tRadius
 		)
-		return target.onDamaged(attacker, damage, surfaceHitPos, 1)
+		local tolerance = math.max(6.0, tRadius + tHalfHeight + 2.5)
+		local finalHitPos = if requestedHitPos and (requestedHitPos - pos).Magnitude <= tolerance
+			then requestedHitPos
+			else surfaceHitPos
+		return target.onDamaged(attacker, damage, finalHitPos, 1, isHeadshot, damageSource or "Melee")
 	end
 	local delta = pos - origin
 	if delta.Magnitude > maxRange or math.abs(delta.Y) > Config.Combat.Melee.HitboxHeight then
 		return false
 	end
-	return target.onDamaged(attacker, damage, pos, 1)
+	local finalHitPos = if requestedHitPos and (requestedHitPos - pos).Magnitude <= 6.0
+		then requestedHitPos
+		else pos
+	return target.onDamaged(attacker, damage, finalHitPos, 1, isHeadshot, damageSource or "Melee")
 end
 
 local function BroadcastMonsterState(entity: MonsterEntity): ()
@@ -788,13 +808,16 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 		getHitBounds = function(): (number, number)
 			return combatHitRadius, combatHalfHeight
 		end,
+		getHeadInfo = function(): (number?, boolean)
+			return entity.logicalPos.Y - entity.rootHeight + entity.eyeHeightOffset, true
+		end,
 		getHp = function(): (number, number)
 			return entity.hp, entity.maxHp
 		end,
 		isAlive = function(): boolean
 			return entity.alive
 		end,
-		onDamaged = function(attacker: Player?, damage: number, hitPos: Vector3, _weaponLevel: number): boolean
+		onDamaged = function(attacker: Player?, damage: number, hitPos: Vector3, _weaponLevel: number, isHeadshot: boolean?, damageSource: string?): boolean
 			if not entity.alive then
 				return false
 			end
@@ -806,6 +829,9 @@ function MonsterCore.Spawn(self: Core, spec: MonsterSpec): MonsterEntity
 				actorUserId = if attacker then attacker.UserId else 0,
 				hp = entity.hp,
 				maxHp = entity.maxHp,
+				damage = damage,
+				isHeadshot = isHeadshot == true,
+				damageSource = damageSource or "Direct",
 				hitPos = hitPos,
 				killed = killed,
 			})

@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local SaveRules = require(Shared.SaveRules)
+local ReconnectRules = require(Shared.ReconnectRules)
 local ProfileRules = require(Shared.PlayerProfileRules)
 local Config = require(Shared.GameConfig)
 local Net = require(Shared.NetMsg)
@@ -138,6 +139,7 @@ function Info.InitPlayerInfo(player: Player, playerSaveInfo: Config.PlayerSaveIn
 		permanentData = SaveRules.CopyPermanentData(playerSaveInfo.permanentData),
 		diamondData = SaveRules.CopyDiamondData(playerSaveInfo.diamondData),
 		manualTutorialCompleted = playerSaveInfo.manualTutorialCompleted == true,
+		reconnectData = ReconnectRules.CopyReconnectSaveData(playerSaveInfo.reconnectData),
 		playerInfoChanged = false,
 		timeOfThisLogin = os.time(),
 		countryRegion = countryRegion,
@@ -181,6 +183,7 @@ function Info.CreatePlayerSaveInfoByPlayerInfo(info: Config.PlayerInfo): Config.
 		permanentData = SaveRules.CopyPermanentData(info.permanentData),
 		diamondData = SaveRules.CopyDiamondData(info.diamondData),
 		manualTutorialCompleted = info.manualTutorialCompleted == true,
+		reconnectData = ReconnectRules.CopyReconnectSaveData(info.reconnectData),
 	}
 end
 function Info.ChangePlayerLoginDays(player: Player, loginDays: number, date: Config.DateTimeTable): ()
@@ -645,6 +648,39 @@ function Info.ResetSessionCoins(): ()
 			Info.SendPlayerInfo(player)
 		end
 	end
+end
+function Info.GetReconnectData(player: Player): Config.ReconnectSaveData?
+	local info = records[player]
+	if not info or not info.reconnectData then
+		return nil
+	end
+	return ReconnectRules.CopyReconnectSaveData(info.reconnectData)
+end
+function Info.SetReconnectData(player: Player, data: Config.ReconnectSaveData): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	local valid, invalidReason = ReconnectRules.ValidateReconnectSaveData(data)
+	if not valid then
+		warn("[ServerGameInfo] Rejected invalid reconnectData:", invalidReason)
+		return false
+	end
+	info.reconnectData = ReconnectRules.CopyReconnectSaveData(data)
+	Info.MarkPlayerInfoChanged(player)
+	return true
+end
+function Info.ClearReconnectData(player: Player): boolean
+	local info = records[player]
+	if not Info.IsActive(player) or not info then
+		return false
+	end
+	if info.reconnectData == nil then
+		return true
+	end
+	info.reconnectData = nil
+	Info.MarkPlayerInfoChanged(player)
+	return true
 end
 function Info.SetStartPlayerCount(count: number): ()
 	if type(count) ~= "number" or count ~= count or count % 1 ~= 0 then

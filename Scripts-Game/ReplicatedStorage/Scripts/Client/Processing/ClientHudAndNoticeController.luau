@@ -25,6 +25,7 @@ local UIManager = require(script.Parent.Parent.UIManager)
 local GameScreenGuiManager = require(script.Parent.Parent.UIManager.GameScreenGuiManager)
 local PaintView = require(script.Parent.Parent:WaitForChild("PaintView"))
 local Presentation = require(script.Parent.Parent.BodyPresentation)
+local CarryStackHudView = require(script.Parent.Parent.CarryStackHudView)
 local WhiteBodies = require(script.Parent.Parent.WhiteBodyPresentationManager)
 local CharacterPresentation = require(script.Parent.Parent.CharacterPresentation)
 local HitPresentation = require(script.Parent.Parent.HitPresentation)
@@ -93,6 +94,9 @@ export type HudState = {
 	altarFx: AltarFurnace.View,
 	altarProgress: AltarProgressView.View?,
 	altarLoopSound: Sound?,
+	lastAltarExtractSound: number?,
+	lastAltarSnapSound: number?,
+	onAltarBurstShake: ((position: Vector3, quality: number) -> ())?,
 	potionShelf: PotionShelf.View,
 	autoPotionShelf: PotionShelf.View?,
 	automationView: AutomationLineView.View?,
@@ -222,7 +226,8 @@ local function RefreshCarryHud(state: HudState, carriedCount: number): ()
 		lastCarryIcon = nil
 	end
 
-	carryFrame.Visible = (state.paintId == nil) and not state.ui:IsHorrorSuppressed()
+	local isCutscene = player:GetAttribute("OpeningActive") == true or player:GetAttribute("CutsceneActive") == true
+	carryFrame.Visible = (state.paintId == nil) and not state.ui:IsHorrorSuppressed() and not isCutscene
 
 	local character = player.Character
 	local rawLevel = if character then character:GetAttribute("Upgrade_carryTool") else nil
@@ -536,7 +541,7 @@ function ClientHudAndNoticeController.HandleNotice(
 			if notice.brushVisible then
 				local brushCfg = ResolveBrushConfigByUserId(notice.actor)
 				state.remoteBrush3D:SetTemplateName(brushCfg.effectModelName)
-				state.remoteBrush3D:SetScaleMultiplier(brushCfg.paintRadiusScale)
+				state.remoteBrush3D:SetScaleMultiplier(0.72 * brushCfg.paintRadiusScale)
 				local item = if notice.id then state.items[notice.id] else nil
 				local totemId = notice.totemId or (if item then item.totemId else nil)
 				state.remoteBrush3D:SetStyle(TotemConfig.Get(totemId).brush)
@@ -564,6 +569,13 @@ function ClientHudAndNoticeController.HandleNotice(
 				viewAny:SetTotem(notice.id, notice.totemId)
 			end
 		end
+		if isOperator and state.pendingCoverage and notice.sequence == state.pendingCoverage.sequence then state.pendingCoverage = nil end
+		if isOperator and notice.paintAssist then
+			if not state.paintAssist or notice.paintAssist.coveredCount > state.paintAssist.coveredCount then
+				state.paintAssistChangedAt = os.clock()
+			end
+			state.paintAssist = notice.paintAssist
+		end
 		if item then
 			local before = item.progress
 			item.progress = notice.progress or before
@@ -573,13 +585,6 @@ function ClientHudAndNoticeController.HandleNotice(
 			if isOperator then
 				callbacks.syncLocalProgressFromServer(item.progress, false)
 			end
-		end
-		if isOperator and state.pendingCoverage and notice.sequence == state.pendingCoverage.sequence then state.pendingCoverage = nil end
-		if isOperator and notice.paintAssist then
-			if not state.paintAssist or notice.paintAssist.coveredCount > state.paintAssist.coveredCount then
-				state.paintAssistChangedAt = os.clock()
-			end
-			state.paintAssist = notice.paintAssist
 		end
 		if not isOperator then
 			if Config.Paint.Flip.RotationEnabled then
@@ -666,6 +671,8 @@ function ClientHudAndNoticeController.HandleNotice(
 			Sound.Play("CoinReward")
 		elseif notice.textId == "FacilityUnlocked" then
 			Sound.Play("PaintComplete")
+		elseif notice.textId == "CarryLimitUpgrade" or notice.textId == "HandsFull" then
+			CarryStackHudView.NotifyOverload()
 		end
 	elseif notice.kind == "MagnetPullVfx" and notice.actor and notice.position then
 		local targetPlayer = Players:GetPlayerByUserId(notice.actor)
@@ -735,10 +742,8 @@ function ClientHudAndNoticeController.RefreshCombatAndActionHud(state: HudState,
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local alive = humanoid ~= nil and humanoid.Health > 0
 	local weaponTool = PersonalRules.FindWeapon(character)
-	local weaponLevel = if weaponTool then PersonalRules.WeaponLevel(weaponTool.Name) else nil
 	local weaponEquipped = weaponTool ~= nil
 	local equippedTool = if character then character:FindFirstChildOfClass("Tool") else nil
-	local isMelee = weaponLevel ~= nil and PersonalRules.IsMeleeWeapon(weaponLevel)
 	local carryingBody = #carried > 0
 	local canAttack = alive and weaponEquipped and not callbacks.shoulderOccupied()
 	local canThrow = alive and carryingBody and equippedTool == nil
@@ -762,7 +767,7 @@ function ClientHudAndNoticeController.RefreshCombatAndActionHud(state: HudState,
 		maxHp = focused and focused.maxHp,
 		touch = UserInputService.TouchEnabled,
 	})
-	state.ui:Refresh({ painting = state.paintId ~= nil, hasTarget = false, windowOpen = windowOpen, canAttack = canAttack, canAutoShoot = canAttack and not isMelee, canThrow = canThrow })
+	state.ui:Refresh({ painting = state.paintId ~= nil and not state.visualClosing, hasTarget = false, windowOpen = windowOpen, canAttack = canAttack, canAutoShoot = canAttack, canThrow = canThrow })
 	local rawCarryCount = player:GetAttribute("CarryBodyCount")
 	local actualCarryCount = if typeof(rawCarryCount) == "number" and rawCarryCount >= 0
 		then math.floor(rawCarryCount)
@@ -894,14 +899,43 @@ function ClientHudAndNoticeController.UpdateAltar(state: HudState, now: number, 
 
 	local fx = state.altarFx
 	local slots = if snapshot then snapshot.shelfItems else {}
-	if fx:Step(state.items, earliest, slots, now) then
+	local resolveBodyPos = function(id: string): Vector3?
+		return state.bodies:GetAltarBodyVisualPosition(id)
+	end
+	local onCue = function(kind: AltarFurnace.CueKind, position: Vector3, quality: number): ()
+		if kind == "Extract" then
+			local lastAt = state.lastAltarExtractSound or -math.huge
+			if now - lastAt >= 0.28 then
+				state.lastAltarExtractSound = now
+				Sound.Play("OpeningSoulExtract", position, 0.55)
+			end
+		elseif kind == "ThreadBreak" then
+			local lastAt = state.lastAltarSnapSound or -math.huge
+			if now - lastAt >= 0.22 then
+				state.lastAltarSnapSound = now
+				Sound.Play("OpeningSoulThreadBreak", position, 0.60)
+			end
+		elseif kind == "Burst" then
+			if state.onAltarBurstShake then
+				state.onAltarBurstShake(position, quality)
+			end
+		end
+	end
+	if fx:Step(state.items, earliest, slots, now, resolveBodyPos, onCue) then
 		Sound.Play("AltarPlace", fx.mouth.WorldPosition)
 	end
 	if earliest and not state.altarLoopSound then
 		state.altarLoopSound = Sound.Play("AltarLoop", fx.mouth.WorldPosition, nil, true)
 	elseif not earliest and state.altarLoopSound then
+		state.altarLoopSound.PlaybackSpeed = 1
 		Sound.Stop(state.altarLoopSound)
 		state.altarLoopSound = nil
+	end
+	if earliest and state.altarLoopSound then
+		local extractLead = math.max(Physics.AltarToss.ExtractLeadSeconds or 2.2, 0.001)
+		local remaining = math.max(earliest - now, 0)
+		local climax = math.clamp((extractLead - remaining) / extractLead, 0, 1)
+		state.altarLoopSound.PlaybackSpeed = 1 + climax * 0.38
 	end
 end
 

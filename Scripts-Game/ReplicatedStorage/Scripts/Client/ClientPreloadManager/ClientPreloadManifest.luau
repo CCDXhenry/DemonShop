@@ -166,6 +166,7 @@ Manifest.Tiers = {
 			{ name = "PaintFaceGui", groups = { Manifest.Groups.Processing } },
 			{ name = "PaintCellFrame", groups = { Manifest.Groups.Processing } },
 			{ name = "PaintRuneImage", groups = { Manifest.Groups.Processing } },
+			{ name = "PaintRitual", groups = { Manifest.Groups.Processing } },
 		} :: { ScopedRule },
 		sounds = {
 			{ name = "BodyPickup" },
@@ -173,6 +174,7 @@ Manifest.Tiers = {
 			{ name = "PotionPickup" },
 			{ name = "PaintComplete", groups = { Manifest.Groups.Processing } },
 			{ name = "PaintStroke", groups = { Manifest.Groups.Processing } },
+			{ name = "PaintWhisper", groups = { Manifest.Groups.Processing } },
 			{ name = "PoolRetrieve", groups = { Manifest.Groups.Processing } },
 			{ name = "PoolDeposit", groups = { Manifest.Groups.Processing } },
 			{ name = "AltarLoop", groups = { Manifest.Groups.Processing } },
@@ -183,6 +185,9 @@ Manifest.Tiers = {
 		paintingFaces = { "Painting", "PaintingPanic", "PaintingNumb" },
 		configImages = {
 			{ uri = Config.Assets.Icons.Potion, groups = { Manifest.Groups.EquipmentPrefix .. "Potion" } },
+			{ uri = Config.Assets.Icons.StarLit, groups = { Manifest.Groups.Shop } },
+			{ uri = Config.Assets.Icons.StarEmpty, groups = { Manifest.Groups.Shop } },
+			{ uri = Config.Assets.Icons.StarSpark, groups = { Manifest.Groups.Shop } },
 		} :: { UriRule },
 	},
 }
@@ -340,10 +345,12 @@ local function AddSounds(bundle: Bundle): ()
 		end
 	end
 	if Config.System.BGMTemplate ~= "" then
-		for _, name in { Config.System.BGMTemplate, Config.System.NightBGMTemplate } do
-			local root = SoundService:FindFirstChild(name)
-			if root and root:IsA("Sound") and root.SoundId ~= "" then
-				table.insert(bundle.trees, { root = root, priority = Manifest.Priority.Critical })
+		for _, name in { Config.System.BGMTemplate, Config.System.NightBGMTemplate, Config.System.PaintBGMTemplate } do
+			if name ~= "" then
+				local root = SoundService:FindFirstChild(name)
+				if root and root:IsA("Sound") and root.SoundId ~= "" then
+					table.insert(bundle.trees, { root = root, priority = Manifest.Priority.Critical })
+				end
 			end
 		end
 	end

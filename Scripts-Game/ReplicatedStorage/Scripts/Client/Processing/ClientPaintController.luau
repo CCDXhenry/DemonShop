@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
 local ProfileRules = require(Shared:WaitForChild("PlayerProfileRules"))
+local PersonalRules = require(Shared:WaitForChild("PersonalUpgradeRules"))
 local Types = require(Shared:WaitForChild("GameTypes"))
 local GameTexts = require(Shared.GameTexts)
 local Sound = require(Shared:WaitForChild("GameSoundTool"))
@@ -26,6 +27,7 @@ local WhiteBodies = require(script.Parent.Parent.WhiteBodyPresentationManager)
 local PaintCamera = require(script.Parent.Parent.PaintCamera)
 local PaintBrush = require(script.Parent.Parent.PaintBrushContact)
 local PaintBrush3DView = require(script.Parent.Parent.PaintBrush3DView)
+local PaintEffects2D = require(script.Parent.Parent.PaintEffects2D)
 local VisualUpload = require(script.Parent.Parent.VisualUpload)
 local ClientPreloadManager = require(script.Parent.Parent.ClientPreloadManager)
 
@@ -50,10 +52,33 @@ local function ResolveLocalBrushStats(): (Config.PermanentBrushSkinConfig, numbe
 	local skinId = if localPlayer then localPlayer:GetAttribute("Perm_BrushSkin") else nil
 	local rawLevel = if localPlayer then localPlayer:GetAttribute("Upgrade_BrushSpeed") else nil
 	local brushSpeedLevel = if typeof(rawLevel) == "number" then rawLevel else 0
+	local rawRangeLevel = if localPlayer then localPlayer:GetAttribute("Upgrade_runeRange") else nil
+	if typeof(rawRangeLevel) ~= "number" and localPlayer and localPlayer.Character then
+		rawRangeLevel = localPlayer.Character:GetAttribute("Upgrade_runeRange")
+	end
+	local rangeLevel = if typeof(rawRangeLevel) == "number" then rawRangeLevel else 1
+	local rangeMult = PersonalRules.GetRuneRangeMultiplier(rangeLevel)
 	local cfg = ProfileRules.GetBrushSkinConfig(skinId)
-	local radius = ProfileRules.ComputePaintRadius(skinId)
+	local radius = ProfileRules.ComputePaintRadius(skinId, rangeMult)
 	local speedMult = ProfileRules.ComputePaintSpeedMultiplier(skinId, brushSpeedLevel)
 	return cfg, radius, speedMult
+end
+
+-- 将原始指针坐标向上偏移一个绘画圆屏幕投影半径，使指针贴合绘画圆最下沿（6 点钟位置）
+local function OffsetPointerToBrushCenter(state: PaintState, env: Env, rawPointer: Vector2, brushRadiusOverride: number?): Vector2
+	local geometry = state.presentation.geometry
+	local referenceWorld = if geometry
+		then env.tablePose():PointToWorldSpace(geometry.center)
+		else env.tablePlacement.Position
+	local resolvedRadius: number
+	if brushRadiusOverride then
+		resolvedRadius = brushRadiusOverride
+	else
+		local _, r = ResolveLocalBrushStats()
+		resolvedRadius = r
+	end
+	local radiusPx = PaintEffects2D.ComputeRangeRingScreenRadius(referenceWorld, resolvedRadius)
+	return Vector2.new(rawPointer.X, rawPointer.Y - radiusPx)
 end
 
 export type PaintState = {
@@ -84,6 +109,7 @@ export type PaintState = {
 	localCovered: { [string]: boolean }?,
 	localTotemCovered: { [number]: boolean }?,
 	localTotemCoveredCount: number,
+	localTotemDesynced: boolean?,
 	localProgress: number,
 	localArea: number,
 	localTotalArea: number,
@@ -111,6 +137,8 @@ export type PaintState = {
 	catchHardwareOrigin: boolean,
 	completeFlash: { id: string, started: number, batch: { string }?, duration: number, intensity: number }?,
 	completeRitualEnds: number?,
+	ritualPlayed: boolean?,
+	ritualSession: string?,
 	sigilFlash: { started: number, duration: number, entries: { { inst: Instance, prop: string, base: any } } }?,
 	brush3D: PaintBrush3DView.Controller?,
 	remoteBrush3D: PaintBrush3DView.Controller?,
@@ -118,7 +146,156 @@ export type PaintState = {
 	brushNetVisible: boolean,
 	brushNetPressed: boolean,
 	pendingBrushGlow: boolean,
+	completedPaintRegions: { [string]: boolean }?,
+	completedPaintRegionCount: number?,
+	visibleRegionMask: { model: Model, totemId: string, origin: Vector3, byPartId: { [string]: MaskData.PartCells } }?,
 }
+
+local PaintRegions: { { id: string, checkParts: { string }, visualParts: { string } } } = {
+	{ id = "Torso", checkParts = { "UpperTorso", "LowerTorso" }, visualParts = { "UpperTorso", "LowerTorso" } },
+	{ id = "LeftArm", checkParts = { "LeftUpperArm", "LeftLowerArm" }, visualParts = { "LeftUpperArm", "LeftLowerArm", "LeftHand" } },
+	{ id = "RightArm", checkParts = { "RightUpperArm", "RightLowerArm" }, visualParts = { "RightUpperArm", "RightLowerArm", "RightHand" } },
+	{ id = "LeftLeg", checkParts = { "LeftUpperLeg", "LeftLowerLeg" }, visualParts = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" } },
+	{ id = "RightLeg", checkParts = { "RightUpperLeg", "RightLowerLeg" }, visualParts = { "RightUpperLeg", "RightLowerLeg", "RightFoot" } },
+}
+
+local function CellRestCenter(mask: MaskData.TotemMask, cell: number): (number, number)
+	local x = mask.minX + ((cell % mask.gridSize + 0.5) / mask.gridSize) * (mask.maxX - mask.minX)
+	local y = mask.maxY - ((math.floor(cell / mask.gridSize) + 0.5) / mask.gridSize) * (mask.maxY - mask.minY)
+	return x, y
+end
+
+local function ResolveVisibleRegionPartCells(
+	state: PaintState,
+	model: Model,
+	mask: MaskData.TotemMask,
+	cameraOrigin: Vector3?
+): { [string]: MaskData.PartCells }
+	local partCells = mask.partCells
+	if not partCells or #partCells == 0 then
+		return {}
+	end
+	if Config.Paint.Flip.RotationEnabled or Config.Paint.Flip.PhysicsEnabled or not cameraOrigin then
+		local raw: { [string]: MaskData.PartCells } = {}
+		for _, entry in partCells do
+			raw[entry.id] = entry
+		end
+		return raw
+	end
+	local cached = state.visibleRegionMask
+	if cached and cached.model == model and cached.totemId == mask.id and (cached.origin - cameraOrigin).Magnitude <= 0.05 then
+		return cached.byPartId
+	end
+	local mesh = Curve.BodyMesh(model)
+	local front = if Curve.FlatSide(model, false) == 1 then 1 else -1
+	local byPartId: { [string]: MaskData.PartCells } = {}
+	for _, entry in partCells do
+		local part = model:FindFirstChild(entry.id)
+		if not part or not part:IsA("BasePart") or not Curve.IsPart(part) then
+			byPartId[entry.id] = entry
+			continue
+		end
+		local offset = Curve.ToModelRest(part.Name, Vector3.zero)
+		local scale = Curve.RestScale(part)
+		local visibleCells: { number } = {}
+		for _, cell in entry.cells do
+			local x, y = CellRestCenter(mask, cell)
+			local start = Vector3.new((x - offset.X) / scale.X, (y - offset.Y) / scale.Y, front * part.Size.Z)
+			local contact = Curve.Intersect(part, start, -front * Vector3.zAxis, part.Size.Z * 2)
+			if contact then
+				local ray = part.CFrame:PointToWorldSpace(Curve.Point(part, contact)) - cameraOrigin
+				if ray.Magnitude > 0.015 then
+					local hit = Curve.FirstHit(mesh, cameraOrigin, ray.Unit, ray.Magnitude - 0.015)
+					if hit and hit.part ~= entry.id then
+						continue
+					end
+				end
+			end
+			table.insert(visibleCells, cell)
+		end
+		if #visibleCells > 0 then
+			byPartId[entry.id] = { id = entry.id, count = #visibleCells, cells = visibleCells }
+		else
+			byPartId[entry.id] = entry
+		end
+	end
+	state.visibleRegionMask = {
+		model = model,
+		totemId = mask.id,
+		origin = cameraOrigin,
+		byPartId = byPartId,
+	}
+	return byPartId
+end
+
+local function CheckAndTriggerRegionCompletions(
+	state: PaintState,
+	id: string,
+	model: Model,
+	mask: MaskData.TotemMask,
+	totem: Config.RuneTotemEntry,
+	rawProgress: number,
+	cameraOrigin: Vector3?
+): ()
+	local regCfg = Config.Paint.Rune.RegionComplete
+	local covered = state.localTotemCovered
+	if not regCfg.Enabled or not covered or rawProgress >= 1 then
+		return
+	end
+	local byPartId = ResolveVisibleRegionPartCells(state, model, mask, cameraOrigin)
+	if next(byPartId) == nil then
+		return
+	end
+	local completed = state.completedPaintRegions or {}
+	state.completedPaintRegions = completed
+	local completedCount = state.completedPaintRegionCount or 0
+	local minRatio = math.clamp(totem.partMinCoverage, 0, 1)
+	local viewAny = state.view :: any
+	for _, region in PaintRegions do
+		if completed[region.id] then
+			continue
+		end
+		local hasValidPart = false
+		local allSatisfied = true
+		for _, partName in region.checkParts do
+			local entry = byPartId[partName]
+			if entry and entry.count > 0 then
+				hasValidPart = true
+				local required = math.max(1, math.ceil(entry.count * minRatio))
+				local hits = 0
+				for _, idx in entry.cells do
+					if covered[idx] then
+						hits += 1
+					end
+				end
+				if hits < required then
+					allSatisfied = false
+					break
+				end
+			end
+		end
+		if hasValidPart and allSatisfied then
+			completed[region.id] = true
+			completedCount += 1
+			if viewAny and viewAny.TriggerRegionComplete then
+				viewAny:TriggerRegionComplete(id, region.visualParts)
+				local body = state.presentation :: any
+				if body and body.StartTremor and rawProgress < 0.92 then
+					body:StartTremor(0.11, Config.Paint.Rune.CompleteTremorAmplitude * 0.42)
+				end
+			end
+			if regCfg.SoundName ~= "" then
+				local handle = Sound.PlayHandle(regCfg.SoundName, nil, regCfg.SoundVolumeMultiplier)
+				local setTuning = if handle then handle.SetTuning else nil
+				if handle and setTuning then
+					local pitch = regCfg.SoundPitchBase + (completedCount - 1) * regCfg.SoundPitchStep
+					setTuning(handle, pitch, regCfg.SoundVolumeMultiplier)
+				end
+			end
+		end
+	end
+	state.completedPaintRegionCount = completedCount
+end
 
 local ClientPaintController = {}
 local player = Players.LocalPlayer
@@ -249,6 +426,7 @@ local function StartTableSigilFlash(state: PaintState, env: Env): ()
 end
 
 local function FlushLocalBrushHide(state: PaintState): ()
+	PaintEffects2D.HideRangeRing("Paint")
 	if state.brush3D then
 		state.brush3D:Hide()
 	end
@@ -264,32 +442,36 @@ local function FlushLocalBrushHide(state: PaintState): ()
 	state.pendingBrushGlow = false
 end
 
-local function ResolveBrushAttachment(state: PaintState, env: Env, pointer: Vector2): (Vector3?, Vector3?)
+local function ResolveBrushAttachment(state: PaintState, env: Env, pointer: Vector2): (Vector3?, Vector3?, boolean)
 	local id = state.paintId
 	local camera = workspace.CurrentCamera
 	local display = state.presentation
 	local model, geometry = display.model, display.geometry
 	if not id or not camera or not model or not geometry or state.bodies:GetPaintModel(id) ~= model then
-		return nil, nil
+		return nil, nil, false
 	end
 
 	local basePose = env.tablePose()
 	local resolver = PaintBrush.Resolver(model, camera, basePose, geometry, display.orientation)
 	local tipWorld: Vector3? = nil
+	local onBody = false
 	local frame = state.brushFrame
 	if frame and frame.orientation == display.orientation and (frame.pointer - pointer).Magnitude < 1e-3 and frame.contact and frame.contact.worldPoint then
 		tipWorld = frame.contact.worldPoint
+		onBody = true
 	else
 		local contact = resolver.cast(display.orientation, pointer)
 		if contact and contact.worldPoint then
 			tipWorld = contact.worldPoint
+			onBody = true
 		elseif resolver.ellipsoidPoint then
 			local _, clampedWorld = resolver.ellipsoidPoint(display.orientation, pointer)
 			tipWorld = clampedWorld
+			onBody = false
 		end
 	end
 	if not tipWorld then
-		return nil, nil
+		return nil, nil, false
 	end
 
 	local camPos = camera.CFrame.Position
@@ -313,7 +495,7 @@ local function ResolveBrushAttachment(state: PaintState, env: Env, pointer: Vect
 		normal = (normal + toCam * (0.25 - camDot))
 		normal = if normal.Magnitude > 1e-4 then normal.Unit else toCam
 	end
-	return tipWorld, normal
+	return tipWorld, normal, onBody
 end
 
 local function PaintControl(anchor: Vector2, pointer: Vector2, viewport: Vector2): Vector2
@@ -423,6 +605,10 @@ local function FilterNewCoverageSamples(
 		local mask = MaskData.Get(state.paintTotemId)
 		local filtered: { Types.Sample } = {}
 		local totalAdded = 0
+		local lastResentPart: string? = nil
+		local lastResentX: number? = nil
+		local lastResentY: number? = nil
+		local minResentDistSq = (brushRadius * 0.5) ^ 2
 		for _, sample in samples do
 			local part = model:FindFirstChild(sample.part)
 			if not part or not part:IsA("BasePart") or not Surface.IsBody(part) or not Curve.Valid(part, sample) then
@@ -442,6 +628,19 @@ local function FilterNewCoverageSamples(
 			totalAdded += added
 			if added > 0 then
 				table.insert(filtered, sample)
+				lastResentPart, lastResentX, lastResentY = sample.part, rx, ry
+			elseif state.localTotemDesynced == true then
+				-- 服务端落后脱节时放行重涂样本上报（按间距节流），但不计入 totalAdded 以免虚增本地进度。
+				local allowResend = lastResentPart ~= sample.part or lastResentX == nil or lastResentY == nil
+				if not allowResend then
+					local dx = rx - (lastResentX :: number)
+					local dy = ry - (lastResentY :: number)
+					allowResend = dx * dx + dy * dy >= minResentDistSq
+				end
+				if allowResend then
+					table.insert(filtered, sample)
+					lastResentPart, lastResentX, lastResentY = sample.part, rx, ry
+				end
 			end
 		end
 		return filtered, totalAdded
@@ -613,9 +812,29 @@ end
 
 function ClientPaintController.SyncLocalProgressFromServer(state: PaintState, progress: number, _flipped: boolean?): ()
 	local clamped = math.clamp(progress, 0, 1)
+	local previous = state.localProgress or 0
+	local inFlight = state.pendingCoverage ~= nil or #state.paintSamples > 0
+	if not inFlight then
+		if clamped < previous - 0.02 then
+			state.localTotemDesynced = true
+		elseif clamped >= 0.99 or clamped >= previous then
+			state.localTotemDesynced = false
+		end
+		state.localProgress = clamped
+		if state.paintAssist and state.paintAssist.coveredCount < (state.localTotemCoveredCount or 0) then
+			state.localTotemCoveredCount = state.paintAssist.coveredCount
+			state.localTotemDesynced = true
+		end
+		if (state.localTotalArea or 0) > 0 then
+			local targetArea = math.max(state.localTotalArea * ActivePaintTarget(), 0.001)
+			state.localArea = if clamped >= 1 then math.max(state.localArea or 0, targetArea) else clamped * targetArea
+		end
+		return
+	end
 	if clamped >= 1 then
 		state.localProgress = 1
-	elseif clamped > (state.localProgress or 0) then
+		state.localTotemDesynced = false
+	elseif clamped > previous then
 		state.localProgress = clamped
 	end
 	if (state.localTotalArea or 0) > 0 then
@@ -665,7 +884,13 @@ function ClientPaintController.RestoreTableSigilFlash(state: PaintState): ()
 	state.sigilFlash = nil
 end
 
+local function CancelVision(state: PaintState)
+	local view = state.view :: any
+	if view and view.CancelRitual then view:CancelRitual() end
+end
+
 function ClientPaintController.ClearRitualVisuals(state: PaintState): ()
+	CancelVision(state)
 	if state.completeFlash then
 		SetBatchFlash(state.view, state.completeFlash.id, state.completeFlash.batch, nil)
 		state.completeFlash = nil
@@ -682,17 +907,29 @@ function ClientPaintController.TriggerCompletionRitual(
 	totemId: string?
 ): ()
 	local effects = TotemConfig.Get(totemId).effects
+	local full: boolean? = nil
+	if isOperator then
+		if state.session and state.ritualSession == state.session then return end
+		state.ritualSession = state.session
+		full = not state.ritualPlayed
+		state.ritualPlayed = true
+	end
 	local flash = TotemConfig.IsFlashEnabled(effects.completionFlash)
 	local viewAny = state.view :: any
 	if viewAny.ActivateAll then
-		viewAny:ActivateAll(id, flash)
+		-- 完成闪光由下方 FlashCompletion 统一驱动，避免同帧额外记录全图腾 StrokeFlash 造成双重全图上传
+		viewAny:ActivateAll(id, false)
 		for _, follower in ipairs(batch or {}) do
-			viewAny:ActivateAll(follower, flash)
+			viewAny:ActivateAll(follower, false)
 		end
 	end
+	local holdSeconds = Config.Paint.Rune.CompleteTremorSeconds
 	if viewAny.PlayCompleteBurst then
 		local model = if state.bodies then state.bodies:GetPaintModel(id) else nil
-		viewAny:PlayCompleteBurst(id, model)
+		local ritualHold = viewAny:PlayCompleteBurst(id, model, full)
+		if typeof(ritualHold) == "number" and ritualHold > holdSeconds then
+			holdSeconds = ritualHold
+		end
 	end
 	if flash then
 		FlashCompletion(state, id, batch, effects.completionFlash)
@@ -706,7 +943,7 @@ function ClientPaintController.TriggerCompletionRitual(
 		if presAny.StartTremor then
 			presAny:StartTremor(Config.Paint.Rune.CompleteTremorSeconds, Config.Paint.Rune.CompleteTremorAmplitude)
 		end
-		state.completeRitualEnds = os.clock() + Config.Paint.Rune.CompleteTremorSeconds
+		state.completeRitualEnds = os.clock() + holdSeconds
 	end
 end
 
@@ -735,6 +972,8 @@ function ClientPaintController.ExitView(state: PaintState, cb: Callbacks, env: E
 	if not id then
 		return
 	end
+	CancelVision(state)
+	PaintEffects2D.HideRangeRing("Paint")
 	FlushLocalBrushHide(state)
 	state.paintId, state.paintBatch = nil, nil
 	state.paintReadyAt = nil
@@ -766,6 +1005,10 @@ function ClientPaintController.ExitView(state: PaintState, cb: Callbacks, env: E
 		table.clear(state.localTotemCovered)
 	end
 	state.localTotemCoveredCount = 0
+	state.localTotemDesynced = false
+	state.completedPaintRegions = {}
+	state.completedPaintRegionCount = 0
+	state.visibleRegionMask = nil
 	state.localProgress, state.localArea, state.localTotalArea = 0, 0, 0
 	state.pendingCoverage = nil
 	state.touch = nil
@@ -788,6 +1031,7 @@ function ClientPaintController.ExitView(state: PaintState, cb: Callbacks, env: E
 	state.touchGuiEnabled = nil
 	state.ui:SetPainting(false)
 	UIManager.SetExternalMouseUnlock("Paint", false)
+	Sound.ClearBGMLayer("Paint")
 end
 
 function ClientPaintController.EnterView(
@@ -804,6 +1048,7 @@ function ClientPaintController.EnterView(
 	if state.session == session then
 		return
 	end
+	CancelVision(state)
 	ClientPreloadManager.Promote("Processing")
 	local continuing = state.paintId ~= nil and readyAt ~= nil
 	if state.paintId and not continuing then
@@ -832,7 +1077,7 @@ function ClientPaintController.EnterView(
 	if state.brush3D then
 		local brushCfg = ResolveLocalBrushStats()
 		state.brush3D:SetTemplateName(brushCfg.effectModelName)
-		state.brush3D:SetScaleMultiplier(brushCfg.paintRadiusScale)
+		state.brush3D:SetScaleMultiplier(0.72 * brushCfg.paintRadiusScale)
 		state.brush3D:SetStyle(TotemConfig.Get(state.paintTotemId).brush)
 	end
 	state.completeRitualEnds = nil
@@ -859,6 +1104,10 @@ function ClientPaintController.EnterView(
 		state.localTotemCovered = {}
 	end
 	state.localTotemCoveredCount = 0
+	state.localTotemDesynced = false
+	state.completedPaintRegions = {}
+	state.completedPaintRegionCount = 0
+	state.visibleRegionMask = nil
 	local initialProgress = if item then math.clamp(item.progress, 0, 1) else 0
 	local paintModel = state.bodies:GetPaintModel(id)
 	local totalArea = 0
@@ -905,6 +1154,10 @@ function ClientPaintController.EnterView(
 	HidePlayersForPaint(state)
 	state.ui:SetPainting(true)
 	UIManager.SetExternalMouseUnlock("Paint", true, false)
+	Sound.SetBGMLayer("Paint", Sound.BGMPriority.Paint, Config.System.PaintBGMTemplate, {
+		looped = true,
+		allowSilent = true,
+	})
 end
 
 function ClientPaintController.RequestPaintEnd(state: PaintState): ()
@@ -955,11 +1208,14 @@ function ClientPaintController.SamplePaint(state: PaintState, env: Env, now: num
 			end
 		end
 	end
-	local activePointer = if not Config.Paint.Flip.RotationEnabled and state.drawing then (state.drawPointer or pointer) else pointer
+	local _, brushRadius = ResolveLocalBrushStats()
+	local targetPointer = OffsetPointerToBrushCenter(state, env, pointer, brushRadius)
+	local activePointer = if not Config.Paint.Flip.RotationEnabled and state.drawing
+		then (state.drawPointer or targetPointer)
+		else targetPointer
 	if previous and previous.orientation == display.orientation and (previous.pointer - activePointer).Magnitude < 1e-4 then
 		return previous.tip
 	end
-	local _, brushRadius = ResolveLocalBrushStats()
 	local resolver = PaintBrush.Resolver(model, camera, basePose, geometry, display.orientation, brushRadius)
 	local samples, frame = PaintBrush.SamplePath(previous, activePointer, display.orientation, geometry.radius, resolver, camera.ViewportSize, rotationAxis, brushRadius)
 	state.brushFrame = frame
@@ -976,18 +1232,17 @@ function ClientPaintController.SamplePaint(state: PaintState, env: Env, now: num
 			if addedValue > 0 then
 				state.localTotemCoveredCount = (state.localTotemCoveredCount or 0) + addedValue
 				local mask = MaskData.Get(totem.id)
-				local predicted = math.min(
-					MaskData.ComputeProgress(
-						state.localTotemCoveredCount,
-						mask.totalCells,
-						totem.completeThreshold,
-						mask,
-						state.localTotemCovered,
-						totem.partMinCoverage
-					),
-					0.99
+				local rawProgress = MaskData.ComputeProgress(
+					state.localTotemCoveredCount,
+					mask.totalCells,
+					totem.completeThreshold,
+					mask,
+					state.localTotemCovered,
+					totem.partMinCoverage
 				)
+				local predicted = math.min(rawProgress, 0.99)
 				state.localProgress = math.max(state.localProgress or 0, predicted)
+				CheckAndTriggerRegionCompletions(state, id, model, mask, totem, rawProgress, cameraOrigin)
 			end
 			for _, sample in queued do
 				if not Config.Paint.Flip.RotationEnabled and not sample.orientation then
@@ -1034,6 +1289,19 @@ function ClientPaintController.SamplePaint(state: PaintState, env: Env, now: num
 	return frame.tip
 end
 
+local function AdvanceBrush(state: PaintState, env: Env, now: number, dt: number?): ()
+	if state.pointer then
+		local stepDt = if dt ~= nil then math.max(0, dt) elseif state.lastDrawStepAt then math.max(0, now - state.lastDrawStepAt) else 0
+		state.lastDrawStepAt = now
+		local camera = workspace.CurrentCamera
+		local viewport = if camera then camera.ViewportSize else Vector2.new(1920, 1080)
+		local _, brushRadius, paintSpeedMult = ResolveLocalBrushStats()
+		local probe = if camera then MakeUncoveredRuneProbe(state, env, camera, brushRadius) else nil
+		local targetCenter = OffsetPointerToBrushCenter(state, env, state.pointer, brushRadius)
+		state.drawPointer = PaintBrush.StepPointer(state.drawPointer, targetCenter, stepDt, viewport, probe, paintSpeedMult)
+	end
+end
+
 function ClientPaintController.Paint(state: PaintState, cb: Callbacks, env: Env, now: number, dt: number?): Vector2?
 	local session = state.session
 	if not state.paintId or not session then
@@ -1047,15 +1315,11 @@ function ClientPaintController.Paint(state: PaintState, cb: Callbacks, env: Env,
 		state.brushFrame = nil
 		state.drawPointer, state.lastDrawStepAt = nil, nil
 	elseif state.drawing and not Config.Paint.Flip.RotationEnabled and state.pointer then
-		local stepDt = if dt ~= nil then math.max(0, dt) elseif state.lastDrawStepAt then math.max(0, now - state.lastDrawStepAt) else 0
-		state.lastDrawStepAt = now
-		local camera = workspace.CurrentCamera
-		local viewport = if camera then camera.ViewportSize else Vector2.new(1920, 1080)
-		local _, brushRadius, paintSpeedMult = ResolveLocalBrushStats()
-		local probe = if camera then MakeUncoveredRuneProbe(state, env, camera, brushRadius) else nil
-		state.drawPointer = PaintBrush.StepPointer(state.drawPointer, state.pointer, stepDt, viewport, probe, paintSpeedMult)
+		AdvanceBrush(state, env, now, dt)
 	end
-	local tip = if state.drawing and not flipping then cb.samplePaint(now) else state.pointer
+	local tip = if state.drawing and not flipping
+		then cb.samplePaint(now)
+		else (if state.pointer then OffsetPointerToBrushCenter(state, env, state.pointer) else nil)
 	local moved = Rotation.Distance(state.sentOrientation, state.orientation) > 0.001
 
 	local pending = state.pendingCoverage
@@ -1119,28 +1383,27 @@ function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks,
 	if state.paintId then
 		local item = state.items[state.paintId]
 		if item and item.model then
-			local predicted = state.localProgress or 0
-			if predicted >= 0.99 and not state.pendingCoverage and #state.paintSamples == 0 then
-				predicted = item.progress
-			end
-			state.ui:SetProgress(math.max(item.progress, predicted))
+			state.ui:SetProgress(math.max(item.progress, state.localProgress or 0))
 		end
 		local point = cb.paint(now, dt)
 		state.ui:UpdatePointer(point, state.drawing and not state.presentation:IsFlipping())
-		local pointerFor3D = point or state.pointer
+		local pointerFor3D = point or (if state.pointer then OffsetPointerToBrushCenter(state, env, state.pointer) else nil)
 		local camera = workspace.CurrentCamera
 		local readyToShow = state.paintCamera.ready
 			and not state.presentation:IsFlipping()
 			and not state.visualClosing
 			and (not state.paintReadyAt or workspace:GetServerTimeNow() >= state.paintReadyAt)
 		if state.brush3D and pointerFor3D and camera and readyToShow then
-			local brushCfg = ResolveLocalBrushStats()
+			local brushCfg, brushRadius = ResolveLocalBrushStats()
 			state.brush3D:SetTemplateName(brushCfg.effectModelName)
-			state.brush3D:SetScaleMultiplier(brushCfg.paintRadiusScale)
-			local tipWorld, surfaceNormal = ResolveBrushAttachment(state, env, pointerFor3D)
+			state.brush3D:SetScaleMultiplier(0.72 * brushCfg.paintRadiusScale)
+			state.brush3D:SetRangeRingRadius(brushRadius)
+			local tipWorld, surfaceNormal, onBody = ResolveBrushAttachment(state, env, pointerFor3D)
 			local pressed = state.drawing and not state.presentation:IsFlipping()
 			local camFrame = camera.CFrame
+			local accentColor = TotemConfig.Get(state.paintTotemId).brush.color
 			state.brush3D:SetLocalState(tipWorld, surfaceNormal, pressed, tipWorld ~= nil, camFrame.RightVector, camFrame.UpVector, true)
+			PaintEffects2D.UpdateRangeRing(tipWorld, brushRadius, accentColor, pressed, onBody, tipWorld ~= nil, "Paint")
 			if tipWorld and state.session then
 				local stateChanged = not state.brushNetVisible or state.brushNetPressed ~= pressed or state.pendingBrushGlow
 				if stateChanged or now - state.brushNetSentAt >= 0.048 then
@@ -1170,6 +1433,7 @@ function ClientPaintController.StepPaintRender(state: PaintState, cb: Callbacks,
 			state.hardwareOrigin = HardwareNow(state.hardwareOrigin)
 		end
 	else
+		PaintEffects2D.HideRangeRing("Paint")
 		if state.brush3D then
 			state.brush3D:Hide()
 		end
@@ -1328,6 +1592,10 @@ function ClientPaintController.StepPaintAssistHint(state: PaintState, cb: Callba
 		state.view:SetAssistEffect(nil, nil, nil)
 	end
 	state.paintAssistVisible = visibleAssist
+	if state.visualClosing then
+		cb.setText("PaintHintText", nil)
+		return
+	end
 	local textId: GameTexts.TextId = if Config.Paint.Flip.RotationEnabled then "Painting" else "PaintingFlat"
 	if visibleAssist then
 		textId = if assist and assist.sweep then "PaintAssistSweep" else "PaintAssistFill"
@@ -1337,7 +1605,7 @@ function ClientPaintController.StepPaintAssistHint(state: PaintState, cb: Callba
 	cb.setText("PaintHintText", { textId = textId })
 end
 
-function ClientPaintController.HandleInputBegan(state: PaintState, cb: Callbacks, input: InputObject): ()
+function ClientPaintController.HandleInputBegan(state: PaintState, cb: Callbacks, input: InputObject, env: Env?): ()
 	if state.paintReadyAt and workspace:GetServerTimeNow() < state.paintReadyAt then
 		return
 	end
@@ -1353,7 +1621,9 @@ function ClientPaintController.HandleInputBegan(state: PaintState, cb: Callbacks
 		state.pointer = PointerFromHardware(state, hardware)
 	end
 	state.rotationAnchor = if Config.Paint.Flip.RotationEnabled then state.pointer else nil
-	state.drawPointer = state.pointer
+	state.drawPointer = if env and state.pointer
+		then OffsetPointerToBrushCenter(state, env, state.pointer)
+		else state.pointer
 	state.lastDrawStepAt = os.clock()
 	state.brushFrame = nil
 	state.visualGesture += 1
@@ -1375,7 +1645,7 @@ function ClientPaintController.HandleInputMoved(state: PaintState, input: InputO
 	state.pointer = if input == state.touch then hardware else PointerFromHardware(state, hardware)
 end
 
-function ClientPaintController.HandleInputEnded(state: PaintState, cb: Callbacks, input: InputObject): ()
+function ClientPaintController.HandleInputEnded(state: PaintState, cb: Callbacks, input: InputObject, env: Env): ()
 	if state.visualClosing then
 		return
 	end
@@ -1385,7 +1655,12 @@ function ClientPaintController.HandleInputEnded(state: PaintState, cb: Callbacks
 		if state.drawing then
 			local sampled = if mouseRelease then PointerFromHardware(state, hardware) else hardware
 			state.pointer = sampled
-			cb.samplePaint(os.clock())
+			-- 松手仍需结算最后一帧真实经过的时间，复用速度限制和未覆盖探测。
+			local now = os.clock()
+			if not Config.Paint.Flip.RotationEnabled and state.lastDrawStepAt and not state.presentation:IsFlipping() then
+				AdvanceBrush(state, env, now, nil)
+			end
+			cb.samplePaint(now)
 			state.finishPaint = true
 			if mouseRelease then
 				if Config.Paint.Flip.RotationEnabled then

@@ -1126,8 +1126,8 @@ function MonsterClientView.SyncEggBar(self: View, eggSnap: HorrorTypes.CorpseEgg
 	end
 end
 
-function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.CorpseEggSnapshot?): { { id: string, position: Vector3, radius: number, halfHeight: number?, model: Model? } }
-	local out: { { id: string, position: Vector3, radius: number, halfHeight: number?, model: Model? } } = {}
+function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.CorpseEggSnapshot?): { { id: string, position: Vector3, radius: number, halfHeight: number?, headPosition: Vector3?, headRadius: number?, headMinY: number?, allowHeadshot: boolean?, model: Model? } }
+	local out: { { id: string, position: Vector3, radius: number, halfHeight: number?, headPosition: Vector3?, headRadius: number?, headMinY: number?, allowHeadshot: boolean?, model: Model? } } = {}
 	for id, entry in self.monsters do
 		if entry.view.hp > 0 then
 			local model = entry.model
@@ -1171,11 +1171,33 @@ function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.Cor
 					halfHeight = math.max(3.0, model:GetExtentsSize().Y * 0.5)
 				end
 			end
+			local headPosition: Vector3? = nil
+			local headRadius: number? = nil
+			local headMinY: number? = nil
+			if model and model.Parent then
+				local headInst = model:FindFirstChild("Head")
+				if headInst and headInst:IsA("BasePart") then
+					headPosition = headInst.Position
+					headRadius = math.max(0.75, math.max(headInst.Size.X, headInst.Size.Y, headInst.Size.Z) * 0.65)
+				else
+					local topRatio = Config.Combat.Headshot.FallbackTopRatio
+					local maxY = pos.Y + halfHeight
+					headMinY = maxY - (halfHeight * 2) * topRatio
+				end
+			else
+				local topRatio = Config.Combat.Headshot.FallbackTopRatio
+				local maxY = pos.Y + halfHeight
+				headMinY = maxY - (halfHeight * 2) * topRatio
+			end
 			table.insert(out, {
 				id = id,
 				position = pos,
 				radius = radius,
 				halfHeight = halfHeight,
+				headPosition = headPosition,
+				headRadius = headRadius,
+				headMinY = headMinY,
+				allowHeadshot = true,
 				model = model,
 			})
 		end
@@ -1202,6 +1224,7 @@ function MonsterClientView.GetCombatTargets(self: View, eggSnap: HorrorTypes.Cor
 			position = pos,
 			radius = radius,
 			halfHeight = halfHeight,
+			allowHeadshot = false,
 			model = model,
 		})
 	end

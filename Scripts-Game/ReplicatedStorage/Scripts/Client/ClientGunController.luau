@@ -2,6 +2,7 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
@@ -81,6 +82,7 @@ type GunAimResult = {
 	lockedTargetId: string?,
 	lockedHitPos: Vector3?,
 	lockedHitNormal: Vector3?,
+	lockedIsHeadshot: boolean?,
 	aimPoint: Vector3?,
 }
 
@@ -119,6 +121,7 @@ export type Controller = typeof(setmetatable({} :: {
 	aimWasActive: boolean,
 	cameraOffsetApplied: boolean,
 	hitmarkerScaleOrigin: number,
+	hitmarkerBaseColor: Color3,
 	hitmarkerScaleTween: Tween?,
 	hitmarkerAlphaTween: Tween?,
 	hitmarkerImage: ImageLabel?,
@@ -321,6 +324,7 @@ local function ResolveGunAim(
 				lockedTargetId = hit.id,
 				lockedHitPos = hit.hitPosition,
 				lockedHitNormal = hit.hitNormal,
+				lockedIsHeadshot = hit.isHeadshot == true,
 				aimPoint = hit.hitPosition,
 			}
 		end
@@ -355,6 +359,7 @@ local function ResolveGunAim(
 				lockedTargetId = bestCand.id,
 				lockedHitPos = bestCand.position,
 				lockedHitNormal = -GetHorizontalDirection(aimDir.X, aimDir.Z),
+				lockedIsHeadshot = false,
 				aimPoint = bestCand.position,
 			}
 		end
@@ -632,6 +637,7 @@ function ClientGunController.new(host: Host): Controller
 	local hitmarkerImage = if hitmarkerFrame then hitmarkerFrame:FindFirstChild("HitmarkerImage") :: ImageLabel? else nil
 	local hitmarkerScale = if hitmarkerFrame then hitmarkerFrame:FindFirstChildOfClass("UIScale") else nil
 	local scaleOrigin = if hitmarkerScale then hitmarkerScale.Scale else 1
+	local baseColor = if hitmarkerImage then hitmarkerImage.ImageColor3 else Color3.fromRGB(255, 255, 255)
 	local scaleTween: Tween? = nil
 	local alphaTween: Tween? = nil
 	if hitmarkerScale and hitmarkerImage then
@@ -662,6 +668,7 @@ function ClientGunController.new(host: Host): Controller
 		aimWasActive = false,
 		cameraOffsetApplied = false,
 		hitmarkerScaleOrigin = scaleOrigin,
+		hitmarkerBaseColor = baseColor,
 		hitmarkerScaleTween = scaleTween,
 		hitmarkerAlphaTween = alphaTween,
 		hitmarkerImage = hitmarkerImage,
@@ -942,7 +949,21 @@ function ClientGunController.IsAimActive(self: Controller): boolean
 	return self.aimWasActive
 end
 
-function ClientGunController.ShowHitmarker(self: Controller): ()
+function ClientGunController.PlayHeadshotSound(_self: Controller): ()
+	local template = Sound.GetSoundTemplate("HitImpact")
+	if not template then
+		return
+	end
+	local clone = template:Clone()
+	clone.Looped = false
+	clone.PlaybackSpeed = Config.Combat.Headshot.SoundPitch
+	clone.Volume = math.min(2, template.Volume * 1.15)
+	clone.Parent = SoundService
+	clone:Play()
+	Debris:AddItem(clone, math.max(0.5, clone.TimeLength / math.max(0.25, clone.PlaybackSpeed) + 0.1))
+end
+
+function ClientGunController.ShowHitmarker(self: Controller, isHeadshot: boolean?): ()
 	if not self.hitmarkerImage or not self.hitmarkerUIScale then
 		return
 	end
@@ -952,8 +973,11 @@ function ClientGunController.ShowHitmarker(self: Controller): ()
 	if self.hitmarkerAlphaTween and self.hitmarkerAlphaTween.PlaybackState == Enum.PlaybackState.Playing then
 		self.hitmarkerAlphaTween:Cancel()
 	end
+	local headshot = isHeadshot == true
+	self.hitmarkerImage.ImageColor3 = if headshot then Config.Combat.Headshot.HitmarkerColor else self.hitmarkerBaseColor
 	self.hitmarkerImage.ImageTransparency = 0
-	self.hitmarkerUIScale.Scale = HitmarkerStartScale * self.hitmarkerScaleOrigin
+	local startScale = if headshot then Config.Combat.Headshot.HitmarkerStartScale else HitmarkerStartScale
+	self.hitmarkerUIScale.Scale = startScale * self.hitmarkerScaleOrigin
 	if self.hitmarkerScaleTween then
 		self.hitmarkerScaleTween:Play()
 	end
@@ -1147,6 +1171,7 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 		local maxHitsPerBullet = if pierceCount < 0 then Config.Combat.Melee.MaxTargets else (1 + pierceCount)
 		local netBullets: { Types.FireBulletNetInfo } = {}
 		local anyHit = false
+		local anyHeadshot = false
 
 		local function FireOneHitscan(dir: Vector3, scatterIndex: number): ()
 			local bulletId = self.nextBulletId
@@ -1175,6 +1200,7 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 					distance = (lockedPos - rayStart).Magnitude,
 					hitPosition = lockedPos,
 					hitNormal = lockedNormal,
+					isHeadshot = resolvedAim.lockedIsHeadshot == true,
 				}
 				table.insert(acceptedHits, 1, fallbackHit)
 				if #acceptedHits > maxHitsPerBullet then
@@ -1190,9 +1216,14 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 				local list: { Types.FireBulletHitNetInfo } = {}
 				for _, hit in acceptedHits do
 					self:PlaySurfaceImpact("LivingOrganismImpact", hit.hitPosition, hit.hitNormal)
+					local hitIsHeadshot = hit.isHeadshot == true
+					if hitIsHeadshot then
+						anyHeadshot = true
+					end
 					table.insert(list, {
 						target = hit.id,
 						hitPosition = hit.hitPosition,
+						isHeadshot = hitIsHeadshot,
 					})
 				end
 				netHits = list
@@ -1220,7 +1251,10 @@ function ClientGunController.TryFire(self: Controller, character: Model, tool: T
 			end
 		end
 		if anyHit then
-			self:ShowHitmarker()
+			self:ShowHitmarker(anyHeadshot)
+			if anyHeadshot then
+				self:PlayHeadshotSound()
+			end
 		end
 		Net.FireBullets(netBullets)
 		return
@@ -1345,9 +1379,13 @@ function ClientGunController.UpdateBullets(self: Controller, dt: number): ()
 				for _, hit in hits do
 					if not bullet.hitTargets[hit.id] then
 						bullet.hitTargets[hit.id] = true
+						local isHeadshot = hit.isHeadshot == true
 						self:PlaySurfaceImpact("LivingOrganismImpact", hit.hitPosition, hit.hitNormal)
-						self:ShowHitmarker()
-						Net.FireBulletHit(bullet.bulletId, hit.id, hit.hitPosition)
+						self:ShowHitmarker(isHeadshot)
+						if isHeadshot then
+							self:PlayHeadshotSound()
+						end
+						Net.FireBulletHit(bullet.bulletId, hit.id, hit.hitPosition, isHeadshot)
 						if bullet.pierceRemaining == 0 then
 							keep = false
 							break
@@ -1394,7 +1432,7 @@ function ClientGunController.Update(self: Controller, dt: number): ()
 	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	local tool = PersonalRules.FindWeapon(character)
-	local level = if tool then PersonalRules.WeaponLevel(tool.Name) else nil
+	local level = PersonalRules.ResolveWeaponLevel(tool, character)
 	local alive = humanoid ~= nil and humanoid.Health > 0 and humanoid:GetState() ~= Enum.HumanoidStateType.Dead
 	local weaponActive = alive and tool ~= nil and level ~= nil and self.host.isAimAllowed()
 	local isMelee = level ~= nil and PersonalRules.IsMeleeWeapon(level)

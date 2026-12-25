@@ -7,6 +7,7 @@ local Config = require(Shared:WaitForChild("GameConfig"))
 local GameData = require(Shared:WaitForChild("GameData"))
 local Types = require(Shared:WaitForChild("GameTypes"))
 local AutoRunePattern = require(Shared:WaitForChild("AutoRunePattern"))
+local ModelTemplates = require(Shared:WaitForChild("ModelTemplates"))
 local Sound = require(Shared:WaitForChild("GameSoundTool"))
 local PaintView = require(script.Parent:WaitForChild("PaintView"))
 
@@ -32,6 +33,29 @@ local SoundCooldownSeconds = 0.25
 local RuneCompleteVolumeMultiplier = 0.45
 local SmelterStartVolumeMultiplier = 0.42
 local SmelterCompleteVolumeMultiplier = 0.48
+local ChimneyPhantomPoolSize = 2
+local ChimneyPhantomSeconds = 0.48
+local ChimneyRingSeconds = 0.38
+
+type ChimneyPhantomSlot = {
+	model: Model,
+	body: BasePart,
+	baseSize: Vector3,
+	faceFront: Decal?,
+	faceBack: Decal?,
+	active: boolean,
+	origin: Vector3,
+	started: number,
+	color: Color3,
+}
+type ChimneyRingSlot = {
+	part: BasePart,
+	baseSize: Vector3,
+	active: boolean,
+	origin: Vector3,
+	started: number,
+	color: Color3,
+}
 
 type Ripple = { part: BasePart, origin: Vector3, started: number }
 type Flight = { shelfKey: string, count: number, color: Color3, target: Vector3, origin: Vector3, started: number, parts: { BasePart } }
@@ -73,6 +97,8 @@ export type View = typeof(setmetatable(
 		furnacePulseStarted: number,
 		eastFlashStarted: number,
 		chimneySparks: { ChimneySpark },
+		chimneyPhantoms: { ChimneyPhantomSlot },
+		chimneyRings: { ChimneyRingSlot },
 		freeRipples: { BasePart },
 		ripples: { Ripple },
 		freeTrails: { { BasePart } },
@@ -289,6 +315,80 @@ function View.new(district: Instance, paintView: PaintView.View): View?
 		table.insert(freeRipples, ring)
 	end
 
+	local soulTemplate = ModelTemplates.FindEffectInstance("SoulBoilVfx")
+	local phantomTplInst = if soulTemplate then soulTemplate:FindFirstChild("SoulPhantom") else nil
+	local phantomTpl = if phantomTplInst and phantomTplInst:IsA("Model") then phantomTplInst else nil
+	local chimneyPhantoms: { ChimneyPhantomSlot } = {}
+	for i = 1, ChimneyPhantomPoolSize do
+		local model: Model
+		local body: BasePart
+		if phantomTpl and phantomTpl.PrimaryPart then
+			model = phantomTpl:Clone()
+			model.Name = "ChimneySoulPhantom_" .. tostring(i)
+			body = model.PrimaryPart :: BasePart
+			model.Parent = folder
+		else
+			model = Instance.new("Model")
+			model.Name = "ChimneySoulFallback_" .. tostring(i)
+			body = MakePart(folder, "Body", Cyan, Enum.PartType.Ball)
+			body.Size = Vector3.new(1.5, 2.4, 0.8)
+			body.Parent = model
+			model.PrimaryPart = body
+			model.Parent = folder
+		end
+		body.Anchored = true
+		body.CanCollide, body.CanTouch, body.CanQuery = false, false, false
+		body.CastShadow = false
+		body.Massless = true
+		body.Transparency = 1
+		local ff = body:FindFirstChild("FaceDecal")
+		local fb = body:FindFirstChild("FaceDecalBack")
+		local faceFront = if ff and ff:IsA("Decal") then ff else nil
+		local faceBack = if fb and fb:IsA("Decal") then fb else nil
+		if faceFront then faceFront.Transparency = 1 end
+		if faceBack then faceBack.Transparency = 1 end
+		table.insert(chimneyPhantoms, {
+			model = model,
+			body = body,
+			baseSize = body.Size * 0.55,
+			faceFront = faceFront,
+			faceBack = faceBack,
+			active = false,
+			origin = Vector3.zero,
+			started = 0,
+			color = Cyan,
+		})
+	end
+
+	local ringTplInst = if soulTemplate then soulTemplate:FindFirstChild("SoulRuneShockRing") else nil
+	local ringTpl = if ringTplInst and ringTplInst:IsA("BasePart") then ringTplInst else nil
+	local chimneyRings: { ChimneyRingSlot } = {}
+	for i = 1, ChimneyPhantomPoolSize do
+		local part: BasePart
+		local baseSize: Vector3
+		if ringTpl then
+			part = ringTpl:Clone()
+			part.Name = "ChimneySoulRing_" .. tostring(i)
+			part.Transparency = 1
+			part.Parent = folder
+			baseSize = part.Size * 0.45
+		else
+			part = MakePart(folder, "ChimneySoulRingFallback_" .. tostring(i), Cyan, Enum.PartType.Cylinder)
+			if part:IsA("Part") then
+				part.Shape = Enum.PartType.Cylinder
+			end
+			baseSize = Vector3.new(2.2, 0.25, 2.2)
+		end
+		table.insert(chimneyRings, {
+			part = part,
+			baseSize = baseSize,
+			active = false,
+			origin = Vector3.zero,
+			started = 0,
+			color = Cyan,
+		})
+	end
+
 	return setmetatable({
 		folder = folder,
 		clerk = AutoClerkView.new(folder),
@@ -321,6 +421,8 @@ function View.new(district: Instance, paintView: PaintView.View): View?
 		furnacePulseStarted = -math.huge,
 		eastFlashStarted = -math.huge,
 		chimneySparks = chimneySparks,
+		chimneyPhantoms = chimneyPhantoms,
+		chimneyRings = chimneyRings,
 		freeRipples = freeRipples,
 		ripples = {},
 		freeTrails = {},
@@ -499,6 +601,34 @@ function View.OnSnapshot(
 		end
 		if producedAny then
 			PlayLocalAutoSound(self, "AltarComplete", origin, SmelterCompleteVolumeMultiplier, now)
+			local chimneyOrigin = if self.chimneyPart then (self.chimneyPart.Position + Vector3.yAxis * 0.8) else (center + Vector3.new(0, 6.8, -3.0))
+			local popColor = Cyan
+			for shelfKey, stock in shelf do
+				if stock.count > (prevShelfCounts[shelfKey] or 0) then
+					popColor = ResolveShelfColor(tonumber(shelfKey))
+					break
+				end
+			end
+			for _, slot in self.chimneyPhantoms do
+				if not slot.active then
+					slot.active = true
+					slot.origin = chimneyOrigin
+					slot.started = now
+					slot.color = popColor
+					slot.body.Color = popColor
+					break
+				end
+			end
+			for _, ringSlot in self.chimneyRings do
+				if not ringSlot.active then
+					ringSlot.active = true
+					ringSlot.origin = chimneyOrigin + Vector3.yAxis * 2.2
+					ringSlot.started = now
+					ringSlot.color = popColor
+					ringSlot.part.Color = popColor
+					break
+				end
+			end
 		end
 	end
 end
@@ -570,11 +700,52 @@ local function StepFlights(self: View, now: number): ()
 	end
 end
 
+local function StepChimneyEcho(self: View, now: number): ()
+	local cam = workspace.CurrentCamera
+	for _, slot in self.chimneyPhantoms do
+		if not slot.active then continue end
+		local t = math.clamp((now - slot.started) / ChimneyPhantomSeconds, 0, 1)
+		if t >= 1 then
+			slot.active = false
+			slot.body.Transparency = 1
+			if slot.faceFront then slot.faceFront.Transparency = 1 end
+			if slot.faceBack then slot.faceBack.Transparency = 1 end
+			continue
+		end
+		local ease = 1 - (1 - t) * (1 - t)
+		local pos = slot.origin + Vector3.new(math.sin(t * math.pi * 3) * 0.35, ease * 2.8, math.cos(t * math.pi * 2.5) * 0.25)
+		local scale = if t < 0.65 then (0.75 + t * 0.65) else math.max(0.18, 1.17 * (1 - (t - 0.65) / 0.35))
+		slot.body.Size = Vector3.new(slot.baseSize.X * scale, slot.baseSize.Y * scale * 1.15, slot.baseSize.Z * scale)
+		local facePos = if cam then Vector3.new(cam.CFrame.Position.X, pos.Y, cam.CFrame.Position.Z) else (pos + Vector3.zAxis)
+		local cf = if (facePos - pos).Magnitude > 0.05 then CFrame.lookAt(pos, facePos) else CFrame.new(pos)
+		slot.body.CFrame = cf * CFrame.Angles(0, t * math.pi * 1.8, math.sin(t * math.pi * 4) * 0.25)
+		local trans = math.clamp(0.42 + t * 0.58, 0.4, 1)
+		slot.body.Transparency = trans
+		if slot.faceFront then slot.faceFront.Transparency = math.clamp(trans - 0.25, 0.08, 1) end
+		if slot.faceBack then slot.faceBack.Transparency = math.clamp(trans - 0.25, 0.08, 1) end
+	end
+	for _, ringSlot in self.chimneyRings do
+		if not ringSlot.active then continue end
+		local t = math.clamp((now - ringSlot.started) / ChimneyRingSeconds, 0, 1)
+		if t >= 1 then
+			ringSlot.active = false
+			ringSlot.part.Transparency = 1
+			continue
+		end
+		local ease = 1 - (1 - t) * (1 - t) * (1 - t)
+		local scale = 0.35 + ease * 1.85
+		ringSlot.part.Size = Vector3.new(ringSlot.baseSize.X * scale, ringSlot.baseSize.Y * (1 - 0.5 * t), ringSlot.baseSize.Z * scale)
+		ringSlot.part.CFrame = CFrame.new(ringSlot.origin) * CFrame.Angles(0, t * 2.8, 0)
+		ringSlot.part.Transparency = 0.15 + 0.85 * (t * t)
+	end
+end
+
 function View.Step(self: View, snapshot: Types.Snapshot?, items: { [string]: Types.ItemView }, now: number, serverNow: number): ()
 	AutoClerkView.Step(self.clerk, serverNow)
 	StepRipples(self, now)
 	StepRuneFlashes(self, now)
 	StepFlights(self, now)
+	StepChimneyEcho(self, now)
 
 	-- 查找处于 AutoRune 阶段的白膜并判断是在滑入床面还是已经上床画符
 	local runeItem: Types.ItemView? = nil

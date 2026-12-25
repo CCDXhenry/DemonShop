@@ -56,6 +56,7 @@ export type Manager = typeof(setmetatable(
 		reticleFrame: Frame?,
 		hitmarkerFrame: Frame?,
 		centerDotFrame: Frame?,
+		damagePopupLayer: Frame?,
 		worldInteractPromptFrame: Frame?,
 		canAttack: boolean,
 		canAutoShoot: boolean,
@@ -117,6 +118,7 @@ function Manager.new(): Manager
 			reticleFrame = nil,
 			hitmarkerFrame = nil,
 			centerDotFrame = nil,
+			damagePopupLayer = nil,
 			worldInteractPromptFrame = nil,
 			painting = false,
 			horrorLocked = false,
@@ -717,6 +719,9 @@ end
 function Manager.GetReticleElements(self: Manager): (Frame?, Frame?, Frame?)
 	return self.reticleFrame, self.hitmarkerFrame, self.root
 end
+function Manager.GetDamagePopupLayer(self: Manager): Frame?
+	return self.damagePopupLayer
+end
 function Manager.GetWorldInteractPromptFrame(self: Manager): Frame?
 	return self.worldInteractPromptFrame
 end
@@ -782,6 +787,8 @@ function Manager.Init(self: Manager, gui: ScreenGui, owned: boolean?): ()
 	self.hitmarkerFrame = if hitmarker and hitmarker:IsA("Frame") then hitmarker else nil
 	local centerDot = root:FindFirstChild("CenterDotFrame")
 	self.centerDotFrame = if centerDot and centerDot:IsA("Frame") then centerDot else nil
+	local damageLayer = root:FindFirstChild("DamagePopupLayer")
+	self.damagePopupLayer = if damageLayer and damageLayer:IsA("Frame") then damageLayer else nil
 	local interactPrompt = root:FindFirstChild("WorldInteractPromptFrame")
 	self.worldInteractPromptFrame = if interactPrompt and interactPrompt:IsA("Frame") then interactPrompt else nil
 	for _, node in gui:GetDescendants() do
@@ -907,7 +914,7 @@ function Manager.Destroy(self: Manager): ()
 	self.directionIndicatorFrame, self.directionIndicatorPivot, self.directionIndicatorScale = nil, nil, nil
 	self.touchControls, self.touchJump, self.touchAttack, self.touchAutoShoot, self.touchSprint, self.throwStick = nil, nil, nil, nil, nil, nil
 	self.jumpControlButton, self.attackButton, self.autoShootButton, self.autoShootSelectedImage = nil, nil, nil, nil
-	self.reticleFrame, self.hitmarkerFrame, self.centerDotFrame, self.worldInteractPromptFrame = nil, nil, nil, nil
+	self.reticleFrame, self.hitmarkerFrame, self.centerDotFrame, self.damagePopupLayer, self.worldInteractPromptFrame = nil, nil, nil, nil, nil
 	self.painting, self.windowOpen, self.canAttack, self.canThrow = false, false, false, false
 	self.horrorLocked, self.horrorDead, self.horrorExitHandler = false, false, nil
 	self.owned = false

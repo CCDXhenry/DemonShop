@@ -20,6 +20,7 @@ local ModalImageHitTest = require(script.Parent.Parent.UIManager.ModalImageHitTe
 local WindowBase = require(script.Parent.Parent.UIManager.WindowBase)
 local UIActions = require(script.Parent.Parent.UIManager.UIActions)
 local Text = require(script.Parent.Parent.ProcessingTextTool)
+local ShopStarBar = require(script.Parent.ShopStarBar)
 local FirstPersonInteractionController = require(script.Parent.Parent.FirstPersonInteractionController)
 local ClientPreloadManager = require(script.Parent.Parent.ClientPreloadManager)
 
@@ -46,7 +47,7 @@ local function Bind(text: Text.Controller, parent: Instance, name: string, id: G
 	text:Bind(label, { textId = id, args = args })
 end
 
-local function RefreshComparison(text: Text.Controller, card: ImageLabel, category: string, current: number, nextLevel: number?): ()
+local function RefreshComparison(text: Text.Controller, card: ImageLabel, category: string, variant: number, current: number, nextLevel: number?): ()
 	local compare = card:FindFirstChild("CompareFrame") :: ImageLabel
 	local icon = card:FindFirstChild("IconImage") :: ImageLabel
 	local title = card:FindFirstChild("TitleText") :: TextLabel
@@ -56,17 +57,26 @@ local function RefreshComparison(text: Text.Controller, card: ImageLabel, catego
 		local now = BruteRules.GetWeaponTier(current)
 		icon.Image = now.icon
 		text:BindSource(title, now.name_t)
+		ShopStarBar.UpdateStarBar(card, now.star, now.maxStar, now.groupKey, "brute:" .. tostring(variant))
 		text:Bind(currentStat, {
 			textId = "ShopCurrentWeapon",
 			args = { NumberExtension.FormatBigNumberAA(ComputeWeaponDps(now.damage, now.fireInterval)) },
 		})
 		if nextLevel then
 			local next = BruteRules.GetWeaponTier(nextLevel)
-			text:Bind(primary, {
-				textId = "ShopNextWeapon",
-				args = { next.name_t, NumberExtension.FormatBigNumberAA(ComputeWeaponDps(next.damage, next.fireInterval)) },
-				argSources = { next.name_t },
-			})
+			local nextDps = NumberExtension.FormatBigNumberAA(ComputeWeaponDps(next.damage, next.fireInterval))
+			if BruteRules.IsSameWeaponGroup(current, nextLevel) then
+				text:Bind(primary, {
+					textId = "ShopNextWeaponStat",
+					args = { nextDps },
+				})
+			else
+				text:Bind(primary, {
+					textId = "ShopNextWeapon",
+					args = { next.name_t, nextDps },
+					argSources = { next.name_t },
+				})
+			end
 		else
 			text:Bind(primary, { textId = "ShopMax" })
 		end
@@ -74,17 +84,26 @@ local function RefreshComparison(text: Text.Controller, card: ImageLabel, catego
 		local now = BruteRules.GetCarryTier(current)
 		icon.Image = now.icon
 		text:BindSource(title, now.name_t)
+		ShopStarBar.UpdateStarBar(card, now.star, now.maxStar, now.groupKey, "brute:" .. tostring(variant))
 		text:Bind(currentStat, {
 			textId = "ShopCurrentCarry",
 			args = { NumberExtension.FormatBigNumberAA(now.capacity) },
 		})
 		if nextLevel then
 			local next = BruteRules.GetCarryTier(nextLevel)
-			text:Bind(primary, {
-				textId = "ShopNextCarry",
-				args = { next.name_t, NumberExtension.FormatBigNumberAA(next.capacity) },
-				argSources = { next.name_t },
-			})
+			local nextCap = NumberExtension.FormatBigNumberAA(next.capacity)
+			if BruteRules.IsSameCarryGroup(current, nextLevel) then
+				text:Bind(primary, {
+					textId = "ShopNextCarryStat",
+					args = { nextCap },
+				})
+			else
+				text:Bind(primary, {
+					textId = "ShopNextCarry",
+					args = { next.name_t, nextCap },
+					argSources = { next.name_t },
+				})
+			end
 		else
 			text:Bind(primary, { textId = "ShopMax" })
 		end
@@ -359,7 +378,7 @@ function BruteShop.Init(gui: ScreenGui, scope: Lifecycle.Lifecycle, showNotice: 
 				else
 					Bind(windowText, content, "TitleText", "ShopMax")
 				end
-				RefreshComparison(windowText, card, category, level, if cost then level + 1 else nil)
+				RefreshComparison(windowText, card, category, selectedVariant, level, if cost then level + 1 else nil)
 			end
 		end
 

@@ -1,0 +1,119 @@
+{
+  "star_lit": {
+    "sha256": "027c9609de2ebcc22807efdb7b467db50d99162e515b3112d3509863fd44fb05",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/fc893052-42f7-4033-adc7-f87f8d34312b",
+    "decalAssetId": "107825365837066",
+    "imageAssetId": "137755596772492",
+    "result": {
+      "path": "operations/fc893052-42f7-4033-adc7-f87f8d34312b",
+      "operationId": "fc893052-42f7-4033-adc7-f87f8d34312b",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/9ea13657-c878-400c-a94a-0e6d1e2a89f8"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/107825365837066",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T10:00:21.562Z",
+        "assetId": "107825365837066",
+        "displayName": "DemonShop_Shop_StarLit_v1",
+        "description": "Shop weapon/carry star progress lit gold cartoon star icon",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "star_empty": {
+    "sha256": "c7a4564f5057fb1a19daf34c6c511010d00e3f1e4d0020c32e7ebbfac048064f",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/46c2f2b5-49a7-4236-aea0-0d24135d40f3",
+    "decalAssetId": "119969390837403",
+    "imageAssetId": "77638980912432",
+    "result": {
+      "path": "operations/46c2f2b5-49a7-4236-aea0-0d24135d40f3",
+      "operationId": "46c2f2b5-49a7-4236-aea0-0d24135d40f3",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/00f2701c-f16b-4066-986d-9c79d38045e3"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/119969390837403",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T10:00:58.819Z",
+        "assetId": "119969390837403",
+        "displayName": "DemonShop_Shop_StarEmpty_v1",
+        "description": "Shop weapon/carry star progress unlit dark socket star icon",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "star_spark": {
+    "sha256": "dd70381522d3ec80b201329ad6502cafcd7d32c7d34b0e754cbccd73bccd4ce2",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/dda9c0f0-36b6-4a95-8d1b-59c1943df662",
+    "decalAssetId": "127388313686652",
+    "imageAssetId": "116482421893470",
+    "result": {
+      "path": "operations/dda9c0f0-36b6-4a95-8d1b-59c1943df662",
+      "operationId": "dda9c0f0-36b6-4a95-8d1b-59c1943df662",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/91bff761-25f7-4548-a82d-5fc5beb6fef3"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/127388313686652",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T10:01:37.484Z",
+        "assetId": "127388313686652",
+        "displayName": "DemonShop_Shop_StarSpark_v1",
+        "description": "Shop star upgrade burst 4-point sparkle particle icon",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

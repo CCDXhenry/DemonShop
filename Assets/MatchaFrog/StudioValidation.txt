@@ -1,0 +1,77 @@
+Matcha Frog / Studio Edit / 72800180534599
+AvatarCreationService.ValidateUGCFullBodyAsync
+Studio v3 fixed: PASSED
+MatchaFrog.rbxm (read from disk, DeserializeInstancesAsync): PASSED
+R15 / Humanoid / BodyColors / Classic 1,1,1,0,0
+15 MeshParts, 15 WrapTargets, 15 AnimationConstraints, FaceControls
+
+BodyColors added (white). Mounts: local CFrame before => after; OriginalPosition synchronized.
+LeftFootAttachment 0.456999987, -0.230000004, 0.0739999861, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => -0.00299835205, -0.209999084, 0.0476608276, 1, 0, 0, 0, 1, 0, 0, 0, 1
+LeftGripAttachment 1.10191667, -0.981999993, 0.0429998413, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => -0.0080871582, -0.0219993591, 0.0166625977, 1, 0, 0, 0, -4.37113883e-08, 1, 0, -1, -4.37113883e-08
+NeckAttachment 0, -1.58487082, -1.78813934e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, 0.325129509, -0.0263366699, 1, 0, 0, 0, 1, 0, 0, 0, 1
+RightShoulderAttachment -0.838999987, -1.53499997, -2.5331974e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => -0.0389938354, 0.211999893, -0.0263366699, 1, 0, 0, 0, 1, 0, 0, 0, 1
+RightFootAttachment -0.456999987, -0.230000004, 0.0739999861, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0.00299835205, -0.209999084, 0.0476608276, 1, 0, 0, 0, 1, 0, 0, 0, 1
+LeftCollarAttachment 0, -1.58487082, -1.78813934e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => -0.519996643, 0.17512989, -0.0263366699, 1, 0, 0, 0, 1, 0, 0, 0, 1
+HatAttachment 0, -2.99349999, 0.0263385177, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, 0.606499672, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+LeftShoulderAttachment 0.838999987, -1.53499997, -2.5331974e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0.0389938354, 0.211999893, -0.0263366699, 1, 0, 0, 0, 1, 0, 0, 0, 1
+WaistCenterAttachment 0, -1.03170383, -1.78813934e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, 0.0182971954, -0.0263366699, 1, 0, 0, 0, 1, 0, 0, 0, 1
+FaceCenterAttachment 0, -2.99349999, 0.0263385177, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, -0.0734996796, -0.930000305, 1, 0, 0, 0, 1, 0, 0, 0, 1
+WaistBackAttachment 0, -1.03170383, -1.78813934e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, 0.0182971954, 0.533660889, 1, 0, 0, 0, 1, 0, 0, 0, 1
+FaceFrontAttachment 0, -2.99349999, 0.0263385177, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, -0.0934991837, -0.980003357, 1, 0, 0, 0, 1, 0, 0, 0, 1
+RightCollarAttachment 0, -1.58487082, -1.78813934e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0.519996643, 0.17512989, -0.0263366699, 1, 0, 0, 0, 1, 0, 0, 0, 1
+BodyBackAttachment 0, -1.58487082, -1.78813934e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, -0.1248703, 0.553665161, 1, 0, 0, 0, 1, 0, 0, 0, 1
+RightGripAttachment -1.10191667, -0.981999993, 0.0429998413, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0.0080871582, -0.0219993591, 0.0166625977, 1, 0, 0, 0, -4.37113883e-08, 1, 0, -1, -4.37113883e-08
+WaistFrontAttachment 0, -1.03170383, -1.78813934e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, 0.0182971954, -0.586334229, 1, 0, 0, 0, 1, 0, 0, 0, 1
+BodyFrontAttachment 0, -1.58487082, -1.78813934e-07, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, -0.1248703, -0.606338501, 1, 0, 0, 0, 1, 0, 0, 0, 1
+HairAttachment 0, -2.99349999, 0.0263385177, 1, -2.44929371e-16, -1.99520294e-23, -1.99520325e-23, -1.62920685e-07, 1, -2.44929371e-16, -1, -1.62920685e-07 => 0, 0.576499939, -0.290000916, 1, 0, 0, 0, 1, 0, 0, 0, 1
+
+Earlier results, superseded
+V1
+FAILED:
+Accessory attachment 'RightShoulderAttachment' in 'RightUpperArm' must be placed close to the surface of the mesh. Current position [-0.839, -1.535, -0.000] is outside the valid region. Move it closer to [-0.297, -0.228, -0.000].
+Accessory attachment 'RightGripAttachment' in 'RightHand' must be placed close to the surface of the mesh. Current position [-1.102, -0.982, 0.043] is outside the valid region. Move it closer to [-0.197, -0.465, 0.043].
+Attachment 'R15ArtistIntent.RightUpperArm.RightShoulderAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Detected zero-area triangle in model mesh RightHandOuterCage. You need to edit the mesh to remove zero-area triangles.
+Accessory attachment 'HairAttachment' in 'Head' must be placed close to the surface of the mesh. Current position [0.000, -2.993, 0.026] is outside the valid region. Move it closer to [0.000, 0.101, 0.026].
+Accessory attachment 'HatAttachment' in 'Head' must be placed close to the surface of the mesh. Current position [0.000, -2.993, 0.026] is outside the valid region. Move it closer to [0.000, 0.101, 0.026].
+Accessory attachment 'FaceFrontAttachment' in 'Head' must be placed close to the surface of the mesh. Current position [0.000, -2.993, 0.026] is outside the valid region. Move it closer to [0.000, -1.758, -0.092].
+Accessory attachment 'FaceCenterAttachment' in 'Head' must be placed close to the surface of the mesh. Current position [0.000, -2.993, 0.026] is outside the valid region. Move it closer to [0.000, -1.758, 0.026].
+Attachment 'Head.FaceCenterAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'Head.FaceFrontAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'Head.HairAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'Head.HatAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+LowerTorso_OuterCage has degenerate triangles: 1 with all three corners almost on one line and 0 with no edge longer than 0.1 mm. Delete these triangles or merge their vertices.
+Left eye on the screen (red dots on the left side of the head in the Visualization Plugin) has cage landmarks misaligned with the mesh: some cage points are inside the head mesh (the mesh pokes through the cage) or too far outside it. Adjust the corresponding cage so it sits on or just outside the mesh around this eye.
+Right eye on the screen (blue dots on the right side of the head in the Visualization Plugin) has cage landmarks misaligned with the mesh: some cage points are inside the head mesh (the mesh pokes through the cage) or too far outside it. Adjust the corresponding cage so it sits on or just outside the mesh around this eye.
+Attachment 'R15ArtistIntent.RightFoot.RightFootAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'R15ArtistIntent.UpperTorso.BodyBackAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'R15ArtistIntent.UpperTorso.BodyFrontAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'R15ArtistIntent.UpperTorso.LeftCollarAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'R15ArtistIntent.UpperTorso.NeckAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'R15ArtistIntent.UpperTorso.RightCollarAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'R15ArtistIntent.LowerTorso.WaistBackAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'R15ArtistIntent.LowerTorso.WaistCenterAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Attachment 'R15ArtistIntent.LowerTorso.WaistFrontAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Accessory attachment 'WaistCenterAttachment' in 'LowerTorso' must be placed close to the surface of the mesh. Current position [0.000, -1.045, -0.000] is outside the valid region. Move it closer to [0.000, -0.357, -0.000].
+Accessory attachment 'WaistBackAttachment' in 'LowerTorso' must be placed close to the surface of the mesh. Current position [0.000, -1.045, -0.000] is outside the valid region. Move it closer to [0.000, -0.357, 0.056].
+Accessory attachment 'WaistFrontAttachment' in 'LowerTorso' must be placed close to the surface of the mesh. Current position [0.000, -1.045, -0.000] is outside the valid region. Move it closer to [0.000, -0.357, -0.056].
+Accessory attachment 'RightCollarAttachment' in 'UpperTorso' must be placed close to the surface of the mesh. Current position [0.000, -1.574, -0.000] is outside the valid region. Move it closer to [0.067, -0.661, -0.000].
+Accessory attachment 'LeftCollarAttachment' in 'UpperTorso' must be placed close to the surface of the mesh. Current position [0.000, -1.574, -0.000] is outside the valid region. Move it closer to [-0.067, -0.661, -0.000].
+Accessory attachment 'BodyBackAttachment' in 'UpperTorso' must be placed close to the surface of the mesh. Current position [0.000, -1.574, -0.000] is outside the valid region. Move it closer to [0.000, -0.661, 0.056].
+Accessory attachment 'BodyFrontAttachment' in 'UpperTorso' must be placed close to the surface of the mesh. Current position [0.000, -1.574, -0.000] is outside the valid region. Move it closer to [0.000, -0.661, -0.056].
+Accessory attachment 'NeckAttachment' in 'UpperTorso' must be placed close to the surface of the mesh. Current position [0.000, -1.574, -0.000] is outside the valid region. Move it closer to [0.000, 0.038, -0.000].
+Attachment 'R15ArtistIntent.LeftUpperArm.LeftShoulderAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+Accessory attachment 'LeftShoulderAttachment' in 'LeftUpperArm' must be placed close to the surface of the mesh. Current position [0.839, -1.535, -0.000] is outside the valid region. Move it closer to [0.297, -0.228, -0.000].
+Accessory attachment 'LeftGripAttachment' in 'LeftHand' must be placed close to the surface of the mesh. Current position [1.102, -0.982, 0.043] is outside the valid region. Move it closer to [0.197, -0.465, 0.043].
+Attachment 'R15ArtistIntent.LeftFoot.LeftFootAttachment' orientation deviates too far from expectation. Recommended orientation is 0, 0, 0, maximum deviation is 30 degrees.
+LowerTorso_OuterCage has degenerate triangles: 1 with all three corners almost on one line and 0 with no edge longer than 0.1 mm. Delete these triangles or merge their vertices.
+A vertex was found on the Head's cage mesh that is 0.57 studs away from the closest render mesh. 0.3 studs is the maximum. Make the cage mesh more closely match the shape and size of the render mesh.
+V2 fixed
+FAILED:
+RightHand_OuterCage has 21.90% self-intersecting faces, which exceeds the allowed 20%. The Visualization Plugin outlines these faces in red. Move their vertices so the surface no longer passes through itself. In a cage, this is usually a spot where the cage folds over itself.
+Cannot detect happiness expression. Adjust the mouth cage (green dots in the Visualization Plugin) or happy expression FACS so the projected mouth mesh deforms as expected.
+Left eye on the screen (red dots on the left side of the head in the Visualization Plugin) doesn't close enough. Check the right eye FACS controls and the corresponding cage.
+Right eye on the screen (blue dots on the right side of the head in the Visualization Plugin) doesn't close enough. Check the left eye FACS controls and the corresponding cage.
+Cannot detect mouth open expression. Adjust the mouth cage (green dots in the Visualization Plugin) or mouth-open FACS so the projected mouth mesh deforms as expected.
+Cannot detect sadness expression. Adjust the mouth cage (green dots in the Visualization Plugin) or sad expression FACS so the projected mouth mesh deforms as expected.
+RightHand_OuterCage has 21.90% self-intersecting faces, which exceeds the allowed 20%. The Visualization Plugin outlines these faces in red. Move their vertices so the surface no longer passes through itself. In a cage, this is usually a spot where the cage folds over itself.

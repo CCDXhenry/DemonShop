@@ -17,6 +17,7 @@ local Settings = require(script.ServerPlayerSettingManager)
 local Marketplace = require(script.ServerMarketplaceManager)
 local Chat = require(script.ServerPlayerChatCommandManager)
 local PermanentLoadout = require(script.ServerPermanentLoadoutManager)
+local AvatarNormalize = require(script.ServerAvatarNormalizeManager)
 local Context = require(script.Parent.PlayerContextTool)
 
 export type ServerSceneHost = {
@@ -29,10 +30,12 @@ export type ServerSceneHost = {
 export type SceneManager = {
 	Init: (self: SceneManager) -> (),
 	OnPlayerJoinStart: ((self: SceneManager, player: Player) -> ())?,
+	OnCharacterNormalized: ((self: SceneManager, player: Player, character: Model) -> ())?,
 	AddPlayer: (self: SceneManager, player: Player) -> (),
 	PrepareRemovePlayer: ((self: SceneManager, player: Player) -> ())?,
 	RemovePlayer: (self: SceneManager, player: Player) -> (),
 	OnSessionExpired: ((self: SceneManager, player: Player) -> ())?,
+	OnServerClosing: ((self: SceneManager, deadline: number) -> ())?,
 	Update: (self: SceneManager, seconds: number) -> (),
 	Destroy: (self: SceneManager) -> (),
 }
@@ -55,6 +58,7 @@ export type Manager = typeof(setmetatable(
 		playerSettingManager: Settings.Manager,
 		playerChatCommandManager: Chat.Manager,
 		permanentLoadoutManager: PermanentLoadout.Manager,
+		avatarNormalizeManager: AvatarNormalize.Manager,
 		settings: Settings.Manager,
 		marketplace: Marketplace.Manager,
 		chat: Chat.Manager,
@@ -108,6 +112,8 @@ local function ResolveSceneModuleScript(): ModuleScript?
 end
 
 function Manager.new(): Manager
+	local permanentLoadout = PermanentLoadout.new()
+	local onSceneNormalized: ((player: Player, character: Model) -> ())? = nil
 	local self = setmetatable({
 		initialized = false,
 		closing = false,
@@ -117,12 +123,25 @@ function Manager.new(): Manager
 		settings = Settings.new(),
 		marketplace = Marketplace.new(),
 		chat = Chat.new(),
-		permanentLoadoutManager = PermanentLoadout.new(),
+		permanentLoadoutManager = permanentLoadout,
+		avatarNormalizeManager = AvatarNormalize.new(function(player: Player, character: Model): ()
+			permanentLoadout:RefreshCharacter(player)
+			if onSceneNormalized then
+				onSceneNormalized(player, character)
+			end
+		end),
 		players = {},
 		loading = {},
 		removing = {},
 		nextSave = 0,
 	}, Manager)
+	onSceneNormalized = function(player: Player, character: Model): ()
+		local scene = self.scene
+		local handler = if scene then scene.OnCharacterNormalized else nil
+		if scene and handler then
+			handler(scene, player, character)
+		end
+	end
 	self.marketplaceManager = self.marketplace
 	self.playerSettingManager = self.settings
 	self.playerChatCommandManager = self.chat
@@ -314,6 +333,17 @@ function Manager.Close(self: Manager): ()
 	if next(self.players) or next(self.loading) then
 		warn("[ServerGameManager] Shutdown timed out with pending data operations")
 	end
+	local scene = self.scene
+	local onClosing = if scene then scene.OnServerClosing else nil
+	if scene and onClosing then
+		local ok, err = pcall(function(): boolean
+			onClosing(scene, deadline)
+			return true
+		end)
+		if not ok then
+			warn("[ServerGameManager] Scene OnServerClosing failed:", err)
+		end
+	end
 	Analytics.Close(deadline)
 end
 
@@ -329,6 +359,7 @@ function Manager.Init(self: Manager): ()
 	self.settings:Init()
 	self.marketplace:Init()
 	self.chat:Init()
+	self.avatarNormalizeManager:Init()
 	self.permanentLoadoutManager:Init()
 	self.scope:Connect(Net.ConnectRequestPurchasePermanentUpgrade(function(
 		player: Player,
@@ -416,6 +447,7 @@ function Manager.Destroy(self: Manager): ()
 	self.settings:Destroy()
 	self.marketplace:Destroy()
 	self.chat:Destroy()
+	self.avatarNormalizeManager:Destroy()
 	self.permanentLoadoutManager:Destroy()
 	Analytics.Destroy()
 	self.scope:Destroy()

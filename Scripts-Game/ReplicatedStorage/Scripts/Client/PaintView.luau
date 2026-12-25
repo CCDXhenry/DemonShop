@@ -10,6 +10,8 @@ local MaskData = require(ReplicatedStorage.Scripts.Shared.RuneTotemMaskData)
 local TotemConfig = require(ReplicatedStorage.Scripts.Shared.RuneTotemConfig)
 local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
 local CurvedView = require(script.Parent.CurvedPaintView)
+local Ritual = require(script.Parent.PaintRitualDirector)
+local PaintEffects2D = require(script.Parent.PaintEffects2D)
 local UIManager = require(script.Parent.UIManager)
 
 local View = {}
@@ -17,34 +19,6 @@ View.__index = View
 
 type DotSent = { x: number, y: number, part: string }
 type FlatTip = { part: string, face: number, point: Vector2, carry: number }
-type PulseSlot = {
-	attachment: Attachment,
-	spark: ParticleEmitter?,
-	mote: ParticleEmitter?,
-	part: BasePart?,
-	localPos: Vector3,
-	bornAt: number,
-	active: boolean,
-}
-type WorldTrail = {
-	att0: Attachment,
-	att1: Attachment,
-	trail: Trail,
-	lastPos: Vector3?,
-	lastTime: number,
-}
-type BurstSlot = {
-	attachment: Attachment,
-	gui: BillboardGui,
-	ring: Frame,
-	core: Frame,
-	stroke: UIStroke,
-	emitter: ParticleEmitter?,
-	part: BasePart?,
-	localPos: Vector3,
-	bornAt: number,
-	active: boolean,
-}
 type AssistBeacon = {
 	highlight: Highlight,
 	attachment: Attachment,
@@ -62,75 +36,9 @@ type AssistBeacon = {
 	active: boolean,
 }
 
-local PulsePoolSize = 14
-local PulseDuration = 0.28
-local PulseCooldown = 0.028
-local BurstPoolSize = 3
-local WorldTrailFadeSeconds = 0.14
-local WorldTrailMaxJump = 0.85
+local PulseCooldown = 0.022
 local AssistBeaconPulseHz = 1.5
 local AssistBeaconLift = Vector3.new(0, 0.06, 0)
-
-local function TryCreateSparkEmitters(attachment: Attachment): (ParticleEmitter?, ParticleEmitter?)
-	local spark: ParticleEmitter? = nil
-	local mote: ParticleEmitter? = nil
-	local okSpark, emitter = pcall(function(): ParticleEmitter
-		local p = Instance.new("ParticleEmitter")
-		p.Name = "RuneBrushSpark"
-		p.Enabled = false
-		p.Rate = 0
-		p.Lifetime = NumberRange.new(0.20, 0.38)
-		p.Speed = NumberRange.new(1.8, 4.2)
-		p.SpreadAngle = Vector2.new(85, 85)
-		p.Acceleration = Vector3.new(0, 2.6, 0)
-		p.Drag = 3.5
-		p.RotSpeed = NumberRange.new(-180, 180)
-		p.LightEmission = 1
-		p.Color = ColorSequence.new(Color3.fromRGB(255, 246, 232), Config.Paint.Rune.GlowColor)
-		p.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.18),
-			NumberSequenceKeypoint.new(0.45, 0.11),
-			NumberSequenceKeypoint.new(1, 0),
-		})
-		p.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.05),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		p.Parent = attachment
-		return p
-	end)
-	if okSpark then
-		spark = emitter
-	end
-	local okMote, moteEmitter = pcall(function(): ParticleEmitter
-		local p = Instance.new("ParticleEmitter")
-		p.Name = "RuneBrushMote"
-		p.Enabled = false
-		p.Rate = 0
-		p.Lifetime = NumberRange.new(0.32, 0.54)
-		p.Speed = NumberRange.new(0.55, 1.35)
-		p.SpreadAngle = Vector2.new(60, 60)
-		p.Acceleration = Vector3.new(0, 1.8, 0)
-		p.Drag = 2.5
-		p.LightEmission = 0.9
-		p.Color = ColorSequence.new(Config.Paint.Rune.GlowColor, Color3.fromRGB(255, 224, 255))
-		p.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.09),
-			NumberSequenceKeypoint.new(0.5, 0.14),
-			NumberSequenceKeypoint.new(1, 0),
-		})
-		p.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.2),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		p.Parent = attachment
-		return p
-	end)
-	if okMote then
-		mote = moteEmitter
-	end
-	return spark, mote
-end
 
 export type View = typeof(setmetatable({} :: {
 	faces: UIManager.PaintFaceManager,
@@ -145,13 +53,9 @@ export type View = typeof(setmetatable({} :: {
 	curved: CurvedView.View?,
 	totemIds: { [string]: string },
 	lastDotSent: { [string]: DotSent },
-	pulsePool: { PulseSlot }?,
-	pulseCursor: number,
 	lastPulse: number,
-	burstPool: { BurstSlot }?,
-	burstCursor: number,
-	worldTrail: WorldTrail?,
 	assistBeacon: AssistBeacon?,
+	lastFlowMoteAt: number,
 }, View))
 
 function View.new(faces: UIManager.PaintFaceManager?, cells: UIManager.PaintCellManager?): View
@@ -167,108 +71,32 @@ function View.new(faces: UIManager.PaintFaceManager?, cells: UIManager.PaintCell
 		budgetReached = false,
 		totemIds = {},
 		lastDotSent = {},
-		pulsePool = nil,
-		pulseCursor = 0,
 		lastPulse = 0,
-		burstPool = nil,
-		burstCursor = 0,
-		worldTrail = nil,
 		assistBeacon = nil,
+		lastFlowMoteAt = 0,
 	}, View)
 end
 
-local function EnsureWorldTrail(self: View): WorldTrail?
-	if self.worldTrail then
-		return self.worldTrail
-	end
-	local okTerrain, terrain = pcall(function(): Instance?
-		return workspace.Terrain
-	end)
-	if not okTerrain or not terrain then
-		return nil
-	end
-	local okTrail, created = pcall(function(): WorldTrail
-		local att0 = Instance.new("Attachment")
-		att0.Name = "RuneBrushTrailA"
-		att0.Parent = terrain
-		local att1 = Instance.new("Attachment")
-		att1.Name = "RuneBrushTrailB"
-		att1.Parent = terrain
-		local trail = Instance.new("Trail")
-		trail.Name = "RuneBrushWorldTrail"
-		trail.Attachment0 = att0
-		trail.Attachment1 = att1
-		trail.Enabled = false
-		trail.FaceCamera = true
-		trail.LightEmission = 1
-		trail.Lifetime = 0.24
-		trail.MinLength = 0.04
-		trail.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 245, 255)),
-			ColorSequenceKeypoint.new(0.4, Config.Paint.Rune.GlowColor),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(148, 36, 245)),
-		})
-		trail.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.08),
-			NumberSequenceKeypoint.new(0.65, 0.42),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		trail.WidthScale = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(1, 0),
-		})
-		trail.Parent = att0
-		return {
-			att0 = att0,
-			att1 = att1,
-			trail = trail,
-			lastPos = nil,
-			lastTime = 0,
-		}
-	end)
-	if not okTrail then
-		return nil
-	end
-	self.worldTrail = created
-	return created
-end
-
-local function UpdateWorldTrail(self: View, worldPos: Vector3?, normal: Vector3?): ()
-	if not worldPos then
+local function StepFlowMotes(self: View, active: string?): ()
+	if not active or not self.curved then
 		return
 	end
-	local wt = EnsureWorldTrail(self)
-	if not wt then
+	local flowCfg = Config.Paint.Rune.FlowGlow
+	if not flowCfg.Enabled or not flowCfg.MotesEnabled then
 		return
 	end
 	local now = os.clock()
-	local needClear = not wt.lastPos
-		or (worldPos - (wt.lastPos :: Vector3)).Magnitude > WorldTrailMaxJump
-		or now - wt.lastTime > WorldTrailFadeSeconds
-	if needClear then
-		pcall(function()
-			wt.trail:Clear()
-		end)
-	end
-	local n = if normal and normal.Magnitude > 1e-4 then normal.Unit else Vector3.yAxis
-	local ref = if math.abs(n.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
-	local side = n:Cross(ref).Unit * 0.075
-	wt.att0.WorldPosition = worldPos + side
-	wt.att1.WorldPosition = worldPos - side
-	wt.trail.Enabled = true
-	wt.lastPos = worldPos
-	wt.lastTime = now
-end
-
-local function StepWorldTrail(self: View): ()
-	local wt = self.worldTrail
-	if not wt or not wt.lastPos then
+	if now - self.lastFlowMoteAt < math.max(flowCfg.MoteIntervalSeconds, 0.05) then
 		return
 	end
-	if os.clock() - wt.lastTime > WorldTrailFadeSeconds then
-		wt.trail.Enabled = false
-		wt.lastPos = nil
+	local part, localPos = self.curved:SampleFlowPeakPoint(active)
+	if not part or not localPos then
+		return
 	end
+	self.lastFlowMoteAt = now
+	local brushColor = TotemConfig.Get(self.totemIds[active] or TotemConfig.GetDefaultId()).brush.color
+	local worldPos = part.CFrame:PointToWorldSpace(localPos)
+	PaintEffects2D.EmitFlowMote(worldPos, brushColor)
 end
 
 local function EnsureAssistBeacon(self: View): AssistBeacon?
@@ -426,7 +254,7 @@ function View.SetAssistEffect(self: View, part: BasePart?, localPosition: Vector
 	if not beacon then
 		return
 	end
-	local accent = color or Color3.fromRGB(0, 224, 255)
+	local accent = color or Color3.fromRGB(255, 166, 63)
 	beacon.part = part
 	beacon.localPos = localPosition
 	if not beacon.active then
@@ -445,7 +273,7 @@ function View.SetAssistEffect(self: View, part: BasePart?, localPosition: Vector
 		end
 	end
 	beacon.highlight.Adornee = part
-	beacon.highlight.Enabled = true
+	beacon.highlight.Enabled = false
 	beacon.gui.Enabled = true
 	if beacon.sparks then
 		beacon.sparks.Enabled = true
@@ -467,240 +295,27 @@ local function StepAssistBeacon(self: View): ()
 	local pulse = 0.5 - 0.5 * math.cos(elapsed * math.pi * 2 * AssistBeaconPulseHz)
 	beacon.highlight.OutlineTransparency = 0.55 - pulse * 0.55
 	beacon.highlight.FillTransparency = 0.94 - pulse * 0.16
-	local innerScale = 0.34 + pulse * 0.14
+	local innerScale = 0.15 + pulse * 0.08
 	beacon.innerRing.Size = UDim2.fromScale(innerScale, innerScale)
 	beacon.innerRing.BackgroundTransparency = 0.84 - pulse * 0.22
 	beacon.innerStroke.Transparency = 0.35 - pulse * 0.35
 	local coreScale = 0.12 + pulse * 0.06
 	beacon.coreDot.Size = UDim2.fromScale(coreScale, coreScale)
 	local wave = (elapsed * AssistBeaconPulseHz) % 1
-	local outerScale = 0.32 + wave * 0.68
+	local outerScale = 0.54 - wave * 0.36
 	beacon.outerRing.Size = UDim2.fromScale(outerScale, outerScale)
-	beacon.outerStroke.Transparency = 0.05 + wave * wave * 0.95
+	beacon.outerStroke.Transparency = 0.55 + wave * wave * 0.45
 end
 
-local function EnsurePulsePool(self: View): { PulseSlot }?
-	if self.pulsePool then
-		return self.pulsePool
-	end
-	local okTerrain, terrain = pcall(function(): Instance?
-		return workspace.Terrain
-	end)
-	if not okTerrain or not terrain then
-		return nil
-	end
-	local pool: { PulseSlot } = {}
-	for i = 1, PulsePoolSize do
-		local okSlot, slot = pcall(function(): PulseSlot
-			local attachment = Instance.new("Attachment")
-			attachment.Name = "RuneAppearPulse_" .. tostring(i)
-			attachment.Parent = terrain
-			local spark, mote = TryCreateSparkEmitters(attachment)
-			return {
-				attachment = attachment,
-				spark = spark,
-				mote = mote,
-				part = nil,
-				localPos = Vector3.zero,
-				bornAt = 0,
-				active = false,
-			}
-		end)
-		if not okSlot then
-			for _, created in pool do
-				created.attachment:Destroy()
-			end
-			return nil
-		end
-		table.insert(pool, slot)
-	end
-	self.pulsePool = pool
-	return pool
-end
-
-local function EnsureBurstPool(self: View): { BurstSlot }?
-	if self.burstPool then
-		return self.burstPool
-	end
-	local okTerrain, terrain = pcall(function(): Instance?
-		return workspace.Terrain
-	end)
-	if not okTerrain or not terrain then
-		return nil
-	end
-	local pool: { BurstSlot } = {}
-	for i = 1, BurstPoolSize do
-		local okSlot, slot = pcall(function(): BurstSlot
-			local attachment = Instance.new("Attachment")
-			attachment.Name = "RuneCompleteBurst_" .. tostring(i)
-			attachment.Parent = terrain
-			local gui = Instance.new("BillboardGui")
-			gui.Name = "RuneCompleteBurstGui"
-			gui.AlwaysOnTop = false
-			gui.LightInfluence = 0
-			gui.MaxDistance = 80
-			gui.Size = UDim2.fromScale(0.6, 0.6)
-			gui.Enabled = false
-			gui.Adornee = attachment
-			gui.Parent = attachment
-			local ring = Instance.new("Frame")
-			ring.Name = "SigilRing"
-			ring.AnchorPoint = Vector2.new(0.5, 0.5)
-			ring.Position = UDim2.fromScale(0.5, 0.5)
-			ring.Size = UDim2.fromScale(1, 1)
-			ring.BackgroundColor3 = Config.Paint.Rune.GlowColor
-			ring.BackgroundTransparency = 0.45
-			ring.BorderSizePixel = 0
-			ring.Parent = gui
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(1, 0)
-			corner.Parent = ring
-			local stroke = Instance.new("UIStroke")
-			stroke.Color = Color3.fromRGB(255, 245, 230)
-			stroke.Thickness = 3
-			stroke.Transparency = 0
-			stroke.Parent = ring
-			local core = Instance.new("Frame")
-			core.Name = "SigilCore"
-			core.AnchorPoint = Vector2.new(0.5, 0.5)
-			core.Position = UDim2.fromScale(0.5, 0.5)
-			core.Size = UDim2.fromScale(0.45, 0.45)
-			core.Rotation = 45
-			core.BackgroundColor3 = Color3.fromRGB(255, 250, 242)
-			core.BackgroundTransparency = 0.05
-			core.BorderSizePixel = 0
-			core.Parent = gui
-			local emitter: ParticleEmitter? = nil
-			local okEmit, p = pcall(function(): ParticleEmitter
-				local pe = Instance.new("ParticleEmitter")
-				pe.Name = "CompleteRadialSparks"
-				pe.Enabled = false
-				pe.Rate = 0
-				pe.Lifetime = NumberRange.new(0.36, 0.62)
-				pe.Speed = NumberRange.new(3.8, 8.2)
-				pe.SpreadAngle = Vector2.new(88, 88)
-				pe.Acceleration = Vector3.new(0, 1.5, 0)
-				pe.Drag = 3.2
-				pe.LightEmission = 1
-				pe.Color = ColorSequence.new(Color3.fromRGB(255, 248, 255), Config.Paint.Rune.GlowColor)
-				pe.Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.30),
-					NumberSequenceKeypoint.new(0.45, 0.18),
-					NumberSequenceKeypoint.new(1, 0),
-				})
-				pe.Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.05),
-					NumberSequenceKeypoint.new(1, 1),
-				})
-				pe.Parent = attachment
-				return pe
-			end)
-			if okEmit then
-				emitter = p
-			end
-			return {
-				attachment = attachment,
-				gui = gui,
-				ring = ring,
-				core = core,
-				stroke = stroke,
-				emitter = emitter,
-				part = nil,
-				localPos = Vector3.zero,
-				bornAt = 0,
-				active = false,
-			}
-		end)
-		if not okSlot then
-			for _, created in pool do
-				created.attachment:Destroy()
-			end
-			return nil
-		end
-		table.insert(pool, slot)
-	end
-	self.burstPool = pool
-	return pool
-end
-
-local function SpawnPulse(self: View, part: BasePart, localPosition: Vector3): ()
+local function SpawnStrokePulse(self: View, fromWorld: Vector3, toWorld: Vector3, accentColor: Color3?): ()
 	local now = os.clock()
 	if now - self.lastPulse < PulseCooldown then
 		return
 	end
-	local pool = EnsurePulsePool(self)
-	if not pool or #pool == 0 then
-		return
-	end
 	self.lastPulse = now
-	self.pulseCursor = (self.pulseCursor % #pool) + 1
-	local slot = pool[self.pulseCursor]
-	slot.part = part
-	slot.localPos = localPosition
-	slot.attachment.WorldPosition = part.CFrame:PointToWorldSpace(localPosition)
-	slot.bornAt = now
-	slot.active = true
-	if slot.spark then
-		pcall(function()
-			(slot.spark :: ParticleEmitter):Emit(5)
-		end)
-	end
-	if slot.mote then
-		pcall(function()
-			(slot.mote :: ParticleEmitter):Emit(2)
-		end)
-	end
-end
-
-local function StepPulses(self: View): ()
-	local pool = self.pulsePool
-	if not pool then
-		return
-	end
-	local now = os.clock()
-	for _, slot in pool do
-		if not slot.active then
-			continue
-		end
-		local part = slot.part
-		local alpha = (now - slot.bornAt) / PulseDuration
-		if not part or not part.Parent or alpha >= 1 then
-			slot.active = false
-			slot.part = nil
-		else
-			slot.attachment.WorldPosition = part.CFrame:PointToWorldSpace(slot.localPos)
-		end
-	end
-end
-
-local function StepBursts(self: View): ()
-	local pool = self.burstPool
-	if not pool then
-		return
-	end
-	local now = os.clock()
-	local duration = math.max(Config.Paint.Rune.CompleteBurstSeconds, 0.1)
-	for _, slot in pool do
-		if not slot.active then
-			continue
-		end
-		local part = slot.part
-		local alpha = (now - slot.bornAt) / duration
-		if not part or not part.Parent or alpha >= 1 then
-			slot.active = false
-			slot.part = nil
-			slot.gui.Enabled = false
-		else
-			slot.attachment.WorldPosition = part.CFrame:PointToWorldSpace(slot.localPos)
-			local eased = 1 - (1 - alpha) * (1 - alpha)
-			local size = 0.45 + 3.2 * eased
-			slot.gui.Size = UDim2.fromScale(size, size)
-			slot.ring.BackgroundTransparency = 0.45 + 0.55 * eased
-			slot.stroke.Transparency = eased
-			slot.core.BackgroundTransparency = 0.05 + 0.95 * eased
-			slot.core.Rotation = 45 + 90 * eased
-		end
-	end
+	local strokeCfg = Config.Paint.Rune.StrokeGlow
+	local color = accentColor or Config.Paint.Rune.GlowColor
+	PaintEffects2D.EmitStrokeSegment(fromWorld, toWorld, color, strokeCfg.SparkCount, strokeCfg.MoteCount)
 end
 
 local function EnsureCurved(self: View): CurvedView.View
@@ -750,38 +365,59 @@ function View.SetWaveProgress(self: View, id: string, progress: number): ()
 	end
 end
 
-function View.PlayCompleteBurst(self: View, id: string, model: Model?): ()
+function View.CancelRitual(_self: View)
+	Ritual.Cancel()
+end
+
+function View.PlayCompleteBurst(self: View, id: string, model: Model?, full: boolean?): number?
 	local targetModel = model or self.models[id]
 	if not targetModel or typeof(targetModel) ~= "Instance" then
-		return
+		return nil
+	end
+	local brushColor = TotemConfig.Get(self.totemIds[id] or TotemConfig.GetDefaultId()).brush.color
+	if full ~= nil then
+		local ritualDuration = Ritual.Play(targetModel, full, brushColor)
+		if typeof(ritualDuration) == "number" then
+			return ritualDuration
+		end
 	end
 	local torso = targetModel:FindFirstChild("UpperTorso") or targetModel.PrimaryPart
 	if not torso or not torso:IsA("BasePart") then
+		return nil
+	end
+	local front = if Curve.FlatSide(targetModel, false) == 1 then 1 else -1
+	local worldPos = torso.CFrame:PointToWorldSpace(Vector3.new(0, 0.1, front * (torso.Size.Z * 0.5 + 0.08)))
+	PaintEffects2D.PlayRegionBurst(worldPos, brushColor, true)
+	return nil
+end
+
+function View.TriggerRegionComplete(self: View, id: string, partNames: { string }): ()
+	if self.curved then
+		self.curved:CompleteRegionParts(id, partNames)
+	end
+	local regCfg = Config.Paint.Rune.RegionComplete
+	if not regCfg.Enabled then
 		return
 	end
-	local pool = EnsureBurstPool(self)
-	if not pool or #pool == 0 then
+	local model = self.models[id]
+	if not model or not model.Parent then
 		return
 	end
-	self.burstCursor = (self.burstCursor % #pool) + 1
-	local slot = pool[self.burstCursor]
-	local localPos = Vector3.new(0, 0.1, torso.Size.Z * 0.5 + 0.15)
-	slot.part = torso
-	slot.localPos = localPos
-	slot.attachment.WorldPosition = torso.CFrame:PointToWorldSpace(localPos)
-	slot.gui.Size = UDim2.fromScale(0.45, 0.45)
-	slot.ring.BackgroundTransparency = 0.45
-	slot.stroke.Transparency = 0
-	slot.core.BackgroundTransparency = 0.05
-	slot.core.Rotation = 45
-	slot.gui.Enabled = true
-	slot.bornAt = os.clock()
-	slot.active = true
-	if slot.emitter then
-		pcall(function()
-			(slot.emitter :: ParticleEmitter):Emit(24)
-		end)
+	local brushColor = TotemConfig.Get(self.totemIds[id] or TotemConfig.GetDefaultId()).brush.color
+	local sumPos = Vector3.zero
+	local count = 0
+	local front = if Curve.FlatSide(model, false) == 1 then 1 else -1
+	for _, name in partNames do
+		local inst = model:FindFirstChild(name)
+		if inst and inst:IsA("BasePart") then
+			sumPos += inst.CFrame:PointToWorldSpace(Vector3.new(0, 0, front * (inst.Size.Z * 0.5 + 0.06)))
+			count += 1
+		end
 	end
+	if count == 0 then
+		return
+	end
+	PaintEffects2D.PlayRegionBurst(sumPos / count, brushColor, false)
 end
 
 function View.Render(self: View, id: string, segment: Types.VisualSegment): ()
@@ -854,21 +490,26 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 		self.segments[id] = records
 		local totalNewCore = 0
 		local lastHitWorld: Vector3? = nil
-		local lastSurfaceWorld: Vector3? = nil
-		local lastSurfaceNormal: Vector3? = nil
+		local firstSparkWorld: Vector3? = nil
+		local lastSparkWorld: Vector3? = nil
 		local texReady = curved:IsReady(id)
 
 		local function EmitDotPoint(part: BasePart, localPoint: Vector3, normal: Vector3, sample: Types.Sample, rx: number, ry: number): ()
-			lastSurfaceWorld = part.CFrame:PointToWorldSpace(localPoint + normal * 0.04)
-			lastSurfaceNormal = part.CFrame:VectorToWorldSpace(normal)
+			local surfaceWorld = part.CFrame:PointToWorldSpace(localPoint + normal * 0.04)
 			local newlyCore = curved:ApplyDot(id, rx, ry, brushRadius, true, part.Name)
 			local validHit = if texReady then newlyCore > 0 else MaskData.HasAnyValidCell(mask, rx, ry, brushRadius, Curve.RestScale(part), part.Name)
 			totalNewCore += newlyCore
 			if not validHit then
 				return
 			end
-			lastHitWorld = lastSurfaceWorld
-			SpawnPulse(self, part, localPoint + normal * 0.03)
+			lastHitWorld = surfaceWorld
+			if newlyCore > 0 then
+				local sparkWorld = part.CFrame:PointToWorldSpace(localPoint + normal * 0.03)
+				if not firstSparkWorld then
+					firstSparkWorld = sparkWorld
+				end
+				lastSparkWorld = sparkWorld
+			end
 			local lastSent = self.lastDotSent[id]
 			if lastSent and lastSent.part == part.Name then
 				local dx = rx - lastSent.x
@@ -929,8 +570,8 @@ function View.DrawLocal(self: View, id: string, session: string, gesture: number
 			-- SamplePath 已沿屏幕轨迹逐点求交，禁止在展开图上再次连线。
 			EmitDotPoint(part, localPoint, tri.normal, sample, rx, ry)
 		end
-		if lastSurfaceWorld then
-			UpdateWorldTrail(self, lastSurfaceWorld, lastSurfaceNormal)
+		if totalNewCore > 0 and lastSparkWorld then
+			SpawnStrokePulse(self, firstSparkWorld or lastSparkWorld, lastSparkWorld, TotemConfig.Get(totemId).brush.color)
 		end
 		return totalNewCore, lastHitWorld
 	end
@@ -1095,13 +736,11 @@ function View.Remove(self: View, id: string): ()
 end
 
 function View.Update(self: View, active: string?): ()
-	StepPulses(self)
-	StepBursts(self)
-	StepWorldTrail(self)
 	StepAssistBeacon(self)
 	if self.curved then
 		self.curved:Update(active)
 	end
+	StepFlowMotes(self, active)
 end
 
 function View.Warmup(self: View, id: string): ()
@@ -1142,10 +781,8 @@ function View.Prewarm(self: View, baseTextureUris: { string }?): ()
 		end
 	end
 	EnsureCurved(self):Prewarm(uris)
-	EnsureWorldTrail(self)
-	EnsurePulsePool(self)
-	EnsureBurstPool(self)
 	EnsureAssistBeacon(self)
+	PaintEffects2D.Prewarm()
 end
 
 function View.SetSacrifice(self: View, id: string, brightness: number, transparency: number): ()
@@ -1165,28 +802,13 @@ function View.IsReady(self: View, id: string): boolean
 end
 
 function View.Destroy(self: View): ()
-	if self.pulsePool then
-		for _, slot in self.pulsePool do
-			slot.attachment:Destroy()
-		end
-		self.pulsePool = nil
-	end
-	if self.burstPool then
-		for _, slot in self.burstPool do
-			slot.attachment:Destroy()
-		end
-		self.burstPool = nil
-	end
-	if self.worldTrail then
-		self.worldTrail.att0:Destroy()
-		self.worldTrail.att1:Destroy()
-		self.worldTrail = nil
-	end
+	Ritual.Cancel()
 	if self.assistBeacon then
 		self.assistBeacon.highlight:Destroy()
 		self.assistBeacon.attachment:Destroy()
 		self.assistBeacon = nil
 	end
+	PaintEffects2D.Destroy()
 	if self.curved then
 		self.curved:Destroy()
 	end

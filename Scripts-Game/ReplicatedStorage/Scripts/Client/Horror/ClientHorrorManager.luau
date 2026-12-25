@@ -88,6 +88,7 @@ export type Manager = typeof(setmetatable({} :: {
 	pendingRoundResetCameraUntil: number,
 	onRoundReset: ((wipeState: string) -> ())?,
 	onEnterSpectate: (() -> ())?,
+	onDamagePopup: ((targetId: string, worldPos: Vector3, damage: number, isHeadshot: boolean, damageSource: string?, actorUserId: number) -> ())?,
 }, ClientHorrorManager))
 
 local SAFE_FOG_STATE: HorrorTypes.FogPlayerState = { dangerSeconds = 0, safeHideSeconds = 0, stage = "Safe" :: HorrorTypes.DangerStage }
@@ -695,6 +696,13 @@ function ClientHorrorManager.IsDawnBannerPendingOrActive(self: Manager): boolean
 	return false
 end
 
+function ClientHorrorManager.SetDamagePopupCallback(
+	self: Manager,
+	callback: ((targetId: string, worldPos: Vector3, damage: number, isHeadshot: boolean, damageSource: string?, actorUserId: number) -> ())?
+): ()
+	self.onDamagePopup = callback
+end
+
 function ClientHorrorManager.GetCombatTargets(self: Manager): { BulletHitbox.TargetCandidate }
 	local raw = self.monstersView:GetCombatTargets(self.activeEgg)
 	local out: { BulletHitbox.TargetCandidate } = {}
@@ -704,6 +712,10 @@ function ClientHorrorManager.GetCombatTargets(self: Manager): { BulletHitbox.Tar
 			position = entry.position,
 			radius = entry.radius,
 			halfHeight = entry.halfHeight,
+			headPosition = entry.headPosition,
+			headRadius = entry.headRadius,
+			headMinY = entry.headMinY,
+			allowHeadshot = entry.allowHeadshot,
 		})
 	end
 	return out
@@ -1105,6 +1117,19 @@ function ClientHorrorManager.OnNotify(self: Manager, notice: HorrorTypes.HorrorN
 		self.monstersView:OnHorrorHit(notice.targetId, notice.hp or 0, notice.maxHp or 1, notice.hitPos, notice.killed == true)
 		if string.sub(notice.targetId, 1, 10) == "Horror:Egg" and not notice.killed then
 			self.corpseEgg:OnEggHit(notice.hp or 0, notice.maxHp or 1, notice.hitPos, notice.attackerPos)
+		end
+		if self.onDamagePopup and notice.damage and notice.damage > 0 then
+			local popupPos = notice.hitPos or self:GetTargetPosition(notice.targetId)
+			if popupPos then
+				self.onDamagePopup(
+					notice.targetId,
+					popupPos,
+					notice.damage,
+					notice.isHeadshot == true,
+					notice.damageSource,
+					notice.actorUserId or 0
+				)
+			end
 		end
 	elseif kind == "TalismanPrompt" then
 		self.talismanPendingEndsAt = notice.talismanPendingEndsAt

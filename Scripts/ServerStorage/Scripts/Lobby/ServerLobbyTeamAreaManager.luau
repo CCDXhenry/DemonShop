@@ -1,5 +1,6 @@
 -- 大厅组队区服务端总控：维护 Workspace.CyberpunkBackground.TeamZones.TeamZone1~4 状态机、仅好友与满员校验、倒计时及 ReserveServer 整队传送
 --!strict
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -13,9 +14,15 @@ local LobbyRules = require(Shared.LobbyTeamRules)
 local LifecycleTool = require(Shared.LifecycleTool)
 local TeleportTool = require(ServerStorage.Core.Scripts.TeleportTool)
 local Analytics = require(script.Parent.Parent.AnalyticsTool)
+local ServerGameInfo = require(script.Parent.Parent.ServerGameInfo)
+local ServerReconnectStore = require(script.Parent.Parent.ServerReconnectStore)
 local ServerFriendManager = require(script.Parent.ServerPlayerFriendManager)
 
 local attr = Config.LobbyTeamAreaAttribute
+
+local CREATING_INNER_MARGIN = 1.5 -- 建队触发瞬间边缘安全内缩距离（studs），避免生成空气墙时卡墙
+local BOUNDARY_TOLERANCE = 1.5 -- 服务端越界兜底容差（studs）
+local BOUNDARY_BOTTOM_TOLERANCE = 2.0 -- 服务端底部越界兜底容差（studs）
 
 local Manager = {}
 Manager.__index = Manager
@@ -36,6 +43,7 @@ export type Manager = typeof(setmetatable({} :: {
 	scope: LifecycleTool.Lifecycle?,
 	friendManager: ServerFriendManager.Manager,
 	onBeforeTeleportSave: ((Player) -> ())?,
+	isPlayerReconnectLocked: ((Player) -> boolean)?,
 	teamAreas: { TeamAreaRecord },
 	leaveTeamPart: BasePart?,
 	createCooldownUntil: { [number]: number },
@@ -101,6 +109,72 @@ end
 local function PlacePlayerOnAreaGround(player: Player, area: TeamAreaRecord): ()
 	local groundTop = area.ground.CFrame + Vector3.yAxis * (area.ground.Size.Y * 0.5)
 	TeleportCharacterToCFrame(player, groundTop)
+end
+
+local function ZeroCharacterVelocity(character: Model): ()
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if rootPart and rootPart:IsA("BasePart") then
+		rootPart.AssemblyLinearVelocity = Vector3.zero
+	end
+end
+
+local function EnsurePlayerInsideQueueVolume(player: Player, area: TeamAreaRecord, innerMargin: number): ()
+	local character = player.Character
+	if not character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or not rootPart or not rootPart:IsA("BasePart") then
+		return
+	end
+	local rangeCFrame = area.rangePart.CFrame
+	local halfSize = area.rangePart.Size * 0.5
+	local localPos = rangeCFrame:PointToObjectSpace(rootPart.Position)
+	local maxX = math.max(0.5, halfSize.X - innerMargin)
+	local maxZ = math.max(0.5, halfSize.Z - innerMargin)
+	local minY = -halfSize.Y - 1.0
+	local maxY = halfSize.Y + 1.0
+
+	local insideX = math.abs(localPos.X) <= maxX
+	local insideZ = math.abs(localPos.Z) <= maxZ
+	local insideY = localPos.Y >= minY and localPos.Y <= maxY
+	if insideX and insideZ and insideY then
+		return
+	end
+
+	local clampedX = math.clamp(localPos.X, -maxX, maxX)
+	local clampedZ = math.clamp(localPos.Z, -maxZ, maxZ)
+	local targetWorldPos = rangeCFrame:PointToWorldSpace(Vector3.new(clampedX, localPos.Y, clampedZ))
+	local targetY = if insideY
+		then rootPart.Position.Y
+		else area.ground.Position.Y + area.ground.Size.Y * 0.5 + humanoid.HipHeight + rootPart.Size.Y * 0.5
+	local targetCFrame = CFrame.new(targetWorldPos.X, targetY, targetWorldPos.Z) * rootPart.CFrame.Rotation
+	character:PivotTo(targetCFrame)
+	ZeroCharacterVelocity(character)
+end
+
+local function EnforcePlayerInsideArea(player: Player, area: TeamAreaRecord): ()
+	local character = player.Character
+	if not character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or not rootPart or not rootPart:IsA("BasePart") then
+		return
+	end
+	local localPos = area.rangePart.CFrame:PointToObjectSpace(rootPart.Position)
+	local halfSize = area.rangePart.Size * 0.5
+	if
+		math.abs(localPos.X) > halfSize.X + BOUNDARY_TOLERANCE
+		or math.abs(localPos.Z) > halfSize.Z + BOUNDARY_TOLERANCE
+		or localPos.Y < -halfSize.Y - BOUNDARY_BOTTOM_TOLERANCE
+		or localPos.Y > halfSize.Y + BOUNDARY_TOLERANCE
+	then
+		PlacePlayerOnAreaGround(player, area)
+		ZeroCharacterVelocity(character)
+	end
 end
 
 local function IsPlayerInAnyTeam(self: Manager, userId: number): boolean
@@ -190,6 +264,9 @@ local function OnRangePartTouched(self: Manager, area: TeamAreaRecord, otherPart
 	if TeleportTool.IsPlayerTeleporting(player.UserId) or self.pendingTeleportUserIds[player.UserId] then
 		return
 	end
+	if self.isPlayerReconnectLocked and self.isPlayerReconnectLocked(player) then
+		return
+	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health <= 0 or humanoid:GetState() == Enum.HumanoidStateType.Dead then
 		return
@@ -214,6 +291,7 @@ local function OnRangePartTouched(self: Manager, area: TeamAreaRecord, otherPart
 			Config.LobbyTeam.CreateTeamTimeMax,
 			false
 		)
+		EnsurePlayerInsideQueueVolume(player, area, CREATING_INNER_MARGIN)
 		NetMsg.FireNotifyPlayerAllowTeamCreation(player, area.index)
 	elseif state == Config.LobbyTeamAreaState.WaitingToStart then
 		if IsPlayerInAnyTeam(self, player.UserId) then
@@ -277,12 +355,12 @@ local function LaunchTeamTeleport(self: Manager, area: TeamAreaRecord): ()
 
 	local scope = self.scope
 	local function RunTeleport(): ()
-		for _, player in playerList do
-			if player.Parent and self.onBeforeTeleportSave then
-				self.onBeforeTeleportSave(player)
-			end
-		end
 		if RunService:IsStudio() then
+			for _, player in playerList do
+				if player.Parent and self.onBeforeTeleportSave then
+					self.onBeforeTeleportSave(player)
+				end
+			end
 			warn("[ServerLobbyTeamAreaManager] Studio mode skipped ReserveServer teleport; targetGamePlaceId =", Config.GamePlaceId, "players =", #playerList)
 			ReleaseAndReturn(true)
 			return
@@ -302,8 +380,8 @@ local function LaunchTeamTeleport(self: Manager, area: TeamAreaRecord): ()
 			return
 		end
 
-		-- 存档与 ReserveServerAsync 挂起后重筛仍在线的玩家，避免离线玩家拖垮整队 TeleportAsync
-		local activePlayers: { Instance } = {}
+		-- ReserveServerAsync 挂起后重筛仍在线的玩家，避免离线玩家拖垮整队 TeleportAsync
+		local activePlayers: { Player } = {}
 		local activeMemberUserIds: { number } = {}
 		for _, player in playerList do
 			if player.Parent then
@@ -316,34 +394,96 @@ local function LaunchTeamTeleport(self: Manager, area: TeamAreaRecord): ()
 			return
 		end
 
+		-- 发起 SafeTeleport 前预写初始 reconnectData（覆盖过图加载崩溃），随既有存档一并落盘零额外请求
+		local matchId = HttpService:GenerateGUID(false)
+		local roundId = HttpService:GenerateGUID(false)
+		local now = os.time()
+		local expiresAt = now + Config.Reconnect.PersonalWindowSeconds
+		for _, player in activePlayers do
+			if player.Parent then
+				ServerGameInfo.SetReconnectData(player, {
+					matchId = matchId,
+					roundId = roundId,
+					accessCode = reserveResult,
+					expiresAt = expiresAt,
+					coins = 0,
+					levels = {},
+					starterCoinsGranted = false,
+					upgradeStarterCoinsGranted = false,
+					leftDayIndex = 1,
+					pendingTalismanOnLeave = false,
+					potions = table.create(Config.Reconnect.QualityBucketCount, 0),
+				})
+				if self.onBeforeTeleportSave then
+					self.onBeforeTeleportSave(player)
+				end
+			end
+		end
+
+		-- 开局公共表写入失败时降级放行不阻断组队，由游戏服首次里程碑或关服时 Upsert 补写自愈
+		local initialRecord = ServerReconnectStore.CreateInitialMatchRecord(now)
+		local storeOk, storeErr = ServerReconnectStore.UpsertMatch(matchId, initialRecord, true)
+		if not storeOk then
+			warn("[ServerLobbyTeamAreaManager] Initial MatchReconnectStore write failed (degraded launch):", matchId, storeErr)
+		end
+
+		local teleportTargets: { Player } = {}
+		local finalMemberUserIds: { number } = {}
+		for _, p in activePlayers do
+			if p.Parent then
+				table.insert(teleportTargets, p)
+				table.insert(finalMemberUserIds, p.UserId)
+			end
+		end
+		if #teleportTargets == 0 then
+			ReleaseAndReturn(false)
+			return
+		end
+
 		local teleportData: Config.GameTeleportData = {
-			startPlayerCount = #activePlayers,
-			teamLeaderUserId = activeMemberUserIds[1],
-			teamMemberUserIds = activeMemberUserIds,
+			startPlayerCount = #teleportTargets,
+			teamLeaderUserId = finalMemberUserIds[1],
+			teamMemberUserIds = finalMemberUserIds,
+			matchId = matchId,
+			roundId = roundId,
+			accessCode = reserveResult,
+			isReconnect = false,
 		}
 		local teleportOptions = Instance.new("TeleportOptions")
 		teleportOptions:SetTeleportData(teleportData)
 		teleportOptions.ReservedServerAccessCode = reserveResult
-		local teleportTargets: { Player } = {}
-		for _, p in activePlayers do
-			if p:IsA("Player") then
-				table.insert(teleportTargets, p)
-			end
-		end
 		local pcallOk, teleportOk, teleportErr = pcall(function(): (boolean, any)
 			return TeleportTool.SafeTeleport(placeId, teleportTargets, teleportOptions)
 		end)
 		teleportOptions:Destroy()
 		if not pcallOk or teleportOk == false then
 			warn("[ServerLobbyTeamAreaManager] SafeTeleport failed:", teleportErr or teleportOk)
+			-- 仅在 SafeTeleport 返回失败时回滚清除全队玩家的初始 reconnectData 并清理公共表
+			for _, player in teleportTargets do
+				if player.Parent then
+					ServerGameInfo.ClearReconnectData(player)
+					if self.onBeforeTeleportSave then
+						self.onBeforeTeleportSave(player)
+					end
+				end
+			end
+			if scope then
+				scope:Spawn(function(): ()
+					ServerReconnectStore.RemoveMatch(matchId)
+				end)
+			else
+				task.spawn(function(): ()
+					ServerReconnectStore.RemoveMatch(matchId)
+				end)
+			end
 			ReleaseAndReturn(true)
 			return
 		end
-		local rep = activePlayers[1]
-		if rep and rep:IsA("Player") then
+		local rep = teleportTargets[1]
+		if rep then
 			Analytics.AddEvent(rep, "RoomStart", {
 				RoomSize = tostring(roomSize),
-				PlayerNum = tostring(#activePlayers),
+				PlayerNum = tostring(#teleportTargets),
 			})
 		end
 		ReleaseAndReturn(false)
@@ -356,11 +496,16 @@ local function LaunchTeamTeleport(self: Manager, area: TeamAreaRecord): ()
 	end
 end
 
-function Manager.new(friendManager: ServerFriendManager.Manager, onBeforeTeleportSave: ((Player) -> ())?): Manager
+function Manager.new(
+	friendManager: ServerFriendManager.Manager,
+	onBeforeTeleportSave: ((Player) -> ())?,
+	isPlayerReconnectLocked: ((Player) -> boolean)?
+): Manager
 	return setmetatable({
 		scope = nil,
 		friendManager = friendManager,
 		onBeforeTeleportSave = onBeforeTeleportSave,
+		isPlayerReconnectLocked = isPlayerReconnectLocked,
 		teamAreas = {},
 		leaveTeamPart = nil,
 		createCooldownUntil = {},
@@ -447,6 +592,9 @@ end
 
 function Manager.OnRequestCreateTeam(self: Manager, player: Player, teamAreaIndex: number, playerCountLimit: number, isFriendsOnly: boolean): ()
 	if TeleportTool.IsPlayerTeleporting(player.UserId) or self.pendingTeleportUserIds[player.UserId] then
+		return
+	end
+	if self.isPlayerReconnectLocked and self.isPlayerReconnectLocked(player) then
 		return
 	end
 	local clampedLimit = LobbyRules.ClampPlayerCountLimit(playerCountLimit)
@@ -562,6 +710,14 @@ function Manager.Update(self: Manager, deltaTime: number): ()
 						NetMsg.FireNotifyPlayerCancelTeamCreation(creator)
 					end
 				end
+			else
+				local creatorId = area.creatingTeamPlayerId
+				if creatorId then
+					local creator = Players:GetPlayerByUserId(creatorId)
+					if creator and creator.Parent then
+						EnforcePlayerInsideArea(creator, area)
+					end
+				end
 			end
 		elseif state == Config.LobbyTeamAreaState.WaitingToStart then
 			area.countdown = math.max(0, area.countdown - deltaTime)
@@ -572,6 +728,13 @@ function Manager.Update(self: Manager, deltaTime: number): ()
 			end
 			if area.countdown <= 0 then
 				LaunchTeamTeleport(self, area)
+			else
+				for _, userId in area.playerIdList do
+					local member = Players:GetPlayerByUserId(userId)
+					if member and member.Parent then
+						EnforcePlayerInsideArea(member, area)
+					end
+				end
 			end
 		end
 	end

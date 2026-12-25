@@ -35,6 +35,7 @@ export type VisualState = { segments: { [string]: VisualSegment }, count: number
 export type FireBulletHitNetInfo = {
 	target: string,
 	hitPosition: Vector3?,
+	isHeadshot: boolean?,
 }
 export type FireBulletNetInfo = {
 	bulletId: number,
@@ -44,7 +45,7 @@ export type FireBulletNetInfo = {
 	endPosition: Vector3?,
 	hits: { FireBulletHitNetInfo }?,
 }
-export type Request = { assistIndex: number?, assistCoverage: number?, action: string, category: string?, expectedNextLevel: number?, bruteVariant: number?, facilityId: number?, sprint: boolean?, attackSequence: number?, target: string?, targets: { string }?, attackPose: CFrame?, version: number?, session: string?, samples: { Sample }?, orientation: CFrame?, sequence: number?, segments: { VisualSegment }?, started: number?, bodyPose: BodyPose?, direction: Vector3?, continuePaint: boolean?, bullets: { FireBulletNetInfo }?, bulletId: number?, hitPosition: Vector3?, shooting: boolean?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
+export type Request = { assistIndex: number?, assistCoverage: number?, action: string, category: string?, expectedNextLevel: number?, bruteVariant: number?, facilityId: number?, sprint: boolean?, attackSequence: number?, target: string?, targets: { string }?, headshotTargets: { string }?, hitPositions: { [string]: Vector3 }?, attackPose: CFrame?, version: number?, session: string?, samples: { Sample }?, orientation: CFrame?, sequence: number?, segments: { VisualSegment }?, started: number?, bodyPose: BodyPose?, direction: Vector3?, continuePaint: boolean?, bullets: { FireBulletNetInfo }?, bulletId: number?, hitPosition: Vector3?, isHeadshot: boolean?, shooting: boolean?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
 export type GroundFall = {target: CFrame, started: number, velocity: Vector3}
 export type TossSegment = {
 	from: Vector3,
@@ -327,6 +328,9 @@ export type CustomerTrade = {
 	potionCount: number,
 	qualities: { number }?,
 	started: number,
+	voiceSoundName: string?,
+	voiceText: string?,
+	voiceDuration: number?,
 }
 
 export type Snapshot = {
@@ -356,5 +360,5 @@ export type Snapshot = {
 	customer: CustomerState?,
 }
 export type AltarOutput = { bodyIds: { string }, shelfKey: string, quality: number? }
-export type Notice = { customerTrade: CustomerTrade?, paintAssist: PaintAssist?, wall: BasePart?, altarOutput: AltarOutput?, kind: string, paintBatch: { string }?, readyAt: number?, altarBatchEnds: number?, personalLevels: { [string]: number }?, bruteUpgrades: { [number]: { [string]: number } }?, bruteWeapon: boolean?, attackSequence: number?, hit: boolean?, acceptedTargets: { string }?, version: number?, hits: number?, hp: number?, maxHp: number?, weaponLevel: number?, attackPose: CFrame?, direction: Vector3?, position: Vector3?, removed: { string }?, actor: number?, started: number?, altarToss: AltarTossView?, text: string?, textId: GameTexts.TextId?, textArgs: {string}?, snapshot: Snapshot?, id: string?, totemId: string?, cells: { string }?, session: string?, orientation: CFrame?, flipped: boolean?, progress: number?, sequence: number?, stroke: Stroke?, strokes: { Stroke }?, segments: { VisualSegment }?, visualRevision: number?, bodyPose: BodyPose?, bullets: { FireBulletNetInfo }?, explosionRadius: number?, chainPoints: { Vector3 }?, chainLevel: number?, statusKind: ("Burn" | "Freeze")?, statusDuration: number?, targetId: string?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
+export type Notice = { customerTrade: CustomerTrade?, paintAssist: PaintAssist?, wall: BasePart?, altarOutput: AltarOutput?, kind: string, paintBatch: { string }?, readyAt: number?, altarBatchEnds: number?, personalLevels: { [string]: number }?, bruteUpgrades: { [number]: { [string]: number } }?, bruteWeapon: boolean?, attackSequence: number?, hit: boolean?, acceptedTargets: { string }?, version: number?, hits: number?, hp: number?, maxHp: number?, damage: number?, isHeadshot: boolean?, damageSource: string?, weaponLevel: number?, attackPose: CFrame?, direction: Vector3?, position: Vector3?, removed: { string }?, actor: number?, started: number?, altarToss: AltarTossView?, text: string?, textId: GameTexts.TextId?, textArgs: {string}?, snapshot: Snapshot?, id: string?, totemId: string?, cells: { string }?, session: string?, orientation: CFrame?, flipped: boolean?, progress: number?, sequence: number?, stroke: Stroke?, strokes: { Stroke }?, segments: { VisualSegment }?, visualRevision: number?, bodyPose: BodyPose?, bullets: { FireBulletNetInfo }?, explosionRadius: number?, chainPoints: { Vector3 }?, chainLevel: number?, statusKind: ("Burn" | "Freeze")?, statusDuration: number?, targetId: string?, brushTip: Vector3?, brushNormal: Vector3?, brushPressed: boolean?, brushVisible: boolean?, brushGlow: boolean? }
 return {}

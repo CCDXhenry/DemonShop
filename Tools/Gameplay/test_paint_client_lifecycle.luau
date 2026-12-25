@@ -1055,4 +1055,250 @@ do
 	curvedModel:Destroy()
 	B.workspace.CurrentCamera = nil
 end
+
+-- 进度权威对齐与脱节重涂上报：避免 localProgress 虚高在 99%/100% 与服务端真实进度间来回跳变，且允许脱节后重涂被本地标记的图腾格。
+do
+	local Curve = require('./CurvedSurface')
+	local Data = require('./BodySurfaceData')
+	local MaskData = require('./RuneTotemMaskData')
+	local TotemConfig = require('./RuneTotemConfig')
+	local PaintCtrl = require('./ClientPaintController')
+	local desyncClient = client()
+	local recordedProgress = {}
+	desyncClient.ui.SetProgress = function(_, p)
+		table.insert(recordedProgress, p)
+	end
+	desyncClient.Paint = function() return desyncClient.pointer end
+	desyncClient.Carried = function() return {} end
+	desyncClient.Held = function() return nil end
+	desyncClient.ShoulderOccupied = function() return false end
+	desyncClient.CancelHitFeedback = function() end
+	desyncClient.ui.CanShowPaintAssist = function() return false end
+
+	local curvedModel = R.Instance.new('Model')
+	curvedModel:SetAttribute('SurfaceVersion', Curve.Version)
+	local torso = R.Instance.new('Part')
+	torso.Name, torso.Size, torso.CFrame = 'UpperTorso', Data.Parts.UpperTorso.size, C.identity
+	torso:SetAttribute('SurfaceVersion', Curve.Version)
+	torso:SetAttribute('Paintable', true)
+	torso.Parent = curvedModel
+
+	local totemId = TotemConfig.GetDefaultId()
+	local mask = MaskData.Get(totemId)
+	local item = { id = 'body', model = curvedModel, progress = 0.57, totemId = totemId }
+	desyncClient.items['body'] = item
+	desyncClient.bodies.GetPaintModel = function() return curvedModel end
+	desyncClient.paintTotemId = totemId
+	desyncClient.localProgress = 0.99
+	desyncClient.localTotemCoveredCount = 500
+	desyncClient.paintAssist = { samples = {}, sweep = false, coveredCount = 280 }
+	desyncClient.pendingCoverage = nil
+	desyncClient.paintSamples = {}
+
+	-- 模拟收到 PaintPose（pendingCoverage 已清空，paintAssist 已更新）
+	PaintCtrl.SyncLocalProgressFromServer(desyncClient, 0.57, false)
+	check(math.abs(desyncClient.localProgress - 0.57) < 1e-6,
+		'SyncLocalProgressFromServer converges inflated localProgress to authoritative server progress when idle')
+	check(desyncClient.localTotemDesynced == true,
+		'SyncLocalProgressFromServer marks localTotemDesynced when server lags behind local prediction')
+	check(desyncClient.localTotemCoveredCount == 280,
+		'SyncLocalProgressFromServer aligns localTotemCoveredCount to server assist coveredCount when lagging')
+
+	-- 下一帧即使再次发起新请求（pendingCoverage 非空），UI 进度与提示也不应跳回 99% 或显示 PaintAssistConfirm
+	desyncClient.pendingCoverage = { action = 'Paint', session = 'session', sequence = 9, samples = {} }
+	table.clear(recordedProgress)
+	B.time += 0.1
+	desyncClient:Update(1 / 60)
+	check(#recordedProgress > 0 and math.abs(recordedProgress[#recordedProgress] - 0.57) < 1e-6,
+		'UI progress stays converged at 0.57 instead of bouncing back to 0.99 on new pending request')
+	check(not desyncClient.textLog.PaintHintText or desyncClient.textLog.PaintHintText.textId ~= 'PaintAssistConfirm',
+		'PaintHintText does not falsely show PaintAssistConfirm at 57%')
+
+	-- 脱节状态下重涂已被本地标记的图腾格，仍应将样本入队上报服务端且不虚增 localProgress
+	local cellIdx = mask.partCells[1] and mask.partCells[1].cells[1]
+	local sample = Curve.Intersect(torso, R.Vector3.new(0, 0, -5), R.Vector3.zAxis, 10)
+	assert(sample, 'desync test fixture must hit UpperTorso')
+	local restPoint = Curve.PaintRestPoint(torso, Curve.Point(torso, sample))
+	MaskData.StampCircle(mask, restPoint.X, restPoint.Y, Config.Paint.Brush.Radius, desyncClient.localTotemCovered, Curve.RestScale(torso), torso.Name)
+	local preProgress = desyncClient.localProgress
+	local preCount = desyncClient.localTotemCoveredCount
+	table.clear(desyncClient.paintSamples)
+
+	B.workspace.CurrentCamera = {
+		CFrame = C.new(0, 0, 10),
+		ViewportSize = R.Vector2.new(1920, 1080),
+		ViewportPointToRay = function()
+			return R.Ray.new(R.Vector3.new(0, 0, 10), -R.Vector3.zAxis)
+		end,
+	}
+	local prevResolve = B.resolve
+	B.resolve = {
+		cast = function(_, point)
+			return { point = point, localPoint = Curve.Point(torso, sample), sample = sample }
+		end,
+	}
+	desyncClient.presentation.model = curvedModel
+	desyncClient.presentation.orientation = C.identity
+	desyncClient.presentation.geometry = { radius = 2.5, center = R.Vector3.zero }
+	desyncClient.pointer = R.Vector2.new(960, 540)
+	desyncClient.drawPointer = R.Vector2.new(960, 540)
+	desyncClient.drawing = true
+	desyncClient.brushFrame = nil
+	desyncClient:SamplePaint(B.time)
+	B.resolve = prevResolve
+	check(#desyncClient.paintSamples > 0,
+		'desynced client still queues re-painted covered totem samples for server verification')
+	check(desyncClient.localProgress == preProgress and desyncClient.localTotemCoveredCount == preCount,
+		'desynced re-paint does not inflate localProgress or localTotemCoveredCount')
+
+	-- 恢复同步后清除脱节标记
+	desyncClient.pendingCoverage = nil
+	table.clear(desyncClient.paintSamples)
+	desyncClient.localProgress = 0.99
+	desyncClient.paintAssist = { samples = {}, sweep = false, coveredCount = 500 }
+	PaintCtrl.SyncLocalProgressFromServer(desyncClient, 0.99, false)
+	check(desyncClient.localTotemDesynced == false,
+		'SyncLocalProgressFromServer clears localTotemDesynced once server catches up')
+
+	-- Suppress unused variable warning in strict-ish checks
+	check(cellIdx ~= nil, 'default totem mask contains partCells')
+	curvedModel:Destroy()
+	B.workspace.CurrentCamera = nil
+end
+
+-- 契约收印时序、同会话去重、二次简洁演出及强制退出清理。
+do
+	local ritualClient = client()
+	local calls = {}
+	local cancels = 0
+	ritualClient.view.PlayCompleteBurst = function(_, _, _, full)
+		table.insert(calls, full)
+		return if full then 1.35 else 0.55
+	end
+	ritualClient.view.CancelRitual = function()
+		cancels += 1
+	end
+	table.clear(Net.requests)
+	ritualClient:OnNotice({ kind = 'FinishPaint', session = 'session', id = 'body' })
+	check(#calls == 1 and calls[1] == true, 'first FinishPaint triggers full completion ritual')
+	check(ritualClient.completeRitualEnds ~= nil and math.abs(ritualClient.completeRitualEnds - (B.time + 1.35)) < 1e-6,
+		'completeRitualEnds waits for the full returned ritual duration instead of truncating at tremor seconds')
+	ritualClient:Update(1 / 60)
+	local endSentEarly = false
+	for _, r in Net.requests do
+		if r.action == 'EndPaint' then endSentEarly = true end
+	end
+	check(not endSentEarly, 'EndPaint is held until full ritual duration expires')
+
+	-- 同一 session 重复触发完成演出必须幂等跳过。
+	ritualClient:OnNotice({ kind = 'FinishPaint', session = 'session', id = 'body' })
+	check(#calls == 1, 'duplicate TriggerCompletionRitual in the same session is ignored')
+
+	-- 新 session 第二次完成传入 full == false。
+	ritualClient.session = 'second-session'
+	ritualClient.visualClosing = false
+	ritualClient:OnNotice({ kind = 'FinishPaint', session = 'second-session', id = 'body' })
+	check(#calls == 2 and calls[2] == false, 'second session completion passes full=false')
+	check(ritualClient.completeRitualEnds ~= nil and math.abs(ritualClient.completeRitualEnds - (B.time + 0.55)) < 1e-6,
+		'short completion ritual sets completeRitualEnds to returned 0.55s duration')
+
+	-- ExitView 强制取消视觉层，防止手动退出/死亡/重置残留覆盖层。
+	local cancelsBeforeExit = cancels
+	ritualClient:ExitView()
+	check(cancels == cancelsBeforeExit + 1, 'ExitView calls CancelRitual to prevent leftover vision overlay')
+end
+
+-- 验证大区完成判定：仅涂满核心腿/臂部件即可触发，且传入 visualParts 包含对应的脚/手。
+do
+	local PaintCtrl = require('./ClientPaintController')
+	local Curve = require('./CurvedSurface')
+	local Data = require('./BodySurfaceData')
+	local MaskData = require('./RuneTotemMaskData')
+	local TotemConfig = require('./RuneTotemConfig')
+
+	local regClient = client()
+	local triggered = {}
+	regClient.view.TriggerRegionComplete = function(_, _, partNames)
+		table.insert(triggered, partNames)
+	end
+	regClient.view.DrawLocal = function() return 0 end
+
+	local regModel = R.Instance.new('Model')
+	regModel:SetAttribute('SurfaceVersion', Curve.Version)
+	for _, name in { 'UpperTorso', 'LowerTorso', 'LeftUpperArm', 'LeftLowerArm', 'LeftHand', 'LeftUpperLeg', 'LeftLowerLeg', 'LeftFoot' } do
+		local p = R.Instance.new('Part')
+		p.Name, p.Size, p.CFrame = name, Data.Parts[name].size, C.new(Data.Parts[name].restOffset)
+		p:SetAttribute('SurfaceVersion', Curve.Version)
+		p:SetAttribute('Paintable', true)
+		p.Parent = regModel
+	end
+
+	local totemId = TotemConfig.GetDefaultId()
+	local mask = MaskData.Get(totemId)
+	local covered = {}
+	local targetParts = { LeftUpperLeg = true, LeftLowerLeg = true, LeftUpperArm = true, LeftLowerArm = true }
+	for _, entry in mask.partCells do
+		if targetParts[entry.id] then
+			for _, idx in entry.cells do
+				covered[idx] = true
+			end
+		end
+	end
+	local legPart = regModel:FindFirstChild('LeftLowerLeg')
+	local sample = Curve.Intersect(legPart, R.Vector3.new(0, 0, -5), R.Vector3.zAxis, 10)
+	assert(sample, 'region test fixture must hit LeftLowerLeg')
+
+	regClient.bodies.GetPaintModel = function() return regModel end
+	regClient.presentation.model = regModel
+	regClient.presentation.orientation = C.identity
+	regClient.presentation.geometry = { radius = 2.5, center = R.Vector3.zero }
+	regClient.paintTotemId = totemId
+	regClient.localTotemCovered = covered
+	regClient.localTotemCoveredCount = 1
+	regClient.completedPaintRegions = {}
+	regClient.completedPaintRegionCount = 0
+	regClient.pointer = R.Vector2.new(960, 540)
+	regClient.drawPointer = R.Vector2.new(960, 540)
+	regClient.drawing = true
+	regClient.brushFrame = nil
+	B.workspace.CurrentCamera = {
+		CFrame = C.new(0, 0, 10),
+		ViewportSize = R.Vector2.new(1920, 1080),
+	}
+	-- 构造一次返回 addedValue > 0 的局部采样（借助未覆盖的一格 UpperTorso 驱动 SamplePaint 触发 CheckAndTriggerRegionCompletions）。
+	local triggerTorso = regModel:FindFirstChild('UpperTorso')
+	local torsoSample = Curve.Intersect(triggerTorso, R.Vector3.new(0, 0, -5), R.Vector3.zAxis, 10)
+	assert(torsoSample, 'region test fixture must hit UpperTorso')
+	local prevResolve = B.resolve
+	local prevStamp = MaskData.StampCircle
+	local prevPlayHandle = B.Sound.PlayHandle
+	MaskData.StampCircle = function() return 1 end
+	B.Sound.PlayHandle = function() return nil end
+	B.resolve = {
+		cast = function(_, point)
+			return { point = point, localPoint = Curve.Point(triggerTorso, torsoSample), sample = torsoSample }
+		end,
+	}
+	regClient:SamplePaint(B.time)
+	MaskData.StampCircle = prevStamp
+	B.Sound.PlayHandle = prevPlayHandle
+	B.resolve = prevResolve
+
+	local sawFoot, sawHand = false, false
+	for _, list in triggered do
+		local hasLeg, hasFoot, hasArm, hasHand = false, false, false, false
+		for _, n in list do
+			if n == 'LeftLowerLeg' then hasLeg = true end
+			if n == 'LeftFoot' then hasFoot = true end
+			if n == 'LeftLowerArm' then hasArm = true end
+			if n == 'LeftHand' then hasHand = true end
+		end
+		if hasLeg and hasFoot then sawFoot = true end
+		if hasArm and hasHand then sawHand = true end
+	end
+	check(sawFoot, 'completing LeftLeg core parts triggers visualParts containing LeftFoot')
+	check(sawHand, 'completing LeftArm core parts triggers visualParts containing LeftHand')
+	regModel:Destroy()
+	B.workspace.CurrentCamera = nil
+end
 print('PASS: '..count..' production paint client lifecycle assertions')

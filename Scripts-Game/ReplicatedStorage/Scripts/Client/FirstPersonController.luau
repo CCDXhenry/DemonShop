@@ -1,4 +1,4 @@
--- 第一人称本地控制器：隐藏自身背架/拖车、第一人称显手、PC 按住 Alt 解锁鼠标与常态中心准星驱动
+-- 第一人称本地控制器：隐藏自身背架/拖车、第一人称显手（零延迟原生骨骼，兼容 ChristmasWarriorAvatar 剑士替身）、PC 按住 Alt 解锁鼠标与常态中心准星驱动
 --!strict
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -15,6 +15,7 @@ FirstPersonController.__index = FirstPersonController
 local RenderStepKey = "DemonShopFirstPersonView"
 local AltUnlockKey = "AltHold"
 local FirstPersonZoomThreshold = 1.0
+local WarriorVisualFolderName = "ChristmasWarriorAvatarVisual"
 
 local LeftArmPartNames: { [string]: boolean } = {
 	LeftUpperArm = true,
@@ -61,6 +62,9 @@ export type Controller = typeof(setmetatable(
 		leftArmDecals: { Decal },
 		rightArmParts: { BasePart },
 		rightArmDecals: { Decal },
+		warriorLeftArmParts: { BasePart },
+		warriorRightArmParts: { BasePart },
+		warriorVisualFolder: Folder?,
 		hiddenRig: HiddenRigCache?,
 		leftAltHeld: boolean,
 		rightAltHeld: boolean,
@@ -184,6 +188,7 @@ local function BindHiddenRig(self: Controller, model: Model): ()
 		shadows = {},
 		conn = nil,
 	}
+	self.hiddenRig = cache
 	for _, desc in model:GetDescendants() do
 		RegisterRigDescendant(cache, desc)
 	end
@@ -192,25 +197,22 @@ local function BindHiddenRig(self: Controller, model: Model): ()
 			RegisterRigDescendant(cache, desc)
 		end
 	end)
-	self.hiddenRig = cache
 end
 
 local function EnforceHiddenRig(self: Controller): ()
 	local character = self.character
 	if not character then
-		if self.hiddenRig then
-			RestoreHiddenRig(self)
-		end
+		RestoreHiddenRig(self)
 		return
 	end
 	local rig = character:FindFirstChild("CarryBackRig")
 	if not rig or not rig:IsA("Model") then
-		if self.hiddenRig then
-			RestoreHiddenRig(self)
-		end
+		RestoreHiddenRig(self)
 		return
 	end
-	BindHiddenRig(self, rig)
+	if not self.hiddenRig or self.hiddenRig.model ~= rig then
+		BindHiddenRig(self, rig)
+	end
 	local cache = self.hiddenRig
 	if not cache then
 		return
@@ -269,7 +271,41 @@ local function IndexArmDescendant(self: Controller, inst: Instance): ()
 	end
 end
 
-local function ApplyArmTransparency(parts: { BasePart }, decals: { Decal }, target: number): ()
+local function IndexWarriorArmPart(self: Controller, inst: Instance): ()
+	if not inst:IsA("BasePart") then
+		return
+	end
+	local boneName = inst:GetAttribute("BoneName")
+	if typeof(boneName) ~= "string" then
+		return
+	end
+	if LeftArmPartNames[boneName] then
+		if not table.find(self.warriorLeftArmParts, inst) then
+			table.insert(self.warriorLeftArmParts, inst)
+		end
+	elseif RightArmPartNames[boneName] then
+		if not table.find(self.warriorRightArmParts, inst) then
+			table.insert(self.warriorRightArmParts, inst)
+		end
+	end
+end
+
+local function BindWarriorVisualFolder(self: Controller, folder: Folder?): ()
+	table.clear(self.warriorLeftArmParts)
+	table.clear(self.warriorRightArmParts)
+	self.warriorVisualFolder = folder
+	if not folder then
+		return
+	end
+	for _, child in folder:GetChildren() do
+		IndexWarriorArmPart(self, child)
+	end
+	self.charScope:Connect(folder.ChildAdded:Connect(function(child: Instance): ()
+		IndexWarriorArmPart(self, child)
+	end))
+end
+
+local function ApplyArmTransparency(parts: { BasePart }, decals: { Decal }?, target: number): ()
 	for i = #parts, 1, -1 do
 		local part = parts[i]
 		if part.Parent then
@@ -280,15 +316,17 @@ local function ApplyArmTransparency(parts: { BasePart }, decals: { Decal }, targ
 			table.remove(parts, i)
 		end
 	end
-	for i = #decals, 1, -1 do
-		local decal = decals[i]
-		if decal.Parent then
-			local decalAny = decal :: any
-			if decalAny.LocalTransparencyModifier ~= target then
-				decalAny.LocalTransparencyModifier = target
+	if decals then
+		for i = #decals, 1, -1 do
+			local decal = decals[i]
+			if decal.Parent then
+				local decalAny = decal :: any
+				if decalAny.LocalTransparencyModifier ~= target then
+					decalAny.LocalTransparencyModifier = target
+				end
+			else
+				table.remove(decals, i)
 			end
-		else
-			table.remove(decals, i)
 		end
 	end
 end
@@ -316,6 +354,9 @@ local function BindCharacter(self: Controller, character: Model?): ()
 	table.clear(self.leftArmDecals)
 	table.clear(self.rightArmParts)
 	table.clear(self.rightArmDecals)
+	table.clear(self.warriorLeftArmParts)
+	table.clear(self.warriorRightArmParts)
+	self.warriorVisualFolder = nil
 	self.character = character
 	if not character then
 		return
@@ -329,15 +370,23 @@ local function BindCharacter(self: Controller, character: Model?): ()
 	if existingRig and existingRig:IsA("Model") then
 		BindHiddenRig(self, existingRig)
 	end
+	local existingWarrior = character:FindFirstChild(WarriorVisualFolderName)
+	if existingWarrior and existingWarrior:IsA("Folder") then
+		BindWarriorVisualFolder(self, existingWarrior)
+	end
 	self.charScope:Connect(character.ChildAdded:Connect(function(child: Instance): ()
 		if child.Name == "CarryBackRig" and child:IsA("Model") then
 			BindHiddenRig(self, child)
+		elseif child.Name == WarriorVisualFolderName and child:IsA("Folder") then
+			BindWarriorVisualFolder(self, child)
 		end
 		IndexArmDescendant(self, child)
 	end))
 	self.charScope:Connect(character.ChildRemoved:Connect(function(child: Instance): ()
 		if self.hiddenRig and self.hiddenRig.model == child then
 			RestoreHiddenRig(self)
+		elseif self.warriorVisualFolder == child then
+			BindWarriorVisualFolder(self, nil)
 		end
 	end))
 	self.charScope:Connect(character.DescendantAdded:Connect(function(desc: Instance): ()
@@ -362,9 +411,16 @@ local function StepRender(self: Controller): ()
 	local firstPerson = IsFirstPersonActive()
 
 	if firstPerson and alive and not suppressed then
-		ApplyArmTransparency(self.rightArmParts, self.rightArmDecals, 0)
 		local leftTarget = if self.isLeftArmHidden and self.isLeftArmHidden() then 1 else 0
-		ApplyArmTransparency(self.leftArmParts, self.leftArmDecals, leftTarget)
+		if self.warriorVisualFolder and self.warriorVisualFolder.Parent then
+			-- Warrior fallback avatar: welded MeshParts follow bones natively with ZERO lag
+			ApplyArmTransparency(self.warriorRightArmParts, nil, 0)
+			ApplyArmTransparency(self.warriorLeftArmParts, nil, leftTarget)
+		else
+			-- Compliant player avatar: show native Roblox arms directly with ZERO lag
+			ApplyArmTransparency(self.rightArmParts, self.rightArmDecals, 0)
+			ApplyArmTransparency(self.leftArmParts, self.leftArmDecals, leftTarget)
+		end
 	end
 
 	local hideCursor = firstPerson and not UIManager.IsMouseUnlocked() and not GuiService.MenuIsOpen
@@ -393,6 +449,9 @@ function FirstPersonController.new(options: Options): Controller
 		leftArmDecals = {} :: { Decal },
 		rightArmParts = {} :: { BasePart },
 		rightArmDecals = {} :: { Decal },
+		warriorLeftArmParts = {} :: { BasePart },
+		warriorRightArmParts = {} :: { BasePart },
+		warriorVisualFolder = nil :: Folder?,
 		hiddenRig = nil :: HiddenRigCache?,
 		leftAltHeld = false,
 		rightAltHeld = false,
@@ -461,6 +520,9 @@ function FirstPersonController.Destroy(self: Controller): ()
 	table.clear(self.leftArmDecals)
 	table.clear(self.rightArmParts)
 	table.clear(self.rightArmDecals)
+	table.clear(self.warriorLeftArmParts)
+	table.clear(self.warriorRightArmParts)
+	self.warriorVisualFolder = nil
 	self.character = nil
 end
 

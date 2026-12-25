@@ -67,7 +67,7 @@ Check(Protocol.Validate({ action = "PersonalUpgrade", category = "weapon", expec
 Check(not Protocol.Validate({ action = "PersonalUpgrade", category = "weapon", expectedNextLevel = 14 }), "tier 14 weapon rejected")
 Check(Protocol.Validate({ action = "Attack", attackSequence = 1, attackPose = R.CFrame.identity, targets = { "A", "B" } }), "valid Attack accepted")
 Check(not Protocol.Validate({ action = "Attack", attackSequence = 0 }), "invalid Attack sequence rejected")
-Check(not Protocol.Validate({ action = "PersonalUpgrade", category = "moveSpeed", expectedNextLevel = 6 }), "tier is bounded by category")
+Check(not Protocol.Validate({ action = "PersonalUpgrade", category = "runeRange", expectedNextLevel = 6 }), "tier is bounded by category")
 Check(not Protocol.Validate({ action = "PersonalUpgrade", category = "unknown", expectedNextLevel = 2 }), "unknown upgrade category is rejected")
 Check(Protocol.Validate({ action = "Sprint", sprint = false }), "sprint release is accepted")
 Check(not Protocol.Validate({ action = "Sprint", sprint = 1 }), "non-boolean sprint intent is rejected")

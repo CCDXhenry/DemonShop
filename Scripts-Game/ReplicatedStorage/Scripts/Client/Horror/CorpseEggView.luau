@@ -225,7 +225,7 @@ local function ClearAura(self: View): ()
 	end
 	self.mutatingItemId = nil
 	self.mutatingModel = nil
-	ClearMutatingRig(self, false)
+	ClearMutatingRig(self, true)
 end
 
 local function ComputeVisualCenterInRoot(root: BasePart, parts: { BasePart }): Vector3

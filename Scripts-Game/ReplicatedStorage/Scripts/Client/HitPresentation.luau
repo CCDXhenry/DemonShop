@@ -3,25 +3,60 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local Rules = require(ReplicatedStorage.Scripts.Shared.HitFeedbackRules)
+local ModelTemplates = require(ReplicatedStorage.Scripts.Shared.ModelTemplates)
 local Presentation = {}
 Presentation.__index = Presentation
 type Pose = { model: Model, joints: {Motor6D}, started: number, direction: Vector3, hits: number }
 type JointOffset = { base: CFrame, applied: CFrame, offset: CFrame }
 type JointCache = {model: Model, joints: {Motor6D}}
-type Effect = { id: string, model: Folder, parts: {BasePart}, started: number, frame: CFrame, final: boolean, flashSeconds: number, active: boolean }
+type Effect = { id: string, host: BasePart, emitters: { ParticleEmitter }, started: number, final: boolean, active: boolean, maxLifetime: number }
 export type Presentation = typeof(setmetatable({} :: {
 	poses: {[string]: Pose}, cache: {[string]: JointCache}, offsets: {[Motor6D]: JointOffset}, pool: {Effect},
 	managed: ((string, Model) -> boolean)?,
 	camera: Camera?, cameraOffset: CFrame, cameraApplied: CFrame?, shakeStarted: number?, shakeFinal: boolean,
 }, Presentation))
-local function CreatePart(parent: Folder, name: string, color: Color3): Part
-	local part = Instance.new("Part")
-	part.Name, part.Color, part.Material = name, color, Enum.Material.Neon
-	part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true, false, false, false
-	part.CastShadow, part.Transparency = false, 1
-	part.Size = Vector3.one * Config.Combat.HitFeedback.EffectThickness
-	part.Parent = parent
-	return part
+local function CreateParticleEffect(id: string, started: number, final: boolean): Effect?
+	local template = ModelTemplates.FindEffectInstance("LivingOrganismImpact")
+	if not template or not template:IsA("BasePart") then
+		return nil
+	end
+	local host = template:Clone()
+	host.Name = "LocalHitBurst"
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanTouch = false
+	host.CanQuery = false
+	host.CastShadow = false
+	host.Transparency = 1
+	local emitters: { ParticleEmitter } = {}
+	local maxLifetime = 0.35
+	for _, descendant in host:GetDescendants() do
+		if descendant:IsA("ParticleEmitter") then
+			descendant.Enabled = false
+			table.insert(emitters, descendant)
+			if descendant.Lifetime.Max > maxLifetime then
+				maxLifetime = descendant.Lifetime.Max
+			end
+		end
+	end
+	host.Parent = workspace
+	return {
+		id = id,
+		host = host,
+		emitters = emitters,
+		started = started,
+		final = final,
+		active = false,
+		maxLifetime = maxLifetime,
+	}
+end
+local function EmitEffect(effect: Effect, scale: number): ()
+	for _, emitter in effect.emitters do
+		if not emitter.Parent then continue end
+		local rawCount = emitter:GetAttribute("EmitCount")
+		local baseCount = if typeof(rawCount) == "number" then rawCount else 1
+		emitter:Emit(math.max(1, math.round(baseCount * scale)))
+	end
 end
 function Presentation.new(): Presentation
 	return setmetatable({poses={},cache={},offsets={},pool={},camera=nil,cameraOffset=CFrame.identity,cameraApplied=nil,shakeStarted=nil,shakeFinal=false}, Presentation)
@@ -114,18 +149,11 @@ function Presentation.Burst(self: Presentation, id: string, position: Vector3, d
 	local effect: Effect? = nil
 	for _, candidate in self.pool do if not candidate.active then effect=candidate; break end end
 	if not effect and #self.pool<Config.Combat.HitFeedback.EffectPoolSize then
-		local model=Instance.new("Folder")
-		model.Name="LocalHitBurst"
-		local flash=CreatePart(model,"Flash",Config.Combat.HitFeedback.FlashColor)
-		flash.Shape=Enum.PartType.Ball
-		local parts: {BasePart}={flash}
-		for index=1,Config.Combat.HitFeedback.EffectRayCount+Config.Combat.HitFeedback.EffectRingSegments do
-			table.insert(parts,CreatePart(model,"Ray"..index,Config.Combat.HitFeedback.RayColor))
+		local created = CreateParticleEffect(id, started, final)
+		if created then
+			table.insert(self.pool, created)
+			effect = created
 		end
-		model.Parent=workspace
-		local created: Effect={id=id,model=model,parts=parts,started=started,frame=CFrame.identity,final=final,flashSeconds=Config.Combat.HitFeedback.EffectSeconds,active=false}
-		table.insert(self.pool,created)
-		effect=created
 	end
 	if not effect then
 		local oldest: Effect?=nil
@@ -133,43 +161,30 @@ function Presentation.Burst(self: Presentation, id: string, position: Vector3, d
 		effect=oldest
 	end
 	if not effect then return end
-	local normal=if direction.Magnitude>0.01 then direction.Unit else Vector3.zAxis
-	local up=if math.abs(normal:Dot(Vector3.yAxis))>0.95 then Vector3.xAxis else Vector3.yAxis
-	effect.flashSeconds=if final then Config.Combat.HitFeedback.FinalEffectSeconds else Config.Combat.HitFeedback.EffectSeconds
+	-- LivingOrganismImpact 的发射面朝 Front，需沿攻击者方向取反使粒子迎面喷射。
+	local outward=if direction.Magnitude>0.01 then -direction.Unit else -Vector3.zAxis
+	local up=if math.abs(outward:Dot(Vector3.yAxis))>0.95 then Vector3.xAxis else Vector3.yAxis
+	effect.host.CFrame=CFrame.lookAt(position,position+outward,up)
 	effect.id=id
-	effect.started,effect.frame,effect.final,effect.active=started,CFrame.lookAt(position,position+normal,up),final,true
+	effect.started=started
+	effect.final=final
+	effect.active=true
+	EmitEffect(effect,if final then Config.Combat.HitFeedback.FinalEmitScale else 1)
 end
 function Presentation.UpgradeBurst(self: Presentation, id: string): ()
 	for _, effect in self.pool do
-		if effect.active and effect.id==id then effect.final=true end
+		if effect.active and effect.id==id and not effect.final then
+			effect.final=true
+			EmitEffect(effect,0.5)
+		end
 	end
 end
 function Presentation.UpdateEffects(self: Presentation, now: number): ()
 	for _, effect in self.pool do
 		if not effect.active then continue end
-		local duration=if effect.final then Config.Combat.HitFeedback.FinalEffectSeconds else Config.Combat.HitFeedback.EffectSeconds
-		local t=math.clamp((now-effect.started)/duration,0,1)
-		local radius=Config.Combat.HitFeedback.EffectRadius*(if effect.final then Config.Combat.HitFeedback.FinalEffectScale else 1)
-		local thickness=Config.Combat.HitFeedback.EffectThickness
-		for index, part in effect.parts do
-			part.Transparency=t
-			if index==1 then
-				local flashT=math.clamp((now-effect.started)/effect.flashSeconds,0,1)
-				part.Transparency=flashT
-				part.Size=Vector3.one*math.max(thickness,radius*(1-flashT)^2)
-				part.CFrame=effect.frame
-			elseif index<=Config.Combat.HitFeedback.EffectRayCount+1 then
-				local angle=(index-2)/Config.Combat.HitFeedback.EffectRayCount*math.pi*2
-				part.Size=Vector3.new(thickness,math.max(thickness,radius*(1-t)*Config.Combat.HitFeedback.RayLengthScale),thickness)
-				part.CFrame=effect.frame*CFrame.Angles(0,0,angle)*CFrame.new(0,radius*(Config.Combat.HitFeedback.RayStartRadius+t),0)
-			else
-				local angle=(index-Config.Combat.HitFeedback.EffectRayCount-2)/Config.Combat.HitFeedback.EffectRingSegments*math.pi*2
-				local ringRadius=radius*(Config.Combat.HitFeedback.RingStartRadius+t)
-				part.Size=Vector3.new(math.max(thickness,ringRadius*2*math.sin(math.pi/Config.Combat.HitFeedback.EffectRingSegments)),thickness,thickness)
-				part.CFrame=effect.frame*CFrame.Angles(0,0,angle)*CFrame.new(0,ringRadius,0)
-			end
+		if now-effect.started>=effect.maxLifetime then
+			effect.active=false
 		end
-		if t>=1 then effect.active=false end
 	end
 end
 function Presentation.RestoreCamera(self: Presentation): ()
@@ -210,7 +225,7 @@ function Presentation.Clear(self: Presentation): ()
 	table.clear(self.poses)
 	table.clear(self.cache)
 	self:ResetCamera()
-	for _, effect in self.pool do effect.model:Destroy() end
+	for _, effect in self.pool do effect.host:Destroy() end
 	table.clear(self.pool)
 end
 return Presentation

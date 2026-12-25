@@ -32,8 +32,12 @@ function Rules.IsAffordable(levels: Levels, category: string, coins: number): bo
 	return cost ~= nil and coins >= cost and coins <= Config.Player.Economy.MaximumCoins and coins % 1 == 0
 end
 
-function Rules.GetMoveTier(level: number): GameData.MoveTierConfig
-	return GameData.GetMoveTier(level)
+function Rules.GetRuneRangeBonus(level: number): number
+	return GameData.GetRuneRangeTier(level).runeRangeBonus
+end
+
+function Rules.GetRuneRangeMultiplier(level: number): number
+	return 1 + Rules.GetRuneRangeBonus(level)
 end
 
 function Rules.GetRuneBatch(level: number): number
@@ -73,10 +77,55 @@ function Rules.WeaponLevel(name: string): number?
 	return GameData.GetWeaponLevelByModel(name)
 end
 
+function Rules.IsWeaponTool(inst: Instance?): boolean
+	return inst ~= nil and inst:IsA("Tool") and GameData.IsWeaponModel(inst.Name)
+end
+
+function Rules.ResolveWeaponLevel(tool: Tool?, fallbackCharacter: Model?): number?
+	if not tool or not GameData.IsWeaponModel(tool.Name) then
+		return nil
+	end
+	local attrLevel = tool:GetAttribute("WeaponLevel")
+	if typeof(attrLevel) == "number" and attrLevel >= 1 and attrLevel % 1 == 0 then
+		local maxLevel = GameData.GetMaxUpgradeLevel("weapon")
+		if attrLevel <= maxLevel then
+			local tier = GameData.GetWeaponByLevel(attrLevel)
+			if tier.model == tool.Name then
+				return attrLevel
+			end
+		end
+	end
+	local char = fallbackCharacter
+	if not char and tool.Parent and tool.Parent:IsA("Model") then
+		char = tool.Parent
+	end
+	if char then
+		local charLevel = char:GetAttribute("Upgrade_weapon")
+		if typeof(charLevel) == "number" and charLevel >= 1 and charLevel % 1 == 0 then
+			local maxLevel = GameData.GetMaxUpgradeLevel("weapon")
+			if charLevel <= maxLevel then
+				local tier = GameData.GetWeaponByLevel(charLevel)
+				if tier.model == tool.Name then
+					return charLevel
+				end
+			end
+		end
+	end
+	return GameData.GetWeaponLevelByModel(tool.Name)
+end
+
+function Rules.IsSameWeaponGroup(levelA: number, levelB: number): boolean
+	return GameData.IsSameWeaponGroup(levelA, levelB)
+end
+
+function Rules.IsSameCarryGroup(levelA: number, levelB: number): boolean
+	return GameData.IsSameCarryToolGroup(levelA, levelB)
+end
+
 function Rules.FindWeapon(container: Instance?): Tool?
 	if container then
 		for _, child in container:GetChildren() do
-			if child:IsA("Tool") and Rules.WeaponLevel(child.Name) then return child end
+			if child:IsA("Tool") and GameData.IsWeaponModel(child.Name) then return child end
 		end
 	end
 	return nil

@@ -338,4 +338,47 @@ function Net.ConnectReportStoreUI(callback: (Player, number) -> ()): RBXScriptCo
 	end)
 end
 
+-- 断线重连大厅交互网络事件（两侧 RemoteEvents 共享包同步）
+local NotifyReconnectOffer = folder:WaitForChild("NotifyReconnectOffer") :: RemoteEvent
+function Net.FireNotifyReconnectOffer(player: Player, offer: Config.ReconnectOfferPayload): ()
+	NotifyReconnectOffer:FireClient(player, offer)
+end
+function Net.ConnectNotifyReconnectOffer(callback: (Config.ReconnectOfferPayload) -> ()): RBXScriptConnection
+	return NotifyReconnectOffer.OnClientEvent:Connect(callback)
+end
+
+local RequestAcceptReconnect = folder:WaitForChild("RequestAcceptReconnect") :: RemoteEvent
+function Net.FireRequestAcceptReconnect(matchId: string): ()
+	RequestAcceptReconnect:FireServer(matchId)
+end
+function Net.ConnectRequestAcceptReconnect(callback: (Player, string) -> ()): RBXScriptConnection
+	return RequestAcceptReconnect.OnServerEvent:Connect(function(player: Player, matchId: unknown): ()
+		if type(matchId) ~= "string" or #matchId == 0 or #matchId > Config.Reconnect.MaxIdLength then
+			return
+		end
+		callback(player, matchId)
+	end)
+end
+
+local RequestAbandonReconnect = folder:WaitForChild("RequestAbandonReconnect") :: RemoteEvent
+function Net.FireRequestAbandonReconnect(matchId: string, isExpired: boolean?): ()
+	RequestAbandonReconnect:FireServer(matchId, isExpired == true)
+end
+function Net.ConnectRequestAbandonReconnect(callback: (Player, string, boolean) -> ()): RBXScriptConnection
+	return RequestAbandonReconnect.OnServerEvent:Connect(function(player: Player, matchId: unknown, isExpired: unknown): ()
+		if type(matchId) ~= "string" or #matchId == 0 or #matchId > Config.Reconnect.MaxIdLength then
+			return
+		end
+		callback(player, matchId, isExpired == true)
+	end)
+end
+
+local NotifyReconnectResult = folder:WaitForChild("NotifyReconnectResult") :: RemoteEvent
+function Net.FireNotifyReconnectResult(player: Player, result: Config.ReconnectResultPayload): ()
+	NotifyReconnectResult:FireClient(player, result)
+end
+function Net.ConnectNotifyReconnectResult(callback: (Config.ReconnectResultPayload) -> ()): RBXScriptConnection
+	return NotifyReconnectResult.OnClientEvent:Connect(callback)
+end
+
 return Net

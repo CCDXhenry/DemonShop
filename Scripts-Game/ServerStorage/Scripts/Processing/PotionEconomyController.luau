@@ -732,6 +732,7 @@ function PotionEconomyController.SyncPersonal(ctx: Context, player: Player, leve
 		end
 	end
 	ctx.restack(player)
+	player:SetAttribute("Upgrade_runeRange", levels.runeRange or 1)
 	player:SetAttribute("CarryCapacity", tier.capacity)
 	player:SetAttribute("CarryBodyCount", ctx.carryCount(player))
 	Net.FireNotify(player, { kind = "PersonalUpgrades", personalLevels = table.clone(levels) })

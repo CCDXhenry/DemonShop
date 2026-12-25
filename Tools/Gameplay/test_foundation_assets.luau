@@ -113,7 +113,7 @@ check(hitTest.ContainsImage(coinHit, R.Vector2.new(200, 130)),'foreground coin c
 check(coins.CoinsText.FontFace.Weight==R.Enum.FontWeight.ExtraBold and panel.HeaderFrame.TitleText.FontFace.Weight==R.Enum.FontWeight.ExtraBold,'shop typography uses the prototype weight fallback')
 check(panel.AbilitiesButton.VisualFrame.ButtonImage.ScaleType==R.Enum.ScaleType.Stretch and panel.ToolsButton.VisualFrame.ButtonImage.ScaleType==R.Enum.ScaleType.Stretch,'tabs use full authored artwork')
 check(panel.HeaderFrame.TitleText:GetAttribute('DesignTextSize')==88 and panel.AbilitiesButton.VisualFrame.TitleText:GetAttribute('DesignTextSize')==56,'shop heading and tabs restore with larger type')
-check(panel.AbilitiesFrame.moveSpeed.TitleText:GetAttribute('DesignTextSize')==56 and panel.AbilitiesFrame.moveSpeed.CompareFrame.PrimaryText:GetAttribute('DesignTextSize')==44,'shop ability headings and figures restore with larger type')
+check(panel.AbilitiesFrame.runeRange.TitleText:GetAttribute('DesignTextSize')==56 and panel.AbilitiesFrame.runeRange.CompareFrame.PrimaryText:GetAttribute('DesignTextSize')==44,'shop ability headings and figures restore with larger type')
 check(panel.ToolsFrame.weapon.CompareFrame.PrimaryText:GetAttribute('DesignTextSize')==32 and panel.ToolsFrame.weapon.CompareFrame.SecondaryText:GetAttribute('DesignTextSize')==36,'tool comparisons preserve distinct larger type roles')
 check(panel.ToolsFrame.weapon.BuyButton.VisualFrame.ContentFrame.TitleText:GetAttribute('DesignTextSize')==56,'shop prices use larger type')
 check(panel:IsA('ImageLabel') and panel.Size==R.UDim2.fromOffset(1389,943),'shop uses the full-size panel artwork')

@@ -85,6 +85,14 @@ function BruteUpgradeRules.GetCarryTier(level: number): GameData.CarryToolConfig
 	return GameData.GetBruteCarryToolByLevel(level)
 end
 
+function BruteUpgradeRules.IsSameWeaponGroup(levelA: number, levelB: number): boolean
+	return GameData.IsSameBruteWeaponGroup(levelA, levelB)
+end
+
+function BruteUpgradeRules.IsSameCarryGroup(levelA: number, levelB: number): boolean
+	return GameData.IsSameBruteCarryToolGroup(levelA, levelB)
+end
+
 function BruteUpgradeRules.GetWeaponPelletCount(level: number): number
 	local tier = BruteUpgradeRules.GetWeaponTier(level)
 	return 1 + math.max(0, tier.pelletHalfCount) * 2

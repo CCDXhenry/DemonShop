@@ -17,9 +17,17 @@ local EnterableColor = Color3.fromRGB(98, 255, 134)
 local WaitingColor = Color3.fromRGB(255, 220, 70)
 local BlockedColor = Color3.fromRGB(255, 92, 92)
 
+local BARRIER_FOLDER_NAME = "LobbyTeamZoneLocalBarrier" -- 本地组队锁区空气墙与光幕容器名
+local BARRIER_WALL_THICKNESS = 1.0 -- 物理空气墙与封顶厚度（studs）
+local BARRIER_VISUAL_HEIGHT = 6.0 -- 半透明能量光幕高度（studs），保持矮护栏感
+local BARRIER_VISUAL_THICKNESS = 0.15 -- 半透明能量光幕厚度（studs）
+local BARRIER_VISUAL_TRANSPARENCY = 0.82 -- 能量光幕透明度
+local LOCAL_PUSH_INNER_MARGIN = 1.5 -- 本地建墙前水平内缩安全距离（studs）
+
 type TeamAreaView = {
 	index: number,
 	model: Model,
+	queueVolume: BasePart,
 	stateText: TextLabel,
 	friendsOnlyText: TextLabel,
 	capacityText: TextLabel,
@@ -34,6 +42,9 @@ Manager.__index = Manager
 export type Manager = typeof(setmetatable({} :: {
 	scope: LifecycleTool.Lifecycle?,
 	areas: { TeamAreaView },
+	lockedAreaIndex: number?,
+	barrierFolder: Folder?,
+	barrierVisualParts: { BasePart },
 }, Manager))
 
 local function GetNumberAttribute(model: Model, name: string): number
@@ -70,15 +81,30 @@ local function RefreshAreaStateText(area: TeamAreaView): ()
 	end
 end
 
-local function RefreshAreaEnterableVisuals(area: TeamAreaView): ()
+local function ComputeAreaSignalColor(area: TeamAreaView): Color3
 	local state = GetNumberAttribute(area.model, attr.State)
 	local playerCount = GetNumberAttribute(area.model, attr.PlayerCount)
 	local playerCountLimit = GetNumberAttribute(area.model, attr.PlayerCountLimit)
 	local enterable = IsAreaEnterableForLocalPlayer(area)
+	local showYellow = state == Config.LobbyTeamAreaState.WaitingToStart and playerCount < playerCountLimit
+	return if showYellow then WaitingColor elseif enterable then EnterableColor else BlockedColor
+end
+
+local function SyncBarrierVisualColor(self: Manager, areaIndex: number, signalColor: Color3): ()
+	if self.lockedAreaIndex ~= areaIndex then
+		return
+	end
+	for _, part in self.barrierVisualParts do
+		part.Color = signalColor
+	end
+end
+
+local function RefreshAreaEnterableVisuals(self: Manager, area: TeamAreaView): ()
+	local playerCount = GetNumberAttribute(area.model, attr.PlayerCount)
+	local playerCountLimit = GetNumberAttribute(area.model, attr.PlayerCountLimit)
 	area.capacityText.Text = tostring(playerCount) .. " / " .. tostring(playerCountLimit)
 
-	local showYellow = state == Config.LobbyTeamAreaState.WaitingToStart and playerCount < playerCountLimit
-	local signalColor = if showYellow then WaitingColor elseif enterable then EnterableColor else BlockedColor
+	local signalColor = ComputeAreaSignalColor(area)
 	area.stateText.TextColor3 = signalColor
 	area.capacityText.TextColor3 = signalColor
 
@@ -91,6 +117,135 @@ local function RefreshAreaEnterableVisuals(area: TeamAreaView): ()
 	for _, outline in area.queueOutlines do
 		outline.Color = signalColor
 	end
+	SyncBarrierVisualColor(self, area.index, signalColor)
+end
+
+local function PushLocalCharacterInsideIfNeeded(queueVolume: BasePart): ()
+	local localPlayer = Players.LocalPlayer
+	local character = if localPlayer then localPlayer.Character else nil
+	if not character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or humanoid.Health <= 0 or not rootPart or not rootPart:IsA("BasePart") then
+		return
+	end
+	local qvCFrame = queueVolume.CFrame
+	local halfSize = queueVolume.Size * 0.5
+	local localPos = qvCFrame:PointToObjectSpace(rootPart.Position)
+	local maxX = math.max(0.5, halfSize.X - LOCAL_PUSH_INNER_MARGIN)
+	local maxZ = math.max(0.5, halfSize.Z - LOCAL_PUSH_INNER_MARGIN)
+	if math.abs(localPos.X) <= maxX and math.abs(localPos.Z) <= maxZ then
+		return
+	end
+	local clampedX = math.clamp(localPos.X, -maxX, maxX)
+	local clampedZ = math.clamp(localPos.Z, -maxZ, maxZ)
+	local targetWorldPos = qvCFrame:PointToWorldSpace(Vector3.new(clampedX, localPos.Y, clampedZ))
+	local targetCFrame = CFrame.new(targetWorldPos.X, rootPart.Position.Y, targetWorldPos.Z) * rootPart.CFrame.Rotation
+	character:PivotTo(targetCFrame)
+	rootPart.AssemblyLinearVelocity = Vector3.zero
+end
+
+local function CreateBarrierPart(
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	canCollide: boolean,
+	transparency: number,
+	material: Enum.Material,
+	color: Color3?
+): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.CFrame = cframe
+	part.Anchored = true
+	part.CanCollide = canCollide
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Transparency = transparency
+	part.Material = material
+	if color then
+		part.Color = color
+	end
+	return part
+end
+
+local function ClearLocalBarrier(self: Manager): ()
+	if self.barrierFolder then
+		self.barrierFolder:Destroy()
+		self.barrierFolder = nil
+	end
+	table.clear(self.barrierVisualParts)
+	self.lockedAreaIndex = nil
+end
+
+local function BuildLocalBarrier(self: Manager, area: TeamAreaView): ()
+	ClearLocalBarrier(self)
+	PushLocalCharacterInsideIfNeeded(area.queueVolume)
+
+	local qv = area.queueVolume
+	local qvCFrame = qv.CFrame
+	local size = qv.Size
+	local halfX = size.X * 0.5
+	local halfY = size.Y * 0.5
+	local halfZ = size.Z * 0.5
+	local t = BARRIER_WALL_THICKNESS
+
+	local folder = Instance.new("Folder")
+	folder.Name = BARRIER_FOLDER_NAME
+
+	-- 四面不可见物理空气墙（完整覆盖 QueueVolume 高度）与顶部封顶
+	local wallDefs = {
+		{ name = "WallPosX", size = Vector3.new(t, size.Y, size.Z + t * 2), offset = Vector3.new(halfX + t * 0.5, 0, 0) },
+		{ name = "WallNegX", size = Vector3.new(t, size.Y, size.Z + t * 2), offset = Vector3.new(-(halfX + t * 0.5), 0, 0) },
+		{ name = "WallPosZ", size = Vector3.new(size.X, size.Y, t), offset = Vector3.new(0, 0, halfZ + t * 0.5) },
+		{ name = "WallNegZ", size = Vector3.new(size.X, size.Y, t), offset = Vector3.new(0, 0, -(halfZ + t * 0.5)) },
+		{ name = "Ceiling", size = Vector3.new(size.X + t * 2, t, size.Z + t * 2), offset = Vector3.new(0, halfY + t * 0.5, 0) },
+	}
+	for _, def in wallDefs do
+		local wall = CreateBarrierPart(
+			def.name,
+			def.size,
+			qvCFrame * CFrame.new(def.offset),
+			true,
+			1,
+			Enum.Material.SmoothPlastic,
+			nil
+		)
+		wall.Parent = folder
+	end
+
+	-- 四面半透明能量光幕（保持 6 studs 矮护栏高度，颜色跟随当前区域信号色）
+	local visualHeight = math.min(BARRIER_VISUAL_HEIGHT, size.Y)
+	local visualCenterY = -halfY + visualHeight * 0.5
+	local vt = BARRIER_VISUAL_THICKNESS
+	local signalColor = ComputeAreaSignalColor(area)
+	local visualDefs = {
+		{ name = "CurtainPosX", size = Vector3.new(vt, visualHeight, size.Z), offset = Vector3.new(halfX, visualCenterY, 0) },
+		{ name = "CurtainNegX", size = Vector3.new(vt, visualHeight, size.Z), offset = Vector3.new(-halfX, visualCenterY, 0) },
+		{ name = "CurtainPosZ", size = Vector3.new(size.X, visualHeight, vt), offset = Vector3.new(0, visualCenterY, halfZ) },
+		{ name = "CurtainNegZ", size = Vector3.new(size.X, visualHeight, vt), offset = Vector3.new(0, visualCenterY, -halfZ) },
+	}
+	for _, def in visualDefs do
+		local curtain = CreateBarrierPart(
+			def.name,
+			def.size,
+			qvCFrame * CFrame.new(def.offset),
+			false,
+			BARRIER_VISUAL_TRANSPARENCY,
+			Enum.Material.Neon,
+			signalColor
+		)
+		curtain.Parent = folder
+		table.insert(self.barrierVisualParts, curtain)
+	end
+
+	folder.Parent = workspace
+	self.barrierFolder = folder
+	self.lockedAreaIndex = area.index
 end
 
 local function RefreshAreaFriendsOnly(area: TeamAreaView): ()
@@ -105,13 +260,34 @@ function Manager.new(): Manager
 	return setmetatable({
 		scope = nil,
 		areas = {},
+		lockedAreaIndex = nil,
+		barrierFolder = nil,
+		barrierVisualParts = {},
 	}, Manager)
+end
+
+function Manager.SetLockedArea(self: Manager, teamAreaIndex: number?): ()
+	if teamAreaIndex == nil then
+		ClearLocalBarrier(self)
+		return
+	end
+	for _, area in self.areas do
+		if area.index == teamAreaIndex then
+			if self.lockedAreaIndex == teamAreaIndex and self.barrierFolder and self.barrierFolder.Parent then
+				SyncBarrierVisualColor(self, area.index, ComputeAreaSignalColor(area))
+				return
+			end
+			BuildLocalBarrier(self, area)
+			return
+		end
+	end
+	ClearLocalBarrier(self)
 end
 
 function Manager.RefreshAll(self: Manager): ()
 	for _, area in self.areas do
 		RefreshAreaStateText(area)
-		RefreshAreaEnterableVisuals(area)
+		RefreshAreaEnterableVisuals(self, area)
 		RefreshAreaFriendsOnly(area)
 	end
 end
@@ -152,7 +328,9 @@ function Manager.Init(self: Manager): ()
 		local capacityText = if signGui then signGui:FindFirstChild("SignText") else nil
 
 		if
-			not gui
+			not queueVolume
+			or not queueVolume:IsA("BasePart")
+			or not gui
 			or not gui:IsA("BillboardGui")
 			or not teamFrame
 			or not teamFrame:IsA("Frame")
@@ -180,6 +358,7 @@ function Manager.Init(self: Manager): ()
 		local view: TeamAreaView = {
 			index = index,
 			model = areaModel,
+			queueVolume = queueVolume,
 			stateText = stateText,
 			friendsOnlyText = friendsOnlyText,
 			capacityText = capacityText,
@@ -191,7 +370,7 @@ function Manager.Init(self: Manager): ()
 
 		scope:Connect(areaModel:GetAttributeChangedSignal(attr.State):Connect(function(): ()
 			RefreshAreaStateText(view)
-			RefreshAreaEnterableVisuals(view)
+			RefreshAreaEnterableVisuals(self, view)
 		end))
 		scope:Connect(areaModel:GetAttributeChangedSignal(attr.Countdown):Connect(function(): ()
 			if GetNumberAttribute(areaModel, attr.State) == Config.LobbyTeamAreaState.WaitingToStart then
@@ -199,22 +378,23 @@ function Manager.Init(self: Manager): ()
 			end
 		end))
 		scope:Connect(areaModel:GetAttributeChangedSignal(attr.PlayerCount):Connect(function(): ()
-			RefreshAreaEnterableVisuals(view)
+			RefreshAreaEnterableVisuals(self, view)
 		end))
 		scope:Connect(areaModel:GetAttributeChangedSignal(attr.PlayerCountLimit):Connect(function(): ()
-			RefreshAreaEnterableVisuals(view)
+			RefreshAreaEnterableVisuals(self, view)
 		end))
 		scope:Connect(areaModel:GetAttributeChangedSignal(attr.IsFriendsOnly):Connect(function(): ()
 			RefreshAreaFriendsOnly(view)
 		end))
 
 		RefreshAreaStateText(view)
-		RefreshAreaEnterableVisuals(view)
+		RefreshAreaEnterableVisuals(self, view)
 		RefreshAreaFriendsOnly(view)
 	end
 end
 
 function Manager.Destroy(self: Manager): ()
+	ClearLocalBarrier(self)
 	if self.scope then
 		self.scope:Destroy()
 		self.scope = nil

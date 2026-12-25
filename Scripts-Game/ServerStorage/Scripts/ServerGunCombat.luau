@@ -74,8 +74,8 @@ export type Host = {
 	getRoot: (player: Player) -> BasePart?,
 	tell: (player: Player, textId: any, args: { string }?) -> (),
 	changed: () -> (),
-	getHorrorTarget: ((id: string) -> { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?)?,
-	damageHorrorTarget: ((player: Player?, id: string, damage: number, hitPos: Vector3, weaponLevel: number) -> boolean)?,
+	getHorrorTarget: ((id: string) -> { position: Vector3, alive: boolean, radius: number?, halfHeight: number?, headY: number?, allowHeadshot: boolean? }?)?,
+	damageHorrorTarget: ((player: Player?, id: string, damage: number, hitPos: Vector3, weaponLevel: number, isHeadshot: boolean?, damageSource: string?) -> boolean)?,
 	freezeHorrorTarget: ((id: string, duration: number, slowFactor: number) -> boolean)?,
 	getHorrorTargetsInRadius: ((center: Vector3, radius: number, heightTol: number) -> { HorrorTargetRef })?,
 }
@@ -290,6 +290,46 @@ local function PruneExpiredBullets(bucket: { [number]: PendingBullet }, cutoff: 
 	end
 end
 
+local function ItemHeadPosition(item: Types.Item): Vector3?
+	local head = item.model:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		return head.Position
+	end
+	local torso = TargetPosition(item)
+	if torso then
+		return torso + Vector3.new(0, 1.4, 0)
+	end
+	return nil
+end
+
+local function VerifyHeadshot(
+	item: Types.Item?,
+	horrorTarget: { position: Vector3, alive: boolean, radius: number?, halfHeight: number?, headY: number?, allowHeadshot: boolean? }?,
+	hitPos: Vector3,
+	tier: GameData.WeaponConfig,
+	claimedHeadshot: boolean?
+): boolean
+	if claimedHeadshot ~= true or tier.headshotMultiplier <= 1 then
+		return false
+	end
+	if item then
+		local headPos = ItemHeadPosition(item)
+		if not headPos then
+			return false
+		end
+		if (hitPos - headPos).Magnitude <= Config.Combat.Headshot.ServerHeadRadiusTolerance then
+			return true
+		end
+		local dx = hitPos.X - headPos.X
+		local dz = hitPos.Z - headPos.Z
+		return (dx * dx + dz * dz) <= 9.0 and hitPos.Y >= headPos.Y - 1.2
+	end
+	if horrorTarget and horrorTarget.allowHeadshot == true and horrorTarget.headY ~= nil then
+		return hitPos.Y >= horrorTarget.headY - Config.Combat.Headshot.ServerMonsterHeadMargin
+	end
+	return false
+end
+
 local ApplyVerifiedHit: (
 	self: Controller,
 	player: Player,
@@ -303,7 +343,8 @@ local ApplyVerifiedHit: (
 	targetId: string,
 	requestHitPosition: Vector3?,
 	now: number,
-	allowExplosion: boolean
+	allowExplosion: boolean,
+	claimedHeadshot: boolean?
 ) -> (boolean, boolean)
 
 function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request: Types.Request): ()
@@ -457,7 +498,8 @@ function ServerGunCombat.OnFireBullets(self: Controller, player: Player, request
 					targetId,
 					hitEntry.hitPosition,
 					now,
-					false
+					false,
+					hitEntry.isHeadshot
 				)
 				if accepted then
 					hitTargets[targetId] = true
@@ -484,9 +526,12 @@ local function ApplyHitToItem(
 	damage: number,
 	attackerPos: Vector3,
 	now: number,
-	_showToast: boolean
+	_showToast: boolean,
+	isHeadshot: boolean?,
+	damageSource: string?,
+	impactPos: Vector3?
 ): ()
-	local hitPos = TargetPosition(item) or attackerPos
+	local hitPos = impactPos or TargetPosition(item) or attackerPos
 	local flatDirection = FlatDirection(direction)
 	local pushDir = if applyKnockback then flatDirection else nil
 	NPC.Hit(item, pushDir, damage, nil, attackerPos, self.host.items, "Gun", if actorUserId > 0 then actorUserId else nil)
@@ -498,6 +543,9 @@ local function ApplyHitToItem(
 		hits = item.hits,
 		hp = item.hp,
 		maxHp = item.maxHp,
+		damage = damage,
+		isHeadshot = isHeadshot == true,
+		damageSource = damageSource or "Direct",
 		started = now,
 		direction = flatDirection or FlatDirection(hitPos - attackerPos) or Vector3.zero,
 		position = hitPos,
@@ -624,10 +672,10 @@ local function ApplyHitPassives(
 				math.max(1, math.round(baseChainDamage * math.max(minRatio, 1 - (jumpIndex - 1) * decayPerJump)))
 			)
 			if bestItem then
-				ApplyHitToItem(self, actorPlayer, actorUserId, bestItem, bestPos - curPos, false, jumpDamage, curPos, now, false)
+				ApplyHitToItem(self, actorPlayer, actorUserId, bestItem, bestPos - curPos, false, jumpDamage, curPos, now, false, false, "Lightning", bestPos)
 				anyItemChanged = true
 			elseif self.host.damageHorrorTarget then
-				self.host.damageHorrorTarget(actorPlayer, bestId, jumpDamage, bestPos, tier.level)
+				self.host.damageHorrorTarget(actorPlayer, bestId, jumpDamage, bestPos, tier.level, false, "Lightning")
 			end
 			table.insert(chainPoints, bestPos)
 			curPos = bestPos
@@ -682,7 +730,7 @@ local function TriggerExplosionAt(
 	local anyItemChanged = false
 	for _, aoeItem in aoeTargets do
 		local aoePos = TargetPosition(aoeItem) or explosionCenter
-		ApplyHitToItem(self, player, player.UserId, aoeItem, aoePos - explosionCenter, true, explosionDamage, explosionCenter, now, false)
+		ApplyHitToItem(self, player, player.UserId, aoeItem, aoePos - explosionCenter, true, explosionDamage, explosionCenter, now, false, false, "Explosion", aoePos)
 		anyItemChanged = true
 	end
 	if self.host.getHorrorTargetsInRadius and self.host.damageHorrorTarget then
@@ -691,7 +739,7 @@ local function TriggerExplosionAt(
 			if (excludeTargetId == nil or hCandidate.id ~= excludeTargetId)
 				and HasClearLineOfSight(explosionCenter + Vector3.new(0, 0.5, 0), hCandidate.position, self.host.runtime)
 			then
-				self.host.damageHorrorTarget(player, hCandidate.id, explosionDamage, hCandidate.position, weaponLevel)
+				self.host.damageHorrorTarget(player, hCandidate.id, explosionDamage, hCandidate.position, weaponLevel, false, "Explosion")
 			end
 		end
 	end
@@ -711,7 +759,8 @@ ApplyVerifiedHit = function(
 	targetId: string,
 	requestHitPosition: Vector3?,
 	now: number,
-	allowExplosion: boolean
+	allowExplosion: boolean,
+	claimedHeadshot: boolean?
 ): (boolean, boolean)
 	local item = self.host.items[targetId]
 	local horrorTarget = if not item and self.host.getHorrorTarget then self.host.getHorrorTarget(targetId) else nil
@@ -760,13 +809,15 @@ ApplyVerifiedHit = function(
 		end
 	end
 
-	local damage = ScalePlayerDirectDamage(player, BulletPassiveRules.GetBulletHitDamage(tier, scatterIndex, pierceHitIndex))
+	local baseDamage = ScalePlayerDirectDamage(player, BulletPassiveRules.GetBulletHitDamage(tier, scatterIndex, pierceHitIndex))
 	local hitPos = validRequestHit or targetPos
+	local isHeadshot = VerifyHeadshot(item, horrorTarget, hitPos, tier, claimedHeadshot)
+	local damage = if isHeadshot then math.max(1, math.round(baseDamage * tier.headshotMultiplier)) else baseDamage
 	if item then
 		local willStun = PersonalRules.RemainingNpcHp(item.hp, item.hits, damage, item.maxHp) <= 0
-		ApplyHitToItem(self, player, player.UserId, item, direction, tier.knockback > 0 or willStun, damage, root.Position, now, true)
+		ApplyHitToItem(self, player, player.UserId, item, direction, tier.knockback > 0 or willStun, damage, root.Position, now, true, isHeadshot, "Direct", hitPos)
 	elseif self.host.damageHorrorTarget then
-		self.host.damageHorrorTarget(player, targetId, damage, hitPos, weaponLevel)
+		self.host.damageHorrorTarget(player, targetId, damage, hitPos, weaponLevel, isHeadshot, "Direct")
 	end
 
 	ApplyHitPassives(self, player, player.UserId, tier, targetId, item, hitPos, now)
@@ -825,7 +876,8 @@ function ServerGunCombat.OnBulletHit(self: Controller, player: Player, request: 
 		targetId,
 		request.hitPosition,
 		now,
-		true
+		true,
+		request.isHeadshot
 	)
 	if not accepted then
 		return
@@ -938,13 +990,13 @@ function ServerGunCombat.Step(self: Controller, now: number): ()
 			local actorPlayer = if entry.actorPlayer and entry.actorPlayer.Parent then entry.actorPlayer else nil
 			if item then
 				local pos = TargetPosition(item) or Vector3.zero
-				ApplyHitToItem(self, actorPlayer, entry.actorUserId, item, Vector3.zero, false, entry.damagePerTick, pos, now, false)
+				ApplyHitToItem(self, actorPlayer, entry.actorUserId, item, Vector3.zero, false, entry.damagePerTick, pos, now, false, false, "Burn", pos)
 				if item.hits >= Config.Npc.Street.StunHits then
 					anyChanged = true
 					table.insert(toRemove, targetId)
 				end
 			elseif horrorTarget and self.host.damageHorrorTarget then
-				self.host.damageHorrorTarget(actorPlayer, targetId, entry.damagePerTick, horrorTarget.position, entry.weaponLevel)
+				self.host.damageHorrorTarget(actorPlayer, targetId, entry.damagePerTick, horrorTarget.position, entry.weaponLevel, false, "Burn")
 			end
 		end
 	end

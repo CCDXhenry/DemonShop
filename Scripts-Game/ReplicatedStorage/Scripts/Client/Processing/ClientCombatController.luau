@@ -2,6 +2,7 @@
 --!strict
 local Players = game:GetService("Players")
 local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Scripts"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("GameConfig"))
@@ -12,6 +13,7 @@ local HitRules = require(Shared.HitFeedbackRules)
 local HorrorRules = require(Shared.HorrorRules)
 local MeleeHitbox = require(Shared.MeleeHitbox)
 local PersonalRules = require(Shared.PersonalUpgradeRules)
+local BulletHitbox = require(Shared.BulletHitbox)
 local UIManager = require(script.Parent.Parent.UIManager)
 local WhiteBodies = require(script.Parent.Parent.WhiteBodyPresentationManager)
 local CharacterPresentation = require(script.Parent.Parent.CharacterPresentation)
@@ -19,6 +21,7 @@ local HitPresentation = require(script.Parent.Parent.HitPresentation)
 local WorldInteractionManager = require(script.Parent.Parent.WorldInteractionManager)
 local ClientGunController = require(script.Parent.Parent.ClientGunController)
 local ClientHorrorManager = require(script.Parent.Parent.Horror.ClientHorrorManager)
+local DamagePopupView = require(script.Parent.Parent.DamagePopupView)
 
 export type Callbacks = {
 	shoulderOccupied: () -> boolean,
@@ -37,6 +40,7 @@ export type CombatState = {
 	horror: ClientHorrorManager.Manager?,
 	worldInteraction: WorldInteractionManager.Manager?,
 	gun: ClientGunController.Controller?,
+	damagePopup: DamagePopupView.View?,
 	bodies: WhiteBodies.Manager,
 	hitView: HitPresentation.Presentation,
 	hitState: HitRules.State,
@@ -67,6 +71,73 @@ local function RejectMeleeTarget(state: CombatState, id: string, sequence: numbe
 	if prediction.playedAt then
 		state.hitView:RejectPose(id, prediction.playedAt)
 	end
+end
+
+local meleeRayParams = RaycastParams.new()
+meleeRayParams.FilterType = Enum.RaycastFilterType.Include
+
+local function ResolveMeleeVisualModel(state: CombatState, targetId: string): Model?
+	if string.sub(targetId, 1, 7) == "Horror:" then
+		return if state.horror then state.horror:GetTargetModel(targetId) else nil
+	end
+	local visual = state.bodies:GetVisualModel(targetId)
+	if visual then
+		return visual
+	end
+	local item = state.items[targetId]
+	return if item then item.model else nil
+end
+
+local function ResolveMeleeHitPosition(
+	state: CombatState,
+	targetId: string,
+	targetPos: Vector3,
+	pose: CFrame,
+	camRayOrigin: Vector3?,
+	camRayDir: Vector3?,
+	range: number
+): (Vector3, boolean, boolean)
+	local model = ResolveMeleeVisualModel(state, targetId)
+	local upperTorso: BasePart? = state.bodies:GetVisualPart(targetId, "UpperTorso")
+	if not upperTorso and model then
+		local found = model:FindFirstChild("UpperTorso")
+		if found and found:IsA("BasePart") then
+			upperTorso = found
+		end
+	end
+	local anchorPos = if upperTorso then upperTorso.Position else targetPos
+	local minHitY = anchorPos.Y
+	if model and model.Parent then
+		meleeRayParams.FilterDescendantsInstances = { model }
+		if camRayOrigin and camRayDir then
+			local camHit = workspace:Raycast(camRayOrigin, camRayDir * (range + 16), meleeRayParams)
+			if camHit then
+				local hitHead = camHit.Instance ~= nil and camHit.Instance.Name == "Head"
+				if hitHead then
+					return camHit.Position, true, true
+				end
+				local clampedPos = Vector3.new(camHit.Position.X, math.max(camHit.Position.Y, minHitY), camHit.Position.Z)
+				return clampedPos, false, true
+			end
+		end
+		local swingOrigin = pose.Position + Vector3.new(0, 1.4, 0)
+		local toTarget = anchorPos - swingOrigin
+		if toTarget.Magnitude > 0.05 then
+			local sideHit = workspace:Raycast(swingOrigin, toTarget.Unit * (toTarget.Magnitude + 4), meleeRayParams)
+			if sideHit then
+				local hitHead = sideHit.Instance ~= nil and sideHit.Instance.Name == "Head"
+				if hitHead then
+					return sideHit.Position, true, false
+				end
+				local clampedPos = Vector3.new(sideHit.Position.X, math.max(sideHit.Position.Y, minHitY), sideHit.Position.Z)
+				return clampedPos, false, false
+			end
+		end
+	end
+	local flatDelta = pose.Position - anchorPos
+	local flatHoriz = Vector3.new(flatDelta.X, 0, flatDelta.Z)
+	local dir = if flatHoriz.Magnitude > 0.001 then flatHoriz.Unit else -pose.LookVector
+	return anchorPos + dir * 0.7, false, false
 end
 
 local function SelectMeleeTargets(state: CombatState, pose: CFrame, range: number): { { id: string, position: Vector3, distance: number } }
@@ -164,7 +235,7 @@ function ClientCombatController.HitFeedback(state: CombatState, callbacks: Callb
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local weapon = PersonalRules.FindWeapon(character)
 	if not humanoid or humanoid.Health <= 0 or not weapon then return end
-	local level = PersonalRules.WeaponLevel(weapon.Name)
+	local level = PersonalRules.ResolveWeaponLevel(weapon, character)
 	if level and PersonalRules.IsMeleeWeapon(level) then
 		if not callbacks.isCombatInputAllowed() or now - state.lastAttack > Config.Combat.HitFeedback.Window then return end
 		state.characterView:HitStop(now, final)
@@ -191,7 +262,7 @@ function ClientCombatController.SetAttackHeld(state: CombatState, callbacks: Cal
 		return
 	end
 	local tool = PersonalRules.FindWeapon(player.Character)
-	local level = if tool then PersonalRules.WeaponLevel(tool.Name) else nil
+	local level = PersonalRules.ResolveWeaponLevel(tool, player.Character)
 	if not tool or not level or not callbacks.isCombatInputAllowed()
 		or (state.worldInteraction and state.worldInteraction:IsInputBlocked())
 	then
@@ -209,14 +280,28 @@ end
 
 function ClientCombatController.UpdateMelee(state: CombatState, callbacks: Callbacks, now: number): ()
 	HitRules.Prune(state.hitState, now)
+	local character = player.Character
+	local equippedTool = PersonalRules.FindWeapon(character)
+	local equippedLevel = PersonalRules.ResolveWeaponLevel(equippedTool, character)
+	local autoMeleeActive = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		and state.gun ~= nil and state.gun:IsAutoShootOn()
+		and equippedTool ~= nil and equippedLevel ~= nil and PersonalRules.IsMeleeWeapon(equippedLevel)
+		and callbacks.isCombatInputAllowed()
+		and not (state.worldInteraction and state.worldInteraction:IsInputBlocked())
+	if not state.meleeTool then
+		if autoMeleeActive then
+			state.meleeTool = equippedTool
+		else
+			return
+		end
+	end
 	local tool = state.meleeTool
 	if not tool then return end
-	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	local level = PersonalRules.WeaponLevel(tool.Name)
+	local level = PersonalRules.ResolveWeaponLevel(tool, character)
 	if not callbacks.isCombatInputAllowed() or not character or tool.Parent ~= character
-		or PersonalRules.FindWeapon(character) ~= tool or not humanoid or humanoid.Health <= 0
+		or equippedTool ~= tool or not humanoid or humanoid.Health <= 0
 		or not root or not root:IsA("BasePart") or not level or not PersonalRules.IsMeleeWeapon(level)
 	then
 		callbacks.cancelHitFeedback()
@@ -232,17 +317,83 @@ function ClientCombatController.UpdateMelee(state: CombatState, callbacks: Callb
 		local pose = root.CFrame
 		local matches = SelectMeleeTargets(state, pose, PersonalRules.GetWeaponTier(level).range)
 		local targetIds: { string } = {}
+		local headshotTargets: { string } = {}
+		local hitPositions: { [string]: Vector3 } = {}
+		local hitHeads: { [string]: boolean } = {}
+		local camera = workspace.CurrentCamera
+		local camRayOrigin: Vector3? = nil
+		local camRayDir: Vector3? = nil
+		local camRayEnd: Vector3? = nil
+		local weaponRange = PersonalRules.GetWeaponTier(level).range
+		if camera then
+			local unitRay = camera:ViewportPointToRay(camera.ViewportSize.X * 0.5, camera.ViewportSize.Y * 0.5)
+			camRayOrigin = unitRay.Origin
+			camRayDir = unitRay.Direction.Unit
+			camRayEnd = unitRay.Origin + unitRay.Direction * (weaponRange + 16)
+		end
+		local horrorTargetMap: { [string]: BulletHitbox.TargetCandidate } = {}
+		if state.horror then
+			for _, hCand in state.horror:GetCombatTargets() do
+				horrorTargetMap[hCand.id] = hCand
+			end
+		end
 		for index = 1, math.min(#matches, Config.Combat.Melee.MaxTargets) do
-			table.insert(targetIds, matches[index].id)
+			local targetId = matches[index].id
+			local targetPos = matches[index].position
+			table.insert(targetIds, targetId)
+			local hitPos, hitHeadPart, hitBodyPart = ResolveMeleeHitPosition(state, targetId, targetPos, pose, camRayOrigin, camRayDir, weaponRange)
+			local isHead = false
+			local cand: BulletHitbox.TargetCandidate? = horrorTargetMap[targetId]
+			if not cand then
+				local headPart = state.bodies:GetVisualPart(targetId, "Head")
+				if not headPart then
+					local item = state.items[targetId]
+					local found = if item and item.model then item.model:FindFirstChild("Head") else nil
+					if found and found:IsA("BasePart") then
+						headPart = found
+					end
+				end
+				if headPart then
+					cand = {
+						id = targetId,
+						position = targetPos,
+						headPosition = headPart.Position,
+						headRadius = math.max(0.85, math.max(headPart.Size.X, headPart.Size.Y, headPart.Size.Z) * 0.7),
+						allowHeadshot = true,
+					}
+				end
+			end
+			if cand and cand.allowHeadshot ~= false then
+				if hitHeadPart then
+					isHead = true
+				elseif camRayOrigin and camRayEnd then
+					local headRadius = cand.headRadius or 0.85
+					local nearHeadHeight = cand.headPosition ~= nil and hitPos.Y >= cand.headPosition.Y - headRadius
+					if not hitBodyPart or nearHeadHeight then
+						isHead = BulletHitbox.IsRayHeadshot(camRayOrigin, camRayEnd, hitPos, Config.Combat.Melee.HeadshotRayBuffer, cand)
+					end
+				end
+			end
+			if isHead and not hitHeadPart and cand and cand.headPosition then
+				local toAttacker = pose.Position - cand.headPosition
+				local flatToAttacker = Vector3.new(toAttacker.X, 0, toAttacker.Z)
+				local faceDir = if flatToAttacker.Magnitude > 0.001 then flatToAttacker.Unit else -pose.LookVector
+				hitPos = cand.headPosition + faceDir * 0.55
+			end
+			hitPositions[targetId] = hitPos
+			if isHead then
+				hitHeads[targetId] = true
+				table.insert(headshotTargets, targetId)
+			end
 		end
 		HitRules.SetTargets(state.hitState, sequence, targetIds)
 		for index, id in targetIds do
-			local position = matches[index].position
+			local position = hitPositions[id] or matches[index].position
 			local delta = position - pose.Position
 			local flatDelta = Vector3.new(delta.X, 0, delta.Z)
 			local direction = if flatDelta.Magnitude > 0.001 then flatDelta.Unit else pose.LookVector
 			if string.sub(id, 1, 7) == "Horror:" then
-				if not state.bodies.pureModel then state.hitView:Burst(id, position, direction, false, now) end
+				if not state.bodies.pureModel then state.hitView:Burst(id, position, direction, hitHeads[id] == true, now) end
 				continue
 			end
 			local item = state.items[id]
@@ -253,7 +404,7 @@ function ClientCombatController.UpdateMelee(state: CombatState, callbacks: Callb
 			if not state.bodies:Hit(id, player.UserId, sequence, item.version + 1, predictedHits, direction, position, now, false, true) then
 				state.hitView:Play(id, model, predictedHits, direction, now)
 			end
-			if not state.bodies.pureModel then state.hitView:Burst(id, position, direction, false, now) end
+			if not state.bodies.pureModel then state.hitView:Burst(id, position, direction, hitHeads[id] == true, now) end
 		end
 		if #targetIds > 0 then callbacks.hitFeedback(now, false, false) end
 		Net.FireRequest({
@@ -262,9 +413,21 @@ function ClientCombatController.UpdateMelee(state: CombatState, callbacks: Callb
 			attackPose = pose,
 			target = targetIds[1],
 			targets = if #targetIds > 0 then targetIds else nil,
+			headshotTargets = if #headshotTargets > 0 then headshotTargets else nil,
+			hitPositions = if #targetIds > 0 then hitPositions else nil,
 		})
 	end
-	if state.meleeHeld then callbacks.attack(now, tool, level) end
+	if state.meleeHeld then
+		callbacks.attack(now, tool, level)
+	elseif autoMeleeActive then
+		local tier = PersonalRules.GetWeaponTier(level)
+		if now >= state.lastAttack + tier.fireInterval then
+			local matches = SelectMeleeTargets(state, root.CFrame, tier.range)
+			if #matches > 0 then
+				callbacks.attack(now, tool, level)
+			end
+		end
+	end
 end
 
 function ClientCombatController.OnHit(state: CombatState, callbacks: Callbacks, notice: Types.Notice): ()
@@ -295,6 +458,13 @@ function ClientCombatController.OnHit(state: CombatState, callbacks: Callbacks, 
 	local previous = state.hitState.versions[id] or 0
 	local replay = HitRules.Confirm(state.hitState, id, version, if localActor then notice.attackSequence else nil)
 	if version <= previous then return end
+	if state.damagePopup and notice.damage and notice.damage > 0 then
+		state.damagePopup:Spawn(id, position, notice.damage, notice.isHeadshot == true, notice.damageSource, localActor)
+	end
+	if localActor and notice.isHeadshot == true and notice.damageSource == "Melee" and state.gun then
+		state.gun:ShowHitmarker(true)
+		state.gun:PlayHeadshotSound()
+	end
 	if Config.System.DebugAttackLog and localActor then
 		print(string.format("[Attack][Client] HitConfirm seq=%s id=%s hp=%s/%s hits=%d replay=%s",
 			tostring(notice.attackSequence), id, tostring(notice.hp), tostring(notice.maxHp), hits, tostring(replay)))
@@ -308,8 +478,9 @@ function ClientCombatController.OnHit(state: CombatState, callbacks: Callbacks, 
 		if not managed and replay and not final then state.hitView:Play(id, item.model, hits, direction, started) end
 	end
 	if replay then
-		if not state.bodies.pureModel and age < (if final then Config.Combat.HitFeedback.FinalEffectSeconds else Config.Combat.HitFeedback.EffectSeconds) then
-			state.hitView:Burst(id, position, direction, final, started)
+		local isMeleeSource = notice.damageSource == nil or notice.damageSource == "Melee"
+		if isMeleeSource and not state.bodies.pureModel and age < (if final then Config.Combat.HitFeedback.FinalEffectSeconds else Config.Combat.HitFeedback.EffectSeconds) then
+			state.hitView:Burst(id, position, direction, final or notice.isHeadshot == true, started)
 		end
 	end
 	if localActor then

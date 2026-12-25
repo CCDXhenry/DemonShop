@@ -45,6 +45,7 @@ local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
 local ServerGunCombat = require(script.Parent.ServerGunCombat)
 local GameAnalyticsTracker = require(script.Parent.GameAnalyticsTracker)
 local HorrorRules = require(Shared.HorrorRules)
+local ReconnectRules = require(Shared.ReconnectRules)
 local StreetRules = require(Shared.StreetRules)
 local HorrorManager = require(script.Parent.Horror.HorrorManager)
 local HorrorZoneService = require(script.Parent.Horror.HorrorZoneService)
@@ -83,6 +84,7 @@ type PlayerRecord = {
 	movement: PersonalMovement.State,
 	starterCoinsGranted: boolean?,
 	upgradeStarterCoinsGranted: boolean?,
+	pendingPotionsToGrant: { number }?,
 	closing: boolean,
 }
 local PotionReserveName = "PotionReserve"
@@ -164,6 +166,13 @@ export type Manager = typeof(setmetatable(
 		cityPopulationMax: number,
 		cityPopulation: number,
 		returnToLobbyHandler: ((player: Player) -> ())?,
+		onReconnectMilestone: (() -> ())?,
+		onReconnectMatchSettled: (() -> ())?,
+		onReconnectPersonalDefeat: ((player: Player) -> ())?,
+		onReconnectRoundReset: (() -> ())?,
+		disconnectedSnapshots: { [number]: Config.ReconnectSaveData },
+		skipEarlyLeaveUsers: { [number]: boolean },
+		pendingReconnectApply: { [number]: Config.ReconnectSaveData },
 		analyticsTracker: GameAnalyticsTracker.Tracker,
 		_cageCtx: StorageCageController.Context?,
 		_automationCtx: AutomationController.Context?,
@@ -291,6 +300,13 @@ function Manager.new(data: PlayerData?): Manager
 		cityPopulationMax = initialCityPopMax,
 		cityPopulation = initialCityPopMax,
 		returnToLobbyHandler = nil,
+		onReconnectMilestone = nil,
+		onReconnectMatchSettled = nil,
+		onReconnectPersonalDefeat = nil,
+		onReconnectRoundReset = nil,
+		disconnectedSnapshots = {},
+		skipEarlyLeaveUsers = {},
+		pendingReconnectApply = {},
 		analyticsTracker = GameAnalyticsTracker.new(),
 		_cageCtx = nil :: StorageCageController.Context?,
 		_automationCtx = nil :: AutomationController.Context?,
@@ -577,11 +593,37 @@ function Manager.Snapshot(self: Manager): Types.Snapshot
 		customer = CustomerController.Snapshot(self.customer),
 	}
 end
+local function EncodeCarryBodyStack(self: Manager, player: Player, record: PlayerRecord): string
+	local parts: { string } = {}
+	local carried = self:Carried(player)
+	for index = #carried, 1, -1 do
+		local item = carried[index]
+		local quality = if typeof(item.quality) == "number" and item.quality >= 1 then math.floor(item.quality) else 1
+		local tag = if item.stage == "Painted" or (item.progress or 0) >= 1
+			then "p"
+			elseif item.stage == "Painting" or (item.progress or 0) > 0
+			then "m"
+			else "u"
+		table.insert(parts, string.format("%d%s", quality, tag))
+	end
+	for _, quality in record.carryOverflowQualities do
+		table.insert(parts, string.format("%du", quality))
+	end
+	for _, quality in record.carryPaintedOverflowQualities do
+		table.insert(parts, string.format("%dp", quality))
+	end
+	return table.concat(parts, ",")
+end
+
 function Manager.Changed(self: Manager, altarOutput: Types.AltarOutput?): ()
 	for player, record in self.players do
 		player:SetAttribute("CarryBodyCount", self:CarryCount(player, record))
 		player:SetAttribute("CarryUnpaintedOverflowCount", #record.carryOverflowQualities)
 		player:SetAttribute("CarryPaintedOverflowCount", #record.carryPaintedOverflowQualities)
+		local encodedStack = EncodeCarryBodyStack(self, player, record)
+		if player:GetAttribute("CarryBodyStack") ~= encodedStack then
+			player:SetAttribute("CarryBodyStack", encodedStack)
+		end
 	end
 	local keys: { [string]: string } = {
 		Pool = if self:PoolCount() > 0 then "ready" else "empty",
@@ -637,29 +679,61 @@ local function ResolveDebugBodyQuality(rawArg: string?): (number?, string?)
 	end
 	return nil, "未知白膜类型：" .. rawArg
 end
-function Manager.GiveDebugBody(self: Manager, player: Player, quality: number?): (boolean, string)
+local function ParseDebugCarryBodyArgs(args: { string }): (number?, boolean?, string?)
+	if #args > 2 then
+		return nil, nil, "用法：/carrybody [1|2|3|normal|gold|diamond] [painted]"
+	end
+	local quality: number? = nil
+	local isPainted = false
+	for _, rawArg in args do
+		local lower = string.lower(rawArg)
+		if lower == "painted" or lower == "rune" then
+			if isPainted then
+				return nil, nil, "用法：/carrybody [1|2|3|normal|gold|diamond] [painted]"
+			end
+			isPainted = true
+		else
+			if quality ~= nil then
+				return nil, nil, "用法：/carrybody [1|2|3|normal|gold|diamond] [painted]"
+			end
+			local resolvedQuality, errMsg = ResolveDebugBodyQuality(rawArg)
+			if not resolvedQuality then
+				return nil, nil, errMsg or "参数无效"
+			end
+			quality = resolvedQuality
+		end
+	end
+	return quality or 1, isPainted, nil
+end
+function Manager.GiveDebugBody(self: Manager, player: Player, quality: number?, isPainted: boolean?): (boolean, string)
+	local painted = isPainted == true
+	local stage = if painted then "Painted" else "Unpainted"
+	local label = if painted then "符文白膜" else "白膜"
 	local record = self.players[player]
 	local root = self:Root(player)
 	if self.closing or not record or record.closing or not root
 		or (self.horror and (self.horror:IsPlayerDead(player) or self.horror:IsPlayerWallLocked(player)))
 	then
-		return false, "当前角色无法携带白膜"
+		return false, string.format("当前角色无法携带%s", label)
 	end
 	if not CarryThrowController.HasCarrySpace(CarryCtx(self), player, self:CarryCount(player, record)) then
-		return false, "搬运已满，无法再携带白膜"
+		return false, string.format("搬运已满，无法再携带%s", label)
 	end
 	local resolved = GameData.GetWhiteBodyById(quality)
-	local item = CarryThrowController.CreateStationBody(self.runtime, self.items, "Ground", "Unpainted", root.CFrame, resolved.id)
+	local item = CarryThrowController.CreateStationBody(self.runtime, self.items, "Ground", stage, root.CFrame, resolved.id)
 	if not item then
 		return false, "白膜模板不可用"
+	end
+	if painted then
+		StorageCageController.MarkAutoPaintedAppearance(item)
 	end
 	if not self:TakeBody(player, item) then
 		self.items[item.id] = nil
 		item.model:Destroy()
-		return false, "当前角色无法携带白膜"
+		return false, string.format("当前角色无法携带%s", label)
 	end
 	self:Changed()
-	return true, string.format("已携带 1 具白膜 (%s)", resolved.code)
+	return true, string.format("已携带 1 具%s (%s)", label, resolved.code)
 end
 function Manager.SpawnDebugStreetBody(self: Manager, player: Player, quality: number?): (boolean, string)
 	if self.closing then
@@ -850,11 +924,11 @@ local function EnsureGunCombat(self: Manager): ServerGunCombat.Controller
 		changed = function(): ()
 			self:Changed()
 		end,
-		getHorrorTarget = function(id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?
+		getHorrorTarget = function(id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number?, headY: number?, allowHeadshot: boolean? }?
 			return if self.horror then self.horror:GetCombatTarget(id) else nil
 		end,
-		damageHorrorTarget = function(player: Player?, id: string, damage: number, hitPos: Vector3, weaponLevel: number): boolean
-			return if self.horror then self.horror:DamageCombatTarget(player, id, damage, hitPos, weaponLevel) else false
+		damageHorrorTarget = function(player: Player?, id: string, damage: number, hitPos: Vector3, weaponLevel: number, isHeadshot: boolean?, damageSource: string?): boolean
+			return if self.horror then self.horror:DamageCombatTarget(player, id, damage, hitPos, weaponLevel, isHeadshot, damageSource) else false
 		end,
 		freezeHorrorTarget = function(id: string, duration: number, slowFactor: number): boolean
 			return if self.horror and self.horror.ApplyFreezeToCombatTarget then self.horror:ApplyFreezeToCombatTarget(id, duration, slowFactor) else false
@@ -925,12 +999,26 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 	local rawDamageLevel = player:GetAttribute("Upgrade_BonusDamage")
 	local bonusDamageLevel = if type(rawDamageLevel) == "number" then rawDamageLevel else 0
 	local meleeDamage = ProfileRules.ApplyBonusAttackDamage(tier.damage, bonusDamageLevel)
+	local headshotSet: { [string]: boolean } = {}
+	if tier.headshotMultiplier > 1 and request.headshotTargets then
+		for _, hsId in request.headshotTargets do
+			headshotSet[hsId] = true
+		end
+	end
+	local reportedHitPositions = request.hitPositions
 	for index, id in targets do
 		if index > Config.Combat.Melee.MaxTargets then break end
 		if seen[id] then continue end
 		seen[id] = true
+		local requestedHitPos = if reportedHitPositions then reportedHitPositions[id] else nil
 		if string.sub(id, 1, 7) == "Horror:" then
-			if self.horror and self.horror:ApplyMeleeHit(player, id, meleeDamage, maxRange, origin) then
+			local allowHeadshot = false
+			if headshotSet[id] and self.horror then
+				local hTarget = self.horror:GetCombatTarget(id)
+				allowHeadshot = hTarget ~= nil and hTarget.allowHeadshot == true
+			end
+			local finalDamage = if allowHeadshot then math.max(1, math.round(meleeDamage * tier.headshotMultiplier)) else meleeDamage
+			if self.horror and self.horror:ApplyMeleeHit(player, id, finalDamage, maxRange, origin, allowHeadshot, "Melee", requestedHitPos) then
 				table.insert(acceptedTargets, id)
 			end
 			continue
@@ -946,12 +1034,29 @@ function Manager.Attack(self: Manager, player: Player, request: Types.Request): 
 		if delta.Magnitude > maxRange then continue end
 		local flatDelta = Vector3.new(delta.X, 0, delta.Z)
 		local direction = if flatDelta.Magnitude > 0.001 then flatDelta.Unit else root.CFrame.LookVector
-		local sourceKind = if level >= 4 or meleeDamage >= 35 then "Heavy" else "Melee"
-		NPC.Hit(item, direction, meleeDamage, nil, origin, self.items, sourceKind, player.UserId)
+		local isHeadshot = headshotSet[id] == true
+		local finalDamage = if isHeadshot then math.max(1, math.round(meleeDamage * tier.headshotMultiplier)) else meleeDamage
+		local sourceKind = if level >= 4 or finalDamage >= 35 then "Heavy" else "Melee"
+		local headInst = item.model:FindFirstChild("Head")
+		local headPart = if headInst and headInst:IsA("BasePart") then headInst else nil
+		local upperTorsoInst = item.model:FindFirstChild("UpperTorso")
+		local upperTorso = if upperTorsoInst and upperTorsoInst:IsA("BasePart") then upperTorsoInst else nil
+		local impactPos = if upperTorso then upperTorso.Position else position
+		if isHeadshot and headPart then
+			if requestedHitPos and (requestedHitPos - headPart.Position).Magnitude <= 2.5 then
+				impactPos = requestedHitPos
+			else
+				impactPos = headPart.Position
+			end
+		elseif requestedHitPos and (requestedHitPos - position).Magnitude <= 6.0 then
+			impactPos = Vector3.new(requestedHitPos.X, math.max(requestedHitPos.Y, impactPos.Y), requestedHitPos.Z)
+		end
+		NPC.Hit(item, direction, finalDamage, nil, origin, self.items, sourceKind, player.UserId)
 		Net.Broadcast({
 			kind = "Hit", actor = player.UserId, attackSequence = request.attackSequence,
 			id = id, version = item.version, hits = item.hits, hp = item.hp, maxHp = item.maxHp,
-			started = now, direction = direction, position = position,
+			damage = finalDamage, isHeadshot = isHeadshot, damageSource = "Melee",
+			started = now, direction = direction, position = impactPos,
 		})
 		table.insert(acceptedTargets, id)
 	end
@@ -1354,6 +1459,11 @@ function Manager.RescueMutatingBody(self: Manager, itemId: string, dropPosition:
 	item.altarToss = nil
 	item.carryTransition = nil
 	item.paintArrival = nil
+	item.paintSlot = nil
+	item.poseBody = nil
+	item.paintOrientation = nil
+	item.paintFlipped = false
+	BodyPlacementMarkers.RestoreModel(item.model)
 	item.model:SetAttribute("Mutating", nil)
 
 	for _, desc in item.model:GetDescendants() do
@@ -1597,27 +1707,39 @@ function Manager.SyncReviveTalismanTool(self: Manager, player: Player): ()
 	clone.Parent = backpack
 end
 
-function Manager.GiveWeapon(self: Manager, player: Player, level: number, equipOnClient: boolean?): ()
+function Manager.GiveWeapon(self: Manager, player: Player, level: number): ()
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local backpack = player:FindFirstChild("Backpack")
 	local template = ModelTemplates.FindWeapon(PersonalRules.GetWeaponTier(level).model)
 	if not character or not humanoid or humanoid.Health <= 0 or not backpack or not template then return end
-	local weapon = template:Clone()
-	EnsureGunCombat(self):BindWeaponTool(weapon)
+	local existingSame: Tool? = nil
+	local wasHoldingWeapon = false
 	local containers: {Instance} = {character, backpack}
 	for _, container in containers do
 		for _, child in container:GetChildren() do
-			if child:IsA("Tool") and PersonalRules.WeaponLevel(child.Name) then child:Destroy() end
+			if child:IsA("Tool") and PersonalRules.WeaponLevel(child.Name) then
+				if not existingSame and child.Name == template.Name then
+					existingSame = child
+				else
+					if child.Parent == character then
+						wasHoldingWeapon = true
+					end
+					child:Destroy()
+				end
+			end
 		end
 	end
-	local canEquip = not self:Held(player) and not (self.paint and self.paint.player == player)
-	if canEquip and equipOnClient then
-		-- 出生时先复制到背包，等所属客户端准备好握持部位再装备，避免工具在握持焊接建立前下坠。
-		weapon:SetAttribute("AutoEquipOnSpawn", true)
+	if existingSame then
+		existingSame:SetAttribute("WeaponLevel", level)
+		return
 	end
+	local weapon = template:Clone()
+	weapon:SetAttribute("WeaponLevel", level)
+	EnsureGunCombat(self):BindWeaponTool(weapon)
+	local canEquip = not self:Held(player) and not (self.paint and self.paint.player == player)
 	weapon.Parent = backpack
-	if canEquip and not equipOnClient then
+	if wasHoldingWeapon and canEquip then
 		humanoid:EquipTool(weapon)
 	end
 end
@@ -1657,7 +1779,7 @@ function Manager.OnCharacter(self: Manager, player: Player, character: Model): (
 		self.horror:OnCharacterAdded(player)
 	end
 	record.movement = PersonalMovement.New()
-	humanoid.WalkSpeed = PersonalRules.GetMoveTier(record.levels.moveSpeed).walk
+	humanoid.WalkSpeed = Config.Player.Sprint.walkSpeed
 	PersonalMovement.Publish(record.movement, character, humanoid.WalkSpeed, false)
 	self:SyncPersonal(player, record)
 	local backpack = player:WaitForChild("Backpack", 10)
@@ -1686,14 +1808,33 @@ function Manager.OnCharacter(self: Manager, player: Player, character: Model): (
 		local animator = Instance.new("Animator")
 		animator.Parent = humanoid
 	end
-	self:GiveWeapon(player, record.levels.weapon, true)
+	self:GiveWeapon(player, record.levels.weapon)
 	self:SyncReviveTalismanTool(player)
+	if record.pendingPotionsToGrant then
+		local potionsToGrant = record.pendingPotionsToGrant
+		record.pendingPotionsToGrant = nil
+		for quality = 1, Config.Reconnect.QualityBucketCount do
+			local count = potionsToGrant[quality] or 0
+			if count > 0 then
+				self:GrantStack(player, quality, count)
+			end
+		end
+	end
 	characterScope:Connect(humanoid.Died:Connect(function(): ()
 		self:ReleasePlayer(player)
 		if self.horror then
 			self.horror:OnPlayerDied(player)
 		end
 	end))
+end
+function Manager.OnCharacterNormalized(self: Manager, player: Player, character: Model): ()
+	local record = self.players[player]
+	if not record or not record.scope.alive or record.closing or player.Character ~= character then
+		return
+	end
+	self:SyncPersonal(player, record)
+	self:GiveWeapon(player, record.levels.weapon)
+	self:SyncReviveTalismanTool(player)
 end
 local function GrantStarterCoinsForPlayer(self: Manager, player: Player): ()
 	local record = self.players[player]
@@ -1728,10 +1869,33 @@ function Manager.AddPlayer(self: Manager, player: Player): ()
 		return
 	end
 	if not self.data.IsActive(player) then return end
+	local pendingReconnect = self.pendingReconnectApply[player.UserId]
+	self.pendingReconnectApply[player.UserId] = nil
+	local restoredLevels = PersonalRules.New()
+	if pendingReconnect then
+		for key, value in pendingReconnect.levels do
+			if type(value) == "number" and value == value and value >= 1 then
+				(restoredLevels :: { [string]: number })[key] = math.floor(value)
+			end
+		end
+		local info = Info.GetPlayerInfo(player)
+		if info then
+			local targetCoins = math.clamp(math.floor(pendingReconnect.coins), 0, Config.Player.Economy.MaximumCoins)
+			if targetCoins > info.coins then
+				Info.AddCoins(player, targetCoins - info.coins)
+			elseif targetCoins < info.coins then
+				Info.SpendCoins(player, info.coins - targetCoins)
+			end
+		end
+	end
 	local record: PlayerRecord = {
 		scope = Lifecycle.new(), characterScope = nil, lastAttack = 0, lastThrow = 0,
 		lastRequest = 0, lastSync = 0, lastUpgrade = -math.huge, closing = false,
-		levels = PersonalRules.New(), movement = PersonalMovement.New(), carryOverflowQualities = {}, carryPaintedOverflowQualities = {},
+		levels = restoredLevels, movement = PersonalMovement.New(),
+		carryOverflowQualities = {}, carryPaintedOverflowQualities = {},
+		starterCoinsGranted = if pendingReconnect then pendingReconnect.starterCoinsGranted == true else nil,
+		upgradeStarterCoinsGranted = if pendingReconnect then pendingReconnect.upgradeStarterCoinsGranted == true else nil,
+		pendingPotionsToGrant = if pendingReconnect then ReconnectRules.CopyQualityCounts(pendingReconnect.potions) else nil,
 	}
 	self.players[player] = record
 	record.scope:Connect(player.CharacterRemoving:Connect(function(character: Model): ()
@@ -1800,8 +1964,10 @@ function Manager.RemovePlayer(self: Manager, player: Player): ()
 		math.max(0, dayIndex - 1),
 		self.roundProducedSoulStones
 	)
+	local skipEarlyLeave = self.skipEarlyLeaveUsers[player.UserId] == true
+	self.skipEarlyLeaveUsers[player.UserId] = nil
 	if self.horror then
-		self.horror:RemovePlayer(player)
+		self.horror:RemovePlayer(player, skipEarlyLeave)
 	end
 	self:ReleasePlayer(player)
 	self:ReleasePotions(player)
@@ -2288,6 +2454,26 @@ function Manager.Init(self: Manager): ()
 				GrantStarterCoinsForPlayer(self, activePlayer)
 			end
 		end,
+		onMilestoneChanged = function(): ()
+			if self.onReconnectMilestone then
+				self.onReconnectMilestone()
+			end
+		end,
+		onMatchSettled = function(): ()
+			if self.onReconnectMatchSettled then
+				self.onReconnectMatchSettled()
+			end
+		end,
+		onPersonalDefeat = function(player: Player): ()
+			if self.onReconnectPersonalDefeat then
+				self.onReconnectPersonalDefeat(player)
+			end
+		end,
+		onRoundReset = function(): ()
+			if self.onReconnectRoundReset then
+				self.onReconnectRoundReset()
+			end
+		end,
 		analytics = {
 			recordGameStart = function(roundKey: string, activePlayers: { Player }): ()
 				local list: { Player } = {}
@@ -2379,7 +2565,7 @@ function Manager.Init(self: Manager): ()
 			if character and record.characterScope and not record.closing then
 				local locked = (self.paint ~= nil and self.paint.player == player)
 					or (self.horror ~= nil and (self.horror:IsPlayerWallLocked(player) or self.horror:IsPlayerDead(player)))
-				PersonalMovement.Step(record.movement, character, record.levels.moveSpeed, locked, now, dt, player:GetAttribute("Perm_PERM04") == true)
+				PersonalMovement.Step(record.movement, character, locked, now, dt, player:GetAttribute("Perm_PERM04") == true)
 			end
 		end
 		if self.horror then
@@ -2419,14 +2605,11 @@ function Manager.Init(self: Manager): ()
 	self.nextSpawn = workspace:GetServerTimeNow() + 0.5
 	self:Changed()
 	QuickCommandService.RegisterHandler("carrybody", function(player: Player, args: { string }): (boolean, string)
-		if #args > 1 then
-			return false, "用法：/carrybody [1|2|3|normal|gold|diamond]"
-		end
-		local quality, errMsg = ResolveDebugBodyQuality(args[1])
+		local quality, isPainted, errMsg = ParseDebugCarryBodyArgs(args)
 		if not quality then
 			return false, errMsg or "参数无效"
 		end
-		return self:GiveDebugBody(player, quality)
+		return self:GiveDebugBody(player, quality, isPainted)
 	end)
 	QuickCommandService.RegisterHandler("spawnbody", function(player: Player, args: { string }): (boolean, string)
 		if #args > 1 then
@@ -2472,6 +2655,396 @@ end
 
 function Manager.SetReturnToLobbyHandler(self: Manager, handler: (player: Player) -> ()): ()
 	self.returnToLobbyHandler = handler
+end
+
+function Manager.SetReconnectCallbacks(
+	self: Manager,
+	callbacks: {
+		onMilestoneChanged: (() -> ())?,
+		onMatchSettled: (() -> ())?,
+		onPersonalDefeat: ((player: Player) -> ())?,
+		onRoundReset: (() -> ())?,
+	}
+): ()
+	self.onReconnectMilestone = callbacks.onMilestoneChanged
+	self.onReconnectMatchSettled = callbacks.onMatchSettled
+	self.onReconnectPersonalDefeat = callbacks.onPersonalDefeat
+	self.onReconnectRoundReset = callbacks.onRoundReset
+end
+
+function Manager.SetRoundKey(self: Manager, roundKey: string): ()
+	if self.horror then
+		self.horror:SetRoundKey(roundKey)
+	end
+end
+
+function Manager.IsMatchSettled(self: Manager): boolean
+	return if self.horror then self.horror:IsSettled() else false
+end
+
+function Manager.IsPlayerPersonalDefeated(self: Manager, player: Player): boolean
+	return if self.horror then self.horror:IsPersonalDefeated(player) else false
+end
+
+function Manager.HasPendingTalisman(self: Manager, player: Player): boolean
+	return if self.horror then self.horror:HasPendingTalisman(player) else false
+end
+
+function Manager.ForcePersonalDefeat(self: Manager, player: Player): ()
+	if self.horror then
+		self.horror:ForcePersonalDefeat(player)
+	end
+end
+
+function Manager.MarkSkipEarlyLeave(self: Manager, player: Player, skip: boolean): ()
+	if skip then
+		self.skipEarlyLeaveUsers[player.UserId] = true
+	else
+		self.skipEarlyLeaveUsers[player.UserId] = nil
+	end
+end
+
+function Manager.CacheDisconnectedSnapshot(self: Manager, userId: number, data: Config.ReconnectSaveData): ()
+	self.disconnectedSnapshots[userId] = ReconnectRules.CopyReconnectSaveData(data) :: Config.ReconnectSaveData
+end
+
+function Manager.TakeDisconnectedSnapshot(self: Manager, userId: number): Config.ReconnectSaveData?
+	local snap = self.disconnectedSnapshots[userId]
+	self.disconnectedSnapshots[userId] = nil
+	return snap
+end
+
+function Manager.ClearAllDisconnectedSnapshots(self: Manager): ()
+	table.clear(self.disconnectedSnapshots)
+end
+
+function Manager.SetPendingReconnectApply(self: Manager, userId: number, data: Config.ReconnectSaveData): ()
+	self.pendingReconnectApply[userId] = ReconnectRules.CopyReconnectSaveData(data) :: Config.ReconnectSaveData
+end
+
+local function AddQualityBucket(buckets: { number }, quality: number?, amount: number?): ()
+	local maxBuckets = Config.Reconnect.QualityBucketCount
+	local q = math.clamp(math.floor(quality or 1), 1, maxBuckets)
+	local delta = math.max(0, math.floor(amount or 1))
+	buckets[q] = math.min(Config.Reconnect.MaxQualityCount, (buckets[q] or 0) + delta)
+end
+
+-- 掉线或关服瞬间在 Freeze 之前采集个人快照（含背包药水），并将玩家肩扛 NPC 直接按品质归集进手动存放池 Pool
+function Manager.CollectAndStashPlayerForDisconnect(
+	self: Manager,
+	player: Player,
+	matchId: string,
+	roundId: string,
+	accessCode: string,
+	now: number
+): Config.ReconnectSaveData?
+	local record = self.players[player]
+	local info = Info.GetPlayerInfo(player)
+	if not record or not info then
+		return nil
+	end
+	if self.paint and self.paint.player == player then
+		self:EndPaint(player, false)
+	end
+	record.depositQueue = nil
+
+	-- 采集背包/手持药水（按品质 1/2/3 计数）
+	local potions = table.create(Config.Reconnect.QualityBucketCount, 0)
+	local ownedPotions = self:OwnedPotions(player)
+	for _, potionItem in ownedPotions do
+		AddQualityBucket(potions, potionItem.quality, math.max(1, potionItem.stack or 1))
+	end
+
+	-- 将玩家肩扛中及溢出队列里的 NPC 直接归集入手动存放池 Pool，避免关服前 ReleasePlayer 丢地漏算
+	local stashedIds: { string } = {}
+	for id, item in self.items do
+		if
+			item.kind == "Body"
+			and (
+				item.holder == player
+				or (item.location == "CarryOverflow" and item.carrySlot ~= nil and item.carrySlot.holderUserId == player.UserId)
+			)
+		then
+			table.insert(stashedIds, id)
+		end
+	end
+	for _, id in stashedIds do
+		local item = self.items[id]
+		if item then
+			table.insert(self.poolOverflowQualities, math.clamp(math.floor(item.quality or 1), 1, Config.Reconnect.QualityBucketCount))
+			Carry.Detach(item, false)
+			self.items[id] = nil
+			if item.model.Parent ~= nil then
+				item.model:Destroy()
+			end
+		end
+	end
+	for _, q in record.carryOverflowQualities do
+		table.insert(self.poolOverflowQualities, math.clamp(math.floor(q), 1, Config.Reconnect.QualityBucketCount))
+	end
+	table.clear(record.carryOverflowQualities)
+	for _, q in record.carryPaintedOverflowQualities do
+		table.insert(self.poolOverflowQualities, math.clamp(math.floor(q), 1, Config.Reconnect.QualityBucketCount))
+	end
+	table.clear(record.carryPaintedOverflowQualities)
+
+	local levelsCopy: { [string]: number } = {}
+	for key, val in record.levels :: { [string]: number } do
+		if type(key) == "string" and type(val) == "number" and val == val and val >= 0 then
+			levelsCopy[key] = math.min(Config.Reconnect.MaxLevelValue, math.floor(val))
+		end
+	end
+
+	local dayIndex = if self.horror then math.max(1, math.floor(self.horror:GetCurrentDayIndex())) else 1
+	self:Changed()
+	return {
+		matchId = matchId,
+		roundId = roundId,
+		accessCode = accessCode,
+		expiresAt = now + Config.Reconnect.PersonalWindowSeconds,
+		coins = math.clamp(math.floor(info.coins), 0, Config.Player.Economy.MaximumCoins),
+		levels = levelsCopy,
+		starterCoinsGranted = record.starterCoinsGranted == true,
+		upgradeStarterCoinsGranted = record.upgradeStarterCoinsGranted == true,
+		leftDayIndex = dayIndex,
+		pendingTalismanOnLeave = self:HasPendingTalisman(player),
+		potions = potions,
+	}
+end
+
+-- 导出独立房间公共表紧凑快照（isClosing=true 时将公共表 TTL 收紧为 10 分钟；DawnBlocked 自动转为 Night 缓冲）
+function Manager.ExportMatchRecord(self: Manager, now: number, isClosing: boolean): ReconnectRules.MatchReconnectRecord
+	local bucketCount = Config.Reconnect.QualityBucketCount
+	local dayIndex = 1
+	local rawPhase = "Day"
+	local rawRem = Config.Horror.Cycle.DayDuration
+	if self.horror then
+		dayIndex, rawPhase, rawRem = self.horror:GetClockSnapshot()
+	end
+	local resolvedPhase, resolvedRem = ReconnectRules.ResolveRebuildClock(rawPhase, rawRem)
+	local typedPhase: "Day" | "Night" = if resolvedPhase == "Night" then "Night" else "Day"
+
+	local facilities: { number } = {}
+	for facilityId, unlocked in self.unlockedFacilities do
+		if unlocked == true then
+			table.insert(facilities, facilityId)
+		end
+	end
+	table.sort(facilities)
+
+	local bruteOrder = GameData.GetBruteUpgradeOrder()
+	local bruteList: { { number } } = {}
+	for variant = 1, 2 do
+		local entry: { number } = {}
+		local levels = self.bruteUpgrades[variant]
+		for _, category in bruteOrder do
+			local lv = if levels and type(levels[category]) == "number" then levels[category] else 1
+			table.insert(entry, math.clamp(math.floor(lv), 0, Config.Reconnect.MaxLevelValue))
+		end
+		table.insert(bruteList, entry)
+	end
+
+	local mp = table.create(bucketCount, 0)
+	for _, id in self.pool do
+		local item = self.items[id]
+		if item then
+			AddQualityBucket(mp, item.quality, 1)
+		end
+	end
+	for _, q in self.poolOverflowQualities do
+		AddQualityBucket(mp, q, 1)
+	end
+	if self.tableId and self.items[self.tableId] then
+		AddQualityBucket(mp, self.items[self.tableId].quality, 1)
+	end
+	if self.altarId and self.items[self.altarId] then
+		AddQualityBucket(mp, self.items[self.altarId].quality, 1)
+	end
+	for _, entry in self.altarOverflowQueue do
+		AddQualityBucket(mp, entry.quality, 1)
+	end
+	-- 在场玩家当前肩扛及溢出（里程碑快照期间一并统计，不丢在途进度）
+	for player, rec in self.players do
+		if not rec.closing then
+			for _, item in self.items do
+				if item.kind == "Body" and item.holder == player then
+					AddQualityBucket(mp, item.quality, 1)
+				end
+			end
+			for _, q in rec.carryOverflowQualities do
+				AddQualityBucket(mp, q, 1)
+			end
+			for _, q in rec.carryPaintedOverflowQualities do
+				AddQualityBucket(mp, q, 1)
+			end
+		end
+	end
+
+	local ac = table.create(bucketCount, 0)
+	for _, id in self.chuteVisible do
+		local item = self.items[id]
+		if item then
+			AddQualityBucket(ac, item.quality, 1)
+		end
+	end
+	for _, q in self.chuteOverflowQualities do
+		AddQualityBucket(ac, q, 1)
+	end
+	for _, id in self.autoIntakeQueue do
+		local item = self.items[id]
+		if item then
+			AddQualityBucket(ac, item.quality, 1)
+		end
+	end
+	if self.autoRuneItemId and self.items[self.autoRuneItemId] then
+		AddQualityBucket(ac, self.items[self.autoRuneItemId].quality, 1)
+	elseif self.autoRuneVirtualQuality then
+		AddQualityBucket(ac, self.autoRuneVirtualQuality, 1)
+	end
+	if self.agents then
+		for _, brute in self.agents.brutes do
+			for _, id in brute.carryingIds do
+				local item = self.items[id]
+				if item then
+					AddQualityBucket(ac, item.quality, 1)
+				end
+			end
+		end
+	end
+
+	local ap = table.create(bucketCount, 0)
+	for _, id in self.autoPaintedVisible do
+		local item = self.items[id]
+		if item then
+			AddQualityBucket(ap, item.quality, 1)
+		end
+	end
+	for _, q in self.autoPaintedOverflowQualities do
+		AddQualityBucket(ap, q, 1)
+	end
+	if self.autoSmelterItemId and self.items[self.autoSmelterItemId] then
+		AddQualityBucket(ap, self.items[self.autoSmelterItemId].quality, 1)
+	elseif self.autoSmelterVirtualQuality then
+		AddQualityBucket(ap, self.autoSmelterVirtualQuality, 1)
+	end
+
+	local ms = table.create(bucketCount, 0)
+	for q = 1, bucketCount do
+		AddQualityBucket(ms, q, self.shelfCounts[q] or 0)
+	end
+
+	local as = table.create(bucketCount, 0)
+	for q = 1, bucketCount do
+		AddQualityBucket(as, q, self.autoShelfCounts[q] or 0)
+	end
+	if self.agents and self.agents.clerk then
+		for q = 1, bucketCount do
+			AddQualityBucket(as, q, self.agents.clerk.carryingQualityCounts[q] or 0)
+		end
+	end
+
+	local ttl = if isClosing then Config.Reconnect.ClosingRoomTtlSeconds else Config.Reconnect.ActiveRoomTtlSeconds
+	return {
+		d = math.max(1, math.floor(dayIndex)),
+		ph = typedPhase,
+		rem = resolvedRem,
+		f = facilities,
+		b = bruteList,
+		p = math.clamp(math.floor(self.roundProducedSoulStones), 0, Config.Player.Economy.MaximumCoins),
+		mp = mp,
+		ac = ac,
+		ap = ap,
+		ms = ms,
+		as = as,
+		expiresAt = now + ttl,
+	}
+end
+
+-- 私服销毁后重建：恢复设施、打手等级、三池 NPC、货架药水与昼夜剩余秒数
+function Manager.RestoreMatchRecord(self: Manager, record: ReconnectRules.MatchReconnectRecord, roundId: string): ()
+	-- 清理默认生成的初始 Pool 白膜，防止与快照计数叠加
+	for _, id in table.clone(self.pool) do
+		local item = self.items[id]
+		if item then
+			self.items[id] = nil
+			if item.model.Parent ~= nil then
+				item.model:Destroy()
+			end
+		end
+	end
+	table.clear(self.pool)
+	table.clear(self.poolStack)
+	table.clear(self.poolOverflowQualities)
+	table.clear(self.chuteOverflowQualities)
+	table.clear(self.autoPaintedOverflowQualities)
+	table.clear(self.shelfCounts)
+	table.clear(self.autoShelfCounts)
+
+	self.roundProducedSoulStones = math.max(0, math.floor(record.p))
+	self.roundStartedAt = workspace:GetServerTimeNow()
+
+	local sortedFacilities = table.clone(record.f)
+	table.sort(sortedFacilities)
+	local autoCtx = AutomationCtx(self)
+	for _, facilityId in sortedFacilities do
+		if GameData.GetFacility(facilityId) then
+			self.unlockedFacilities[facilityId] = true
+			AutomationController.ApplyFacilityWorldState(autoCtx, facilityId)
+		end
+	end
+
+	local bruteOrder = GameData.GetBruteUpgradeOrder()
+	for variant = 1, 2 do
+		local savedLevels = record.b[variant]
+		if savedLevels then
+			local target = self.bruteUpgrades[variant]
+			if not target then
+				target = {}
+				self.bruteUpgrades[variant] = target
+			end
+			for idx, category in bruteOrder do
+				local rawLv = savedLevels[idx]
+				if type(rawLv) == "number" and rawLv == rawLv then
+					target[category] = math.max(1, math.floor(rawLv))
+				end
+			end
+			AutomationController.SyncBruteUpgrades(autoCtx, variant, target.weapon or 1, target.carryTool or 1)
+		end
+	end
+
+	for q = 1, Config.Reconnect.QualityBucketCount do
+		for _ = 1, record.mp[q] or 0 do
+			table.insert(self.poolOverflowQualities, q)
+		end
+		for _ = 1, record.ac[q] or 0 do
+			table.insert(self.chuteOverflowQualities, q)
+		end
+		for _ = 1, record.ap[q] or 0 do
+			table.insert(self.autoPaintedOverflowQualities, q)
+		end
+		local manualCount = record.ms[q] or 0
+		if manualCount > 0 then
+			self.shelfCounts[q] = manualCount
+		end
+		local autoCount = record.as[q] or 0
+		if autoCount > 0 then
+			self.autoShelfCounts[q] = autoCount
+		end
+	end
+
+	local cageCtx = CageCtx(self)
+	local now = workspace:GetServerTimeNow()
+	StorageCageController.ReplenishPoolVisible(cageCtx, Config.Processing.Storage.PoolVisibleLimit)
+	StorageCageController.ReplenishChuteVisible(cageCtx, Config.Processing.Storage.ChuteVisibleLimit)
+	StorageCageController.ReplenishAutoPaintedVisible(cageCtx, now)
+
+	if self.horror then
+		self.horror:SetRoundKey(roundId)
+		local phase, rem = ReconnectRules.ResolveRebuildClock(record.ph, record.rem)
+		local typedPhase: "Day" | "Night" = if phase == "Night" then "Night" else "Day"
+		self.horror:RestoreClockState(record.d, typedPhase, rem)
+	end
+	self:Changed()
 end
 
 function Manager.PrepareReturnToLobby(self: Manager, player: Player): ()
@@ -2789,6 +3362,9 @@ AutomationCtx = function(self: Manager): AutomationController.Context
 		onFacilityUnlocked = function(player: Player, facilityId: number, cost: number): ()
 			local dayIndex = if self.horror then self.horror:GetCurrentDayIndex() else 1
 			self.analyticsTracker:RecordBuyUpgrade(player, dayIndex, "Facility", facilityId, 1, cost)
+			if self.onReconnectMilestone then
+				self.onReconnectMilestone()
+			end
 		end,
 		applyBruteGunPassives = function(bruteActorId: number, tier: GameData.WeaponConfig, targetId: string, item: Types.Item?, hitPos: Vector3, stepNow: number): ()
 			local combat = EnsureGunCombat(self)
@@ -2848,10 +3424,6 @@ PaintCtx = function(self: Manager): PaintSessionController.Context
 		getPlayerRuneBatchLimit = function(player: Player): number
 			local record = self.players[player]
 			return if record then PersonalRules.GetEffectiveRuneBatch(record.levels.runeBatch, player:GetAttribute("Perm_BrushSkin") :: any) else 1
-		end,
-		getPlayerMoveSpeedLevel = function(player: Player): number
-			local record = self.players[player]
-			return if record then record.levels.moveSpeed else 1
 		end,
 		getPlayerMovement = function(player: Player): PersonalMovement.State?
 			local record = self.players[player]
@@ -3073,6 +3645,9 @@ EconomyCtx = function(self: Manager): PotionEconomyController.Context
 		end,
 		syncBruteUpgrades = function(variant: number, weaponLevel: number, carryToolLevel: number): ()
 			AutomationController.SyncBruteUpgrades(AutomationCtx(self), variant, weaponLevel, carryToolLevel)
+			if self.onReconnectMilestone then
+				self.onReconnectMilestone()
+			end
 		end,
 	}
 	self._economyCtx = ctx

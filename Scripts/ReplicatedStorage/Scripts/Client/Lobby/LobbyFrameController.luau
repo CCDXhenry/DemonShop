@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local NumberExtension = require(ReplicatedStorage.Core.Scripts.Shared.NumberExtension)
 local TranslationTool = require(ReplicatedStorage.Core.Scripts.Client.TranslationTool)
@@ -224,6 +225,17 @@ function Controller.SetJoinedTeam(self: Controller, teamAreaIndex: number?, isTe
 			RefreshTeamStatus(self, model)
 		end))
 	end
+
+	local leaveRequested = false
+	attrScope:Connect(UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean): ()
+		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.X and self.teamStatusFrame and self.teamStatusFrame.Visible and not leaveRequested then
+			leaveRequested = true
+			NetMsg.FireRequestLeaveTeam()
+		end
+	end))
 end
 
 function Controller.Init(self: Controller, gui: ScreenGui): ()

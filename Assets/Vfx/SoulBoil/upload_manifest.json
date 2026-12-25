@@ -1,0 +1,95 @@
+{
+  "SoulPhantomMesh": {
+    "sha256": "224bd3fb4f4d35e15e8cff8cdb984d3e88d8f7f42e1f7d3666c6af76b1b82052",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/7d127f84-6556-4b85-9500-c94042a2e0a0",
+    "assetId": "137634931734593",
+    "result": {
+      "path": "operations/7d127f84-6556-4b85-9500-c94042a2e0a0",
+      "operationId": "7d127f84-6556-4b85-9500-c94042a2e0a0",
+      "done": true,
+      "response": {
+        "path": "assets/137634931734593",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T07:39:59.874Z",
+        "assetId": "137634931734593",
+        "displayName": "DemonShop_SoulPhantomMesh_v1",
+        "description": "Stylized terrified soul phantom 3D VFX mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "SoulVortexColumnMesh": {
+    "sha256": "0c0e7d141752aa209495bb405cbf6f9e772117def4f5974f307941b99e26343a",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/7b80128f-0850-48d2-9292-5c6ac88ee08f",
+    "assetId": "92737428753949",
+    "result": {
+      "path": "operations/7b80128f-0850-48d2-9292-5c6ac88ee08f",
+      "operationId": "7b80128f-0850-48d2-9292-5c6ac88ee08f",
+      "done": true,
+      "response": {
+        "path": "assets/92737428753949",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T07:40:05.158Z",
+        "assetId": "92737428753949",
+        "displayName": "DemonShop_SoulVortexColumnMesh_v1",
+        "description": "Swirling hollow energy vortex column 3D VFX mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "SoulRuneShockRingMesh": {
+    "sha256": "deff80ac1570f63547a4083133a9c2175cb5460ba516b4ec68e50030c55c9fc6",
+    "groupId": "33977495",
+    "assetType": "Model",
+    "operation": "operations/88874931-eabf-4fd1-ac03-0c9ea13a73eb",
+    "assetId": "137398640992779",
+    "result": {
+      "path": "operations/88874931-eabf-4fd1-ac03-0c9ea13a73eb",
+      "operationId": "88874931-eabf-4fd1-ac03-0c9ea13a73eb",
+      "done": true,
+      "response": {
+        "path": "assets/137398640992779",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T07:40:11.325Z",
+        "assetId": "137398640992779",
+        "displayName": "DemonShop_SoulRuneShockRingMesh_v1",
+        "description": "Expanding rune shockwave ring 3D VFX mesh",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

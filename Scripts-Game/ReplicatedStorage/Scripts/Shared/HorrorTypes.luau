@@ -230,6 +230,8 @@ export type HorrorNotify = {
 	targetId: string?,
 	hitPos: Vector3?,
 	damage: number?,
+	isHeadshot: boolean?,
+	damageSource: string?,
 	knockbackDir: Vector3?,
 	pushSpeed: number?,
 	lethal: boolean?,

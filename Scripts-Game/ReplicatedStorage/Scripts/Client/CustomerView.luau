@@ -7,6 +7,7 @@ local Config = require(Shared:WaitForChild("GameConfig"))
 local Types = require(Shared:WaitForChild("GameTypes"))
 local ModelTemplates = require(Shared:WaitForChild("ModelTemplates"))
 local VisualRules = require(Shared:WaitForChild("VisualRules"))
+local GameSoundTool = require(Shared:WaitForChild("GameSoundTool"))
 
 local CustomerView = {}
 CustomerView.__index = CustomerView
@@ -32,6 +33,7 @@ type ActiveCustomerModel = {
 	model: Model,
 	primary: BasePart,
 	groundHalfHeight: number,
+	topOffsetY: number,
 	partLocals: { { part: BasePart, baseLocal: number } },
 	walkTrack: AnimationTrack?,
 	idleTrack: AnimationTrack?,
@@ -71,6 +73,33 @@ type CashFlight = {
 	burstAt: number?,
 }
 
+type PendingSpeech = {
+	soundName: string,
+	text: string,
+	duration: number,
+	startAt: number,
+}
+
+type BubbleNodes = {
+	root: Frame?,
+	scale: UIScale?,
+	body: Frame?,
+	bodyBaseTrans: number,
+	tail: Frame?,
+	tailBaseTrans: number,
+	line: TextLabel?,
+	strokes: { { inst: UIStroke, baseTrans: number } },
+}
+
+type ActiveSpeech = {
+	soundHandle: GameSoundTool.SoundHandle?,
+	gui: BillboardGui?,
+	nodes: BubbleNodes?,
+	startedAt: number,
+	holdEndsAt: number,
+	fadeOutEndsAt: number,
+}
+
 export type View = typeof(setmetatable(
 	{} :: {
 		container: Folder,
@@ -85,6 +114,8 @@ export type View = typeof(setmetatable(
 		activeModel: ActiveCustomerModel?,
 		crystalFlights: { CrystalFlight },
 		cashFlights: { CashFlight },
+		pendingSpeech: PendingSpeech?,
+		activeSpeech: ActiveSpeech?,
 		destroyed: boolean,
 	},
 	CustomerView
@@ -239,12 +270,13 @@ local function BuildCustomerModel(container: Folder, templateName: string): Acti
 		end
 	end
 
+	local cf, size = model:GetBoundingBox()
+	local topOffsetY = math.max(1.0, (cf.Position.Y + size.Y * 0.5) - primary.Position.Y)
 	local halfHeightAttr = model:GetAttribute("GroundHalfHeight")
 	local groundHalfHeight: number
 	if typeof(halfHeightAttr) == "number" and halfHeightAttr > 0 then
 		groundHalfHeight = halfHeightAttr
 	else
-		local cf, size = model:GetBoundingBox()
 		groundHalfHeight = primary.Position.Y - (cf.Position.Y - size.Y * 0.5)
 	end
 
@@ -270,6 +302,7 @@ local function BuildCustomerModel(container: Folder, templateName: string): Acti
 		model = model,
 		primary = primary,
 		groundHalfHeight = groundHalfHeight,
+		topOffsetY = topOffsetY,
 		partLocals = partLocals,
 		walkTrack = walkTrack,
 		idleTrack = idleTrack,
@@ -387,6 +420,116 @@ local function ResolveTargetChestPosition(player: Player?, fallback: Vector3): V
 	return fallback
 end
 
+local function CollectBubbleNodes(gui: BillboardGui): BubbleNodes
+	local rootInst = gui:FindFirstChild("BubbleFrame")
+	local root = if rootInst and rootInst:IsA("Frame") then rootInst else nil
+	local scaleInst = if root then root:FindFirstChild("BubbleScale") else nil
+	local scale = if scaleInst and scaleInst:IsA("UIScale") then scaleInst else nil
+	local bodyInst = if root then root:FindFirstChild("Body") else nil
+	local body = if bodyInst and bodyInst:IsA("Frame") then bodyInst else nil
+	local tailInst = if root then root:FindFirstChild("Tail") else nil
+	local tail = if tailInst and tailInst:IsA("Frame") then tailInst else nil
+	local lineInst = if body then body:FindFirstChild("Line") else gui:FindFirstChild("Line", true)
+	local line = if lineInst and lineInst:IsA("TextLabel") then lineInst else nil
+	local strokes: { { inst: UIStroke, baseTrans: number } } = {}
+	for _, desc in gui:GetDescendants() do
+		if desc:IsA("UIStroke") then
+			table.insert(strokes, { inst = desc, baseTrans = desc.Transparency })
+		end
+	end
+	return {
+		root = root,
+		scale = scale,
+		body = body,
+		bodyBaseTrans = if body then body.BackgroundTransparency else 0.06,
+		tail = tail,
+		tailBaseTrans = if tail then tail.BackgroundTransparency else 0.06,
+		line = line,
+		strokes = strokes,
+	}
+end
+
+local function ApplyBubbleVisual(nodes: BubbleNodes, alpha: number, popScale: number): ()
+	local clamped = math.clamp(alpha, 0, 1)
+	if nodes.scale then
+		nodes.scale.Scale = popScale
+	end
+	if nodes.body then
+		nodes.body.BackgroundTransparency = math.clamp(nodes.bodyBaseTrans + (1 - nodes.bodyBaseTrans) * (1 - clamped), 0, 1)
+	end
+	if nodes.tail then
+		nodes.tail.BackgroundTransparency = math.clamp(nodes.tailBaseTrans + (1 - nodes.tailBaseTrans) * (1 - clamped), 0, 1)
+	end
+	if nodes.line then
+		nodes.line.TextTransparency = 1 - clamped
+	end
+	for _, entry in nodes.strokes do
+		entry.inst.Transparency = math.clamp(entry.baseTrans + (1 - entry.baseTrans) * (1 - clamped), 0, 1)
+	end
+end
+
+local function ClearActiveSpeech(self: View): ()
+	local speech = self.activeSpeech
+	if not speech then
+		return
+	end
+	self.activeSpeech = nil
+	if speech.soundHandle then
+		speech.soundHandle:Stop()
+	end
+	if speech.gui and speech.gui.Parent then
+		speech.gui:Destroy()
+	end
+end
+
+local function StartSpeech(self: View, pending: PendingSpeech, now: number): ()
+	ClearActiveSpeech(self)
+	local active = self.activeModel
+	local speechPos = self:GetChestPosition()
+	local soundHandle = GameSoundTool.PlayHandle(pending.soundName, speechPos)
+
+	local gui: BillboardGui? = nil
+	local nodes: BubbleNodes? = nil
+	local uiFolder = ReplicatedStorage:FindFirstChild("UI")
+	local templateName = Config.Customer.BubbleTemplateName or "CustomerSpeechBubble"
+	local template = if uiFolder then (uiFolder:FindFirstChild(templateName) or uiFolder:FindFirstChild("NpcSpeechBubble")) else nil
+	local localPlayer = Players.LocalPlayer
+	local playerGui = if localPlayer then localPlayer:FindFirstChildOfClass("PlayerGui") else nil
+	if template and template:IsA("BillboardGui") and playerGui and active and active.primary.Parent then
+		local clone = template:Clone()
+		local clearance = Config.Customer.BubbleHeadClearance or 1.6
+		clone.Adornee = active.primary
+		clone.StudsOffset = Vector3.zero
+		clone.StudsOffsetWorldSpace = Vector3.new(0, active.topOffsetY + clearance, 0)
+		local collected = CollectBubbleNodes(clone)
+		if collected.line then
+			collected.line.AutoLocalize = false
+			collected.line.TextWrapped = true
+			collected.line.TextScaled = true
+			collected.line.Text = pending.text
+		end
+		if collected.root then
+			collected.root.Visible = true
+		end
+		ApplyBubbleVisual(collected, 0, 0.82)
+		clone.Enabled = true
+		clone.Parent = playerGui
+		gui = clone
+		nodes = collected
+	end
+
+	local duration = math.max(0.5, pending.duration)
+	local fadeOut = math.max(0.05, Config.Customer.BubbleFadeOutSeconds or 0.35)
+	self.activeSpeech = {
+		soundHandle = soundHandle,
+		gui = gui,
+		nodes = nodes,
+		startedAt = now,
+		holdEndsAt = now + duration,
+		fadeOutEndsAt = now + duration + fadeOut,
+	}
+end
+
 function CustomerView.new(district: Instance): View
 	local localPlayer = Players.LocalPlayer
 	local container = Instance.new("Folder")
@@ -411,6 +554,8 @@ function CustomerView.new(district: Instance): View
 		activeModel = nil :: ActiveCustomerModel?,
 		crystalFlights = {},
 		cashFlights = {},
+		pendingSpeech = nil :: PendingSpeech?,
+		activeSpeech = nil :: ActiveSpeech?,
 		destroyed = false,
 	}, CustomerView)
 
@@ -422,6 +567,10 @@ function CustomerView.new(district: Instance): View
 		local active = localPlayer:GetAttribute("CutsceneActive") == true
 		self.cutsceneActive = active
 		self:SetDragonVisible(active)
+		if active then
+			self.pendingSpeech = nil
+			ClearActiveSpeech(self)
+		end
 	end)
 
 	return self
@@ -469,6 +618,18 @@ function CustomerView.PlayTrade(self: View, trade: Types.CustomerTrade): ()
 	end
 	local now = workspace:GetServerTimeNow()
 	local count = math.max(1, trade.potionCount)
+	self.pendingSpeech = nil
+	ClearActiveSpeech(self)
+	if trade.voiceSoundName and trade.voiceSoundName ~= "" and trade.voiceText and trade.voiceText ~= "" then
+		local voiceDelay = math.max(0, Config.Customer.VoiceDelaySeconds or Config.Customer.CoinTossDelaySeconds or 0.45)
+		local voiceDuration = math.max(0.5, trade.voiceDuration or 2.0)
+		self.pendingSpeech = {
+			soundName = trade.voiceSoundName,
+			text = trade.voiceText,
+			duration = voiceDuration,
+			startAt = now + voiceDelay,
+		}
+	end
 	local crystalCount = math.clamp(count, 1, Config.Customer.CrystalVisualMax)
 	for i = 1, crystalCount do
 		local quality = if trade.qualities and #trade.qualities > 0
@@ -733,6 +894,48 @@ function CustomerView.Update(self: View, now: number, _dt: number): ()
 		)
 		flight.model:PivotTo(CFrame.new(pos) * spin)
 	end
+
+	-- 4. 更新客人成交语音与暗色头顶气泡
+	if self.cutsceneActive or not state or state.phase == "Waiting" then
+		self.pendingSpeech = nil
+		ClearActiveSpeech(self)
+		return
+	end
+	local pending = self.pendingSpeech
+	if pending and now >= pending.startAt then
+		self.pendingSpeech = nil
+		StartSpeech(self, pending, now)
+	end
+	local speech = self.activeSpeech
+	if speech then
+		if speech.soundHandle and speech.soundHandle:IsPlaying() then
+			speech.soundHandle:SetPosition(self:GetChestPosition())
+		end
+		local activeModel = self.activeModel
+		if speech.gui and activeModel and activeModel.primary.Parent and speech.gui.Adornee ~= activeModel.primary then
+			local clearance = Config.Customer.BubbleHeadClearance or 1.6
+			speech.gui.Adornee = activeModel.primary
+			speech.gui.StudsOffsetWorldSpace = Vector3.new(0, activeModel.topOffsetY + clearance, 0)
+		end
+		if speech.nodes then
+			local fadeIn = math.max(0.01, Config.Customer.BubbleFadeInSeconds or 0.14)
+			local fadeOut = math.max(0.01, Config.Customer.BubbleFadeOutSeconds or 0.35)
+			if now < speech.startedAt + fadeIn then
+				local u = math.clamp((now - speech.startedAt) / fadeIn, 0, 1)
+				local eased = 1 - (1 - u) * (1 - u)
+				ApplyBubbleVisual(speech.nodes, eased, 0.82 + 0.18 * eased)
+			elseif now <= speech.holdEndsAt then
+				ApplyBubbleVisual(speech.nodes, 1, 1)
+			elseif now < speech.fadeOutEndsAt then
+				local u = math.clamp((now - speech.holdEndsAt) / fadeOut, 0, 1)
+				ApplyBubbleVisual(speech.nodes, 1 - u, 1)
+			else
+				ClearActiveSpeech(self)
+			end
+		elseif now >= speech.fadeOutEndsAt and (not speech.soundHandle or not speech.soundHandle:IsPlaying()) then
+			ClearActiveSpeech(self)
+		end
+	end
 end
 
 function CustomerView.Destroy(self: View): ()
@@ -740,6 +943,8 @@ function CustomerView.Destroy(self: View): ()
 		return
 	end
 	self.destroyed = true
+	self.pendingSpeech = nil
+	ClearActiveSpeech(self)
 	if self.cutsceneConn then
 		self.cutsceneConn:Disconnect()
 		self.cutsceneConn = nil

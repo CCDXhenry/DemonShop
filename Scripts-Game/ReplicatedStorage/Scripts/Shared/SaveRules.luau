@@ -1,6 +1,7 @@
 -- 玩家存档纯规则：校验初始版本的完整原生资料并生成独立保存快照
 --!strict
 local Config = require(script.Parent.GameConfig)
+local ReconnectRules = require(script.Parent.ReconnectRules)
 export type Settings = Config.SettingInfo
 -- 原生 PlayerSaveInfo 同时用于运行时快照和持久化，不维护第二套字段。
 export type Profile = Config.PlayerSaveInfo
@@ -395,6 +396,12 @@ function Rules.Validate(value: unknown): (boolean, string?)
 	if p.manualTutorialCompleted ~= nil and type(p.manualTutorialCompleted) ~= "boolean" then
 		return false, "invalidTutorial"
 	end
+	if p.reconnectData ~= nil then
+		local validReconnect = ReconnectRules.ValidateReconnectSaveData(p.reconnectData)
+		if not validReconnect then
+			return false, "invalidReconnectData"
+		end
+	end
 	if not JsonSafe(value, 0) then
 		return false, "invalidJsonStructure"
 	end
@@ -407,6 +414,7 @@ function Rules.Copy(profile: Profile): Profile
 	result.permanentData = Rules.CopyPermanentData(profile.permanentData)
 	result.diamondData = Rules.CopyDiamondData(profile.diamondData)
 	result.manualTutorialCompleted = profile.manualTutorialCompleted == true
+	result.reconnectData = ReconnectRules.CopyReconnectSaveData(profile.reconnectData)
 	return result
 end
 function Rules.Equal(a: Profile, b: Profile): boolean
@@ -434,6 +442,9 @@ function Rules.Equal(a: Profile, b: Profile): boolean
 		return false
 	end
 	if not DiamondDataEqual(a.diamondData, b.diamondData) then
+		return false
+	end
+	if not ReconnectRules.EqualReconnectSaveData(a.reconnectData, b.reconnectData) then
 		return false
 	end
 	return PermanentDataEqual(a.permanentData, b.permanentData)

@@ -37,6 +37,7 @@ description: DemonShop 项目身份、源码入口、多 Place（大厅/游戏�
 - 商业音效：读取[商业音效任务与可复现示例](../../../功能文档/2026-12-03-商业音效任务.md)，按本地账本校验 WAV、旧 MP3 及目标体验。
 - 音频工具位于 `Tools/Audio`；上传显式提供 names、sounds-dir、manifest、creator-type、creator-id、prefix。本项目也可显式传入 `--api-key-env SIXCUBE_ROBLOX_OPENCLOUD_KEY`。部署工具只生成 Luau，检查目标后经 MCP 执行。
 - 动画工作流与自动发布工具：通用规范见 `.agents/skills/roblox-animation-workflow/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit/Skills/roblox-animation-workflow`）；独立动作预览场景 `72800180534599`（Edit 模式），配套插件 `Plugins/DemonShop/AnimPreviewStudio.plugin.lua`（工具箱 `演出与动画 → Edit 动画动态预览`）；发布工具 `Tools/Gameplay/publish-studio-animations.luau`（默认归属群组 `33977495`，支持经 Studio MCP `execute_luau` 批量创建/版本覆盖 `CreateAssetVersionAsync` 并自动回填 `targetAnimationsFolder`，减少手工逐条抄写动画 ID）；怪物动画预览、动态 `Model:Scale` 贴地与攻击范围唯一实例源规范见 `roblox-project-conventions/references/model-structure.md`。
+- 游戏内虚拟形象工作流：通用规范见 `.agents/skills/roblox-ingame-avatar-workflow/SKILL.md`（Junction 联接至 `../Roblox-Development-Kit/Skills/roblox-ingame-avatar-workflow`；个人自用 UGC Bundle 走 `.agents/skills/roblox-avatar-workflow/SKILL.md`）。本项目参数：群组 `33977495`、模板 `ReplicatedStorage.Models.Characters.WizardAvatar`、建模/上云脚本 `Tools/Gameplay/build_wizard_avatar.py` 与 `upload_wizard_avatar.py`、接入脚本 `ServerAvatarNormalizeManager.luau`、`FirstPersonController.luau`、`OpeningFilm/OpeningActors.luau`。
 - UI 离线工具：`python Tools/UI/build_screen_layout_guide.py <实测samples.json> --output-dir .cache/layout`。
 - SVN 文件及 External 不纳入 Git；保留所有 .svn。不发布 Package。提交、推送与资产发布分别按实际授权执行。
 - 新增/维护业务脚本首行中文作用注释，第二行 `--!strict`。用户要求保存的设计文档放根目录 `功能文档/`。

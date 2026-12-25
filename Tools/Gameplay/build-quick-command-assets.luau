@@ -200,14 +200,15 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 
 	local tabSpecs = {
 		{ name = "Tab_General", key = "General", text = "通用", x = 0 },
-		{ name = "Tab_Horror", key = "Horror", text = "昼夜事件", x = 176 },
-		{ name = "Tab_Combat", key = "Combat", text = "怪物战斗", x = 352 },
+		{ name = "Tab_Horror", key = "Horror", text = "昼夜事件", x = 132 },
+		{ name = "Tab_Combat", key = "Combat", text = "怪物战斗", x = 264 },
+		{ name = "Tab_WhiteBody", key = "WhiteBody", text = "白膜", x = 396 },
 	}
 	for idx, spec in tabSpecs do
 		local isFirst = idx == 1
 		local tabBtn = MakeStyledButton(
 			spec.name,
-			UDim2.fromOffset(164, 40),
+			UDim2.fromOffset(120, 40),
 			UDim2.fromOffset(spec.x, 1),
 			if isFirst then Color3.fromRGB(115, 62, 175) else Color3.fromRGB(36, 30, 52),
 			if isFirst then Color3.fromRGB(225, 170, 255) else Color3.fromRGB(130, 110, 165),
@@ -232,6 +233,7 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 		General = {
 			{ id = "coins10000", text = "金币 +1万", cmd = "addcoins", args = "10000" },
 			{ id = "carrybody", text = "携带白膜 +1", cmd = "carrybody", args = "" },
+			{ id = "carryPainted", text = "携带符文白膜 +1", cmd = "carrybody", args = "painted" },
 			{ id = "nextcustomer", text = "切换下一位客人", cmd = "customer", args = "next" },
 			{ id = "solonowipe", text = "单人免团灭：关", cmd = "horror", args = "solonowipe", toggleKey = "SoloNoWipe" },
 			{ id = "hitbox", text = "怪物碰撞盒：关", cmd = "horror", args = "hitbox", toggleKey = "Hitbox" },
@@ -265,9 +267,20 @@ ReplaceChild(uiRoot, "QuickCommandFrame", function(): Instance
 			{ id = "hpC1", text = "怪物 C 残血(1)", cmd = "horror", args = "hp c 1" },
 			{ id = "hpEgg1", text = "尸蛋残血(1)", cmd = "horror", args = "hp egg 1" },
 		},
+		WhiteBody = {
+			{ id = "spawnNormal", text = "生成普通白膜", cmd = "spawnbody", args = "1" },
+			{ id = "spawnGold", text = "生成黄金白膜", cmd = "spawnbody", args = "2" },
+			{ id = "spawnDiamond", text = "生成钻石白膜", cmd = "spawnbody", args = "3" },
+			{ id = "carryNormal", text = "携带普通白膜", cmd = "carrybody", args = "1" },
+			{ id = "carryGold", text = "携带黄金白膜", cmd = "carrybody", args = "2" },
+			{ id = "carryDiamond", text = "携带钻石白膜", cmd = "carrybody", args = "3" },
+			{ id = "carryPaintedNormal", text = "携带普通符文白膜", cmd = "carrybody", args = "1 painted" },
+			{ id = "carryPaintedGold", text = "携带黄金符文白膜", cmd = "carrybody", args = "2 painted" },
+			{ id = "carryPaintedDiamond", text = "携带钻石符文白膜", cmd = "carrybody", args = "3 painted" },
+		},
 	}
 
-	for _, key in { "General", "Horror", "Combat" } do
+	for _, key in { "General", "Horror", "Combat", "WhiteBody" } do
 		local page = Instance.new("Frame")
 		page.Name = "Page_" .. key
 		page.Size = UDim2.fromScale(1, 1)

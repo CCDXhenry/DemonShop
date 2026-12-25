@@ -12,7 +12,7 @@ local View = {}
 View.__index = View
 
 type DirtyBox = { minX: number, minY: number, maxX: number, maxY: number }
-type FlashBatch = { pixels: { number }, bornAt: number, lastStep: number }
+type FlashBatch = { pixels: { number }, bornAt: number, lastStep: number, duration: number?, intensity: number?, attackSeconds: number?, holdSeconds: number? }
 type QueuedOp = {
 	mode: string,
 	dotX: number?,
@@ -31,6 +31,7 @@ type TotemLookup = {
 	totemIndices: { number },
 	coreIndices: { number },
 	waveBuckets: { [number]: { number } },
+	flowWaveBuckets: { [number]: { number } },
 	grid: { [number]: { number } },
 	partPixels: { [string]: { number } },
 	partIds: buffer,
@@ -65,6 +66,18 @@ type Texture = {
 	used: number,
 	rebuilding: boolean,
 	waveCursor: number,
+	flowTailR: number,
+	flowTailG: number,
+	flowTailB: number,
+	flowCoreR: number,
+	flowCoreG: number,
+	flowCoreB: number,
+	flowBuckets: { [number]: boolean },
+	flowPeakBucket: number?,
+	flowLastTick: number,
+	unlockedFlowPartIds: { [number]: boolean },
+	unlockedFlowCount: number,
+	hasActivated: boolean,
 	assistHighlight: AssistHighlight?,
 	overlayAppearance: SurfaceAppearance?,
 	overlayLoading: boolean?,
@@ -72,14 +85,15 @@ type Texture = {
 type Diagnostics = { submitted: number, completed: number, scanned: number, commits: number, commitSeconds: number }
 
 local DirtyChunkSize = 64
+local MaxSeparateDirtyCommits = 24
 local GridN = 64
-local FlashSteps = 4
+local FlashSteps = 32
 local MaxActiveFlashBatches = 24
-local FlashCoalesceWindow = 0.05
-local SacrificeSteps = 20
+local FlashCoalesceWindow = 0.02
+local SacrificeSteps = 10
 local FrontNormalMinZ = 0.08
 local OpsPerBudgetSlice = 32
-local AssistDefaultGapColor = Color3.fromRGB(0, 224, 255)
+local AssistDefaultGapColor = Color3.fromRGB(255, 166, 63)
 local AssistWarmGapColor = Color3.fromRGB(255, 196, 24)
 
 export type View = typeof(setmetatable({} :: {
@@ -508,6 +522,7 @@ local function BuildTotemLookup(
 	local totemIndices: { number } = {}
 	local coreIndices: { number } = {}
 	local waveBuckets: { [number]: { number } } = {}
+	local flowWaveBuckets: { [number]: { number } } = {}
 	local grid: { [number]: { number } } = {}
 	local partPixels: { [string]: { number } } = {}
 	local chestX, chestY = maskMeta.chestX, maskMeta.chestY
@@ -552,6 +567,20 @@ local function BuildTotemLookup(
 				waveBuckets[wave] = wBucket
 			end
 			table.insert(wBucket, idx)
+			local mr = buffer.readu8(maskPixels, off)
+			local mg = buffer.readu8(maskPixels, off + 1)
+			local mb = buffer.readu8(maskPixels, off + 2)
+			local maxC = math.max(mr, mg, mb)
+			local minC = math.min(mr, mg, mb)
+			local chroma = maxC - minC
+			if maxC >= 68 and (chroma >= 26 or maxC >= 160) then
+				local fBucket = flowWaveBuckets[wave]
+				if not fBucket then
+					fBucket = {}
+					flowWaveBuckets[wave] = fBucket
+				end
+				table.insert(fBucket, idx)
+			end
 		end
 	end
 
@@ -564,6 +593,7 @@ local function BuildTotemLookup(
 		totemIndices = totemIndices,
 		coreIndices = coreIndices,
 		waveBuckets = waveBuckets,
+		flowWaveBuckets = flowWaveBuckets,
 		grid = grid,
 		partPixels = partPixels,
 		partIds = partIdBuf,
@@ -650,7 +680,15 @@ local function CompositePixel(
 	act: number,
 	flashRatio: number,
 	pulseBrightness: number,
-	overlayOnly: boolean
+	overlayOnly: boolean,
+	flowCore: number?,
+	flowTail: number?,
+	tailR: number?,
+	tailG: number?,
+	tailB: number?,
+	coreR: number?,
+	coreG: number?,
+	coreB: number?
 ): ()
 	local off = pixelIndex * 4
 	local alpha = buffer.readu8(maskPixels, off + 3)
@@ -684,7 +722,32 @@ local function CompositePixel(
 		local r = buffer.readu8(maskPixels, off)
 		local g = buffer.readu8(maskPixels, off + 1)
 		local b = buffer.readu8(maskPixels, off + 2)
-		local boost = math.clamp(math.max(flashRatio * effects.strokeFlash.intensity, pulseBrightness * 0.72), 0, 1)
+		local hasFlowPalette = tailR ~= nil and tailG ~= nil and tailB ~= nil and coreR ~= nil and coreG ~= nil and coreB ~= nil
+		local flashBoost = math.clamp(flashRatio * effects.strokeFlash.intensity, 0, 1)
+		local effTail = if hasFlowPalette then math.max(flowTail or 0, math.min(1, flashBoost * 2.1)) else (flowTail or 0)
+		local effCore = if hasFlowPalette then math.max(flowCore or 0, math.min(1, flashBoost * flashBoost * 2.2)) else (flowCore or 0)
+		if effTail > 0 or effCore > 0 then
+			local maxC = math.max(r, g, b)
+			local minC = math.min(r, g, b)
+			local lum = maxC / 255
+			local sat = (maxC - minC) / 255
+			local inkMask = math.clamp((lum - 0.10) * 2.8, 0, 1) * math.clamp(sat * 2.5 + math.max(0, lum - 0.55) * 2.0, 0, 1)
+			if inkMask > 0 then
+				if effTail > 0 and tailR and tailG and tailB then
+					local sTail = effTail * inkMask
+					r = r + (tailR - r) * sTail
+					g = g + (tailG - g) * sTail
+					b = b + (tailB - b) * sTail
+				end
+				if effCore > 0 and coreR and coreG and coreB then
+					local sCore = effCore * inkMask
+					r = r + (coreR - r) * sCore
+					g = g + (coreG - g) * sCore
+					b = b + (coreB - b) * sCore
+				end
+			end
+		end
+		local boost = math.clamp(if hasFlowPalette then pulseBrightness * 0.72 else math.max(flashBoost, pulseBrightness * 0.72), 0, 1)
 		if boost > 0 then
 			r = r + (255 - r) * boost
 			g = g + (255 - g) * boost
@@ -736,7 +799,32 @@ local function CompositePixel(
 	local g = baseG + (maskG - baseG) * a
 	local b = baseB + (maskB - baseB) * a
 
-	local boost = math.clamp(math.max(flashRatio * effects.strokeFlash.intensity, pulseBrightness * 0.72), 0, 1)
+	local hasFlowPalette = tailR ~= nil and tailG ~= nil and tailB ~= nil and coreR ~= nil and coreG ~= nil and coreB ~= nil
+	local flashBoost = math.clamp(flashRatio * effects.strokeFlash.intensity, 0, 1)
+	local effTail = if hasFlowPalette then math.max(flowTail or 0, math.min(1, flashBoost * 2.1)) else (flowTail or 0)
+	local effCore = if hasFlowPalette then math.max(flowCore or 0, math.min(1, flashBoost * flashBoost * 2.2)) else (flowCore or 0)
+	if effTail > 0 or effCore > 0 then
+		local maxC = math.max(maskR, maskG, maskB)
+		local minC = math.min(maskR, maskG, maskB)
+		local lum = maxC / 255
+		local sat = (maxC - minC) / 255
+		local inkMask = math.clamp((lum - 0.10) * 2.8, 0, 1) * math.clamp(sat * 2.5 + math.max(0, lum - 0.55) * 2.0, 0, 1)
+		if inkMask > 0 then
+			if effTail > 0 and tailR and tailG and tailB then
+				local tailStrength = a * effTail * inkMask
+				r = r + (tailR - r) * tailStrength
+				g = g + (tailG - g) * tailStrength
+				b = b + (tailB - b) * tailStrength
+			end
+			if effCore > 0 and coreR and coreG and coreB then
+				local coreStrength = a * effCore * inkMask
+				r = r + (coreR - r) * coreStrength
+				g = g + (coreG - g) * coreStrength
+				b = b + (coreB - b) * coreStrength
+			end
+		end
+	end
+	local boost = math.clamp(if hasFlowPalette then pulseBrightness * 0.72 else math.max(flashBoost, pulseBrightness * 0.72), 0, 1)
 	if boost > 0 then
 		local strength = a * boost
 		r = r + (255 - r) * strength
@@ -986,15 +1074,50 @@ PrerenderReadyGuides = function(self: View): ()
 	end
 end
 
-local function RecordFlash(texture: Texture, flashPixels: { number }): ()
+local function ResolveStrokeFlashParams(effects: Config.RuneTotemEffects): (number, number)
+	local strokeCfg = Config.Paint.Rune.StrokeGlow
+	return math.max(effects.strokeFlash.intensity, strokeCfg.MinIntensity),
+		math.max(0.35, effects.strokeFlash.seconds, strokeCfg.MinSeconds)
+end
+
+local function EvaluateFlashEnvelope(elapsed: number, duration: number, attack: number?, hold: number?): number
+	if elapsed >= duration then
+		return 0
+	end
+	if attack == nil and hold == nil then
+		local t = math.clamp((elapsed - 0.075) / math.max(0.001, duration - 0.075), 0, 1)
+		return 1 - t * t * (3 - 2 * t)
+	end
+	local atk = math.max(attack or 0, 0)
+	local hld = math.max(hold or 0, 0)
+	if atk > 0 and elapsed < atk then
+		return math.clamp(elapsed / atk, 0, 1)
+	end
+	if elapsed < atk + hld then
+		return 1
+	end
+	local release = math.max(duration - atk - hld, 0.05)
+	return math.clamp(1 - (elapsed - atk - hld) / release, 0, 1)
+end
+
+local function RecordFlash(
+	texture: Texture,
+	flashPixels: { number },
+	customDuration: number?,
+	customIntensity: number?,
+	attackSeconds: number?,
+	holdSeconds: number?
+): ()
 	if #flashPixels == 0 then
 		return
 	end
 	local nowClock = os.clock()
-	local latest = texture.flashes[#texture.flashes]
-	if latest and latest.lastStep == FlashSteps and nowClock - latest.bornAt <= FlashCoalesceWindow then
-		table.move(flashPixels, 1, #flashPixels, #latest.pixels + 1, latest.pixels)
-		return
+	if customDuration == nil and customIntensity == nil and attackSeconds == nil and holdSeconds == nil then
+		local latest = texture.flashes[#texture.flashes]
+		if latest and latest.duration == nil and latest.intensity == nil and latest.attackSeconds == nil and latest.lastStep == FlashSteps and nowClock - latest.bornAt <= FlashCoalesceWindow then
+			table.move(flashPixels, 1, #flashPixels, #latest.pixels + 1, latest.pixels)
+			return
+		end
 	end
 	if #texture.flashes >= MaxActiveFlashBatches then
 		local oldest = table.remove(texture.flashes, 1)
@@ -1006,50 +1129,255 @@ local function RecordFlash(texture: Texture, flashPixels: { number }): ()
 			local basePixels = texture.basePixels
 			for _, pixelIndex in oldest.pixels do
 				local act = buffer.readu8(actBuf, pixelIndex)
-				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, 0, texture.overlayOnly)
+				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, 0, texture.overlayOnly, 0, 0, texture.flowTailR, texture.flowTailG, texture.flowTailB, texture.flowCoreR, texture.flowCoreG, texture.flowCoreB)
 				local y = math.floor(pixelIndex / size)
 				MarkDirtyPixel(texture, pixelIndex - y * size, y)
 			end
 		end
 	end
+	local initialStep = if attackSeconds ~= nil and attackSeconds > 0 then 0 else FlashSteps
 	table.insert(texture.flashes, {
 		pixels = flashPixels,
 		bornAt = nowClock,
-		lastStep = FlashSteps,
+		lastStep = initialStep,
+		duration = customDuration,
+		intensity = customIntensity,
+		attackSeconds = attackSeconds,
+		holdSeconds = holdSeconds,
 	})
 end
 
-local function StepFlashes(texture: Texture, now: number): ()
+local function StepFlashes(texture: Texture, now: number): boolean
 	local flashes = texture.flashes
 	if texture.rebuilding or #flashes == 0 then
-		return
+		return false
 	end
-	local duration = math.max(texture.effects.strokeFlash.seconds, 0.05)
+	local defaultIntensity, defaultDuration = ResolveStrokeFlashParams(texture.effects)
+	local baseIntensity = math.max(texture.effects.strokeFlash.intensity, 0.01)
 	local size = texture.size
 	local maskPixels = texture.totem.maskPixels
 	local actBuf = texture.activated
 	local pixels = texture.pixels
 	local basePixels = texture.basePixels
+	local tailR, tailG, tailB = texture.flowTailR, texture.flowTailG, texture.flowTailB
+	local coreR, coreG, coreB = texture.flowCoreR, texture.flowCoreG, texture.flowCoreB
+	local changed = false
 	for index = #flashes, 1, -1 do
 		local batch = flashes[index]
-		local ratio = math.clamp(1 - (now - batch.bornAt) / duration, 0, 1)
+		local elapsed = now - batch.bornAt
+		local duration = math.max(batch.duration or defaultDuration, 0.05)
+		local targetIntensity = batch.intensity or defaultIntensity
+		local scale = targetIntensity / baseIntensity
+		local ratio = EvaluateFlashEnvelope(elapsed, duration, batch.attackSeconds, batch.holdSeconds)
 		local step = math.floor(ratio * FlashSteps + 0.5)
 		if step ~= batch.lastStep then
-			local flashRatio = step / FlashSteps
+			local flashRatio = (step / FlashSteps) * scale
 			for _, pixelIndex in batch.pixels do
 				local act = buffer.readu8(actBuf, pixelIndex)
 				if act > 0 then
-					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, flashRatio, 0, texture.overlayOnly)
+					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, flashRatio, 0, texture.overlayOnly, 0, 0, tailR, tailG, tailB, coreR, coreG, coreB)
 					local y = math.floor(pixelIndex / size)
 					MarkDirtyPixel(texture, pixelIndex - y * size, y)
+					changed = true
 				end
 			end
 			batch.lastStep = step
 		end
-		if step <= 0 then
+		if elapsed >= duration then
 			table.remove(flashes, index)
 		end
 	end
+	return changed
+end
+
+local function DeriveFlowColors(brushColor: Color3): (number, number, number, number, number, number)
+	local h = brushColor:ToHSV()
+	local tailColor: Color3
+	local coreColor: Color3
+	if h <= 0.10 or h >= 0.80 then
+		tailColor = Color3.fromRGB(255, 48, 27)
+		coreColor = Color3.fromRGB(255, 220, 142)
+	elseif h <= 0.19 then
+		tailColor = Color3.fromHSV(0.04, 0.98, 1.0)
+		coreColor = Color3.fromHSV(0.10, 0.80, 1.0)
+	else
+		local hTail = if h >= 0.68 then 0.86 else (h + 0.08) % 1
+		tailColor = Color3.fromHSV(hTail, 0.96, 1.0)
+		coreColor = Color3.fromHSV(0.11, 0.78, 1.0)
+	end
+	return math.clamp(math.floor(coreColor.R * 255 + 0.5), 0, 255),
+		math.clamp(math.floor(coreColor.G * 255 + 0.5), 0, 255),
+		math.clamp(math.floor(coreColor.B * 255 + 0.5), 0, 255),
+		math.clamp(math.floor(tailColor.R * 255 + 0.5), 0, 255),
+		math.clamp(math.floor(tailColor.G * 255 + 0.5), 0, 255),
+		math.clamp(math.floor(tailColor.B * 255 + 0.5), 0, 255)
+end
+
+local function EvaluateFlowBand(
+	bucket: number,
+	head: number,
+	width: number,
+	coreRatio: number,
+	coreIntensity: number,
+	tailIntensity: number
+): (number, number)
+	local pos = bucket / 255
+	local dist = head - pos
+	if dist < 0 or dist > width then
+		return 0, 0
+	end
+	local u = dist / width
+	local peakU = coreRatio * 0.35
+
+	local coreRaw = 0
+	if peakU > 0 and u <= peakU then
+		coreRaw = u / peakU
+	elseif coreRatio > peakU and u <= coreRatio then
+		coreRaw = (coreRatio - u) / (coreRatio - peakU)
+	end
+	coreRaw = math.clamp(coreRaw, 0, 1)
+	local flowCore = coreRaw * coreRaw * (3 - 2 * coreRaw) * coreIntensity
+
+	local tailRaw = 0
+	if peakU > 0 and u <= peakU then
+		tailRaw = u / peakU
+	elseif 1 > peakU then
+		tailRaw = (1 - u) / (1 - peakU)
+	end
+	tailRaw = math.clamp(tailRaw, 0, 1)
+	local flowTail = tailRaw * tailRaw * tailIntensity
+
+	return flowCore, flowTail
+end
+
+local function ClearFlowGlow(texture: Texture): ()
+	texture.flowPeakBucket = nil
+	if next(texture.flowBuckets) == nil then
+		return
+	end
+	local size = texture.size
+	local maskPixels = texture.totem.maskPixels
+	local actBuf = texture.activated
+	local pixels = texture.pixels
+	local basePixels = texture.basePixels
+	local buckets = texture.totem.flowWaveBuckets
+	local overlayOnly = texture.overlayOnly
+	for b in texture.flowBuckets do
+		local list = buckets[b]
+		if list then
+			for _, pixelIndex in list do
+				local act = buffer.readu8(actBuf, pixelIndex)
+				if act > 0 then
+					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, 0, overlayOnly)
+					local y = math.floor(pixelIndex / size)
+					MarkDirtyPixel(texture, pixelIndex - y * size, y)
+				end
+			end
+		end
+	end
+	table.clear(texture.flowBuckets)
+end
+
+local function StepFlowGlow(texture: Texture, now: number, forceRefresh: boolean?): ()
+	local flowCfg = Config.Paint.Rune.FlowGlow
+	if not flowCfg.Enabled or texture.rebuilding or not texture.hasActivated or texture.unlockedFlowCount <= 0 then
+		ClearFlowGlow(texture)
+		return
+	end
+	local interval = 1 / math.max(flowCfg.Fps, 1)
+	if not forceRefresh and now - texture.flowLastTick < interval then
+		return
+	end
+	if not forceRefresh then
+		texture.flowLastTick = now
+	end
+
+	local sweep = math.max(flowCfg.SweepSeconds, 0.3)
+	local pause = math.max(flowCfg.PauseSeconds, 0)
+	local totalCycle = sweep + pause
+	local cycleTime = now % totalCycle
+	if cycleTime >= sweep then
+		ClearFlowGlow(texture)
+		return
+	end
+	local width = math.clamp(flowCfg.BandWidth, 0.02, 0.5)
+	local coreRatio = math.clamp(flowCfg.CoreRatio, 0.05, 0.9)
+	local coreIntensity = math.clamp(flowCfg.CoreIntensity, 0, 1)
+	local tailIntensity = math.clamp(flowCfg.TailIntensity, 0, 1)
+	local phase = cycleTime / sweep
+	local head = phase * (1 + width)
+	local bMin = math.max(0, math.floor((head - width) * 255))
+	local bMax = math.min(255, math.ceil(head * 255))
+
+	local size = texture.size
+	local maskPixels = texture.totem.maskPixels
+	local actBuf = texture.activated
+	local pixels = texture.pixels
+	local basePixels = texture.basePixels
+	local buckets = texture.totem.flowWaveBuckets
+	local overlayOnly = texture.overlayOnly
+	local flowBuckets = texture.flowBuckets
+
+	local staleBuckets: { number }? = nil
+	for b in flowBuckets do
+		if b < bMin or b > bMax then
+			local stale = staleBuckets or {}
+			staleBuckets = stale
+			table.insert(stale, b)
+		end
+	end
+	if staleBuckets then
+		for _, b in staleBuckets do
+			local list = buckets[b]
+			if list then
+				for _, pixelIndex in list do
+					local act = buffer.readu8(actBuf, pixelIndex)
+					if act > 0 then
+						CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, 0, overlayOnly)
+						local y = math.floor(pixelIndex / size)
+						MarkDirtyPixel(texture, pixelIndex - y * size, y)
+					end
+				end
+			end
+			flowBuckets[b] = nil
+		end
+	end
+
+	local tailR, tailG, tailB = texture.flowTailR, texture.flowTailG, texture.flowTailB
+	local coreR, coreG, coreB = texture.flowCoreR, texture.flowCoreG, texture.flowCoreB
+	local partIds = texture.totem.partIds
+	local unlockedParts = texture.unlockedFlowPartIds
+	local bestBucket: number? = nil
+	local bestWeight = -1
+	for b = bMin, bMax do
+		local list = buckets[b]
+		if not list then
+			continue
+		end
+		local flowCore, flowTail = EvaluateFlowBand(b, head, width, coreRatio, coreIntensity, tailIntensity)
+		local touched = false
+		for _, pixelIndex in list do
+			if not unlockedParts[buffer.readu8(partIds, pixelIndex)] then
+				continue
+			end
+			local act = buffer.readu8(actBuf, pixelIndex)
+			if act > 0 then
+				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, 0, overlayOnly, flowCore, flowTail, tailR, tailG, tailB, coreR, coreG, coreB)
+				local y = math.floor(pixelIndex / size)
+				MarkDirtyPixel(texture, pixelIndex - y * size, y)
+				touched = true
+			end
+		end
+		if touched then
+			flowBuckets[b] = true
+			local weight = flowCore + flowTail
+			if weight > bestWeight then
+				bestWeight = weight
+				bestBucket = b
+			end
+		end
+	end
+	texture.flowPeakBucket = bestBucket
 end
 
 local function ActivateDotOnTexture(
@@ -1084,7 +1412,10 @@ local function ActivateDotOnTexture(
 	local ryBuf = totem.ryBuf
 	local grid = totem.grid
 	local useFlash = withFlash and not texture.rebuilding and TotemConfig.IsFlashEnabled(texture.effects.strokeFlash)
-	local flashRatio = if useFlash then 1 else 0
+	local defaultIntensity = ResolveStrokeFlashParams(texture.effects)
+	local flashRatio = if useFlash and texture.effects.strokeFlash.intensity > 0
+		then defaultIntensity / texture.effects.strokeFlash.intensity
+		else (if useFlash then 1 else 0)
 	local flashPixels: { number }? = if useFlash then {} else nil
 	local newlyActivatedCore = 0
 
@@ -1105,7 +1436,8 @@ local function ActivateDotOnTexture(
 				local dy = (buffer.readf32(ryBuf, off) - restY) / scale.Y
 				if dx * dx + dy * dy <= radiusSq then
 					buffer.writeu8(actBuf, pixelIndex, 255)
-					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly)
+					texture.hasActivated = true
+					CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly, 0, 0, texture.flowTailR, texture.flowTailG, texture.flowTailB, texture.flowCoreR, texture.flowCoreG, texture.flowCoreB)
 					local py = math.floor(pixelIndex / size)
 					MarkDirtyPixel(texture, pixelIndex - py * size, py)
 					if buffer.readu8(maskPixels, off + 3) > 0 then
@@ -1133,14 +1465,18 @@ local function ActivateAllOnTexture(texture: Texture, withFlash: boolean): numbe
 	local basePixels = texture.basePixels
 	local maskPixels = texture.totem.maskPixels
 	local useFlash = withFlash and not texture.rebuilding and TotemConfig.IsFlashEnabled(texture.effects.strokeFlash)
-	local flashRatio = if useFlash then 1 else 0
+	local defaultIntensity = ResolveStrokeFlashParams(texture.effects)
+	local flashRatio = if useFlash and texture.effects.strokeFlash.intensity > 0
+		then defaultIntensity / texture.effects.strokeFlash.intensity
+		else (if useFlash then 1 else 0)
 	local flashPixels: { number }? = if useFlash then {} else nil
 	local newlyActivatedCore = 0
 
 	for _, pixelIndex in texture.totem.totemIndices do
 		if buffer.readu8(actBuf, pixelIndex) < 255 then
 			buffer.writeu8(actBuf, pixelIndex, 255)
-			CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly)
+			texture.hasActivated = true
+			CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly, 0, 0, texture.flowTailR, texture.flowTailG, texture.flowTailB, texture.flowCoreR, texture.flowCoreG, texture.flowCoreB)
 			local py = math.floor(pixelIndex / size)
 			MarkDirtyPixel(texture, pixelIndex - py * size, py)
 			if buffer.readu8(maskPixels, pixelIndex * 4 + 3) > 0 then
@@ -1171,7 +1507,10 @@ local function ApplyWaveOnTexture(texture: Texture, progress: number, withFlash:
 	local maskPixels = texture.totem.maskPixels
 	local buckets = texture.totem.waveBuckets
 	local useFlash = withFlash and not texture.rebuilding and TotemConfig.IsFlashEnabled(texture.effects.strokeFlash)
-	local flashRatio = if useFlash then 1 else 0
+	local defaultIntensity = ResolveStrokeFlashParams(texture.effects)
+	local flashRatio = if useFlash and texture.effects.strokeFlash.intensity > 0
+		then defaultIntensity / texture.effects.strokeFlash.intensity
+		else (if useFlash then 1 else 0)
 	local flashPixels: { number }? = if useFlash then {} else nil
 
 	for b = texture.waveCursor + 1, targetBucket do
@@ -1182,7 +1521,8 @@ local function ApplyWaveOnTexture(texture: Texture, progress: number, withFlash:
 		for _, pixelIndex in list do
 			if buffer.readu8(actBuf, pixelIndex) < 255 then
 				buffer.writeu8(actBuf, pixelIndex, 255)
-				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly)
+				texture.hasActivated = true
+				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, flashRatio, 0, texture.overlayOnly, 0, 0, texture.flowTailR, texture.flowTailG, texture.flowTailB, texture.flowCoreR, texture.flowCoreG, texture.flowCoreB)
 				local py = math.floor(pixelIndex / size)
 				MarkDirtyPixel(texture, pixelIndex - py * size, py)
 				if flashPixels and buffer.readu8(maskPixels, pixelIndex * 4 + 3) > 0 then
@@ -1209,37 +1549,67 @@ local function CopyDirtyRegion(source: buffer, size: number, box: DirtyBox): (nu
 end
 
 local function Commit(texture: Texture): ()
+	local size = texture.size
+	local source = texture.pixels
 	if texture.fullDirty then
-		texture.image:WritePixelsBuffer(Vector2.zero, Vector2.new(texture.size, texture.size), texture.pixels)
+		texture.image:WritePixelsBuffer(Vector2.zero, Vector2.new(size, size), source)
 		texture.fullDirty = false
 		table.clear(texture.dirtyBoxes)
 		texture.dirty = false
 		return
 	end
-	local size = texture.size
-	local source = texture.pixels
+	local boxCount = 0
+	local dirtyArea = 0
+	local allMinX, allMinY, allMaxX, allMaxY = size, size, -1, -1
 	for _, box in texture.dirtyBoxes do
-		local width, height, pixels = CopyDirtyRegion(source, size, box)
-		texture.image:WritePixelsBuffer(Vector2.new(box.minX, box.minY), Vector2.new(width, height), pixels)
+		boxCount += 1
+		dirtyArea += (box.maxX - box.minX + 1) * (box.maxY - box.minY + 1)
+		if box.minX < allMinX then allMinX = box.minX end
+		if box.minY < allMinY then allMinY = box.minY end
+		if box.maxX > allMaxX then allMaxX = box.maxX end
+		if box.maxY > allMaxY then allMaxY = box.maxY end
+	end
+	local spanW = allMaxX - allMinX + 1
+	local spanH = allMaxY - allMinY + 1
+	local mergedSpanArea = if allMaxX >= allMinX and allMaxY >= allMinY then spanW * spanH else 0
+	if dirtyArea > size * size * 0.55 then
+		texture.image:WritePixelsBuffer(Vector2.zero, Vector2.new(size, size), source)
+	elseif boxCount > MaxSeparateDirtyCommits and mergedSpanArea > 0 and mergedSpanArea <= dirtyArea * 1.6 then
+		if mergedSpanArea > size * size * 0.7 then
+			texture.image:WritePixelsBuffer(Vector2.zero, Vector2.new(size, size), source)
+		else
+			local merged: DirtyBox = { minX = allMinX, minY = allMinY, maxX = allMaxX, maxY = allMaxY }
+			local width, height, pixels = CopyDirtyRegion(source, size, merged)
+			texture.image:WritePixelsBuffer(Vector2.new(allMinX, allMinY), Vector2.new(width, height), pixels)
+		end
+	else
+		for _, box in texture.dirtyBoxes do
+			local width, height, pixels = CopyDirtyRegion(source, size, box)
+			texture.image:WritePixelsBuffer(Vector2.new(box.minX, box.minY), Vector2.new(width, height), pixels)
+		end
 	end
 	table.clear(texture.dirtyBoxes)
 	texture.dirty = false
 end
 
 local function UploadTint(texture: Texture, brightness: number): ()
-	local size = texture.size
+	if #texture.flashes > 0 then
+		table.clear(texture.flashes)
+	end
 	local maskPixels = texture.totem.maskPixels
 	local actBuf = texture.activated
 	local basePixels = texture.basePixels
 	local pixels = texture.pixels
+	local effects = texture.effects
+	local overlayOnly = texture.overlayOnly
 	for _, pixelIndex in texture.totem.totemIndices do
 		local act = buffer.readu8(actBuf, pixelIndex)
 		if act > 0 then
-			CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, act, 0, brightness, texture.overlayOnly)
-			local py = math.floor(pixelIndex / size)
-			MarkDirtyPixel(texture, pixelIndex - py * size, py)
+			CompositePixel(pixels, basePixels, maskPixels, effects, pixelIndex, act, 0, brightness, overlayOnly)
 		end
 	end
+	texture.fullDirty = true
+	texture.dirty = true
 	Commit(texture)
 end
 
@@ -1256,6 +1626,9 @@ function View.RemoveTexture(self: View, id: string): ()
 	end
 	table.clear(texture.dirtyBoxes)
 	table.clear(texture.flashes)
+	table.clear(texture.flowBuckets)
+	table.clear(texture.unlockedFlowPartIds)
+	texture.unlockedFlowCount = 0
 	texture.image:Destroy()
 	self.textures[id] = nil
 end
@@ -1397,6 +1770,9 @@ function View.Ensure(self: View, id: string): Texture?
 		elseif self.waveTargets[id] ~= nil then
 			table.insert(initialQueue, { mode = "Wave", waveProgress = self.waveTargets[id], flash = false })
 		end
+		local totemCfg = TotemConfig.Get(totemId)
+		local brushColor = totemCfg.brush.color
+		local coreR, coreG, coreB, tailR, tailG, tailB = DeriveFlowColors(brushColor)
 		local created: Texture = {
 			image = image,
 			overlayOnly = overlayOnly,
@@ -1404,7 +1780,7 @@ function View.Ensure(self: View, id: string): Texture?
 			basePixels = basePixels,
 			totem = totem,
 			totemId = totemId,
-			effects = TotemConfig.Get(totemId).effects,
+			effects = totemCfg.effects,
 			activated = activated,
 			pixels = pixels,
 			size = size,
@@ -1417,6 +1793,18 @@ function View.Ensure(self: View, id: string): Texture?
 			used = os.clock(),
 			rebuilding = true,
 			waveCursor = -1,
+			flowTailR = tailR,
+			flowTailG = tailG,
+			flowTailB = tailB,
+			flowCoreR = coreR,
+			flowCoreG = coreG,
+			flowCoreB = coreB,
+			flowBuckets = {},
+			flowPeakBucket = nil,
+			flowLastTick = 0,
+			unlockedFlowPartIds = {},
+			unlockedFlowCount = 0,
+			hasActivated = false,
 		}
 		ApplyGuideBase(self, created)
 		texture = created
@@ -1601,6 +1989,13 @@ function View.Update(self: View, active: string?): ()
 	local previousActive = self.active
 	if previousActive and previousActive ~= active then
 		self:SetAssistPart(previousActive, nil, false)
+		local prevTexture = self.textures[previousActive]
+		if prevTexture then
+			ClearFlowGlow(prevTexture)
+			if prevTexture.dirty and not prevTexture.rebuilding then
+				Commit(prevTexture)
+			end
+		end
 	end
 	self.active = active
 	local camera = workspace.CurrentCamera
@@ -1668,7 +2063,13 @@ function View.Update(self: View, active: string?): ()
 			texture.rebuilding = false
 			SetTexture(self, id, texture.model, texture.image, texture.overlayAppearance)
 		end
-		StepFlashes(texture, now)
+		local flashChanged = StepFlashes(texture, now)
+		local hasSacrifice = self.sacrifice[id] ~= nil and (self.sacrifice[id] :: number) > 0
+		if isActive and not hasSacrifice then
+			StepFlowGlow(texture, now, flashChanged)
+		elseif next(texture.flowBuckets) ~= nil then
+			ClearFlowGlow(texture)
+		end
 		local wasDirty = texture.dirty
 		if texture.dirty and not texture.rebuilding then
 			local before = if self.diagnostics then os.clock() else 0
@@ -1686,6 +2087,123 @@ function View.Update(self: View, active: string?): ()
 				UploadTint(texture, brightness)
 			end
 		end
+	end
+end
+
+function View.SampleFlowPeakPoint(self: View, id: string): (BasePart?, Vector3?, Color3?)
+	local texture = self.textures[id]
+	if not texture or texture.rebuilding or not texture.hasActivated then
+		return nil, nil, nil
+	end
+	local peakBucket = texture.flowPeakBucket
+	if not peakBucket then
+		return nil, nil, nil
+	end
+	local totem = texture.totem
+	local buckets = totem.flowWaveBuckets
+	local actBuf = texture.activated
+	local partIds = totem.partIds
+	local partNames = totem.partNames
+	local rxBuf = totem.rxBuf
+	local ryBuf = totem.ryBuf
+	local model = texture.model
+	local seed = math.floor(os.clock() * 997)
+	for offset = 0, 2 do
+		local candidates: { number } = if offset == 0 then { peakBucket } else { peakBucket - offset, peakBucket + offset }
+		for _, b in candidates do
+			if b < 0 or b > 255 then
+				continue
+			end
+			local list = buckets[b]
+			if not list or #list == 0 then
+				continue
+			end
+			local count = #list
+			local startIdx = (seed % count) + 1
+			local stride = if count > 1 then 17 else 1
+			local attempts = math.min(count, 24)
+			for step = 0, attempts - 1 do
+				local pick = ((startIdx - 1 + step * stride) % count) + 1
+				local pixelIndex = list[pick]
+				if buffer.readu8(actBuf, pixelIndex) > 0 then
+					local partId = buffer.readu8(partIds, pixelIndex)
+					if not texture.unlockedFlowPartIds[partId] then
+						continue
+					end
+					local partName = if partId > 0 then partNames[partId] else nil
+					if partName then
+						local source = Data.Parts[partName]
+						local inst = model:FindFirstChild(partName)
+						if source and inst and inst:IsA("BasePart") then
+							local off = pixelIndex * 4
+							local rx = buffer.readf32(rxBuf, off)
+							local ry = buffer.readf32(ryBuf, off)
+							local localX = math.clamp((rx - source.restOffset.X) * (inst.Size.X / math.max(source.size.X, 1e-4)), -inst.Size.X * 0.46, inst.Size.X * 0.46)
+							local localY = math.clamp((ry - source.restOffset.Y) * (inst.Size.Y / math.max(source.size.Y, 1e-4)), -inst.Size.Y * 0.46, inst.Size.Y * 0.46)
+							local localZ = inst.Size.Z * 0.5 + 0.05
+							return inst, Vector3.new(localX, localY, localZ), Color3.fromRGB(texture.flowCoreR, texture.flowCoreG, texture.flowCoreB)
+						end
+					end
+				end
+			end
+		end
+	end
+	return nil, nil, nil
+end
+
+function View.CompleteRegionParts(self: View, id: string, partNames: { string }): ()
+	if self.mirrors[id] then
+		return
+	end
+	local texture = self.textures[id]
+	if not texture or texture.rebuilding then
+		return
+	end
+	local totem = texture.totem
+	local wanted: { [string]: boolean } = {}
+	for _, name in partNames do
+		wanted[name] = true
+	end
+	for partId, name in totem.partNames do
+		if wanted[name] and not texture.unlockedFlowPartIds[partId] then
+			texture.unlockedFlowPartIds[partId] = true
+			texture.unlockedFlowCount += 1
+		end
+	end
+	local regCfg = Config.Paint.Rune.RegionComplete
+	local size = texture.size
+	local actBuf = texture.activated
+	local pixels = texture.pixels
+	local basePixels = texture.basePixels
+	local maskPixels = totem.maskPixels
+	local tailR, tailG, tailB = texture.flowTailR, texture.flowTailG, texture.flowTailB
+	local coreR, coreG, coreB = texture.flowCoreR, texture.flowCoreG, texture.flowCoreB
+	local baseIntensity = texture.effects.strokeFlash.intensity
+	local pulseIntensity = math.clamp(regCfg.PulseIntensity, 0, 1)
+	local attackSeconds = math.max(regCfg.PulseAttackSeconds or 0, 0)
+	local holdSeconds = math.max(regCfg.PulseHoldSeconds or 0, 0)
+	local initialRatio = if attackSeconds > 0 then 0 elseif pulseIntensity > 0 and baseIntensity > 0 then pulseIntensity / baseIntensity else 0
+	local pulsePixels: { number } = {}
+	for _, name in partNames do
+		local indices = totem.partPixels[name]
+		if not indices then
+			continue
+		end
+		for _, pixelIndex in indices do
+			if buffer.readu8(actBuf, pixelIndex) < 255 then
+				buffer.writeu8(actBuf, pixelIndex, 255)
+				texture.hasActivated = true
+			end
+			if buffer.readu8(maskPixels, pixelIndex * 4 + 3) > 0 then
+				CompositePixel(pixels, basePixels, maskPixels, texture.effects, pixelIndex, 255, initialRatio, 0, texture.overlayOnly, 0, 0, tailR, tailG, tailB, coreR, coreG, coreB)
+				local py = math.floor(pixelIndex / size)
+				MarkDirtyPixel(texture, pixelIndex - py * size, py)
+				table.insert(pulsePixels, pixelIndex)
+			end
+		end
+	end
+	if #pulsePixels > 0 and regCfg.PulseSeconds > 0 and pulseIntensity > 0 then
+		RecordFlash(texture, pulsePixels, regCfg.PulseSeconds, pulseIntensity, attackSeconds, holdSeconds)
 	end
 end
 

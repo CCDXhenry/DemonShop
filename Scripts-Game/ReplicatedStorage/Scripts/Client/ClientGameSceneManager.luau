@@ -15,6 +15,7 @@ local Toolbar = require(script.Parent.ClientToolbar)
 local QuickCommandView = require(script.Parent.QuickCommandView)
 local PlayerHealthBarView = require(script.Parent.PlayerHealthBarView)
 local PassiveBuffHudView = require(script.Parent.PassiveBuffHudView)
+local CarryStackHudView = require(script.Parent.CarryStackHudView)
 local UIManager = require(script.Parent.UIManager)
 local PermanentDisplayStandController = require(script.Parent.UIManager.PermanentDisplayStandController)
 local SettlementWindow = require(script.Parent.Horror.SettlementWindow)
@@ -31,6 +32,7 @@ export type Manager = typeof(setmetatable(
 		quickCommand: QuickCommandView.View,
 		healthBars: PlayerHealthBarView.View?,
 		passiveBuffs: PassiveBuffHudView.View?,
+		carryStack: CarryStackHudView.View?,
 		displayStands: PermanentDisplayStandController.Controller?,
 		quickCommandAllowed: boolean,
 		stopOpening: (() -> ())?,
@@ -47,6 +49,7 @@ function Manager.new(): Manager
 		quickCommand = QuickCommandView.new(),
 		healthBars = nil,
 		passiveBuffs = nil,
+		carryStack = nil,
 		displayStands = nil,
 		quickCommandAllowed = false,
 		stopOpening = nil,
@@ -102,6 +105,9 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 	local passiveBuffs = PassiveBuffHudView.new()
 	self.passiveBuffs = passiveBuffs
 	passiveBuffs:Init(gui)
+	local carryStack = CarryStackHudView.new()
+	self.carryStack = carryStack
+	carryStack:Init(gui)
 	local displayStands = PermanentDisplayStandController.new()
 	self.displayStands = displayStands
 	displayStands:Init()
@@ -114,10 +120,14 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		local isWallRitualActive = activeProcessing ~= nil
 			and activeProcessing.horror ~= nil
 			and activeProcessing.horror.wallRitual.locked
+		local isHorrorSuppressed = activeProcessing ~= nil and activeProcessing.ui:IsHorrorSuppressed()
 		local activePassiveBuffs = self.passiveBuffs
 		if activePassiveBuffs then
-			local isHorrorSuppressed = activeProcessing ~= nil and activeProcessing.ui:IsHorrorSuppressed()
 			activePassiveBuffs:SetSuppressed(isLocalPainting or isHorrorSuppressed)
+		end
+		local activeCarryStack = self.carryStack
+		if activeCarryStack then
+			activeCarryStack:SetSuppressed(isLocalPainting or isHorrorSuppressed)
 		end
 		local activeBars = self.healthBars
 		if not activeBars then
@@ -183,6 +193,10 @@ function Manager.Destroy(self: Manager): ()
 	if self.passiveBuffs then
 		self.passiveBuffs:Destroy()
 		self.passiveBuffs = nil
+	end
+	if self.carryStack then
+		self.carryStack:Destroy()
+		self.carryStack = nil
 	end
 	if self.displayStands then
 		self.displayStands:Destroy()

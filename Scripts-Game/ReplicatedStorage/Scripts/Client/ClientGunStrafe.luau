@@ -141,7 +141,7 @@ local function IsRemoteGunActive(targetPlayer: Player, character: Model, humanoi
 	if not tool then
 		return false
 	end
-	local level = PersonalRules.WeaponLevel(tool.Name)
+	local level = PersonalRules.ResolveWeaponLevel(tool, character)
 	if not level or PersonalRules.IsMeleeWeapon(level) then
 		return false
 	end

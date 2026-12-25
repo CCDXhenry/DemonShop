@@ -52,7 +52,7 @@ local ok,result=pcall(function()
  manager:Table(a);check(manager.tableId==oldest and manager.paint.player==a and #manager.pool==7,'table can still fetch the first pooled body')
  local token=manager.paint.token;manager:Table(b);check(manager.paint.player==a,'second painter cannot seize occupied table')
  local body=manager.items[oldest];body.progress=.42
- manager:EndPaint(a);check(a.Character:FindFirstChild("W01_RustyPan")~=nil,"leaving paint re-equips initial weapon");manager:Table(b);check(manager.paint.player==b and body.progress==.42,'interrupted painting retains progress for handoff')
+ manager:EndPaint(a);check(a.Character:FindFirstChild("W01_RustyPan")==nil and a.Backpack:FindFirstChild("W01_RustyPan")~=nil,"leaving paint keeps initial weapon in backpack");manager:Table(b);check(manager.paint.player==b and body.progress==.42,'interrupted painting retains progress for handoff')
  local area=body.area;manager:Paint(a,{action='Paint',session=token,samples={}});check(body.area==area and manager.paint.player==b,'stale session rejected')
  manager:EndPaint(b);Carry.Take(body,a);manager.tableId=nil
  manager:Altar(a);check(manager.altarId==nil and body.holder==a,'unpainted altar input rejected')

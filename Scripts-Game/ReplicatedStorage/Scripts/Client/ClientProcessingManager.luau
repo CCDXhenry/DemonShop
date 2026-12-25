@@ -56,11 +56,13 @@ local BulletHitbox = require(Shared.BulletHitbox)
 local TouchJumpController = require(script.Parent.TouchJumpController)
 local ClientGunController = require(script.Parent.ClientGunController)
 local ClientGunStrafe = require(script.Parent.ClientGunStrafe)
+local DamagePopupView = require(script.Parent.DamagePopupView)
 local ClientCarryCart = require(script.Parent.ClientCarryCart)
 local FirstPersonController = require(script.Parent.FirstPersonController)
 local FirstPersonInteractionController = require(script.Parent.FirstPersonInteractionController)
 local PermanentDisplayStandController = require(script.Parent.UIManager.PermanentDisplayStandController)
 local CustomerView = require(script.Parent.CustomerView)
+local PaintSpeechBubble = require(script.Parent.PaintSpeechBubble)
 local ClientHorrorManager = require(script.Parent.Horror.ClientHorrorManager)
 local ClientVfxMountManager = require(script.Parent.ClientVfxMountManager)
 local QuickCommandView = require(script.Parent.QuickCommandView)
@@ -108,12 +110,21 @@ export type Client = typeof(setmetatable(
 		bodies: WhiteBodies.Manager,
 		altarFx: AltarFurnace.View,
 		altarLoopSound: Sound?,
+		lastAltarExtractSound: number?,
+		lastAltarSnapSound: number?,
+		onAltarBurstShake: ((position: Vector3, quality: number) -> ())?,
+		altarShakeStarted: number?,
+		altarShakeScale: number,
+		altarShakeCamera: Camera?,
+		altarShakeOffset: CFrame,
+		altarShakeApplied: CFrame?,
 		potionShelf: PotionShelf.View,
 		autoPotionShelf: PotionShelf.View?,
 		overflowCountView: OverflowCountView.View?,
 		altarProgress: AltarProgressView.View?,
 		automationView: AutomationLineView.View?,
 		customerView: CustomerView.View?,
+		paintSpeech: PaintSpeechBubble.Controller,
 		lastHeldId: string?,
 		lastHeldKind: string?,
 		lastPoolCount: number?,
@@ -140,6 +151,7 @@ export type Client = typeof(setmetatable(
 		localCovered: {[string]: boolean}?,
 		localTotemCovered: {[number]: boolean}?,
 		localTotemCoveredCount: number,
+		localTotemDesynced: boolean?,
 		localProgress: number,
 		localArea: number,
 		localTotalArea: number,
@@ -171,12 +183,15 @@ export type Client = typeof(setmetatable(
 		catchHardwareOrigin: boolean,
 		completeFlash: { id: string, started: number, batch: { string }?, duration: number, intensity: number }?,
 		completeRitualEnds: number?,
+		ritualPlayed: boolean?,
+		ritualSession: string?,
 		sigilFlash: { started: number, duration: number, entries: { { inst: Instance, prop: string, base: any } } }?,
 		initialized: boolean,
 		closeCameraHideWatch: (() -> ())?,
 		throw: ManualThrow.Controller?,
 		touchJump: TouchJumpController.Controller?,
 		gun: ClientGunController.Controller?,
+		damagePopup: DamagePopupView.View?,
 		gunStrafe: ClientGunStrafe.Controller,
 		firstPerson: FirstPersonController.Controller?,
 		firstPersonInteraction: FirstPersonInteractionController.Controller?,
@@ -529,6 +544,7 @@ function Client.new(): Client
 			presentation = tableView,
 			characterView = CharacterPresentation.new(),
 			gunStrafe = ClientGunStrafe.new(),
+			damagePopup = nil,
 			horror = nil,
 			vfxMount = nil,
 			tutorial = ClientManualTutorialController.new(UIManager.GetGameScreenGuiManager()),
@@ -548,11 +564,20 @@ function Client.new(): Client
 			altarFx = altarFx,
 			altarProgress = altarProgress,
 			altarLoopSound = nil,
+			lastAltarExtractSound = nil,
+			lastAltarSnapSound = nil,
+			onAltarBurstShake = nil,
+			altarShakeStarted = nil,
+			altarShakeScale = 1,
+			altarShakeCamera = nil,
+			altarShakeOffset = CFrame.identity,
+			altarShakeApplied = nil,
 			potionShelf = potionShelf,
 			autoPotionShelf = autoPotionShelf,
 			overflowCountView = overflowCountView,
 			automationView = automationView,
 			customerView = customerView,
+			paintSpeech = PaintSpeechBubble.new(),
 			lastHeldId = nil,
 			lastHeldKind = nil,
 			lastPoolCount = nil,
@@ -573,6 +598,7 @@ function Client.new(): Client
 			localCovered = {},
 			localTotemCovered = {},
 			localTotemCoveredCount = 0,
+			localTotemDesynced = false,
 			localProgress = 0,
 			localArea = 0,
 			localTotalArea = 0,
@@ -785,6 +811,29 @@ function Client.Update(self: Client, dt: number): ()
 	if self.horror and self.horror.director.kind then return end
 	debug.profilebegin("Processing.Paint")
 	ClientPaintController.StepPaintRender(AsPaintState(self), PaintCallbacks(self), paintEnv, now, dt)
+	if self.paintSpeech then
+		self.paintSpeech:Step({
+			now = now,
+			paintId = self.paintId,
+			localProgress = self.localProgress,
+			drawing = self.drawing,
+			flipping = self.presentation:IsFlipping(),
+			visualClosing = self.visualClosing,
+			snapshot = self.snapshot,
+			items = self.items,
+			resolveModel = function(id: string): Model?
+				local paintModel = self.bodies:GetPaintModel(id)
+				if paintModel then
+					return paintModel
+				end
+				if self.paintId == id and self.presentation.model then
+					return self.presentation.model
+				end
+				local item = self.items[id]
+				return if item then item.model else nil
+			end,
+		})
+	end
 	debug.profileend()
 	if now - self.lastHint < 0.1 then
 		return
@@ -811,7 +860,7 @@ function Client.OnInput(self: Client, input: InputObject, processed: boolean): (
 		return
 	end
 	if self.paintId and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-		ClientPaintController.HandleInputBegan(AsPaintState(self), PaintCallbacks(self), input)
+		ClientPaintController.HandleInputBegan(AsPaintState(self), PaintCallbacks(self), input, paintEnv)
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		self:TakeTable()
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -836,7 +885,7 @@ function Client.OnRelease(self: Client, input: InputObject): ()
 	if self.throw and self.throw:OnInputEnded(input) then
 		return
 	end
-	ClientPaintController.HandleInputEnded(AsPaintState(self), PaintCallbacks(self), input)
+	ClientPaintController.HandleInputEnded(AsPaintState(self), PaintCallbacks(self), input, paintEnv)
 end
 function Client.ResetPaintView(self: Client): ()
 	ClientPaintController.ResetPaintView(AsPaintState(self))
@@ -914,6 +963,26 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		self:ExitView()
 		self.paintCamera:Exit(true)
 	end)
+	self.damagePopup = DamagePopupView.new(self.ui:GetDamagePopupLayer())
+	if self.horror then
+		self.horror:SetDamagePopupCallback(function(
+			targetId: string,
+			worldPos: Vector3,
+			damage: number,
+			isHeadshot: boolean,
+			damageSource: string?,
+			actorUserId: number
+		): ()
+			local isLocal = actorUserId == player.UserId
+			if self.damagePopup then
+				self.damagePopup:Spawn(targetId, worldPos, damage, isHeadshot, damageSource, isLocal)
+			end
+			if isLocal and isHeadshot and self.gun and damageSource == "Melee" then
+				self.gun:ShowHitmarker(true)
+				self.gun:PlayHeadshotSound()
+			end
+		end)
+	end
 	local modal = gui:FindFirstChild("ModalButton")
 	self.combatModal = if modal and modal:IsA("GuiObject") then modal else nil
 	self.touchJump = TouchJumpController.new(self.ui:GetJumpButton(), function(): boolean
@@ -1044,7 +1113,25 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 						end
 					end
 					if part then
-						table.insert(list, { id = id, position = part.Position, radius = 1.6 })
+						local headPart = if self.bodies then self.bodies:GetVisualPart(id, "Head") else nil
+						if not headPart and item.model then
+							local foundHead = item.model:FindFirstChild("Head")
+							if foundHead and foundHead:IsA("BasePart") then
+								headPart = foundHead
+							end
+						end
+						local headPos = if headPart then headPart.Position else (part.Position + Vector3.new(0, 1.4, 0))
+						local headRadius = if headPart
+							then math.max(0.75, math.max(headPart.Size.X, headPart.Size.Y, headPart.Size.Z) * 0.65)
+							else 0.9
+						table.insert(list, {
+							id = id,
+							position = part.Position,
+							radius = 1.6,
+							headPosition = headPos,
+							headRadius = headRadius,
+							allowHeadshot = true,
+						})
 					end
 				end
 			end
@@ -1265,7 +1352,21 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 			end,
 		})
 	end)
+	self.onAltarBurstShake = function(position: Vector3, quality: number): ()
+		if self.paintId or IsCutsceneActive() then return end
+		local character = player.Character
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if not root or not root:IsA("BasePart") then return end
+		if (root.Position - position).Magnitude > Physics.AltarToss.CameraShakeRange then return end
+		self.altarShakeStarted = workspace:GetServerTimeNow()
+		self.altarShakeScale = if quality >= 3 then 1.25 elseif quality == 2 then 1.1 else 1.0
+	end
 	RunService:BindToRenderStep("DemonShopHitCameraRestore",Enum.RenderPriority.Camera.Value-1,function(): ()
+		local shakeCam = self.altarShakeCamera
+		if shakeCam and self.altarShakeApplied and shakeCam.CFrame == self.altarShakeApplied then
+			shakeCam.CFrame = shakeCam.CFrame * self.altarShakeOffset:Inverse()
+		end
+		self.altarShakeCamera, self.altarShakeApplied, self.altarShakeOffset = nil, nil, CFrame.identity
 		self.hitView:RestoreCamera()
 	end)
 	RunService:BindToRenderStep("DemonShopHitCamera",Enum.RenderPriority.Camera.Value+1,function(): ()
@@ -1275,6 +1376,26 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		local enabled=not self.paintId and not self:ShoulderOccupied() and humanoid~=nil and humanoid.Health>0 and character~=nil and PersonalRules.FindWeapon(character)~=nil
 		self.hitView:UpdateCamera(now,enabled)
 		self.hitView:UpdateEffects(now)
+		local shakeStarted = self.altarShakeStarted
+		local camera = workspace.CurrentCamera
+		if shakeStarted and camera and not self.paintId and not IsCutsceneActive() then
+			local duration = Physics.AltarToss.CameraShakeDuration
+			local age = now - shakeStarted
+			if age < 0 or age >= duration then
+				self.altarShakeStarted = nil
+			else
+				local decay = (1 - age / duration) ^ 2
+				local pulse = math.cos(age * 46) * decay * self.altarShakeScale
+				local offset = Physics.AltarToss.CameraShakeOffset * pulse
+				local angle = Physics.AltarToss.CameraShakeAngle * pulse
+				self.altarShakeOffset = CFrame.new(offset, offset * 0.65, 0) * CFrame.Angles(-angle * 0.5, 0, angle)
+				self.altarShakeCamera = camera
+				camera.CFrame = camera.CFrame * self.altarShakeOffset
+				self.altarShakeApplied = camera.CFrame
+			end
+		elseif shakeStarted then
+			self.altarShakeStarted = nil
+		end
 	end)
 	local shelfVisibilityElapsed = ShelfVisibilityInterval
 	self.scope:Connect(RunService.Heartbeat:Connect(function(dt: number): ()
@@ -1331,6 +1452,9 @@ function Client.Init(self: Client, gui: ScreenGui, quickCommand: QuickCommandVie
 		if self.horror then
 			self.horror:Update(dt)
 		end
+		if self.damagePopup then
+			self.damagePopup:Step(dt)
+		end
 		debug.profileend()
 		debug.profilebegin("Processing.Visibility")
 		SyncHiddenCarriedItems(self)
@@ -1379,10 +1503,17 @@ function Client.OnHorrorRoundReset(self: Client, wipeState: string): ()
 	self.hitView:Clear()
 	self.hitState = HitRules.New()
 	self:ExitView()
+	if self.paintSpeech then
+		self.paintSpeech:Clear()
+	end
 	ClientPaintController.RestoreHiddenPlayers(AsPaintState(self))
 	RestoreAllHiddenCarriedItems(self)
 	ClientPaintController.ClearRitualVisuals(AsPaintState(self))
 	self.completeRitualEnds = 0
+	if wipeState == "Complete" then
+		self.ritualPlayed = false
+		self.ritualSession = nil
+	end
 	if self.tutorial and wipeState == "Complete" then
 		self.tutorial:Reset()
 	end
@@ -1414,6 +1545,10 @@ function Client.Destroy(self: Client): ()
 		self.gun:Destroy()
 		self.gun = nil
 	end
+	if self.damagePopup then
+		self.damagePopup:Destroy()
+		self.damagePopup = nil
+	end
 	if self.touchJump then
 		self.touchJump:Destroy()
 		self.touchJump = nil
@@ -1427,6 +1562,9 @@ function Client.Destroy(self: Client): ()
 	self.hitView:Clear()
 	self.hitState=HitRules.New()
 	self:ExitView()
+	if self.paintSpeech then
+		self.paintSpeech:Clear()
+	end
 	ClientPaintController.RestoreHiddenPlayers(AsPaintState(self))
 	RestoreAllHiddenCarriedItems(self)
 	ClientPaintController.ClearRitualVisuals(AsPaintState(self))
@@ -1468,6 +1606,9 @@ function Client.Destroy(self: Client): ()
 	if self.customerView then
 		self.customerView:Destroy()
 		self.customerView = nil
+	end
+	if self.paintSpeech then
+		self.paintSpeech:Destroy()
 	end
 	if self.altarLoopSound then
 		Sound.Stop(self.altarLoopSound)

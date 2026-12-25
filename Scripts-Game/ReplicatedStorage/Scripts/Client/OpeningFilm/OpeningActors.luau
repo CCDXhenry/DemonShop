@@ -198,20 +198,30 @@ local function rig(parent: Folder, m: Model, kind: string): any
 end
 local function groundClamp(actor: any, floorY: number)
 	local minBottom = math.huge
+	local isWarrior = actor.model:GetAttribute("ChristmasWarriorAvatarApplied") == true
 	for _, part: BasePart in actor.parts do
 		if part.Parent then
-			local cf = part.CFrame
-			local s = part.Size
-			local halfY = (
-				math.abs(cf.RightVector.Y) * s.X
-				+ math.abs(cf.UpVector.Y) * s.Y
-				+ math.abs(cf.LookVector.Y) * s.Z
-			) * 0.5
-			local bottom = cf.Position.Y - halfY
-			if bottom < minBottom then
-				minBottom = bottom
+			-- 剑士替身的基础 R15 骨架为透明但比例与靴底一致，直接基于基础骨架贴地避免焊接延迟引发弹飞
+			local skip = if isWarrior
+				then part:GetAttribute("BoneName") ~= nil
+				else part.Transparency >= 0.99
+			if not skip then
+				local cf = part.CFrame
+				local s = part.Size
+				local halfY = (
+					math.abs(cf.RightVector.Y) * s.X
+					+ math.abs(cf.UpVector.Y) * s.Y
+					+ math.abs(cf.LookVector.Y) * s.Z
+				) * 0.5
+				local bottom = cf.Position.Y - halfY
+				if bottom < minBottom then
+					minBottom = bottom
+				end
 			end
 		end
+	end
+	if minBottom == math.huge then
+		return
 	end
 	local targetY = floorY + 0.02
 	if minBottom < targetY then
@@ -286,7 +296,155 @@ local avatarCache: { [number]: Model } = {}
 local avatarInFlight: { [number]: boolean } = {}
 local AVATAR_RETRY_DELAYS = { 0.3, 0.6 }
 
+local CHECKED_ATTR = "AvatarComplianceChecked"
+local WARRIOR_APPLIED_ATTR = "ChristmasWarriorAvatarApplied"
+local VISUAL_FOLDER_NAME = "ChristmasWarriorAvatarVisual"
+
+local R15_BODY_PARTS = {
+	"Head", "UpperTorso", "LowerTorso",
+	"LeftUpperArm", "LeftLowerArm", "LeftHand",
+	"RightUpperArm", "RightLowerArm", "RightHand",
+	"LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+	"RightUpperLeg", "RightLowerLeg", "RightFoot",
+}
+
+local function getWarriorState(id: number): (boolean, boolean)
+	local p = Players:GetPlayerByUserId(id)
+	if not p then
+		return false, false
+	end
+	local char = p.Character
+	local checked = (if char then char:GetAttribute(CHECKED_ATTR) == true else false)
+		or p:GetAttribute(CHECKED_ATTR) == true
+	local isWarrior = false
+	if char and char:GetAttribute(WARRIOR_APPLIED_ATTR) ~= nil then
+		isWarrior = char:GetAttribute(WARRIOR_APPLIED_ATTR) == true
+	elseif p:GetAttribute(WARRIOR_APPLIED_ATTR) ~= nil then
+		isWarrior = p:GetAttribute(WARRIOR_APPLIED_ATTR) == true
+	end
+	return checked, isWarrior
+end
+
+local function buildWarriorStandInModel(): Model?
+	local template = Models.FindCharacter("ChristmasWarriorAvatar")
+	if not template then
+		warn("[OpeningActors] Missing ReplicatedStorage.Models.Characters.ChristmasWarriorAvatar template")
+		return nil
+	end
+	local desc = Instance.new("HumanoidDescription")
+	desc.Head = 0
+	desc.Torso = 0
+	desc.LeftArm = 0
+	desc.RightArm = 0
+	desc.LeftLeg = 0
+	desc.RightLeg = 0
+	desc.HeightScale = 1
+	desc.WidthScale = 1
+	desc.DepthScale = 1
+	desc.HeadScale = 1
+	desc.BodyTypeScale = 0
+	desc.ProportionScale = 0
+	desc:SetAccessories({}, true)
+	desc.Shirt = 0
+	desc.Pants = 0
+	desc.GraphicTShirt = 0
+
+	local ok, result = pcall(function()
+		return Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15)
+	end)
+	desc:Destroy()
+	if not ok or not result then
+		warn("[OpeningActors] Failed to create blocky R15 rig for ChristmasWarriorAvatar:", result)
+		return nil
+	end
+	local model = result :: Model
+	for _, partName in R15_BODY_PARTS do
+		local part = model:FindFirstChild(partName)
+		if part and part:IsA("BasePart") then
+			part.Transparency = 1
+			for _, child in part:GetChildren() do
+				if child:IsA("Decal") then
+					child.Transparency = 1
+				end
+			end
+		end
+	end
+	for _, child in model:GetChildren() do
+		if child:IsA("Accessory") then
+			child:Destroy()
+		end
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = VISUAL_FOLDER_NAME
+	folder.Archivable = true
+
+	local weldedCount = 0
+	for _, srcPart in template:GetChildren() do
+		if not srcPart:IsA("BasePart") then
+			continue
+		end
+		local boneName = srcPart:GetAttribute("BoneName")
+		local mountOffset = srcPart:GetAttribute("MountOffset")
+		if typeof(boneName) ~= "string" or typeof(mountOffset) ~= "CFrame" then
+			continue
+		end
+		local bone = model:FindFirstChild(boneName)
+		if not bone or not bone:IsA("BasePart") then
+			continue
+		end
+		local clone = srcPart:Clone()
+		clone.Anchored = false
+		clone.CanCollide = false
+		clone.CanTouch = false
+		clone.CanQuery = false
+		clone.Massless = true
+		clone:SetAttribute("BoneName", boneName)
+
+		clone.CFrame = bone.CFrame * mountOffset
+		-- 使用显式 Weld（C0 = mountOffset），避免在 rig() 移动 root.CFrame 或入场前被 WeldConstraint 锁定错误偏移
+		local weld = Instance.new("Weld")
+		weld.Name = "WarriorBoneWeld"
+		weld.Part0 = bone
+		weld.Part1 = clone
+		weld.C0 = mountOffset
+		weld.C1 = CFrame.identity
+		weld.Parent = clone
+		clone.Parent = folder
+		weldedCount += 1
+	end
+
+	if weldedCount == 0 then
+		folder:Destroy()
+		model:Destroy()
+		return nil
+	end
+	folder.Parent = model
+	model:SetAttribute(WARRIOR_APPLIED_ATTR, true)
+	return model
+end
+
+local function normalizeBlockyDescription(desc: HumanoidDescription): ()
+	desc.Head = 0
+	desc.Torso = 0
+	desc.LeftArm = 0
+	desc.RightArm = 0
+	desc.LeftLeg = 0
+	desc.RightLeg = 0
+	desc.HeightScale = 1
+	desc.WidthScale = 1
+	desc.DepthScale = 1
+	desc.HeadScale = 1
+	desc.BodyTypeScale = 0
+	desc.ProportionScale = 0
+end
+
 local function buildDescriptionModel(id: number): Model?
+	local _, isWarrior = getWarriorState(id)
+	if isWarrior then
+		-- 严禁将剑士玩家的裸白 Blocky R15 写进 avatarCache
+		return nil
+	end
 	local cached = avatarCache[id]
 	if cached then
 		return cached:Clone()
@@ -294,16 +452,39 @@ local function buildDescriptionModel(id: number): Model?
 	for attempt = 1, #AVATAR_RETRY_DELAYS + 1 do
 		local ok, model = pcall(function()
 			local p = Players:GetPlayerByUserId(id)
-			local h = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-			local desc = if h then h:GetAppliedDescription() else Players:GetHumanoidDescriptionFromUserIdAsync(id)
-			return Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15)
-		end)
-		if ok and model then
-			model.Archivable = true
-			if not avatarCache[id] then
-				avatarCache[id] = model:Clone()
+			local char = if p then p.Character else nil
+			if char and char:GetAttribute(WARRIOR_APPLIED_ATTR) == true then
+				return nil
 			end
-			return model
+			if p and p:GetAttribute(WARRIOR_APPLIED_ATTR) == true then
+				return nil
+			end
+			local h = char and char:FindFirstChildOfClass("Humanoid")
+			local desc = if h then h:GetAppliedDescription() else Players:GetHumanoidDescriptionFromUserIdAsync(id)
+			normalizeBlockyDescription(desc)
+			local createdOk, created = pcall(function()
+				return Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15)
+			end)
+			desc:Destroy()
+			if not createdOk then
+				error(created)
+			end
+			return created
+		end)
+		if ok then
+			if model then
+				local _, nowWarrior = getWarriorState(id)
+				if nowWarrior then
+					model:Destroy()
+					return nil
+				end
+				model.Archivable = true
+				if not avatarCache[id] then
+					avatarCache[id] = model:Clone()
+				end
+				return model
+			end
+			return nil
 		end
 		local delaySeconds = AVATAR_RETRY_DELAYS[attempt]
 		if delaySeconds then
@@ -358,6 +539,11 @@ local function cloneSanitizedCharacter(id: number): Model?
 end
 
 local function prewarm(id: number)
+	local _, isWarrior = getWarriorState(id)
+	if isWarrior then
+		avatarCache[id] = nil
+		return
+	end
 	if avatarCache[id] or avatarInFlight[id] then
 		return
 	end
@@ -376,39 +562,121 @@ local function new(parent: Folder, simulate: number, finale: boolean?): any
 	local ids = roster(finale)
 	local role = if finale then "Runner" else "Player"
 	local team: { any } = {}
+	local slotWarriorApplied: { [number]: boolean } = {}
+	local slotSwapping: { [number]: boolean } = {}
+	local attrConns: { RBXScriptConnection } = {}
 	local pending = 0
 	local function isReady(): boolean
 		return pending <= 0
 	end
-	for i = 1, if simulate > 0 then simulate else #ids do
+	local function replaceActor(slot: number, model: Model, isWarriorModel: boolean)
+		if not parent.Parent then
+			model:Destroy()
+			return
+		end
+		local old = team[slot]
+		local replacement = rig(parent, model, role)
+		if old and old.root and old.root.Parent then
+			replacement.root.CFrame = old.root.CFrame
+		end
+		team[slot] = replacement
+		slotWarriorApplied[slot] = isWarriorModel
+		if old and old.model then
+			old.model:Destroy()
+		end
+	end
+	local function trySwapToWarrior(slot: number, id: number)
+		if slotWarriorApplied[slot] or slotSwapping[slot] or not parent.Parent then
+			return
+		end
+		slotSwapping[slot] = true
+		avatarCache[id] = nil
+		task.spawn(function()
+			local model = buildWarriorStandInModel()
+			slotSwapping[slot] = nil
+			if not model then
+				return
+			end
+			if not parent.Parent or slotWarriorApplied[slot] then
+				model:Destroy()
+				return
+			end
+			replaceActor(slot, model, true)
+		end)
+	end
+	local teamCount = if simulate > 0 then simulate else #ids
+	for i = 1, teamCount do
 		local id = ids[i] or ids[1]
-		local cached = avatarCache[id]
-		if cached then
-			team[i] = rig(parent, cached:Clone(), role)
-		else
+		local checked, isWarrior = getWarriorState(id)
+		local playerObj = Players:GetPlayerByUserId(id)
+		if isWarrior then
 			team[i] = rig(parent, template:Clone(), role)
 			pending += 1
+			slotSwapping[i] = true
+			avatarCache[id] = nil
 			task.spawn(function()
-				local model = buildDescriptionModel(id) or cloneSanitizedCharacter(id)
+				local model = buildWarriorStandInModel()
+				slotSwapping[i] = nil
 				pending = math.max(0, pending - 1)
-				if not model then
-					return
-				end
-				if not parent.Parent then
-					model:Destroy()
-					return
-				end
-				local old = team[i]
-				local replacement = rig(parent, model, role)
-				if old and old.root and old.root.Parent then
-					replacement.root.CFrame = old.root.CFrame
-				end
-				team[i] = replacement
-				if old and old.model then
-					old.model:Destroy()
+				if model then
+					replaceActor(i, model, true)
 				end
 			end)
+		else
+			local cached = avatarCache[id]
+			if cached then
+				team[i] = rig(parent, cached:Clone(), role)
+			else
+				team[i] = rig(parent, template:Clone(), role)
+				pending += 1
+				task.spawn(function()
+					local _, nowWarrior = getWarriorState(id)
+					if nowWarrior then
+						pending = math.max(0, pending - 1)
+						trySwapToWarrior(i, id)
+						return
+					end
+					local model = buildDescriptionModel(id) or cloneSanitizedCharacter(id)
+					pending = math.max(0, pending - 1)
+					if not model then
+						local _, lateWarrior = getWarriorState(id)
+						if lateWarrior then
+							trySwapToWarrior(i, id)
+						end
+						return
+					end
+					local _, afterWarrior = getWarriorState(id)
+					if afterWarrior then
+						model:Destroy()
+						trySwapToWarrior(i, id)
+						return
+					end
+					if slotWarriorApplied[i] or not parent.Parent then
+						model:Destroy()
+						return
+					end
+					replaceActor(i, model, false)
+				end)
+			end
+			if playerObj and not checked then
+				local function onAttrChanged()
+					local _, nowWarrior = getWarriorState(id)
+					if nowWarrior then
+						trySwapToWarrior(i, id)
+					end
+				end
+				table.insert(attrConns, playerObj:GetAttributeChangedSignal(CHECKED_ATTR):Connect(onAttrChanged))
+				table.insert(attrConns, playerObj:GetAttributeChangedSignal(WARRIOR_APPLIED_ATTR):Connect(onAttrChanged))
+			end
 		end
+	end
+	if #attrConns > 0 then
+		parent.Destroying:Once(function()
+			for _, conn in attrConns do
+				conn:Disconnect()
+			end
+			table.clear(attrConns)
+		end)
 	end
 	local doll = rig(parent, template:Clone(), "Doll")
 	if finale then

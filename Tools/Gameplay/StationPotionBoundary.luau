@@ -524,6 +524,13 @@ function B.MakeSoundTemplate(name, looped)
 		Ended = B.NewSignal(),
 		Stopped = B.NewSignal(),
 	}
+	local attrs = {}
+	function s:SetAttribute(key, value)
+		attrs[key] = value
+	end
+	function s:GetAttribute(key)
+		return attrs[key]
+	end
 	function s:IsA(cls)
 		return cls == 'Sound'
 	end
@@ -558,6 +565,8 @@ B.MakeSoundTemplate('PresetLoop', true)
 local dayBGM = B.MakeSoundTemplate('BGMDay', true)
 local nightBGM = B.MakeSoundTemplate('BGMNight', true)
 nightBGM.SoundId = ''
+local paintBGM = B.MakeSoundTemplate('BGMPaint', true)
+paintBGM.SoundId = ''
 
 B.SoundsFolder = {
 	FindFirstChild = function(_, name, recursive)
@@ -586,6 +595,7 @@ B.SoundService = {
 	FindFirstChild = function(_, name)
 		if name == 'BGMDay' then return dayBGM end
 		if name == 'BGMNight' then return nightBGM end
+		if name == 'BGMPaint' then return paintBGM end
 		return if name == 'SoundGroups' then soundGroupsFolder else nil
 	end,
 }

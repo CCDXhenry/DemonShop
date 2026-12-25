@@ -17,6 +17,7 @@ local ClientLobbyTeamAreaManager = require(LobbyFolder.ClientLobbyTeamAreaManage
 local ClientLobbyUpgradeShopController = require(LobbyFolder.ClientLobbyUpgradeShopController)
 local ClientLobbyCyberpunkEffects = require(LobbyFolder.ClientLobbyCyberpunkEffects)
 local CreateTeamWindow = require(LobbyFolder.CreateTeamWindow)
+local ReconnectWindow = require(LobbyFolder.ReconnectWindow)
 local LobbyFrameController = require(LobbyFolder.LobbyFrameController)
 local PermanentUpgradeWindow = require(LobbyFolder.PermanentUpgradeWindow)
 local PermanentDisplayStandController = require(ClientRoot.UIManager.PermanentDisplayStandController)
@@ -52,7 +53,7 @@ local function RegisterLobbyWindows(): ()
 	UIManager.RegisterWindow(Config.WindowId.CreateTeam, {
 		frameName = "CreateTeamWindow",
 		isModal = true,
-		modalContentRegions = { "PanelFrame" },
+		modalContentRegions = { "PanelFrame", "LeaveButton" },
 		openAnimation = "Scale",
 		newWindow = function(frame: Frame, windowId: string, uiActions)
 			return CreateTeamWindow.new(frame, windowId, uiActions)
@@ -74,6 +75,17 @@ local function RegisterLobbyWindows(): ()
 		openAnimation = "Scale",
 		newWindow = function(frame: Frame, windowId: string, uiActions)
 			return PermanentUpgradeWindow.new(frame, windowId, uiActions)
+		end,
+	})
+	UIManager.RegisterWindow(Config.WindowId.Reconnect, {
+		frameName = "ReconnectWindow",
+		isModal = true,
+		containsModalPoint = function(): boolean
+			return true
+		end,
+		openAnimation = "Scale",
+		newWindow = function(frame: Frame, windowId: string, uiActions, initialOffer: any)
+			return ReconnectWindow.new(frame, windowId, uiActions, initialOffer)
 		end,
 	})
 end
@@ -107,6 +119,7 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 	self.scope:Connect(Net.ConnectNotifyPlayerAllowTeamCreation(function(teamAreaIndex: number): ()
 		Info.SetCreatingTeamIndex(teamAreaIndex)
 		if self.teamAreaManager then
+			self.teamAreaManager:SetLockedArea(teamAreaIndex)
 			self.teamAreaManager:RefreshAll()
 		end
 		UIManager.OpenWindow(Config.WindowId.CreateTeam)
@@ -116,6 +129,7 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		Info.SetCreatingTeamIndex(nil)
 		UIManager.CloseWindow(Config.WindowId.CreateTeam)
 		if self.teamAreaManager then
+			self.teamAreaManager:SetLockedArea(nil)
 			self.teamAreaManager:RefreshAll()
 		end
 	end))
@@ -127,6 +141,7 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		UIManager.CloseWindow(Config.WindowId.PermanentUpgrade)
 		UIManager.CloseWindow(Config.WindowId.PermanentShop)
 		if self.teamAreaManager then
+			self.teamAreaManager:SetLockedArea(teamAreaIndex)
 			self.teamAreaManager:RefreshAll()
 		end
 		if self.lobbyFrame then
@@ -136,6 +151,9 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 
 	self.scope:Connect(Net.ConnectNotifyPlayerLeavedTeam(function(isTeleporting: boolean): ()
 		Info.SetJoinedTeamIndex(nil)
+		if self.teamAreaManager then
+			self.teamAreaManager:SetLockedArea(nil)
+		end
 		if self.lobbyFrame then
 			self.lobbyFrame:SetJoinedTeam(nil, isTeleporting)
 			if isTeleporting then
@@ -155,9 +173,38 @@ function Manager.Start(self: Manager, gui: ScreenGui): ()
 		end
 	end))
 
+	self.scope:Connect(Net.ConnectNotifyReconnectOffer(function(offer: Config.ReconnectOfferPayload): ()
+		if UIManager.IsWindowShowing(Config.WindowId.Reconnect) then
+			return
+		end
+		UIManager.CloseWindow(Config.WindowId.CreateTeam)
+		UIManager.CloseWindow(Config.WindowId.PermanentUpgrade)
+		UIManager.CloseWindow(Config.WindowId.PermanentShop)
+		UIManager.OpenWindow(Config.WindowId.Reconnect, offer)
+	end))
+
+	self.scope:Connect(Net.ConnectNotifyReconnectResult(function(result: Config.ReconnectResultPayload): ()
+		if not self.lobbyFrame then
+			return
+		end
+		if result.action == "Abandon" and result.ok then
+			self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectAbandonedNotice)
+		elseif result.action == "Expire" and result.ok then
+			self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectExpiredNotice)
+		elseif result.action == "Accept" and result.ok then
+			self.lobbyFrame:ShowNotice(GameTexts.Lobby.ReconnectJoining, 5)
+		end
+	end))
+
 	local localPlayer = Players.LocalPlayer
 	if localPlayer then
 		local function TryAutoOpenPermanentUpgrade(): ()
+			if localPlayer:GetAttribute(Config.Reconnect.PendingCheckAttributeName) == true then
+				return
+			end
+			if UIManager.IsWindowShowing(Config.WindowId.Reconnect) then
+				return
+			end
 			if localPlayer:GetAttribute(Config.DiamondTuning.AutoOpenAttributeName) ~= true then
 				return
 			end

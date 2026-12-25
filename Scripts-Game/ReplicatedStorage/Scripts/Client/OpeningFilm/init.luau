@@ -1198,6 +1198,11 @@ local function start(gui: ScreenGui): () -> ()
 			end
 		end)
 	end
+	local openingActiveConn = me:GetAttributeChangedSignal("OpeningActive"):Connect(function()
+		if alive and not victoryMode and stop and me:GetAttribute("OpeningActive") == false then
+			stop()
+		end
+	end)
 	local startupMode = if studio then RS:GetAttribute("_StudioCutsceneStartupMode") else nil
 	if alive and startupMode == "skip" then
 		OpeningNet.FireFinishOpening()
@@ -1214,6 +1219,7 @@ local function start(gui: ScreenGui): () -> ()
 	end
 	return function()
 		alive = false
+		openingActiveConn:Disconnect()
 		prewarmAdded:Disconnect()
 		reset:Disconnect()
 		previewFinale:Destroy()

@@ -74,7 +74,8 @@ view:UpgradeBurst("A")
 Check(view.pool[1].final,"third hit upgrades existing burst")
 view:UpdateEffects(0.2)
 for _,effect in view.pool do
-	for _,part in effect.parts do Check(not part.CanCollide and not part.CanTouch and not part.CanQuery,"visuals do not affect queries") end
+	local host = effect.host
+	Check(not host.CanCollide and not host.CanTouch and not host.CanQuery,"visuals do not affect queries")
 end
 view:UpdateEffects(1)
 for _,effect in view.pool do Check(not effect.active,"effect lifetime expires") end

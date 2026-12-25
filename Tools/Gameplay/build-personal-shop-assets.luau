@@ -219,7 +219,7 @@ local function BuildTemplates(parent: Instance): ()
 		AddShadow(price, price)
 	end
 
-	card(abilitiesFrame, "moveSpeed", 0, "MOVE SPEED", "icon_sneakers", false)
+	card(abilitiesFrame, "runeRange", 0, "RUNE RANGE", "icon_brush_default", false)
 	card(abilitiesFrame, "runeBatch", 396, "RUNE BATCH", "icon_paint", false)
 	card(abilitiesFrame, "sellBonus", 792, "SALE BONUS", "icon_money_1", false)
 	card(toolsFrame, "weapon", 0, "RUSTY PAN", "icon_pan", true)

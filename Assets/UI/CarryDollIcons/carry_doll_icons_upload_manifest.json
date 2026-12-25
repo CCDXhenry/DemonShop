@@ -1,0 +1,197 @@
+{
+  "icon_doll_normal": {
+    "sha256": "5e667cfe38fcde5bbc8f7bb6190fede4d9c39915674e5582c0723d708067becf",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/28aba85c-4d98-4090-a32a-c56afb9650cd",
+    "decalAssetId": "133197146673718",
+    "imageAssetId": "86517785008718",
+    "result": {
+      "path": "operations/28aba85c-4d98-4090-a32a-c56afb9650cd",
+      "operationId": "28aba85c-4d98-4090-a32a-c56afb9650cd",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/9eb35f2d-465a-4d8a-9af0-60005e4449c0"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/133197146673718",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-25T06:43:55.674Z",
+        "assetId": "133197146673718",
+        "displayName": "DemonShop_CarryDoll_Normal_v3",
+        "description": "Lying supine carry stack HUD icon rendered from actual WhiteR15-People mannequin",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_doll_gold": {
+    "sha256": "d96fcf565b48c34cf9a60ae0faaf55abea9b6c24e7d4b74cd29d43b88ec577c6",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/83eb5a2b-a015-455b-be42-4f7ee0e5b5c4",
+    "decalAssetId": "95573842871882",
+    "imageAssetId": "136921176464137",
+    "result": {
+      "path": "operations/83eb5a2b-a015-455b-be42-4f7ee0e5b5c4",
+      "operationId": "83eb5a2b-a015-455b-be42-4f7ee0e5b5c4",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/39d49f14-7229-4d76-85a1-51785eeb0de6"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/95573842871882",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-25T06:44:04.017Z",
+        "assetId": "95573842871882",
+        "displayName": "DemonShop_CarryDoll_Gold_v3",
+        "description": "Lying supine carry stack HUD icon rendered from actual WhiteR15-Gold mannequin",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_doll_diamond": {
+    "sha256": "d1be31251ff2c63947539065debd92a53da55eee62c1e982a021589102480998",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/ce048b4b-bb22-4ca2-b05a-45f4a85c797e",
+    "decalAssetId": "79812265516027",
+    "imageAssetId": "106758452624985",
+    "result": {
+      "path": "operations/ce048b4b-bb22-4ca2-b05a-45f4a85c797e",
+      "operationId": "ce048b4b-bb22-4ca2-b05a-45f4a85c797e",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/db3213b7-e613-4019-898a-d1066233503c"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/79812265516027",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-25T06:44:12.116Z",
+        "assetId": "79812265516027",
+        "displayName": "DemonShop_CarryDoll_Diamond_v3",
+        "description": "Lying supine carry stack HUD icon rendered from actual WhiteR15-Diamond mannequin",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_rune_painting": {
+    "sha256": "b0958f35b9ed814040c0a9a703e23789dfe4f34885944225807af6e8c2e85724",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/c4806a5c-4229-4496-90a2-4fa7d9da3a15",
+    "decalAssetId": "132942749131395",
+    "imageAssetId": "89457737467890",
+    "result": {
+      "path": "operations/c4806a5c-4229-4496-90a2-4fa7d9da3a15",
+      "operationId": "c4806a5c-4229-4496-90a2-4fa7d9da3a15",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/c815376d-052e-4033-bcbc-43427afc6ac3"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/132942749131395",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T08:37:07.323Z",
+        "assetId": "132942749131395",
+        "displayName": "DemonShop_CarryRune_Painting_v1",
+        "description": "Chest overlay icon for in-progress demonic rune on carried doll",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  },
+  "icon_rune_painted": {
+    "sha256": "1e7e9fd70c5c4e906020e005e919f290a46b1cdf3af66cc63679db8c751f5e4a",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/97641811-62d3-43f0-b8e7-926966c49405",
+    "decalAssetId": "94539200419388",
+    "imageAssetId": "137380815758621",
+    "result": {
+      "path": "operations/97641811-62d3-43f0-b8e7-926966c49405",
+      "operationId": "97641811-62d3-43f0-b8e7-926966c49405",
+      "metadata": {
+        "progress": 1.0,
+        "childOperations": [
+          "operations/66a5ce3c-db88-4973-94a9-5b7f379870cd"
+        ],
+        "nonBlockingErrors": []
+      },
+      "done": true,
+      "response": {
+        "path": "assets/94539200419388",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T08:37:16.495Z",
+        "assetId": "94539200419388",
+        "displayName": "DemonShop_CarryRune_Painted_v1",
+        "description": "Chest overlay icon for completed glowing demonic rune on carried doll",
+        "assetType": "Decal",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    }
+  }
+}

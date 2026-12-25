@@ -1,0 +1,32 @@
+{
+  "WizardAvatar": {
+    "sha256": "8f21eb8e063f64dcbaa62bae9fece3b4bcbfff44d01fee301de97cb45026c5ae",
+    "groupId": "33977495",
+    "operation": "operations/986f0a1b-830e-43e5-a8b2-ccb815592ed9",
+    "result": {
+      "path": "operations/986f0a1b-830e-43e5-a8b2-ccb815592ed9",
+      "operationId": "986f0a1b-830e-43e5-a8b2-ccb815592ed9",
+      "done": true,
+      "response": {
+        "path": "assets/82769075233764",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T09:24:10.296Z",
+        "assetId": "82769075233764",
+        "displayName": "DemonShop_WizardAvatar_v1",
+        "description": "Stylized Roblox 2.0 faceted wizard apprentice R15 fallback avatar with 4 swappable palettes and 5-finger hands",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "82769075233764"
+  }
+}

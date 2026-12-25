@@ -60,6 +60,29 @@ function Net.Validate(value: unknown): boolean
 		end
 		if count ~= #list then return false end
 	end
+	if r.headshotTargets ~= nil then
+		if typeof(r.headshotTargets) ~= "table" then return false end
+		local list = r.headshotTargets :: { unknown }
+		if #list > Config.Combat.Melee.MaxTargets then return false end
+		local count = 0
+		for index, entry in list do
+			count += 1
+			if count > Config.Combat.Melee.MaxTargets or typeof(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > #list then return false end
+			if typeof(entry) ~= "string" or #entry == 0 or #entry > 80 then return false end
+		end
+		if count ~= #list then return false end
+	end
+	if r.hitPositions ~= nil then
+		if typeof(r.hitPositions) ~= "table" then return false end
+		local map = r.hitPositions :: { [unknown]: unknown }
+		local count = 0
+		for key, val in map do
+			count += 1
+			if count > Config.Combat.Melee.MaxTargets then return false end
+			if typeof(key) ~= "string" or #key == 0 or #key > 80 then return false end
+			if not ValidWorldVector3(val, 100000) then return false end
+		end
+	end
 	if r.bodyPose~=nil and not BodyPose.ValidateWire(r.bodyPose) then return false end
 	if typeof(r.action) ~= "string" or #r.action > 24 then
 		return false
@@ -192,6 +215,9 @@ function Net.Validate(value: unknown): boolean
 					if hitEntry.hitPosition ~= nil and not ValidWorldVector3(hitEntry.hitPosition, 100000) then
 						return false
 					end
+					if hitEntry.isHeadshot ~= nil and typeof(hitEntry.isHeadshot) ~= "boolean" then
+						return false
+					end
 				end
 				if hitCount ~= #hitList then
 					return false
@@ -208,6 +234,9 @@ function Net.Validate(value: unknown): boolean
 			return false
 		end
 		if r.hitPosition ~= nil and not ValidWorldVector3(r.hitPosition, 100000) then
+			return false
+		end
+		if r.isHeadshot ~= nil and typeof(r.isHeadshot) ~= "boolean" then
 			return false
 		end
 		return true
@@ -295,8 +324,8 @@ end
 function Net.FireBullets(bullets: { Types.FireBulletNetInfo }): ()
 	Net.FireRequest({ action = "FireBullets", bullets = bullets })
 end
-function Net.FireBulletHit(bulletId: number, targetId: string, hitPosition: Vector3?): ()
-	Net.FireRequest({ action = "BulletHit", bulletId = bulletId, target = targetId, hitPosition = hitPosition })
+function Net.FireBulletHit(bulletId: number, targetId: string, hitPosition: Vector3?, isHeadshot: boolean?): ()
+	Net.FireRequest({ action = "BulletHit", bulletId = bulletId, target = targetId, hitPosition = hitPosition, isHeadshot = isHeadshot })
 end
 function Net.FireBulletExplode(bulletId: number, hitPosition: Vector3): ()
 	Net.FireRequest({ action = "BulletExplode", bulletId = bulletId, hitPosition = hitPosition })

@@ -472,9 +472,10 @@ function Rules.GetBrushSkinConfig(brushSkinOrMaster: unknown): Config.PermanentB
 	return Config.PermanentBrushSkins[skinId] or Config.PermanentBrushSkins.Default
 end
 
-function Rules.ComputePaintRadius(brushSkinOrMaster: unknown): number
+function Rules.ComputePaintRadius(brushSkinOrMaster: unknown, rangeMultiplier: number?): number
 	local cfg = Rules.GetBrushSkinConfig(brushSkinOrMaster)
-	return math.max(0.01, Config.Paint.Brush.Radius * cfg.paintRadiusScale)
+	local mult = if typeof(rangeMultiplier) == "number" and rangeMultiplier > 0 then rangeMultiplier else 1
+	return math.max(0.01, Config.Paint.Brush.Radius * cfg.paintRadiusScale * mult)
 end
 
 function Rules.ComputePaintSpeedMultiplier(brushSkinOrMaster: unknown, brushSpeedLevel: number): number
@@ -484,9 +485,10 @@ function Rules.ComputePaintSpeedMultiplier(brushSkinOrMaster: unknown, brushSpee
 	return baseScale * (1 + upgradeBonus)
 end
 
-function Rules.ComputeWallRitualRadiusScale(brushSkinOrMaster: unknown): number
+function Rules.ComputeWallRitualRadiusScale(brushSkinOrMaster: unknown, rangeMultiplier: number?): number
 	local cfg = Rules.GetBrushSkinConfig(brushSkinOrMaster)
-	return math.max(0.05, cfg.ritualRadiusScale)
+	local mult = if typeof(rangeMultiplier) == "number" and rangeMultiplier > 0 then rangeMultiplier else 1
+	return math.max(0.05, cfg.ritualRadiusScale * mult)
 end
 
 function Rules.ComputeWallRitualSpeedMultiplier(brushSkinOrMaster: unknown, brushSpeedLevel: number): number

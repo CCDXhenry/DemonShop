@@ -884,8 +884,9 @@ local function VisitBrushCells(mask: TotemMask, x: number, y: number, radius: nu
 		for gx = gxMin, gxMax do
 			local dx = (mask.minX + ((gx + 0.5) / n) * spanX - x) / sx
 			local key = gy * n + gx
-			-- 手脚等装饰像素不计入总目标，仍可显示笔迹。
-			if owners and owners[key] ~= partName and (stamp or owners[key] ~= nil) then continue end
+			-- 手脚等装饰像素不计入总目标，仅在未传 covered 的有效性探针（HasAnyValidCell）放行以显示笔迹；
+			-- StampCircle 与 HasAnyUncoveredCell（传入 covered）严格按归属部位过滤，避免手脚永久触发画笔减速。
+			if owners and owners[key] ~= partName and (stamp or covered ~= nil or owners[key] ~= nil) then continue end
 			if dx * dx + dy * dy <= radius * radius and not (covered and covered[key]) and MaskData.IsValidCell(mask, gx, gy) then
 				if not stamp or not covered then return 1 end
 				covered[key] = true

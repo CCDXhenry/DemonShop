@@ -76,6 +76,9 @@ type LocalAltarToss = {
 	fromTable: boolean,
 	settled: boolean,
 	splashFired: boolean,
+	liftSplashFired: boolean,
+	dropSplashFired: boolean,
+	nextStruggleSplashAt: number,
 	slotIndex: number?,
 	revealAlpha: number,
 	layRoll: number,
@@ -261,6 +264,14 @@ end
 function Manager.GetAltarModel(self: Manager, id: string): Model?
 	local view = self.views[id]
 	return if view and view.mode == "Altar" then view.visualModel else nil
+end
+function Manager.GetAltarBodyVisualPosition(self: Manager, id: string): Vector3?
+	local model = self:GetAltarModel(id)
+	if not model or model.Parent == nil then return nil end
+	local torso = model:FindFirstChild("UpperTorso")
+	if torso and torso:IsA("BasePart") then return torso.Position end
+	local primary = model.PrimaryPart
+	return if primary then primary.Position else nil
 end
 function Manager.IsAltarTossing(self: Manager, id: string, now: number): boolean
 	local view = self.views[id]
@@ -1222,7 +1233,7 @@ local function ApplyAltarFKPose(
 		end
 	end
 
-	local waveBoost = cfg.BoilLimbSwingScale * (1 + climax * 0.85)
+	local waveBoost = cfg.BoilLimbSwingScale * (1 + climax * (cfg.BoilStruggleGain * 0.55))
 	local fkWorld: { [BasePart]: CFrame } = {}
 	for _, node in toss.fkNodes do
 		local joint = node.joint
@@ -1231,7 +1242,7 @@ local function ApplyAltarFKPose(
 			else (fkWorld[node.parentPart] or node.parentPart.CFrame)
 		local totalAngles = node.restAngles
 		if node.spring then
-			local freq = node.waveFreq * (1 + climax * 0.9)
+			local freq = node.waveFreq * (1 + climax * cfg.BoilStruggleGain)
 			local wave = Vector3.new(
 				math.sin(now * freq + node.wavePhase) * node.waveAmp.X,
 				math.cos(now * (freq * 0.73) + node.wavePhase * 1.4) * node.waveAmp.Y,
@@ -1328,7 +1339,9 @@ local function SyncAltarSlots(self: Manager): ()
 	end
 end
 
-local function ComputeBoilSlotCFrame(self: Manager, toss: LocalAltarToss, now: number, climax: number): (CFrame, number)
+local AltarPanicFaceTexture = "rbxassetid://1102142750"
+
+local function ComputeBoilSlotCFrame(self: Manager, toss: LocalAltarToss, now: number, remaining: number): (CFrame, number, number)
 	local cfg = Physics.AltarToss
 	local surfaceCenter, safeHalfX, safeHalfZ = GetAltarSurface(self, toss.mouth)
 	local slotIndex = toss.slotIndex or 1
@@ -1337,47 +1350,89 @@ local function ComputeBoilSlotCFrame(self: Manager, toss: LocalAltarToss, now: n
 		anchor = Vector2.new(anchor.Y, anchor.X)
 	end
 
+	local extractLead = math.max(cfg.ExtractLeadSeconds, 0.1)
+	local pullLead = math.clamp(cfg.SoulPullLeadSeconds, 0.1, extractLead)
+	local snapLead = math.clamp(cfg.ThreadSnapLeadSeconds, 0.05, pullLead)
+
+	local isLifting = not toss.isOverflow and remaining <= extractLead and remaining > pullLead
+	local isPulling = not toss.isOverflow and remaining <= pullLead and remaining > snapLead
+	local isPlummeting = not toss.isOverflow and remaining <= snapLead
+
 	local boilAge = math.max(0, now - toss.boilStarted)
 	local driftX = (math.sin(now * cfg.OrbitSpeed + toss.phase) * 0.65
 		+ math.cos(now * cfg.OrbitSpeed * 1.63 + toss.phase * 2.1) * 0.35) * cfg.DriftAmplitude
 	local driftZ = (math.cos(now * cfg.OrbitSpeed * 0.87 + toss.phase * 1.4) * 0.65
 		+ math.sin(now * cfg.OrbitSpeed * 1.49 + toss.phase * 0.7) * 0.35) * cfg.DriftAmplitude
-	local centerPull = 1 - climax * 0.65
+
+	-- 保持多具白膜在各自锅内槽位水平错落，不挤成一团
+	local spreadPull = if isLifting or isPulling then 0.92 else 1
 	local localX = if toss.isOverflow
 		then 0
-		else math.clamp((anchor.X * safeHalfX + driftX) * centerPull, -safeHalfX, safeHalfX)
+		else math.clamp((anchor.X * safeHalfX + driftX * (if isPlummeting then 0.25 else 1)) * spreadPull, -safeHalfX, safeHalfX)
 	local localZ = if toss.isOverflow
 		then 0
-		else math.clamp((anchor.Y * safeHalfZ + driftZ) * centerPull, -safeHalfZ, safeHalfZ)
+		else math.clamp((anchor.Y * safeHalfZ + driftZ * (if isPlummeting then 0.25 else 1)) * spreadPull, -safeHalfZ, safeHalfZ)
 
-	local bob = math.sin(now * cfg.BobSpeed + toss.phase) * cfg.BobAmplitude * (1 + climax * 0.65)
+	local bob = math.sin(now * cfg.BobSpeed + toss.phase) * cfg.BobAmplitude
 	local splashAge = now - toss.landEnds
 	local dip = 0
 	if splashAge >= 0 and splashAge < cfg.SplashReboundSeconds then
 		local u = splashAge / math.max(cfg.SplashReboundSeconds, 0.001)
 		dip = -cfg.SplashDipDepth * math.exp(-u * 3.4) * math.sin(u * math.pi * 1.7)
 	end
-	local sink = if toss.isOverflow then -cfg.OverflowSinkDepth else -cfg.ClimaxSinkDepth * (climax ^ 1.8)
+
+	local heightOffset = 0
+	local archPitch = 0
+	local jitterAmp = 0
+	local tumbleSpin = 0
+	local phaseCode = 0 -- 0=boil, 1=thrash, 2=pull, 3=sink
+	if toss.isOverflow then
+		heightOffset = -cfg.OverflowSinkDepth
+	elseif isLifting then
+		-- 留在锅内液面暴沸扑腾，不浮空离水
+		phaseCode = 1
+		local u = math.clamp((extractLead - remaining) / math.max(extractLead - pullLead, 0.001), 0, 1)
+		heightOffset = math.sin(now * 16 + toss.phase) * 0.14 + 0.08 * u
+		archPitch = -0.18 * math.sin(now * 12 + toss.phase)
+		jitterAmp = cfg.ClimaxJitter * (0.55 + 0.35 * u)
+	elseif isPulling then
+		-- 贴合液面被向上拉扯震颤，绝不脱离水面
+		phaseCode = 2
+		local u = math.clamp((pullLead - remaining) / math.max(pullLead - snapLead, 0.001), 0, 1)
+		local tug = math.sin(u * math.pi * 6) * 0.10
+		heightOffset = 0.08 + tug
+		archPitch = -0.22 - 0.12 * math.sin(u * math.pi * 6)
+		jitterAmp = cfg.ClimaxJitter * (0.9 + 0.5 * u)
+	elseif isPlummeting then
+		-- 绷断瞬间直接从液面失魂沉入锅底
+		phaseCode = 3
+		local u = math.clamp((snapLead - remaining) / math.max(snapLead, 0.001), 0, 1)
+		heightOffset = -cfg.ClimaxSinkDepth * (u * u)
+		archPitch = 0.24 * u
+		tumbleSpin = (if toss.phase > math.pi then 1 else -1) * u * 0.55
+		jitterAmp = cfg.ClimaxJitter * 0.2 * (1 - u)
+	end
+
 	local jitter = Vector3.new(
-		math.sin(now * 27 + toss.phase),
-		math.cos(now * 23 + toss.phase * 1.3) * 0.4,
-		math.sin(now * 31 + toss.phase * 2.1)
-	) * (cfg.ClimaxJitter * climax)
+		math.sin(now * 33 + toss.phase),
+		math.cos(now * 29 + toss.phase * 1.3) * 0.35,
+		math.sin(now * 37 + toss.phase * 2.1)
+	) * jitterAmp
 
 	local planePos = (surfaceCenter * CFrame.new(localX, 0, localZ)).Position
 	local worldPos = planePos
-		+ Vector3.new(0, -cfg.FloatSubmergeDepth + toss.heightJitter + bob + dip + sink, 0)
+		+ Vector3.new(0, -cfg.FloatSubmergeDepth + toss.heightJitter + bob * (if phaseCode == 0 then 1 else 0.7) + dip + heightOffset, 0)
 		+ jitter
 
-	local spinSign = if toss.phase > math.pi then 1 else -1
 	local spinAngle = toss.baseYaw
-		+ math.sin(boilAge * cfg.YawSpinSpeed + toss.phase) * 0.55
-		+ (climax * climax) * 2.2 * spinSign
-	local pitchBob = math.sin(now * (cfg.BobSpeed * 0.85) + toss.phase * 1.4) * cfg.RollAmplitude * (1 + climax * 0.9)
-	local rollBob = math.cos(now * (cfg.BobSpeed * 0.72) + toss.phase * 0.9) * cfg.RollAmplitude * (1 + climax * 0.9)
+		+ math.sin(boilAge * cfg.YawSpinSpeed + toss.phase) * (if phaseCode == 0 then 0.55 else 0.28)
+		+ tumbleSpin
+	local rollScale = if phaseCode == 1 then 1.55 elseif phaseCode == 2 then 1.85 else 1
+	local pitchBob = math.sin(now * (cfg.BobSpeed * (if phaseCode == 1 or phaseCode == 2 then 2.4 else 0.85)) + toss.phase * 1.4) * cfg.RollAmplitude * rollScale
+	local rollBob = math.cos(now * (cfg.BobSpeed * (if phaseCode == 1 or phaseCode == 2 then 2.1 else 0.72)) + toss.phase * 0.9) * cfg.RollAmplitude * rollScale
 	local rotation = CFrame.Angles(0, spinAngle, 0)
-		* CFrame.Angles(GameConfig.Paint.Camera.LiePitch + pitchBob, 0, toss.layRoll + rollBob)
-	return CFrame.new(worldPos) * rotation, surfaceCenter.Position.Y
+		* CFrame.Angles(GameConfig.Paint.Camera.LiePitch + archPitch + pitchBob, 0, toss.layRoll + rollBob)
+	return CFrame.new(worldPos) * rotation, surfaceCenter.Position.Y, phaseCode
 end
 
 local function MaybeFireAltarSplash(self: Manager, toss: LocalAltarToss, position: Vector3, intensity: number): ()
@@ -1401,7 +1456,8 @@ local function StepAltarBoil(self: Manager, v: BodyView, now: number, dt: number
 	local convertEnds = toss.convertEnds or (toss.landEnds + conversionSeconds)
 	local remaining = math.max(convertEnds - now, 0)
 	local progress = math.clamp(1 - remaining / conversionSeconds, 0, 1)
-	local climax = math.clamp((dissolveSeconds - remaining) / dissolveSeconds, 0, 1)
+	local extractLead = math.clamp(cfg.ExtractLeadSeconds, 0.2, conversionSeconds)
+	local snapLead = math.clamp(cfg.ThreadSnapLeadSeconds, 0.05, extractLead)
 
 	if toss.isOverflow then
 		toss.revealAlpha = 0
@@ -1409,34 +1465,55 @@ local function StepAltarBoil(self: Manager, v: BodyView, now: number, dt: number
 		toss.revealAlpha = math.min(1, toss.revealAlpha + dt / math.max(cfg.RevealSeconds, 0.001))
 	end
 
-	local dissolveFade = SmoothStep((climax - 0.15) / 0.85)
-	local alphaVisible = if toss.isOverflow then 0 else toss.revealAlpha * (1 - dissolveFade)
-	local tintAlpha = math.clamp(progress * cfg.CookTintMaxAlpha + climax * 0.22, 0, 0.7)
-
-	local frame = ComputeBoilSlotCFrame(self, toss, now, climax)
+	local frame, surfaceY, phaseCode = ComputeBoilSlotCFrame(self, toss, now, remaining)
 	visualRoot.CFrame = frame
+
+	-- 锅内扑腾拍水与脱壳沉没水花
+	if not toss.isOverflow and self.onAltarSplash then
+		if (phaseCode == 1 or phaseCode == 2) and now >= toss.nextStruggleSplashAt then
+			toss.nextStruggleSplashAt = now + 0.36 + AltarHash01(math.floor(now * 17), math.floor(toss.phase * 100)) * 0.22
+			self.onAltarSplash(Vector3.new(frame.Position.X, surfaceY, frame.Position.Z), 0.72)
+		end
+		if phaseCode == 3 and not toss.dropSplashFired then
+			toss.dropSplashFired = true
+			self.onAltarSplash(Vector3.new(frame.Position.X, surfaceY, frame.Position.Z), 1.15)
+		end
+	end
+
+	local struggleIntensity = if phaseCode == 1 then 0.65 elseif phaseCode == 2 then 1.0 else 0
+	local dissolveProgress = if phaseCode == 3 then math.clamp((snapLead - remaining) / math.max(snapLead, 0.001), 0, 1) else 0
+	local dissolveFade = SmoothStep((dissolveProgress - 0.38) / 0.62)
+	local alphaVisible = if toss.isOverflow then 0 else toss.revealAlpha * (1 - dissolveFade)
 
 	local verticalVel = 0
 	if toss.prevRootY ~= nil and dt > 1e-4 then
-		verticalVel = math.clamp((frame.Position.Y - toss.prevRootY) / dt, -16, 16)
+		verticalVel = math.clamp((frame.Position.Y - toss.prevRootY) / dt, -22, 22)
 	end
 	toss.prevRootY = frame.Position.Y
 	local waterDrag = -verticalVel * cfg.LimbWaterDragGain
 
-	ApplyAltarFKPose(toss, frame, now, dt, climax, waterDrag, 1)
+	ApplyAltarFKPose(toss, frame, now, dt, if phaseCode == 3 then 0 else struggleIntensity, waterDrag, 1)
 
+	local charBlend = if phaseCode == 3 then math.clamp(dissolveProgress * 3.8, 0.65, 1) else 0
+	local tintAlpha = math.clamp(progress * cfg.CookTintMaxAlpha + struggleIntensity * 0.16, 0, 0.65)
 	for _, part in toss.parts do
 		local copy = part.visual
 		if (not part.isPrototype and copy.Parent ~= visual) or (part.isPrototype and not copy:IsDescendantOf(visual)) then continue end
 		if copy.Name ~= "HumanoidRootPart" and copy.Name ~= "FaceShell" then
-			copy.Color = part.baseColor:Lerp(cfg.CookTintColor, tintAlpha)
+			local cooked = part.baseColor:Lerp(cfg.CookTintColor, tintAlpha)
+			copy.Color = if charBlend > 0 then cooked:Lerp(cfg.CharColor, charBlend) else cooked
+		elseif copy.Name == "FaceShell" and (phaseCode == 1 or phaseCode == 2) then
+			local decal = copy:FindFirstChild("FaceDecal")
+			if decal and decal:IsA("Decal") and decal.Texture ~= AltarPanicFaceTexture then
+				decal.Texture = AltarPanicFaceTexture
+			end
 		end
 		SetPartVisibility(copy, part.baseTransparency + (1 - part.baseTransparency) * (1 - alphaVisible))
 	end
 	SyncFaceShell(visual)
 
-	local climaxFlash = if climax > 0
-		then math.clamp(climax * 0.45 + 0.15 * math.sin(now * 16 + toss.phase), 0, 0.55)
+	local climaxFlash = if phaseCode == 1 or phaseCode == 2
+		then math.clamp(0.25 + 0.15 * math.sin(now * 16 + toss.phase), 0, 0.45)
 		else 0
 	self.altarVisualStates[v.id] = {
 		brightness = climaxFlash,
@@ -1724,6 +1801,9 @@ local function BeginAltarToss(self: Manager, v: BodyView, item: Types.ItemView, 
 		fromTable = isTableToss,
 		settled = isLateJoin,
 		splashFired = isLateJoin,
+		liftSplashFired = false,
+		dropSplashFired = false,
+		nextStruggleSplashAt = now + 0.25,
 		slotIndex = nil,
 		revealAlpha = 1,
 		layRoll = layRoll,

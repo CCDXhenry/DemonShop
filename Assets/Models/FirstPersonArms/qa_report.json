@@ -1,0 +1,164 @@
+{
+  "fbx": "FirstPersonArms.fbx",
+  "style": "roblox_2_0_faceted_5finger_weapon_grip",
+  "totalTriangles": 2024,
+  "singleArmTriangles": 1012,
+  "partCount": 14,
+  "symmetryOk": true,
+  "parts": [
+    {
+      "name": "LeftHand_Skin",
+      "triangles": 748,
+      "sizeXYZ": [
+        0.5741,
+        0.6866,
+        0.8402
+      ],
+      "minZ": -0.5156,
+      "maxZ": 0.3246
+    },
+    {
+      "name": "LeftLowerArm_Bracer",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.6948,
+        0.6417,
+        0.4523
+      ],
+      "minZ": 0.3573,
+      "maxZ": 0.8096
+    },
+    {
+      "name": "LeftLowerArm_NeonBottom",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.6456,
+        0.6078,
+        0.1346
+      ],
+      "minZ": 0.3984,
+      "maxZ": 0.533
+    },
+    {
+      "name": "LeftLowerArm_NeonTop",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.71,
+        0.6702,
+        0.1453
+      ],
+      "minZ": 0.6331,
+      "maxZ": 0.7784
+    },
+    {
+      "name": "LeftLowerArm_Sleeve",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.6757,
+        0.6544,
+        0.78
+      ],
+      "minZ": 0.72,
+      "maxZ": 1.5
+    },
+    {
+      "name": "LeftLowerArm_WristSkin",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.4083,
+        0.4873,
+        0.22
+      ],
+      "minZ": 0.26,
+      "maxZ": 0.48
+    },
+    {
+      "name": "LeftUpperArm_Sleeve",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.7602,
+        0.7396,
+        1.24
+      ],
+      "minZ": 1.42,
+      "maxZ": 2.66
+    },
+    {
+      "name": "RightHand_Skin",
+      "triangles": 748,
+      "sizeXYZ": [
+        0.5741,
+        0.6866,
+        0.8402
+      ],
+      "minZ": -0.5156,
+      "maxZ": 0.3246
+    },
+    {
+      "name": "RightLowerArm_Bracer",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.6948,
+        0.6417,
+        0.4523
+      ],
+      "minZ": 0.3573,
+      "maxZ": 0.8096
+    },
+    {
+      "name": "RightLowerArm_NeonBottom",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.6456,
+        0.6078,
+        0.1346
+      ],
+      "minZ": 0.3984,
+      "maxZ": 0.533
+    },
+    {
+      "name": "RightLowerArm_NeonTop",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.71,
+        0.6702,
+        0.1453
+      ],
+      "minZ": 0.6331,
+      "maxZ": 0.7784
+    },
+    {
+      "name": "RightLowerArm_Sleeve",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.6757,
+        0.6544,
+        0.78
+      ],
+      "minZ": 0.72,
+      "maxZ": 1.5
+    },
+    {
+      "name": "RightLowerArm_WristSkin",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.4083,
+        0.4873,
+        0.22
+      ],
+      "minZ": 0.26,
+      "maxZ": 0.48
+    },
+    {
+      "name": "RightUpperArm_Sleeve",
+      "triangles": 44,
+      "sizeXYZ": [
+        0.7602,
+        0.7396,
+        1.24
+      ],
+      "minZ": 1.42,
+      "maxZ": 2.66
+    }
+  ]
+}

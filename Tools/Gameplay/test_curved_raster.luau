@@ -143,7 +143,8 @@ local flashR = buffer.readu8(texture.pixels, sampleIdx * 4)
 local flashG = buffer.readu8(texture.pixels, sampleIdx * 4 + 1)
 check(#texture.flashes > 0 and flashR > maskR and flashG > maskG, 'newly activated pixels get a gentle bright highlight initially')
 
-B.time += TotemConfig.Get(Config.Paint.Rune.Totems.defaultId).effects.strokeFlash.seconds + 0.08
+local flashDuration = math.max(TotemConfig.Get(Config.Paint.Rune.Totems.defaultId).effects.strokeFlash.seconds, Config.Paint.Rune.StrokeGlow.MinSeconds)
+B.time += flashDuration + 0.08
 view:Update('body')
 check(#texture.flashes == 0, 'activation flash clears cleanly after 落笔高亮时长')
 local settledR = buffer.readu8(texture.pixels, sampleIdx * 4)
@@ -399,6 +400,59 @@ do
 	legView:Destroy()
 	leg:Destroy()
 	B.legOnlyMask = false
+end
+-- 验证大区联动与未完成前单部件隔离：涂小腿脚踝底端不跨缝染脚；CompleteRegionParts 同步补亮、炽光脉冲并解锁脚部流光。
+do
+	B.legAndFootMask = true
+	local legParts = {}
+	for _, name in { 'LeftUpperLeg', 'LeftLowerLeg', 'LeftFoot' } do
+		local p = R.Instance.new('Part')
+		p.Name = name
+		p.Size = Data.Parts[name].size
+		p:SetAttribute('SurfaceVersion', Curve.Version)
+		p:SetAttribute('Paintable', true)
+		table.insert(legParts, p)
+	end
+	local lowerLeg = legParts[2]
+	local lfView = View.new()
+	lfView:SetTotem('legFoot', 'AlchemyArray')
+	lfView:SetAlwaysVisible('legFoot', true)
+	lfView:Bind('legFoot', B.Model(legParts), {})
+	lfView:Update('legFoot')
+	local atlas = lfView.textures.legFoot
+	local ankleLocal = R.Vector3.new(0, -lowerLeg.Size.Y * 0.42, 0)
+	local ankleRest = Curve.PaintRestPoint(lowerLeg, ankleLocal)
+	check(lfView:ApplyDot('legFoot', ankleRest.X, ankleRest.Y, Config.Paint.Brush.Radius, false, 'LeftLowerLeg') > 0,
+		'painting lower leg near ankle activates lower leg pixels')
+	local shinLit = 0
+	for _, idx in atlas.totem.partPixels.LeftLowerLeg do
+		if buffer.readu8(atlas.activated, idx) > 0 then shinLit += 1 end
+	end
+	check(shinLit > 0, 'lower leg pixels activated')
+	local footPixels = atlas.totem.partPixels.LeftFoot
+	check(footPixels ~= nil and #footPixels > 0, 'synthetic legAndFootMask includes LeftFoot pixels')
+	for _, idx in footPixels do
+		check(buffer.readu8(atlas.activated, idx) == 0, 'painting lower leg must not bleed into LeftFoot before region complete')
+	end
+	lfView:CompleteRegionParts('legFoot', { 'LeftUpperLeg', 'LeftLowerLeg', 'LeftFoot' })
+	for _, idx in footPixels do
+		if buffer.readu8(atlas.totem.maskPixels, idx * 4 + 3) > 0 then
+			check(buffer.readu8(atlas.activated, idx) == 255, 'CompleteRegionParts activates all LeftFoot rune pixels')
+		end
+	end
+	local footPartId: number? = nil
+	for pid, pname in atlas.totem.partNames do
+		if pname == 'LeftFoot' then
+			footPartId = pid
+			break
+		end
+	end
+	check(footPartId ~= nil and atlas.unlockedFlowPartIds[footPartId] == true,
+		'CompleteRegionParts unlocks flow glow for LeftFoot')
+	check(#atlas.flashes > 0, 'CompleteRegionParts records region pulse flash')
+	lfView:Destroy()
+	for _, p in legParts do p:Destroy() end
+	B.legAndFootMask = false
 end
 local failed = View.new()
 failed:Bind('body', model, records)

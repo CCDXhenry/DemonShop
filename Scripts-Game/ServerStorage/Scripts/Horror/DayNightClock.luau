@@ -93,6 +93,34 @@ function DayNightClock.Start(self: Clock, now: number): ()
 	self:BroadcastPhase(now, "MatchStarted")
 end
 
+-- 断线重连私服销毁后重建：精准恢复天数、昼夜阶段与剩余秒数（黑夜重连重新启动浓雾与危机调度）
+function DayNightClock.RestoreState(
+	self: Clock,
+	dayIndex: number,
+	phase: "Day" | "Night",
+	remainingSeconds: number,
+	now: number
+): ()
+	self.started = true
+	self.dayIndex = math.max(1, math.floor(dayIndex))
+	self.phase = phase
+	self.phaseEndsAt = now + math.max(1, math.floor(remainingSeconds))
+	self.wipeEndsAt = nil
+	self.lastBlockedSignature = ""
+	if phase == "Night" then
+		self.callbacks.onEnterNight(self.dayIndex, now)
+	end
+	self:BroadcastPhase(now, "ReconnectRebuild")
+end
+
+function DayNightClock.HasPendingTalisman(self: Clock, player: Player, now: number?): boolean
+	local life = self.playerLife[player]
+	if not life or not life.pendingTalismanUntil then
+		return false
+	end
+	return (now or workspace:GetServerTimeNow()) < life.pendingTalismanUntil
+end
+
 function DayNightClock.GetRemainingSeconds(self: Clock, now: number): number
 	if self.phase == "DawnBlocked" or self.phase == "WipeResetting" or self.phase == "Settling" then
 		return 0

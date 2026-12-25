@@ -69,14 +69,41 @@ function Store.Acquire(self: ServerPlayerSaveStore, userId: number): (boolean, u
 		accepted, storedMetadata = true, metadata
 		return profile, GetUserIds(keyInfo, userId), metadata
 	end
-	local success, value = DataStoreTool.SafeUpdate(self.dataStore, tostring(userId), Transform)
-	record.busy = false
-	if success and accepted and storedMetadata then
-		record.revision = Rules.GetRevision(storedMetadata) or 0
-		record.expiresAt = storedMetadata[Rules.MetadataKeys.SessionExpires] :: number
-		return true, value, nil
+	local retryDelays = Config.Reconnect.SessionBusyRetryDelays
+	local maxAttempts = #retryDelays + 1
+	local lastSuccess = false
+	local lastValue: unknown = nil
+	for attempt = 1, maxAttempts do
+		if record.closing then
+			reason = "closedWhileLoading"
+			lastSuccess = false
+			break
+		end
+		accepted = false
+		reason = nil
+		storedMetadata = nil
+		local success, value = DataStoreTool.SafeUpdate(self.dataStore, tostring(userId), Transform)
+		lastSuccess = success
+		lastValue = value
+		if success and accepted and storedMetadata then
+			record.busy = false
+			record.revision = Rules.GetRevision(storedMetadata) or 0
+			record.expiresAt = storedMetadata[Rules.MetadataKeys.SessionExpires] :: number
+			return true, value, nil
+		end
+		if success and reason == "sessionBusy" and attempt < maxAttempts then
+			local delaySec = retryDelays[attempt]
+			task.wait(delaySec)
+			continue
+		end
+		break
 	end
-	return false, nil, if success then reason or "acquireRejected" else "storageFailure"
+	record.busy = false
+	if record.closing then
+		self.records[userId] = nil
+		return false, nil, "closedWhileLoading"
+	end
+	return false, lastValue, if lastSuccess then reason or "acquireRejected" else "storageFailure"
 end
 function Store.Save(self: ServerPlayerSaveStore, userId: number, snapshot: SaveRules.Profile, changeRevision: number): (boolean, string?)
 	local record = self.records[userId]

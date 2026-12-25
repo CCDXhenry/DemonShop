@@ -63,14 +63,13 @@ local function CheckDisplacement(state: State, root: BasePart, speed: number, no
 	state.speed = speed
 end
 
-function Movement.Step(state: State, character: Model, level: number, painting: boolean, now: number, dt: number, forceUnlimited: boolean?): ()
+function Movement.Step(state: State, character: Model, painting: boolean, now: number, dt: number, forceUnlimited: boolean?): ()
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if not humanoid or humanoid.Health <= 0 or not root or not root:IsA("BasePart") then
 		return
 	end
-	local tier = Rules.GetMoveTier(level)
-	local unlimited = tier.unlimited or forceUnlimited == true
+	local unlimited = forceUnlimited == true
 	if painting then
 		state.wanted = false
 	end
@@ -85,7 +84,7 @@ function Movement.Step(state: State, character: Model, level: number, painting: 
 	elseif state.stamina >= Sprint.restartStamina then
 		state.exhausted = false
 	end
-	local speed = if painting then 0 elseif active then tier.sprint else tier.walk
+	local speed = if painting then 0 elseif active then Sprint.sprintSpeed else Sprint.walkSpeed
 	if humanoid.WalkSpeed ~= speed then
 		humanoid.WalkSpeed = speed
 	end

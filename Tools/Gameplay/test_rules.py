@@ -148,8 +148,8 @@ def run_hit_feedback_tests():
     text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/HitPresentation.luau").read_text(encoding="utf-8")
     start=text.index('local ReplicatedStorage =')
     end=text.index('local Presentation =')
-    text=text[:start]+"local R=require('@lune/roblox')\nlocal Instance,Enum,CFrame,Vector3=R.Instance,R.Enum,R.CFrame,R.Vector3\nlocal workspace=require('./HitPresentationBoundary')\nlocal Config=require('./GameConfig')\nlocal Rules=require('./HitFeedbackRules')\n"+text[end:]
-    text=text.replace("model.Parent=workspace", "model.Parent=workspace.world")
+    text=text[:start]+"local R=require('@lune/roblox')\nlocal Instance,Enum,CFrame,Vector3=R.Instance,R.Enum,R.CFrame,R.Vector3\nlocal workspace=require('./HitPresentationBoundary')\nlocal Config=require('./GameConfig')\nlocal Rules=require('./HitFeedbackRules')\nlocal ModelTemplates={FindEffectInstance=function(name) if name=='LivingOrganismImpact' then local part=Instance.new('Part') return part end return nil end}\n"+text[end:]
+    text=text.replace("host.Parent = workspace", "host.Parent = workspace.world")
     (OUT/"HitPresentation.luau").write_text(text,encoding="utf-8")
     for name in ("HitPresentationBoundary","test_hit_feedback"):
         (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
@@ -347,7 +347,7 @@ text=text[:start]+"local Mock=require('./Mock')\nlocal HttpService=Mock.HttpServ
 text=(server/"Painting.luau").read_text(encoding="utf-8")
 start=text.index('local ReplicatedStorage =')
 end=text.index('local Painting =')
-text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame=roblox.Vector2,roblox.Vector3,roblox.CFrame\nlocal Enum=roblox.Enum\nlocal RaycastParams={new=function() return {} end}\nlocal workspace=require('./PaintingWorld')\nlocal Config=require('./GameConfig')\nlocal ProfileRules=require('./PlayerProfileRules')\nlocal Types=require('./GameTypes')\nlocal Surface=require('./PaintSurface')\nlocal Curve=require('./CurvedSurface')\nlocal Rotation=require('./PaintRotation')\nlocal BodyPose=require('./PaintBodyPose')\nlocal TotemConfig=require('./RuneTotemConfig')\nlocal MaskData=require('./RuneTotemMaskData')\n"+text[end:]
+text="local roblox=require('@lune/roblox')\nlocal Vector2,Vector3,CFrame=roblox.Vector2,roblox.Vector3,roblox.CFrame\nlocal Enum=roblox.Enum\nlocal RaycastParams={new=function() return {} end}\nlocal workspace=require('./PaintingWorld')\nlocal Config=require('./GameConfig')\nlocal ProfileRules=require('./PlayerProfileRules')\nlocal PersonalRules=require('./PersonalUpgradeRules')\nlocal Types=require('./GameTypes')\nlocal Surface=require('./PaintSurface')\nlocal Curve=require('./CurvedSurface')\nlocal Rotation=require('./PaintRotation')\nlocal BodyPose=require('./PaintBodyPose')\nlocal TotemConfig=require('./RuneTotemConfig')\nlocal MaskData=require('./RuneTotemMaskData')\n"+text[end:]
 (OUT/"Painting.luau").write_text(text,encoding="utf-8")
 for name in ("PaintingWorld","test_painting","test_paint_rotation"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
@@ -467,7 +467,7 @@ for name in ("PaintFaceGuiManager", "PaintCellFrameManager"):
 (OUT/"PaintUIBoundary.luau").write_text("local F=require('./PaintFaceGuiManager')\nlocal C=require('./PaintCellFrameManager')\nreturn {GetPaintFaceGuiManager=function() return F.new() end,GetPaintCellFrameManager=function() return C.new() end}\n",encoding="utf-8")
 text=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/PaintView.luau").read_text(encoding="utf-8")
 start=text.index('local View =')
-text="local Roblox=require('@lune/roblox')\nlocal Vector2,Vector3,UDim2,ColorSequence,ColorSequenceKeypoint,NumberSequence,NumberSequenceKeypoint,NumberRange=Roblox.Vector2,Roblox.Vector3,Roblox.UDim2,Roblox.ColorSequence,Roblox.ColorSequenceKeypoint,Roblox.NumberSequence,Roblox.NumberSequenceKeypoint,Roblox.NumberRange\nlocal Boundary=require('./StrokeViewBoundary')\nlocal Players,ReplicatedStorage=Boundary.Players,Boundary.ReplicatedStorage\nlocal Config=require('./GameConfig')\nlocal Types=require('./GameTypes')\nlocal Surface=require('./PaintSurface')\nlocal Curve=require('./CurvedSurface')\nlocal RuneRules=require('./RuneStampRules')\nlocal MaskData=require('./RuneTotemMaskData')\nlocal ModelTemplates={GetCategory=function() return nil end}\nlocal CurvedView={}\nlocal UIManager=require('./PaintUIBoundary')\n"+text[start:]
+text="local Roblox=require('@lune/roblox')\nlocal Vector2,Vector3,UDim2,ColorSequence,ColorSequenceKeypoint,NumberSequence,NumberSequenceKeypoint,NumberRange=Roblox.Vector2,Roblox.Vector3,Roblox.UDim2,Roblox.ColorSequence,Roblox.ColorSequenceKeypoint,Roblox.NumberSequence,Roblox.NumberSequenceKeypoint,Roblox.NumberRange\nlocal Boundary=require('./StrokeViewBoundary')\nlocal Players,ReplicatedStorage=Boundary.Players,Boundary.ReplicatedStorage\nlocal Config=require('./GameConfig')\nlocal Types=require('./GameTypes')\nlocal Surface=require('./PaintSurface')\nlocal Curve=require('./CurvedSurface')\nlocal RuneRules=require('./RuneStampRules')\nlocal MaskData=require('./RuneTotemMaskData')\nlocal TotemConfig=require('./RuneTotemConfig')\nlocal ModelTemplates={GetCategory=function() return nil end}\nlocal CurvedView={}\nlocal Ritual={Play=function() return nil end,Cancel=function() end}\nlocal PaintEffects2D={Canvas=function() return nil end,Prewarm=function() end,EmitStrokeSpark=function() end,EmitFlowMote=function() end,PlayRegionBurst=function() end,BurstAt=function() end,UpdateRangeRing=function() end,HideRangeRing=function() end,Destroy=function() end}\nlocal UIManager=require('./PaintUIBoundary')\n"+text[start:]
 (OUT/"PaintView.luau").write_text(text,encoding="utf-8")
 for name in ("StrokeViewBoundary","test_stroke_view"):
     (OUT/(name+".luau")).write_text((ROOT/"Tools/Gameplay"/(name+".luau")).read_text(encoding="utf-8"),encoding="utf-8")
@@ -483,7 +483,7 @@ text=(shared/"ProcessingNet.luau").read_text(encoding="utf-8")
 text="local Types=require('./GameTypes')\nlocal Surface=require('./PaintSurface')\nlocal VisualRules=require('./VisualRules')\nlocal Curve=require('./CurvedSurface')\nlocal Config=require('./GameConfig')\nlocal requestEvent,notifyEvent={},{}\nlocal BodyPose=require('./PaintBodyPose')\n"+text[text.index('local Net ='):]
 (OUT/"VisualProtocol.luau").write_text(text,encoding="utf-8")
 subprocess.run(["lune","run",str(OUT/"test_visual_sync.luau")],cwd=ROOT,check=True)
-(OUT/"PaintView.luau").write_text((OUT/"PaintView.luau").read_text(encoding="utf-8").replace("local CurvedView={}", "local CurvedView={new=function() return {Bind=function() end,Apply=function() end,Remove=function() end,ReleaseMirrors=function() end,Destroy=function() end,SetTotem=function() end,SetAlwaysVisible=function() end,ActivateAll=function() return 0 end,SetWaveProgress=function() end,ApplyDot=function(_,_,rx,ry,r) return if MaskData.HasAnyValidCell(MaskData.Get(),rx,ry,r) then 1 else 0 end,IsReady=function() return true end,Warmup=function() end,Prewarm=function() end,Update=function() end,SetSacrifice=function() end} end}"),encoding="utf-8")
+(OUT/"PaintView.luau").write_text((OUT/"PaintView.luau").read_text(encoding="utf-8").replace("local CurvedView={}", "local CurvedView={new=function() return {Bind=function() end,Apply=function() end,Remove=function() end,ReleaseMirrors=function() end,Destroy=function() end,SetTotem=function() end,SetAlwaysVisible=function() end,ActivateAll=function() return 0 end,SetWaveProgress=function() end,ApplyDot=function(_,_,rx,ry,r) return if MaskData.HasAnyValidCell(MaskData.Get(),rx,ry,r) then 1 else 0 end,IsReady=function() return true end,Warmup=function() end,Prewarm=function() end,Update=function() end,SetSacrifice=function() end,CompleteRegionParts=function() end,SampleFlowPeakPoint=function() return nil,nil,nil end,SetAssistPart=function() return false end,GetAssistColor=function() return nil end} end}"),encoding="utf-8")
 (OUT/"test_curved_visual_pipeline.luau").write_text((ROOT/"Tools/Gameplay/test_curved_visual_pipeline.luau").read_text(encoding="utf-8"),encoding="utf-8")
 subprocess.run(["lune","run",str(OUT/"test_curved_visual_pipeline.luau")],cwd=ROOT,check=True)
 (OUT/"test_table_body_pose.luau").write_text((ROOT/"Tools/Gameplay/test_table_body_pose.luau").read_text(encoding="utf-8"),encoding="utf-8")
@@ -507,7 +507,7 @@ for fps in (30, 60):
 
 brush_source = (ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/PaintBrush3DView.luau").read_text(encoding="utf-8")
 brush_prefix = """local R = require('@lune/roblox')
-local Vector3, CFrame, UDim2 = R.Vector3, R.CFrame, R.UDim2
+local Vector2, Vector3, CFrame, Color3, UDim, UDim2, Enum, Instance = R.Vector2, R.Vector3, R.CFrame, R.Color3, R.UDim, R.UDim2, R.Enum, R.Instance
 local ModelTemplates = { FindEffect = function() return nil end }
 local folder = { IsA = function() return true end }
 local workspace = { FindFirstChild = function() return folder end }
@@ -521,6 +521,7 @@ subprocess.run(["lune","run",str(OUT/"test_brush_contact.luau")],cwd=ROOT,check=
 paint_ctrl_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/Processing/ClientPaintController.luau").read_text(encoding="utf-8")
 paint_ctrl_prefix=(
     "local ProfileRules=require('./PlayerProfileRules')\n"
+    "local PersonalRules=require('./PersonalUpgradeRules')\n"
     "local R=require('@lune/roblox')\n"
     "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
     "local B=require('./PaintClientBoundary')\n"
@@ -540,8 +541,10 @@ paint_ctrl_prefix=(
     "local Lifecycle=require('./LifecycleTool')\n"
     "local Physics=require('./PhysicsConfig')\n"
     "local PaintBrush=require('./PaintBrushContact')\n"
+    "local PaintEffects2D={Canvas=function() return nil end,Prewarm=function() end,EmitStrokeSpark=function() end,EmitFlowMote=function() end,PlayRegionBurst=function() end,BurstAt=function() end,UpdateRangeRing=function() end,HideRangeRing=function() end,Destroy=function() end}\n"
     "PaintBrush.Resolver=function() return B.resolve end\n"
     "local ClientPreloadManager={Promote=function() end}\n"
+    "local UIManager={SetExternalMouseUnlock=function() end}\n"
 )
 (OUT/"ClientPaintController.luau").write_text(paint_ctrl_prefix+paint_ctrl_src[paint_ctrl_src.index("export type Env ="):],encoding="utf-8")
 hud_ctrl_src=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/Processing/ClientHudAndNoticeController.luau").read_text(encoding="utf-8")
@@ -562,9 +565,12 @@ hud_ctrl_prefix=(
     "local Physics=require('./PhysicsConfig')\n"
     "local Net=require('./VisualNet')\n"
     "local Sound=B.Sound\n"
+    "local GameData=require('./GameData')\n"
+    "local CarryStackHudView={NotifyOverload=function() end}\n"
+    "local TweenService={Create=function() return {Play=function() end,Cancel=function() end,Completed={Connect=function() return {Disconnect=function() end} end}} end}\n"
     "local HitRules=require('./HitFeedbackRules')\n"
     "local Debris,ModelTemplates={AddItem=function() end},{FindEffectInstance=function() return nil end}\n"
-    "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end}\n"
+    "local UIManager={GetTargetGuiManager=function() return {Refresh=function() end,RefreshHits=function() end} end,HasShowingWindow=function() return false end,FitTextWithShadow=function() end,ShowFloatingToast=function() end}\n"
 )
 (OUT/"ClientHudAndNoticeController.luau").write_text(hud_ctrl_prefix+hud_ctrl_src[hud_ctrl_src.index("export type Callbacks ="):],encoding="utf-8")
 source=(ROOT/"Scripts-Game/ReplicatedStorage/Scripts/Client/ClientProcessingManager.luau").read_text(encoding="utf-8")
@@ -574,6 +580,7 @@ methods=[
 ]
 prefix=(
     "local R=require('@lune/roblox')\n"
+    "local debug={profilebegin=function()end,profileend=function()end}\n"
     "local Vector2,Vector3,Enum,CFrame=R.Vector2,R.Vector3,R.Enum,R.CFrame\n"
     "local B=require('./PaintClientBoundary')\n"
     "local player,workspace,os,UserInputService=B.player,B.workspace,B.os,B.UserInputService\n"

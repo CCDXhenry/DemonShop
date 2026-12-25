@@ -435,14 +435,18 @@ local function SyncAlertBannerPosition(self: View): ()
 	end
 	local topOccupied = (self.paintFrame ~= nil and self.paintFrame.Visible)
 		or (self.wallRitualPercentText ~= nil and self.wallRitualPercentText.Visible)
+	local persistentBaseY = if topOccupied then 156 else 124
+	if self.persistentAlertsFrame then
+		self.persistentAlertsFrame.Position = UDim2.fromOffset(960, persistentBaseY)
+	end
 	local y: number
 	if topOccupied then
 		local visibleCount = self.visiblePersistentCount
 		if visibleCount > 0 then
-			y = 124 + visibleCount * 68 + math.max(0, visibleCount - 1) * 10 + 12
+			y = persistentBaseY + visibleCount * 68 + math.max(0, visibleCount - 1) * 10 + 12
 		else
 			local avoidY = banner:GetAttribute("PaintAvoidY")
-			y = if typeof(avoidY) == "number" then avoidY else 118
+			y = if typeof(avoidY) == "number" then avoidY else 158
 		end
 	else
 		local defaultY = banner:GetAttribute("DefaultY")
@@ -1408,6 +1412,9 @@ function HorrorHudView.Update(
 
 	local isDawnBlocked = phase == "DawnBlocked"
 	local visiblePersistent = UpdatePersistentEvents(self, phase, isDawnBlocked, basementEvents)
+	if visiblePersistent > 0 then
+		SyncAlertBannerPosition(self)
+	end
 	local showBlocked = isDawnBlocked and #blockedReasons > 0 and visiblePersistent == 0
 	local nextY = 74
 

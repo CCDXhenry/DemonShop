@@ -12,7 +12,7 @@ type BgmLayerState = {
  key: string,
  priority: number,
  order: number,
- template: Sound,
+ template: Sound?,
  looped: boolean,
  volume: number?,
  playbackSpeed: number?,
@@ -31,6 +31,7 @@ export type BgmLayerOptions = {
  playing: boolean?,
  fadeOut: number?,
  fadeIn: number?,
+ allowSilent: boolean?,
 }
 export type BgmOverrideOptions = BgmLayerOptions
 export type BgmOverrideUpdateOptions = {
@@ -68,6 +69,7 @@ local Tool = {}
 Tool.BGMPriority = {
  Default = 0,
  Night = 50,
+ Paint = 60,
  Event = 80,
  Cutscene = 100,
 }
@@ -447,7 +449,7 @@ local function StartOrSwitchBGM(fadeOut: number, fadeIn: number): Sound?
   end
   StopActiveBGMImmediate()
   local top = PickTopBGMLayer()
-  if not top or not top.playing then
+  if not top or not top.playing or not top.template then
    return nil
   end
   local finalTemplate = top.template
@@ -526,6 +528,12 @@ local function ReconcileBGM(fadeOutOverride: number?, fadeInOverride: number?): 
   return bgm
  end
  local current = bgm
+ if not top.template then
+  if not current then
+   return nil
+  end
+  return StartOrSwitchBGM(fadeOutOverride or top.fadeOut, fadeInOverride or top.fadeIn)
+ end
  if current and active[current] and bgmTemplate == top.template then
   ApplyInPlaceBGM(
    current,
@@ -570,12 +578,12 @@ AdoptExistingBGM = function(): ()
  EnsureDefaultBGMLayer(matchedTemplate)
 end
 
-function Tool.SetBGMLayer(key: string, priority: number, templateOrName: Sound | string, opts: BgmLayerOptions?): ()
+function Tool.SetBGMLayer(key: string, priority: number, templateOrName: (Sound | string)?, opts: BgmLayerOptions?): ()
  Tool.Init()
  AdoptExistingBGM()
  EnsureDefaultBGMLayer(nil)
- local template = ResolveBGMTemplate(templateOrName)
- if not template then
+ local template = if templateOrName ~= nil then ResolveBGMTemplate(templateOrName) else nil
+ if not template and not (opts and opts.allowSilent) then
   return
  end
  local prev = bgmLayers[key]
@@ -588,12 +596,12 @@ function Tool.SetBGMLayer(key: string, priority: number, templateOrName: Sound |
   priority = priority,
   order = order,
   template = template,
-  looped = if opts and opts.looped ~= nil then opts.looped else template.Looped,
+  looped = if opts and opts.looped ~= nil then opts.looped elseif template then template.Looped else true,
   volume = if opts then opts.volume else nil,
   playbackSpeed = if opts then opts.playbackSpeed else nil,
   timePosition = if opts then opts.timePosition else nil,
   syncTolerance = if opts then opts.syncTolerance else nil,
-  playing = if opts and opts.playing ~= nil then opts.playing else true,
+  playing = if template == nil then false elseif opts and opts.playing ~= nil then opts.playing else true,
   fadeOut = if opts and opts.fadeOut ~= nil then opts.fadeOut else DEFAULT_BGM_FADE_OUT,
   fadeIn = if opts and opts.fadeIn ~= nil then opts.fadeIn else DEFAULT_BGM_FADE_IN,
  }

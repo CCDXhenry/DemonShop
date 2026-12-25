@@ -1,0 +1,173 @@
+{
+  "fbx": "ChristmasWarriorAvatar.fbx",
+  "totalTriangles": 4716,
+  "partCount": 41,
+  "minZ": -0.0,
+  "maxZ": 6.0692,
+  "parts": [
+    {
+      "name": "Head_Chestnut",
+      "triangles": 208
+    },
+    {
+      "name": "Head_Hair",
+      "triangles": 192
+    },
+    {
+      "name": "Head_Ink",
+      "triangles": 372
+    },
+    {
+      "name": "Head_Ruby",
+      "triangles": 192
+    },
+    {
+      "name": "Head_Skin",
+      "triangles": 124
+    },
+    {
+      "name": "Head_Snow",
+      "triangles": 240
+    },
+    {
+      "name": "LeftFoot_Boot",
+      "triangles": 44
+    },
+    {
+      "name": "LeftHand_Ruby",
+      "triangles": 660
+    },
+    {
+      "name": "LeftLowerArm_Brass",
+      "triangles": 88
+    },
+    {
+      "name": "LeftLowerArm_Pine",
+      "triangles": 44
+    },
+    {
+      "name": "LeftLowerArm_Ruby",
+      "triangles": 44
+    },
+    {
+      "name": "LeftLowerArm_Snow",
+      "triangles": 176
+    },
+    {
+      "name": "LeftLowerLeg_Boot",
+      "triangles": 44
+    },
+    {
+      "name": "LeftLowerLeg_Hide",
+      "triangles": 44
+    },
+    {
+      "name": "LeftLowerLeg_Snow",
+      "triangles": 44
+    },
+    {
+      "name": "LeftUpperArm_Brass",
+      "triangles": 44
+    },
+    {
+      "name": "LeftUpperArm_Iron",
+      "triangles": 44
+    },
+    {
+      "name": "LeftUpperArm_Pine",
+      "triangles": 44
+    },
+    {
+      "name": "LeftUpperArm_Steel",
+      "triangles": 44
+    },
+    {
+      "name": "LeftUpperLeg_Cocoa",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_Boot",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_Brass",
+      "triangles": 132
+    },
+    {
+      "name": "LowerTorso_Hide",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_Pine",
+      "triangles": 44
+    },
+    {
+      "name": "RightFoot_Boot",
+      "triangles": 44
+    },
+    {
+      "name": "RightHand_Ruby",
+      "triangles": 660
+    },
+    {
+      "name": "RightLowerArm_Brass",
+      "triangles": 88
+    },
+    {
+      "name": "RightLowerArm_Pine",
+      "triangles": 44
+    },
+    {
+      "name": "RightLowerArm_Ruby",
+      "triangles": 44
+    },
+    {
+      "name": "RightLowerArm_Snow",
+      "triangles": 176
+    },
+    {
+      "name": "RightLowerLeg_Boot",
+      "triangles": 44
+    },
+    {
+      "name": "RightLowerLeg_Hide",
+      "triangles": 44
+    },
+    {
+      "name": "RightLowerLeg_Snow",
+      "triangles": 44
+    },
+    {
+      "name": "RightUpperArm_Brass",
+      "triangles": 44
+    },
+    {
+      "name": "RightUpperArm_Pine",
+      "triangles": 44
+    },
+    {
+      "name": "RightUpperLeg_Cocoa",
+      "triangles": 44
+    },
+    {
+      "name": "UpperTorso_Berry",
+      "triangles": 88
+    },
+    {
+      "name": "UpperTorso_Brass",
+      "triangles": 44
+    },
+    {
+      "name": "UpperTorso_Hide",
+      "triangles": 88
+    },
+    {
+      "name": "UpperTorso_Pine",
+      "triangles": 44
+    },
+    {
+      "name": "UpperTorso_Ruby",
+      "triangles": 132
+    }
+  ]
+}

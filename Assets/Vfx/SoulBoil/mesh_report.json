@@ -1,0 +1,38 @@
+[
+  {
+    "name": "SoulPhantomMesh",
+    "fbx": "Assets\\Vfx\\SoulBoil\\meshes\\SoulPhantomMesh.fbx",
+    "triangles": 1836,
+    "vertices": 924,
+    "dimensions": [
+      1.693,
+      0.774,
+      2.8
+    ],
+    "reimportTriangles": 1836
+  },
+  {
+    "name": "SoulVortexColumnMesh",
+    "fbx": "Assets\\Vfx\\SoulBoil\\meshes\\SoulVortexColumnMesh.fbx",
+    "triangles": 1552,
+    "vertices": 784,
+    "dimensions": [
+      5.691,
+      5.691,
+      10.0
+    ],
+    "reimportTriangles": 1552
+  },
+  {
+    "name": "SoulRuneShockRingMesh",
+    "fbx": "Assets\\Vfx\\SoulBoil\\meshes\\SoulRuneShockRingMesh.fbx",
+    "triangles": 576,
+    "vertices": 288,
+    "dimensions": [
+      4.559,
+      4.559,
+      0.45
+    ],
+    "reimportTriangles": 576
+  }
+]

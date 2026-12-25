@@ -1,0 +1,153 @@
+{
+  "fbx": "WizardAvatar.fbx",
+  "totalTriangles": 3160,
+  "partCount": 36,
+  "minZ": -0.0,
+  "maxZ": 6.2085,
+  "parts": [
+    {
+      "name": "Head_Eyes_Glow",
+      "triangles": 88
+    },
+    {
+      "name": "Head_HatBand_Trim",
+      "triangles": 36
+    },
+    {
+      "name": "Head_HatBuckle_Gold",
+      "triangles": 44
+    },
+    {
+      "name": "Head_HatGem_Glow",
+      "triangles": 44
+    },
+    {
+      "name": "Head_Hat_Robe",
+      "triangles": 120
+    },
+    {
+      "name": "Head_Shadow",
+      "triangles": 44
+    },
+    {
+      "name": "LeftFoot_Leather",
+      "triangles": 88
+    },
+    {
+      "name": "LeftFoot_Trim",
+      "triangles": 44
+    },
+    {
+      "name": "LeftHand_Hand",
+      "triangles": 660
+    },
+    {
+      "name": "LeftLowerArm_Robe",
+      "triangles": 44
+    },
+    {
+      "name": "LeftLowerArm_Trim",
+      "triangles": 44
+    },
+    {
+      "name": "LeftLowerLeg_Pants",
+      "triangles": 44
+    },
+    {
+      "name": "LeftUpperArm_Robe",
+      "triangles": 44
+    },
+    {
+      "name": "LeftUpperLeg_Pants",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_BeltGem_Glow",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_Belt_Leather",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_Buckle_Gold",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_PotionCap_Leather",
+      "triangles": 72
+    },
+    {
+      "name": "LowerTorso_Potion_Glow",
+      "triangles": 28
+    },
+    {
+      "name": "LowerTorso_PouchClasp_Gold",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_Pouch_Leather",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_Robe",
+      "triangles": 44
+    },
+    {
+      "name": "LowerTorso_Trim",
+      "triangles": 44
+    },
+    {
+      "name": "RightFoot_Leather",
+      "triangles": 88
+    },
+    {
+      "name": "RightFoot_Trim",
+      "triangles": 44
+    },
+    {
+      "name": "RightHand_Hand",
+      "triangles": 660
+    },
+    {
+      "name": "RightLowerArm_Robe",
+      "triangles": 44
+    },
+    {
+      "name": "RightLowerArm_Trim",
+      "triangles": 44
+    },
+    {
+      "name": "RightLowerLeg_Pants",
+      "triangles": 44
+    },
+    {
+      "name": "RightUpperArm_Robe",
+      "triangles": 44
+    },
+    {
+      "name": "RightUpperLeg_Pants",
+      "triangles": 44
+    },
+    {
+      "name": "UpperTorso_ClaspGem_Glow",
+      "triangles": 44
+    },
+    {
+      "name": "UpperTorso_Clasp_Gold",
+      "triangles": 44
+    },
+    {
+      "name": "UpperTorso_Cloak",
+      "triangles": 88
+    },
+    {
+      "name": "UpperTorso_Robe",
+      "triangles": 44
+    },
+    {
+      "name": "UpperTorso_Scarf_Trim",
+      "triangles": 132
+    }
+  ]
+}

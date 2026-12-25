@@ -20,6 +20,10 @@ export type TargetCandidate = {
 	position: Vector3,
 	radius: number?,
 	halfHeight: number?,
+	headPosition: Vector3?,
+	headRadius: number?,
+	headMinY: number?,
+	allowHeadshot: boolean?,
 }
 
 export type SegmentHitResult = {
@@ -27,6 +31,7 @@ export type SegmentHitResult = {
 	distance: number,
 	hitPosition: Vector3,
 	hitNormal: Vector3,
+	isHeadshot: boolean?,
 }
 
 local function GetHorizontalUnit(direction: Vector3): Vector3
@@ -183,6 +188,48 @@ function BulletHitbox.QuerySegmentTargets(
 	return results
 end
 
+local function PointToSegmentDistanceSq(point: Vector3, segStart: Vector3, segEnd: Vector3): number
+	local seg = segEnd - segStart
+	local lenSq = seg:Dot(seg)
+	if lenSq <= 1e-8 then
+		local d = point - segStart
+		return d:Dot(d)
+	end
+	local t = math.clamp((point - segStart):Dot(seg) / lenSq, 0, 1)
+	local closest = segStart + seg * t
+	local d = point - closest
+	return d:Dot(d)
+end
+
+function BulletHitbox.IsRayHeadshot(
+	rayOrigin: Vector3,
+	rayEnd: Vector3,
+	hitPos: Vector3,
+	bulletRadius: number,
+	candidate: TargetCandidate
+): boolean
+	if candidate.allowHeadshot == false then
+		return false
+	end
+	local extraRadius = math.max(0, bulletRadius)
+	local headPos = candidate.headPosition
+	local headRadius = candidate.headRadius
+	if headPos ~= nil and headRadius ~= nil and headRadius > 0 then
+		local effectiveRadius = headRadius + extraRadius
+		if PointToSegmentDistanceSq(headPos, rayOrigin, rayEnd) <= effectiveRadius * effectiveRadius then
+			return true
+		end
+		local hitDistSq = (hitPos - headPos):Dot(hitPos - headPos)
+		local padded = effectiveRadius + 0.35
+		return hitDistSq <= padded * padded
+	end
+	local headMinY = candidate.headMinY
+	if headMinY ~= nil then
+		return hitPos.Y >= headMinY
+	end
+	return false
+end
+
 function BulletHitbox.QueryRayTargets3D(
 	rayOrigin: Vector3,
 	rayEnd: Vector3,
@@ -278,6 +325,7 @@ function BulletHitbox.QueryRayTargets3D(
 				distance = tEnter * segLen,
 				hitPosition = hitPos,
 				hitNormal = normal,
+				isHeadshot = BulletHitbox.IsRayHeadshot(rayOrigin, rayEnd, hitPos, bulletRadius, candidate),
 			})
 		end
 	end

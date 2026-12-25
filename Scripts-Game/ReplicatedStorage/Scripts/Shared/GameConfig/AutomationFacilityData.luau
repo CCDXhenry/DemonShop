@@ -2,7 +2,7 @@ return {
 	[1] = {
 		["desc_t"] = "OPENS AN IN-SHOP CHUTE TO THE BASEMENT",
 		["padName"] = "A00_FastChute",
-		["cost"] = 50,
+		["cost"] = 60,
 		["id"] = 1,
 		["prerequisite"] = 0,
 		["name_t"] = "FAST DROP CHUTE",
@@ -29,7 +29,7 @@ return {
 	[4] = {
 		["desc_t"] = "Auto-pulls ragdolls and paints runes",
 		["padName"] = "A03_AutoRune",
-		["cost"] = 400,
+		["cost"] = 250,
 		["id"] = 4,
 		["prerequisite"] = 1,
 		["name_t"] = "AUTO RUNE TABLE",
@@ -47,7 +47,7 @@ return {
 	[6] = {
 		["desc_t"] = "Auto-sells Soul Stones for Cash",
 		["padName"] = "A05_AutoClerk",
-		["cost"] = 9000,
+		["cost"] = 5600,
 		["id"] = 6,
 		["prerequisite"] = 5,
 		["name_t"] = "AUTO CLERK",

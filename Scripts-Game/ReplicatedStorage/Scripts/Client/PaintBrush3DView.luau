@@ -12,12 +12,12 @@ local VISUAL_FOLDER_NAME = "PaintBrushVisuals"
 local DEFAULT_BRUSH_SCALE = 0.48
 local DEFAULT_HOVER_LIFT = 0.22
 local DEFAULT_PRESS_OFFSET = 0.02
-local DEFAULT_REST_TILT_DEG = 32
-local DEFAULT_PRESSED_TILT_DEG = 42
-local DEFAULT_SWAY_STRENGTH = 1.15
+local DEFAULT_REST_TILT_DEG = 52
+local DEFAULT_PRESSED_TILT_DEG = 62
+local DEFAULT_SWAY_STRENGTH = 0.65
 local DEFAULT_SWAY_FREQUENCY = 15.0
-local DEFAULT_SMEAR_ROLL_DEG = 18.0
-local MAX_DRAG_RAD = math.rad(22)
+local DEFAULT_SMEAR_ROLL_DEG = 10.0
+local MAX_DRAG_RAD = math.rad(14)
 
 export type Controller = typeof(setmetatable({} :: {
 	name: string,
@@ -53,6 +53,7 @@ export type Controller = typeof(setmetatable({} :: {
 	currentTwistRad: number,
 	swayPhase: number,
 	glowStarted: number?,
+	rangeRingRadius: number?,
 }, PaintBrush3DView))
 
 local function GetVisualFolder(): Folder
@@ -82,6 +83,27 @@ local function SafeUnit(vec: Vector3, fallback: Vector3): Vector3
 	return fallback
 end
 
+local function ApplyFlowTrailTuning(trail: Trail, color: Color3, coreColor: Color3): ()
+	-- 在运行期轻量化调优画笔自带拖尾并跟随图腾色，不改动共享包资产模板
+	trail.Lifetime = 0.09
+	trail.LightEmission = 0.45
+	trail.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, coreColor),
+		ColorSequenceKeypoint.new(0.45, color),
+		ColorSequenceKeypoint.new(1, color),
+	})
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.42),
+		NumberSequenceKeypoint.new(0.55, 0.72),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.65),
+		NumberSequenceKeypoint.new(0.6, 0.35),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+end
+
 local function ApplyStyle(self: Controller): ()
 	local color = self.style.color
 	local coreColor = color:Lerp(Color3.new(1, 1, 1), 0.3)
@@ -89,7 +111,7 @@ local function ApplyStyle(self: Controller): ()
 	if self.tipLight then self.tipLight.Color = color end
 	if self.glowCore then self.glowCore.BackgroundColor3 = coreColor end
 	if self.tipSparkles then self.tipSparkles.Color = ColorSequence.new(coreColor, color) end
-	if self.flowTrail then self.flowTrail.Color = inkColor end
+	if self.flowTrail then ApplyFlowTrailTuning(self.flowTrail, color, coreColor) end
 	if self.inkDrops then self.inkDrops.Color = inkColor end
 end
 
@@ -174,7 +196,7 @@ local function SetStrokeFlowEnabled(self: Controller, active: boolean, speed: nu
 		end
 	end
 	if self.inkDrops then
-		if active then
+		if active and self.remote then
 			self.inkDrops.Enabled = true
 			self.inkDrops.Rate = math.clamp(10 + speed * 4.5, 10, 48)
 		else
@@ -253,9 +275,19 @@ function PaintBrush3DView.new(name: string, style: Config.RuneTotemBrush, scaleM
 		currentTwistRad = 0,
 		swayPhase = 0,
 		glowStarted = nil,
+		rangeRingRadius = nil,
 	}, PaintBrush3DView)
 	EnsureModel(self)
 	return self
+end
+
+function PaintBrush3DView.SetRangeRingRadius(self: Controller, radiusStuds: number?): ()
+	-- 范围圈已改由 PaintEffects2D 的 2D 屏幕投影模板渲染，此处仅保留接口与半径记录兼容旧调用
+	if typeof(radiusStuds) == "number" and radiusStuds > 0 and radiusStuds == radiusStuds and math.abs(radiusStuds) ~= math.huge then
+		self.rangeRingRadius = radiusStuds
+	else
+		self.rangeRingRadius = nil
+	end
 end
 
 function PaintBrush3DView.SetTemplateName(self: Controller, templateName: string?): ()
@@ -391,9 +423,9 @@ function PaintBrush3DView.TriggerGlow(self: Controller): boolean
 	self.glowStarted = os.clock()
 	if self.visible then
 		if self.tipSparkles then
-			self.tipSparkles:Emit(2)
+			self.tipSparkles:Emit(if self.remote then 2 else 1)
 		end
-		if self.inkDrops then
+		if self.remote and self.inkDrops then
 			self.inkDrops:Emit(3)
 		end
 	end
@@ -463,8 +495,8 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 	local scaleMult = self.scaleMultiplier
 	local hoverLift = ReadNumberAttr(model, "HoverLift", DEFAULT_HOVER_LIFT) * scaleMult
 	local pressOffset = ReadNumberAttr(model, "PressOffset", DEFAULT_PRESS_OFFSET) * scaleMult
-	local restTiltDeg = ReadNumberAttr(model, "RestTiltDeg", DEFAULT_REST_TILT_DEG)
-	local pressedTiltDeg = ReadNumberAttr(model, "PressedTiltDeg", DEFAULT_PRESSED_TILT_DEG)
+	local restTiltDeg = math.max(ReadNumberAttr(model, "RestTiltDeg", DEFAULT_REST_TILT_DEG), DEFAULT_REST_TILT_DEG)
+	local pressedTiltDeg = math.max(ReadNumberAttr(model, "PressedTiltDeg", DEFAULT_PRESSED_TILT_DEG), DEFAULT_PRESSED_TILT_DEG)
 	local swayStrength = math.max(0, ReadNumberAttr(model, "SwayStrength", DEFAULT_SWAY_STRENGTH))
 	local swayFrequency = math.max(0, ReadNumberAttr(model, "SwayFrequency", DEFAULT_SWAY_FREQUENCY))
 	local smearRollDeg = math.max(0, ReadNumberAttr(model, "SmearRollDeg", DEFAULT_SMEAR_ROLL_DEG))
@@ -495,7 +527,7 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 	if self.viewRight and self.viewUp then
 		local towardViewer = SafeUnit(self.viewRight:Cross(self.viewUp), surfaceNormal)
 		baseAxis = SafeUnit(surfaceNormal * 0.30 + towardViewer * 0.70, surfaceNormal)
-		leanHint = self.viewRight * 0.80 + self.viewUp * 0.60
+		leanHint = self.viewRight * 0.90 + self.viewUp * 0.44
 	else
 		baseAxis = SafeUnit(surfaceNormal * 0.45 + Vector3.yAxis * 0.55, surfaceNormal)
 		local fallbackSide = if math.abs(baseAxis:Dot(Vector3.yAxis)) < 0.92
@@ -506,7 +538,10 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 
 	local goalLift = if self.pressed then pressOffset else hoverLift
 	local goalTilt = if self.pressed then pressedTiltDeg else restTiltDeg
-	local poseAlpha = 1 - math.exp(-safeDt * 20)
+	if self.pinContact then
+		goalTilt = math.clamp(goalTilt, 50, 72)
+	end
+	local poseAlpha = 1 - math.exp(-safeDt * (if self.pinContact then 32 else 20))
 	self.currentLift += (goalLift - self.currentLift) * poseAlpha
 	self.currentTiltDeg += (goalTilt - self.currentTiltDeg) * poseAlpha
 
@@ -514,7 +549,7 @@ function PaintBrush3DView.Step(self: Controller, dt: number): ()
 	local rawVel = (smoothedTip - previousFrameTip) / safeDt
 	self.prevSmoothedTip = smoothedTip
 	local tangentVel = rawVel - surfaceNormal * rawVel:Dot(surfaceNormal)
-	local velAlpha = 1 - math.exp(-safeDt * 14)
+	local velAlpha = 1 - math.exp(-safeDt * 28)
 	self.smoothedVel = self.smoothedVel:Lerp(tangentVel, velAlpha)
 
 	local speed = math.min(self.smoothedVel.Magnitude, 18)

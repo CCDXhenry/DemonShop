@@ -6,5 +6,10 @@ B.player={UserId=1,GetAttribute=function() return true end,WaitForChild=function
 B.workspace={CurrentCamera=nil,GetServerTimeNow=function() return B.time end}
 B.UserInputService={TouchEnabled=false}
 B.playedSounds={}
-B.Sound={Play=function(name) table.insert(B.playedSounds,name) end}
+B.Sound={
+	BGMPriority={Default=0,Night=50,Paint=60,Event=80,Cutscene=100},
+	Play=function(name) table.insert(B.playedSounds,name) end,
+	SetBGMLayer=function() end,
+	ClearBGMLayer=function() end,
+}
 return B

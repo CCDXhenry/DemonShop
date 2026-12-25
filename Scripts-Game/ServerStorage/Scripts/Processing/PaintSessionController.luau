@@ -15,7 +15,6 @@ local BodyPose = require(Shared.PaintBodyPose)
 local PaintRotation = require(Shared.PaintRotation)
 local CurvedSurface = require(Shared.CurvedSurface)
 local RuneTotemConfig = require(Shared.RuneTotemConfig)
-local PersonalRules = require(Shared.PersonalUpgradeRules)
 local BodyPlacementMarkers = require(Shared.BodyPlacementMarkers)
 local Scene = require(script.Parent.Parent.Scene)
 local Carry = require(script.Parent.Parent.Carry)
@@ -36,7 +35,6 @@ export type Context = {
 	popPlayerCarryOverflow: (player: Player) -> number,
 	pushPlayerCarryOverflowFront: (player: Player, quality: number) -> (),
 	getPlayerRuneBatchLimit: (player: Player) -> number,
-	getPlayerMoveSpeedLevel: (player: Player) -> number,
 	getPlayerMovement: (player: Player) -> PersonalMovement.State?,
 	root: (player: Player) -> BasePart?,
 	carried: (player: Player) -> { Types.Item },
@@ -358,7 +356,7 @@ function PaintSessionController.EndPaint(ctx: Context, player: Player, allowCont
 	if hum then
 		local movement = ctx.getPlayerMovement(player)
 		if movement then
-			hum.WalkSpeed = PersonalRules.GetMoveTier(ctx.getPlayerMoveSpeedLevel(player)).walk
+			hum.WalkSpeed = Config.Player.Sprint.walkSpeed
 			if character then PersonalMovement.Publish(movement, character, hum.WalkSpeed, false) end
 		end
 		hum.JumpPower = session.jumpPower
@@ -366,13 +364,6 @@ function PaintSessionController.EndPaint(ctx: Context, player: Player, allowCont
 	end
 	if root and root:IsA("BasePart") then
 		root.Anchored = false
-	end
-	if hum and hum.Health > 0 and #ctx.carried(player) == 0 then
-		local backpack = player:FindFirstChild("Backpack")
-		local weapon = PersonalRules.FindWeapon(backpack)
-		if weapon then
-			hum:EquipTool(weapon)
-		end
 	end
 	player:SetAttribute("Painting", false)
 	ctx.setPaint(nil)

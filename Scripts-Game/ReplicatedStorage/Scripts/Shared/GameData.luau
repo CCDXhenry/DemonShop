@@ -10,12 +10,15 @@ local rawFacilities = require(script.Parent.GameConfig.AutomationFacilityData) :
 local rawBulletPassives = require(script.Parent.GameConfig.BulletPassiveData) :: { { [string]: unknown } }
 local rawWhiteBodies = require(script.Parent.GameConfig.WhiteBodyData) :: { { [string]: unknown } }
 
-export type UpgradeCategory = "moveSpeed" | "runeBatch" | "sellBonus" | "weapon" | "carryTool"
+export type UpgradeCategory = "runeRange" | "runeBatch" | "sellBonus" | "weapon" | "carryTool"
 export type BruteUpgradeCategory = "weapon" | "carryTool"
 
 export type WeaponConfig = {
 	id: number,
 	level: number,
+	star: number,
+	maxStar: number,
+	groupKey: string,
 	name_t: string,
 	model: string,
 	weaponType: string,
@@ -35,6 +38,7 @@ export type WeaponConfig = {
 	passivePierce: number,
 	passiveOverload: number,
 	passiveIonCannon: number,
+	headshotMultiplier: number,
 	idleAnim: string,
 	shootAnim: string,
 	equipSound: string,
@@ -45,6 +49,9 @@ export type WeaponConfig = {
 export type CarryToolConfig = {
 	id: number,
 	level: number,
+	star: number,
+	maxStar: number,
+	groupKey: string,
 	name_t: string,
 	model: string,
 	previewModel: string,
@@ -53,13 +60,11 @@ export type CarryToolConfig = {
 	icon: string,
 }
 
-export type MoveTierConfig = {
+export type RuneRangeConfig = {
 	id: number,
 	level: number,
 	cost: number,
-	walk: number,
-	sprint: number,
-	unlimited: boolean,
+	runeRangeBonus: number,
 }
 
 export type RuneBatchConfig = {
@@ -78,12 +83,10 @@ export type SellBonusConfig = {
 
 export type PersonalAbilityConfig = {
 	id: number,
-	category: "moveSpeed" | "runeBatch" | "sellBonus",
+	category: "runeRange" | "runeBatch" | "sellBonus",
 	level: number,
 	cost: number,
-	walk: number,
-	sprint: number,
-	unlimited: boolean,
+	runeRangeBonus: number,
 	runeBatch: number,
 	sellBonus: number,
 }
@@ -142,7 +145,7 @@ GameData.FacilityId = table.freeze({
 })
 
 local personalUpgradeOrder: { UpgradeCategory } = table.freeze({
-	"moveSpeed",
+	"runeRange",
 	"runeBatch",
 	"sellBonus",
 	"weapon",
@@ -178,6 +181,15 @@ local function AsOptionalNonNegativeInt(row: { [string]: unknown }, key: string,
 		return 0
 	end
 	assert(typeof(value) == "number" and value == value and value >= 0 and value % 1 == 0, context .. "." .. key .. " must be a non-negative integer")
+	return value
+end
+
+local function AsOptionalNumber(row: { [string]: unknown }, key: string, defaultValue: number, context: string): number
+	local value = row[key]
+	if value == nil then
+		return defaultValue
+	end
+	assert(typeof(value) == "number" and value == value and value >= 0, context .. "." .. key .. " must be a non-negative number")
 	return value
 end
 
@@ -242,13 +254,18 @@ local function ReadGunPresentation(modelName: string): (string, string, string, 
 	return idleAnim, shootAnim, equipSound, table.freeze(shootSounds)
 end
 
-local function BuildWeaponTable(rawTable: { { [string]: unknown } }, label: string): ({ WeaponConfig }, { [number]: WeaponConfig }, { [string]: number })
+local function BuildWeaponTable(rawTable: { { [string]: unknown } }, label: string): ({ WeaponConfig }, { [number]: WeaponConfig }, { [string]: number }, { [string]: boolean })
 	local byLevel: { WeaponConfig } = {}
 	local byId: { [number]: WeaponConfig } = {}
 	local levelByModel: { [string]: number } = {}
+	local knownModels: { [string]: boolean } = {}
+	local maxStarByGroup: { [string]: number } = {}
+	local draftItems: { WeaponConfig } = {}
 	for index, row in rawTable do
 		local context = label .. "[" .. tostring(index) .. "]"
 		local id = AsPositiveInt(row, "id", context)
+		local star = AsPositiveInt(row, "star", context)
+		local nameText = AsString(row, "name_t", context)
 		local modelName = AsString(row, "model", context)
 		local weaponType = AsString(row, "weaponType", context)
 		local fireInterval = AsNumber(row, "fireInterval", context)
@@ -259,11 +276,20 @@ local function BuildWeaponTable(rawTable: { { [string]: unknown } }, label: stri
 		assert(fireInterval > 0, context .. ".fireInterval must be > 0")
 		assert(range > 0, context .. ".range must be > 0")
 		assert(weaponType == "Melee" or bulletModel ~= "", context .. ".bulletModel must not be empty")
+		assert(modelName ~= "", context .. ".model must not be empty")
+		local groupKey = modelName .. "|" .. nameText
+		local prevMax = maxStarByGroup[groupKey] or 0
+		if star > prevMax then
+			maxStarByGroup[groupKey] = star
+		end
 		local idleAnim, shootAnim, equipSound, shootSounds = ReadGunPresentation(modelName)
 		local item: WeaponConfig = {
 			id = id,
 			level = AsPositiveInt(row, "level", context),
-			name_t = AsString(row, "name_t", context),
+			star = star,
+			maxStar = star,
+			groupKey = groupKey,
+			name_t = nameText,
 			model = modelName,
 			weaponType = weaponType,
 			cost = AsNumber(row, "cost", context),
@@ -282,6 +308,7 @@ local function BuildWeaponTable(rawTable: { { [string]: unknown } }, label: stri
 			passivePierce = AsOptionalNonNegativeInt(row, "passivePierce", context),
 			passiveOverload = AsOptionalNonNegativeInt(row, "passiveOverload", context),
 			passiveIonCannon = AsOptionalNonNegativeInt(row, "passiveIonCannon", context),
+			headshotMultiplier = AsOptionalNumber(row, "headshotMultiplier", 1.0, context),
 			idleAnim = idleAnim,
 			shootAnim = shootAnim,
 			equipSound = equipSound,
@@ -289,55 +316,78 @@ local function BuildWeaponTable(rawTable: { { [string]: unknown } }, label: stri
 			icon = AsAssetId(row, "icon", context),
 		}
 		assert(byId[item.id] == nil, context .. ".id duplicate")
-		assert(item.model ~= "" and levelByModel[item.model] == nil, context .. ".model duplicate or empty")
-		local frozen = table.freeze(item)
-		byId[item.id] = frozen
-		levelByModel[item.model] = item.level
-		table.insert(byLevel, frozen)
+		byId[item.id] = item
+		knownModels[item.model] = true
+		local prevModelLevel = levelByModel[item.model]
+		if prevModelLevel == nil or item.level < prevModelLevel then
+			levelByModel[item.model] = item.level
+		end
+		table.insert(draftItems, item)
 	end
-	table.sort(byLevel, function(a: WeaponConfig, b: WeaponConfig): boolean
+	table.sort(draftItems, function(a: WeaponConfig, b: WeaponConfig): boolean
 		return a.level < b.level
 	end)
-	assert(#byLevel >= 1, label .. " must not be empty")
-	for i, item in byLevel do
+	assert(#draftItems >= 1, label .. " must not be empty")
+	for i, item in draftItems do
 		assert(item.level == i, label .. " levels must be contiguous from 1")
+		item.maxStar = maxStarByGroup[item.groupKey] or item.star
+		local frozen = table.freeze(item)
+		byLevel[i] = frozen
+		byId[frozen.id] = frozen
 	end
-	return table.freeze(byLevel), table.freeze(byId), table.freeze(levelByModel)
+	return table.freeze(byLevel), table.freeze(byId), table.freeze(levelByModel), table.freeze(knownModels)
 end
 
 local function BuildCarryToolTable(rawTable: { { [string]: unknown } }, label: string): ({ CarryToolConfig }, { [number]: CarryToolConfig })
 	local byLevel: { CarryToolConfig } = {}
 	local byId: { [number]: CarryToolConfig } = {}
+	local maxStarByGroup: { [string]: number } = {}
+	local draftItems: { CarryToolConfig } = {}
 	for index, row in rawTable do
 		local context = label .. "[" .. tostring(index) .. "]"
 		local id = AsPositiveInt(row, "id", context)
+		local star = AsPositiveInt(row, "star", context)
+		local nameText = AsString(row, "name_t", context)
+		local modelName = AsString(row, "model", context)
+		local previewModel = AsString(row, "previewModel", context)
+		local groupKey = (if modelName ~= "" then modelName else previewModel) .. "|" .. nameText
+		local prevMax = maxStarByGroup[groupKey] or 0
+		if star > prevMax then
+			maxStarByGroup[groupKey] = star
+		end
 		local item: CarryToolConfig = {
 			id = id,
 			level = AsPositiveInt(row, "level", context),
-			name_t = AsString(row, "name_t", context),
-			model = AsString(row, "model", context),
-			previewModel = AsString(row, "previewModel", context),
+			star = star,
+			maxStar = star,
+			groupKey = groupKey,
+			name_t = nameText,
+			model = modelName,
+			previewModel = previewModel,
 			cost = AsNumber(row, "cost", context),
 			capacity = AsNumber(row, "capacity", context),
 			icon = AsAssetId(row, "icon", context),
 		}
 		assert(byId[item.id] == nil, context .. ".id duplicate")
-		local frozen = table.freeze(item)
-		byId[item.id] = frozen
-		table.insert(byLevel, frozen)
+		byId[item.id] = item
+		table.insert(draftItems, item)
 	end
-	table.sort(byLevel, function(a: CarryToolConfig, b: CarryToolConfig): boolean
+	table.sort(draftItems, function(a: CarryToolConfig, b: CarryToolConfig): boolean
 		return a.level < b.level
 	end)
-	assert(#byLevel >= 1, label .. " must not be empty")
-	for i, item in byLevel do
+	assert(#draftItems >= 1, label .. " must not be empty")
+	for i, item in draftItems do
 		assert(item.level == i, label .. " levels must be contiguous from 1")
+		item.maxStar = maxStarByGroup[item.groupKey] or item.star
+		local frozen = table.freeze(item)
+		byLevel[i] = frozen
+		byId[frozen.id] = frozen
 	end
 	return table.freeze(byLevel), table.freeze(byId)
 end
 
 -- 武器表索引
-local weaponsByLevel, weaponsById, weaponLevelByModel = BuildWeaponTable(rawWeapons, "WeaponData")
+local weaponsByLevel, weaponsById, weaponLevelByModel, knownWeaponModels = BuildWeaponTable(rawWeapons, "WeaponData")
 local bruteWeaponsByLevel, bruteWeaponsById = BuildWeaponTable(rawBruteWeapons, "BruteWeaponData")
 
 -- 背包表索引
@@ -345,7 +395,7 @@ local carryToolsByLevel, carryToolsById = BuildCarryToolTable(rawCarryTools, "Ca
 local bruteCarryToolsByLevel, bruteCarryToolsById = BuildCarryToolTable(rawBruteCarryTools, "BruteCarryToolData")
 
 -- 个人能力升级表索引
-local moveTiers: { MoveTierConfig } = {}
+local runeRangeTiers: { RuneRangeConfig } = {}
 local runeBatchTiers: { RuneBatchConfig } = {}
 local sellBonusTiers: { SellBonusConfig } = {}
 local personalAbilitiesById: { [number]: PersonalAbilityConfig } = {}
@@ -356,30 +406,24 @@ for index, row in rawAbilities do
 	local category = AsString(row, "category", context)
 	local level = AsPositiveInt(row, "level", context)
 	local cost = AsNumber(row, "cost", context)
-	local walk = AsNumber(row, "walk", context)
-	local sprint = AsNumber(row, "sprint", context)
-	local unlimited = AsBoolean(row, "unlimited", context)
+	local runeRangeBonus = AsNumber(row, "runeRangeBonus", context)
 	local runeBatch = AsNumber(row, "runeBatch", context)
 	local sellBonus = AsNumber(row, "sellBonus", context)
-	if category == "moveSpeed" then
+	if category == "runeRange" then
 		personalAbilitiesById[id] = table.freeze({
 			id = id,
-			category = "moveSpeed" :: "moveSpeed",
+			category = "runeRange" :: "runeRange",
 			level = level,
 			cost = cost,
-			walk = walk,
-			sprint = sprint,
-			unlimited = unlimited,
+			runeRangeBonus = runeRangeBonus,
 			runeBatch = runeBatch,
 			sellBonus = sellBonus,
 		})
-		table.insert(moveTiers, table.freeze({
+		table.insert(runeRangeTiers, table.freeze({
 			id = id,
 			level = level,
 			cost = cost,
-			walk = walk,
-			sprint = sprint,
-			unlimited = unlimited,
+			runeRangeBonus = runeRangeBonus,
 		}))
 	elseif category == "runeBatch" then
 		personalAbilitiesById[id] = table.freeze({
@@ -387,9 +431,7 @@ for index, row in rawAbilities do
 			category = "runeBatch" :: "runeBatch",
 			level = level,
 			cost = cost,
-			walk = walk,
-			sprint = sprint,
-			unlimited = unlimited,
+			runeRangeBonus = runeRangeBonus,
 			runeBatch = runeBatch,
 			sellBonus = sellBonus,
 		})
@@ -405,9 +447,7 @@ for index, row in rawAbilities do
 			category = "sellBonus" :: "sellBonus",
 			level = level,
 			cost = cost,
-			walk = walk,
-			sprint = sprint,
-			unlimited = unlimited,
+			runeRangeBonus = runeRangeBonus,
 			runeBatch = runeBatch,
 			sellBonus = sellBonus,
 		})
@@ -434,16 +474,16 @@ local function SortAndVerifyContiguous<T>(list: { T }, getLevel: (T) -> number, 
 	return table.freeze(list)
 end
 
-SortAndVerifyContiguous(moveTiers, function(item: MoveTierConfig): number return item.level end, "PersonalAbilityData.moveSpeed")
+SortAndVerifyContiguous(runeRangeTiers, function(item: RuneRangeConfig): number return item.level end, "PersonalAbilityData.runeRange")
 SortAndVerifyContiguous(runeBatchTiers, function(item: RuneBatchConfig): number return item.level end, "PersonalAbilityData.runeBatch")
 SortAndVerifyContiguous(sellBonusTiers, function(item: SellBonusConfig): number return item.level end, "PersonalAbilityData.sellBonus")
 
 -- 统一价格与最大等级索引
 local costsByCategory: { [string]: { number } } = {}
 do
-	local moveCosts: { number } = {}
-	for i, item in moveTiers do moveCosts[i] = item.cost end
-	costsByCategory.moveSpeed = table.freeze(moveCosts)
+	local rangeCosts: { number } = {}
+	for i, item in runeRangeTiers do rangeCosts[i] = item.cost end
+	costsByCategory.runeRange = table.freeze(rangeCosts)
 
 	local runeCosts: { number } = {}
 	for i, item in runeBatchTiers do runeCosts[i] = item.cost end
@@ -641,6 +681,34 @@ function GameData.GetWeaponLevelByModel(modelName: string): number?
 	return weaponLevelByModel[modelName]
 end
 
+function GameData.IsWeaponModel(modelName: string): boolean
+	return knownWeaponModels[modelName] == true
+end
+
+function GameData.IsSameWeaponGroup(levelA: number, levelB: number): boolean
+	local a = weaponsByLevel[levelA]
+	local b = weaponsByLevel[levelB]
+	return a ~= nil and b ~= nil and a.groupKey == b.groupKey
+end
+
+function GameData.IsSameCarryToolGroup(levelA: number, levelB: number): boolean
+	local a = carryToolsByLevel[levelA]
+	local b = carryToolsByLevel[levelB]
+	return a ~= nil and b ~= nil and a.groupKey == b.groupKey
+end
+
+function GameData.IsSameBruteWeaponGroup(levelA: number, levelB: number): boolean
+	local a = bruteWeaponsByLevel[levelA]
+	local b = bruteWeaponsByLevel[levelB]
+	return a ~= nil and b ~= nil and a.groupKey == b.groupKey
+end
+
+function GameData.IsSameBruteCarryToolGroup(levelA: number, levelB: number): boolean
+	local a = bruteCarryToolsByLevel[levelA]
+	local b = bruteCarryToolsByLevel[levelB]
+	return a ~= nil and b ~= nil and a.groupKey == b.groupKey
+end
+
 function GameData.GetAllWeapons(): { WeaponConfig }
 	return weaponsByLevel
 end
@@ -702,8 +770,8 @@ function GameData.GetPersonalAbilityById(id: number): PersonalAbilityConfig?
 	return personalAbilitiesById[id]
 end
 
-function GameData.GetMoveTier(level: number): MoveTierConfig
-	return moveTiers[level] or moveTiers[1]
+function GameData.GetRuneRangeTier(level: number): RuneRangeConfig
+	return runeRangeTiers[level] or runeRangeTiers[1]
 end
 
 function GameData.GetRuneBatchTier(level: number): RuneBatchConfig

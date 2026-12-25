@@ -46,7 +46,6 @@ export type Controller = typeof(setmetatable({} :: {
 	scope: Lifecycle.Lifecycle,
 	texts: ProcessingTextTool.Controller,
 	characterScope: Lifecycle.Lifecycle?,
-	autoEquipCharacter: Model?,
 	backpackScope: Lifecycle.Lifecycle?,
 	bar: Frame?,
 	template: ImageButton?,
@@ -297,7 +296,7 @@ local function StackCount(tool: Tool): number
 	return 1
 end
 local function WeaponSource(tool: Tool): string
-	local level = GameData.GetWeaponLevelByModel(tool.Name)
+	local level = PersonalRules.ResolveWeaponLevel(tool, player.Character)
 	if level then
 		return GameData.GetWeaponByLevel(level).name_t
 	end
@@ -410,7 +409,7 @@ local function CollectTools(): { Tool }
 end
 local function SetToolIcon(button: ImageButton, tool: Tool): ()
 	local icon = UIManager.GetButtonVisual(button):WaitForChild("IconImage") :: ImageLabel
-	local level = PersonalRules.WeaponLevel(tool.Name)
+	local level = PersonalRules.ResolveWeaponLevel(tool, player.Character)
 	if tool.Name == "Potion" then
 		icon.Image = Config.Assets.Icons.Potion
 		icon.ImageColor3 = GameData.GetPotionCrystalColor(PotionQualityOf(tool))
@@ -512,6 +511,9 @@ function Toolbar.Select(self: Controller, tool: Tool, silent: boolean?): ()
 		return
 	end
 	local character = player.Character
+	if character and character:GetAttribute("AvatarNormalizing") == true then
+		return
+	end
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health <= 0 then
 		return
@@ -528,38 +530,6 @@ function Toolbar.Select(self: Controller, tool: Tool, silent: boolean?): ()
 		end
 	end
 end
-function Toolbar.EquipSpawnWeapon(self: Controller, tool: Tool?): ()
-	local character = player.Character
-	local scope = self.characterScope
-	local backpack = player:FindFirstChildOfClass("Backpack")
-	if not tool or not character or not scope or not backpack
-		or self.autoEquipCharacter == character or not character:IsDescendantOf(workspace)
-		or tool.Parent ~= backpack or tool:GetAttribute("AutoEquipOnSpawn") ~= true
-	then
-		return
-	end
-
-	self.autoEquipCharacter = character
-	scope:Spawn(function(): ()
-		local humanoid = character:WaitForChild("Humanoid", 10)
-		if not humanoid or not humanoid:IsA("Humanoid") then
-			return
-		end
-		local gripPartName = if humanoid.RigType == Enum.HumanoidRigType.R15 then "RightHand" else "Right Arm"
-		if not character:WaitForChild(gripPartName, 10) then
-			return
-		end
-		if tool.RequiresHandle and not tool:WaitForChild("Handle", 10) then
-			return
-		end
-		if scope.alive and player.Character == character and character:IsDescendantOf(workspace)
-			and backpack.Parent == player and tool.Parent == backpack
-			and not character:FindFirstChildOfClass("Tool")
-		then
-			self:Select(tool, true)
-		end
-	end)
-end
 function Toolbar.Create(self: Controller, tool: Tool): Slot
 	local template = self.template
 	local bar = self.bar
@@ -572,6 +542,10 @@ function Toolbar.Create(self: Controller, tool: Tool): Slot
 	SetToolIcon(button, tool)
 	slotScope:Connect(tool:GetAttributeChangedSignal("StackCount"):Connect(function(): ()
 		ApplyToolName(self.texts, button, tool)
+	end))
+	slotScope:Connect(tool:GetAttributeChangedSignal("WeaponLevel"):Connect(function(): ()
+		ApplyToolName(self.texts, button, tool)
+		SetToolIcon(button, tool)
 	end))
 	slotScope:Connect(tool:GetAttributeChangedSignal("Quality"):Connect(function(): ()
 		ApplyToolName(self.texts, button, tool)
@@ -660,7 +634,6 @@ function Toolbar.Refresh(self: Controller): ()
 			slot.button:Destroy()
 		end
 	end
-	self:EquipSpawnWeapon(tools[1])
 	self:SyncWeaponGuide()
 	self:FinishRefresh()
 end
@@ -673,6 +646,9 @@ function Toolbar.WatchContainer(self: Controller, container: Instance, kind: "ch
 	if kind == "character" then
 		self.characterScope = scope
 		scope:Connect(container.AncestryChanged:Connect(function(): ()
+			self:ScheduleRefresh()
+		end))
+		scope:Connect(container:GetAttributeChangedSignal("AvatarNormalizing"):Connect(function(): ()
 			self:ScheduleRefresh()
 		end))
 	else
@@ -745,7 +721,6 @@ function Toolbar.Destroy(self: Controller): ()
 		self.weaponGuide.Destroy()
 		self.weaponGuide = nil
 	end
-	self.autoEquipCharacter = nil
 	self.ready = false
 	self.refreshQueued = false
 	self.refreshAgain = false

@@ -538,13 +538,16 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 		getHitBounds = function(): (number, number)
 			return egg.shellRadius, egg.shellHalfHeight + 1.0
 		end,
+		getHeadInfo = function(): (number?, boolean)
+			return nil, false
+		end,
 		getHp = function(): (number, number)
 			return egg.hp, egg.maxHp
 		end,
 		isAlive = function(): boolean
 			return not egg.resolved and self.activeEgg == egg
 		end,
-		onDamaged = function(attacker: Player?, damage: number, hitPos: Vector3, _weaponLevel: number): boolean
+		onDamaged = function(attacker: Player?, damage: number, hitPos: Vector3, _weaponLevel: number, _isHeadshot: boolean?, damageSource: string?): boolean
 			if NightFilm.Active() or egg.resolved or self.activeEgg ~= egg then
 				return false
 			end
@@ -566,6 +569,9 @@ local function SpawnMonsterEgg(self: Event, mut: MutatingBodySession, dayIndex: 
 				actorUserId = if attacker then attacker.UserId else 0,
 				hp = previewHp,
 				maxHp = egg.maxHp,
+				damage = damage,
+				isHeadshot = false,
+				damageSource = damageSource or "Direct",
 				hitPos = hitPos,
 				attackerPos = attackerPos,
 				killed = previewHp <= 0,

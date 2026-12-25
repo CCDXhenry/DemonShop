@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Scripts.Shared
 local Config = require(Shared.GameConfig)
 local ProfileRules = require(Shared.PlayerProfileRules)
+local PersonalRules = require(Shared.PersonalUpgradeRules)
 local Types = require(Shared.GameTypes)
 local Surface = require(Shared.PaintSurface)
 local Curve = require(Shared.CurvedSurface)
@@ -53,7 +54,10 @@ local function GetSessionBrushRadius(session: Session): number
 	local player = session.player
 	if typeof(player) == "Instance" or (type(player) == "table" and type((player :: any).GetAttribute) == "function") then
 		local skinId = (player :: any):GetAttribute("Perm_BrushSkin")
-		return ProfileRules.ComputePaintRadius(skinId)
+		local rawLevel = (player :: any):GetAttribute("Upgrade_runeRange")
+		local level = if typeof(rawLevel) == "number" then rawLevel else 1
+		local rangeMult = PersonalRules.GetRuneRangeMultiplier(level)
+		return ProfileRules.ComputePaintRadius(skinId, rangeMult)
 	end
 	return Config.Paint.Brush.Radius
 end

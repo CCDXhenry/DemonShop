@@ -1,0 +1,359 @@
+{
+  "kind": "roblox_audio_manifest",
+  "creator": {
+    "groupId": "33977495"
+  },
+  "sounds": {
+    "CustomerVoice_ImpAcolyte_01": {
+      "name": "CustomerVoice_ImpAcolyte_01",
+      "assetId": "130874319796178",
+      "rbxassetid": "rbxassetid://130874319796178",
+      "file": "CustomerVoice_ImpAcolyte_01.mp3",
+      "fileSize": 64398,
+      "sha256": "52b5ea21528fb4ad877bcf938367e6293a5f9cb25e4e1d8fad2092e8002876ca",
+      "uploadedAt": "2026-12-24T06:37:49.179667+00:00",
+      "history": []
+    },
+    "CustomerVoice_ImpAcolyte_02": {
+      "name": "CustomerVoice_ImpAcolyte_02",
+      "assetId": "129958297637569",
+      "rbxassetid": "rbxassetid://129958297637569",
+      "file": "CustomerVoice_ImpAcolyte_02.mp3",
+      "fileSize": 58964,
+      "sha256": "36cda1de1c201e0e173bcc416217748edef3df9528f62c8989bb7bb50d83a0f5",
+      "uploadedAt": "2026-12-24T06:37:52.898116+00:00",
+      "history": []
+    },
+    "CustomerVoice_ImpAcolyte_03": {
+      "name": "CustomerVoice_ImpAcolyte_03",
+      "assetId": "76047012019512",
+      "rbxassetid": "rbxassetid://76047012019512",
+      "file": "CustomerVoice_ImpAcolyte_03.mp3",
+      "fileSize": 52695,
+      "sha256": "ff45a14b601c89e278300d44852f4e26aa132a3cc7002dbd3baf96e884ec3b25",
+      "uploadedAt": "2026-12-24T06:37:54.900959+00:00",
+      "history": []
+    },
+    "CustomerVoice_ImpAcolyte_04": {
+      "name": "CustomerVoice_ImpAcolyte_04",
+      "assetId": "106935809208630",
+      "rbxassetid": "rbxassetid://106935809208630",
+      "file": "CustomerVoice_ImpAcolyte_04.mp3",
+      "fileSize": 57711,
+      "sha256": "755548145190fdc65f9cc959dda8038aa58a30619ba97d6c5c9f423c022e343c",
+      "uploadedAt": "2026-12-24T06:37:58.612001+00:00",
+      "history": []
+    },
+    "CustomerVoice_ImpAcolyte_05": {
+      "name": "CustomerVoice_ImpAcolyte_05",
+      "assetId": "75129938595781",
+      "rbxassetid": "rbxassetid://75129938595781",
+      "file": "CustomerVoice_ImpAcolyte_05.mp3",
+      "fileSize": 64398,
+      "sha256": "14b2ca18ec9bc44374d7996ddd035609d1c26b134c5a461040286a68f6b63900",
+      "uploadedAt": "2026-12-24T06:38:02.300752+00:00",
+      "history": []
+    },
+    "CustomerVoice_HellMerchant_01": {
+      "name": "CustomerVoice_HellMerchant_01",
+      "assetId": "101590255978999",
+      "rbxassetid": "rbxassetid://101590255978999",
+      "file": "CustomerVoice_HellMerchant_01.mp3",
+      "fileSize": 53949,
+      "sha256": "120447496dad30e767fbb8d809907523bacf6b7889c1ff515fa53dd0e2df8d18",
+      "uploadedAt": "2026-12-24T06:38:05.999250+00:00",
+      "history": []
+    },
+    "CustomerVoice_HellMerchant_02": {
+      "name": "CustomerVoice_HellMerchant_02",
+      "assetId": "93287502071450",
+      "rbxassetid": "rbxassetid://93287502071450",
+      "file": "CustomerVoice_HellMerchant_02.mp3",
+      "fileSize": 60636,
+      "sha256": "f4ba8353e96ad081fdf4e21a76e540728b0472a22f5061507b0a8b000dd0bc2e",
+      "uploadedAt": "2026-12-24T06:38:09.762825+00:00",
+      "history": []
+    },
+    "CustomerVoice_HellMerchant_03": {
+      "name": "CustomerVoice_HellMerchant_03",
+      "assetId": "122411104284057",
+      "rbxassetid": "rbxassetid://122411104284057",
+      "file": "CustomerVoice_HellMerchant_03.mp3",
+      "fileSize": 50187,
+      "sha256": "d797a8a34681e5fb52a05394aadcefc5e74721ba78b681e49370cbab5ae38833",
+      "uploadedAt": "2026-12-24T06:38:11.680068+00:00",
+      "history": []
+    },
+    "CustomerVoice_HellMerchant_04": {
+      "name": "CustomerVoice_HellMerchant_04",
+      "assetId": "92397441337666",
+      "rbxassetid": "rbxassetid://92397441337666",
+      "file": "CustomerVoice_HellMerchant_04.mp3",
+      "fileSize": 55203,
+      "sha256": "1861d4ec8ddc712bd33fab36b0d567e1f893a3c131da961cedc2f0daf353f14a",
+      "uploadedAt": "2026-12-24T06:38:15.348480+00:00",
+      "history": []
+    },
+    "CustomerVoice_HellMerchant_05": {
+      "name": "CustomerVoice_HellMerchant_05",
+      "assetId": "139738377084080",
+      "rbxassetid": "rbxassetid://139738377084080",
+      "file": "CustomerVoice_HellMerchant_05.mp3",
+      "fileSize": 52695,
+      "sha256": "988e0d24d119f3544826934b107929c2816a8dd706f3abf6059fa77a837a1d45",
+      "uploadedAt": "2026-12-24T06:38:17.276377+00:00",
+      "history": []
+    },
+    "CustomerVoice_GluttonyDuke_01": {
+      "name": "CustomerVoice_GluttonyDuke_01",
+      "assetId": "122847784680889",
+      "rbxassetid": "rbxassetid://122847784680889",
+      "file": "CustomerVoice_GluttonyDuke_01.mp3",
+      "fileSize": 79444,
+      "sha256": "6a32d6596ffa5ee4474f0cc71da378b3594c460fe71ec890cf599bd86c6cb984",
+      "uploadedAt": "2026-12-24T06:38:20.949135+00:00",
+      "history": []
+    },
+    "CustomerVoice_GluttonyDuke_02": {
+      "name": "CustomerVoice_GluttonyDuke_02",
+      "assetId": "76683195589583",
+      "rbxassetid": "rbxassetid://76683195589583",
+      "file": "CustomerVoice_GluttonyDuke_02.mp3",
+      "fileSize": 92401,
+      "sha256": "1f6c949f1b53b417dc5e4cf2e3b9a1be6de8d6892d396f6a9c68738da6e6d93d",
+      "uploadedAt": "2026-12-24T06:38:22.908980+00:00",
+      "history": []
+    },
+    "CustomerVoice_GluttonyDuke_03": {
+      "name": "CustomerVoice_GluttonyDuke_03",
+      "assetId": "109714217721067",
+      "rbxassetid": "rbxassetid://109714217721067",
+      "file": "CustomerVoice_GluttonyDuke_03.mp3",
+      "fileSize": 50187,
+      "sha256": "154e310462a92ee2fde79afbdef28589c097b7d90dc1d925fd7ffde61ce608cb",
+      "uploadedAt": "2026-12-24T06:38:26.523086+00:00",
+      "history": []
+    },
+    "CustomerVoice_GluttonyDuke_04": {
+      "name": "CustomerVoice_GluttonyDuke_04",
+      "assetId": "99765341242369",
+      "rbxassetid": "rbxassetid://99765341242369",
+      "file": "CustomerVoice_GluttonyDuke_04.mp3",
+      "fileSize": 55203,
+      "sha256": "e2e2c97fa9d9a4bfe66bb94c7b2c4ef2d40e630205d4449d02479d16f54f5446",
+      "uploadedAt": "2026-12-24T06:38:30.175946+00:00",
+      "history": []
+    },
+    "CustomerVoice_GluttonyDuke_05": {
+      "name": "CustomerVoice_GluttonyDuke_05",
+      "assetId": "122820754607929",
+      "rbxassetid": "rbxassetid://122820754607929",
+      "file": "CustomerVoice_GluttonyDuke_05.mp3",
+      "fileSize": 47680,
+      "sha256": "c13c3cf2d3afc5cab67c25c8be0276513c420b91ca3bae0d6a4958ad829ac9aa",
+      "uploadedAt": "2026-12-24T06:38:33.797981+00:00",
+      "history": []
+    },
+    "CustomerVoice_SkeletonTrader_01": {
+      "name": "CustomerVoice_SkeletonTrader_01",
+      "assetId": "102967583783427",
+      "rbxassetid": "rbxassetid://102967583783427",
+      "file": "CustomerVoice_SkeletonTrader_01.mp3",
+      "fileSize": 69413,
+      "sha256": "c556f0df87c9abacc4027671adb67357d3fc08c0f0bec5c937489f6c35aa9d10",
+      "uploadedAt": "2026-12-24T06:38:37.447450+00:00",
+      "history": []
+    },
+    "CustomerVoice_SkeletonTrader_02": {
+      "name": "CustomerVoice_SkeletonTrader_02",
+      "assetId": "77298327975933",
+      "rbxassetid": "rbxassetid://77298327975933",
+      "file": "CustomerVoice_SkeletonTrader_02.mp3",
+      "fileSize": 58964,
+      "sha256": "423230496d5ee5f86ef2a88263195ac08250a6d5c121d4a8436e5873f1d1fcd4",
+      "uploadedAt": "2026-12-24T06:38:39.363153+00:00",
+      "history": []
+    },
+    "CustomerVoice_SkeletonTrader_03": {
+      "name": "CustomerVoice_SkeletonTrader_03",
+      "assetId": "74111788014174",
+      "rbxassetid": "rbxassetid://74111788014174",
+      "file": "CustomerVoice_SkeletonTrader_03.mp3",
+      "fileSize": 64398,
+      "sha256": "d5719fed7d69de3f38ee41b58ce016d063f2a7446f0fd4e79b0d5cb7a731cb06",
+      "uploadedAt": "2026-12-24T06:38:43.053471+00:00",
+      "history": []
+    },
+    "CustomerVoice_SkeletonTrader_04": {
+      "name": "CustomerVoice_SkeletonTrader_04",
+      "assetId": "84191290426627",
+      "rbxassetid": "rbxassetid://84191290426627",
+      "file": "CustomerVoice_SkeletonTrader_04.mp3",
+      "fileSize": 63144,
+      "sha256": "609a5fe679b4a97ea3d3c74198f92ccdba43108bb7907b48de3d1e6042d25280",
+      "uploadedAt": "2026-12-24T06:38:46.823726+00:00",
+      "history": []
+    },
+    "CustomerVoice_SkeletonTrader_05": {
+      "name": "CustomerVoice_SkeletonTrader_05",
+      "assetId": "85983008306251",
+      "rbxassetid": "rbxassetid://85983008306251",
+      "file": "CustomerVoice_SkeletonTrader_05.mp3",
+      "fileSize": 58964,
+      "sha256": "aa110e6ab1463aeaab73fae407aa04e97f462c55057a6be3eff97b5cc0a98a11",
+      "uploadedAt": "2026-12-24T06:38:48.762081+00:00",
+      "history": []
+    },
+    "CustomerVoice_AbyssalBeast_01": {
+      "name": "CustomerVoice_AbyssalBeast_01",
+      "assetId": "93891285523475",
+      "rbxassetid": "rbxassetid://93891285523475",
+      "file": "CustomerVoice_AbyssalBeast_01.mp3",
+      "fileSize": 64398,
+      "sha256": "09a57baf81cee8776b8fff96a2c6a15bcd784a621b56506173bfa7cf67cdd7ed",
+      "uploadedAt": "2026-12-24T06:38:52.403258+00:00",
+      "history": []
+    },
+    "CustomerVoice_AbyssalBeast_02": {
+      "name": "CustomerVoice_AbyssalBeast_02",
+      "assetId": "84647018865207",
+      "rbxassetid": "rbxassetid://84647018865207",
+      "file": "CustomerVoice_AbyssalBeast_02.mp3",
+      "fileSize": 63144,
+      "sha256": "4727346b870aea70594c4c164d6a5f04b6995e5872c0873f8899e5561e8b25c8",
+      "uploadedAt": "2026-12-24T06:38:56.068351+00:00",
+      "history": []
+    },
+    "CustomerVoice_AbyssalBeast_03": {
+      "name": "CustomerVoice_AbyssalBeast_03",
+      "assetId": "98196019638718",
+      "rbxassetid": "rbxassetid://98196019638718",
+      "file": "CustomerVoice_AbyssalBeast_03.mp3",
+      "fileSize": 56457,
+      "sha256": "c8a291e49662530402f9f5db6342a2d3a148e81a0a6b4cbbae218ab3a0db474c",
+      "uploadedAt": "2026-12-24T06:38:59.784655+00:00",
+      "history": []
+    },
+    "CustomerVoice_AbyssalBeast_04": {
+      "name": "CustomerVoice_AbyssalBeast_04",
+      "assetId": "113785525903373",
+      "rbxassetid": "rbxassetid://113785525903373",
+      "file": "CustomerVoice_AbyssalBeast_04.mp3",
+      "fileSize": 26312,
+      "sha256": "d32298dce8971d6f9a505337498ebb37f74611a1f82e93ce084a93bb86279f21",
+      "uploadedAt": "2026-12-24T06:39:03.412463+00:00",
+      "history": []
+    },
+    "CustomerVoice_AbyssalBeast_05": {
+      "name": "CustomerVoice_AbyssalBeast_05",
+      "assetId": "103962154459869",
+      "rbxassetid": "rbxassetid://103962154459869",
+      "file": "CustomerVoice_AbyssalBeast_05.mp3",
+      "fileSize": 29492,
+      "sha256": "e9f5fe28938d88206327a9aab84ae624948e636e8eb7e028dbdce73f5bb23aab",
+      "uploadedAt": "2026-12-24T06:39:07.854165+00:00",
+      "history": []
+    },
+    "CustomerVoice_Witch_01": {
+      "name": "CustomerVoice_Witch_01",
+      "assetId": "82636174444330",
+      "rbxassetid": "rbxassetid://82636174444330",
+      "file": "CustomerVoice_Witch_01.mp3",
+      "fileSize": 75683,
+      "sha256": "366f9536dc74c208ea802e4e2575588b07921130b14942440c2df3c2dfb28d48",
+      "uploadedAt": "2026-12-24T06:39:09.869047+00:00",
+      "history": []
+    },
+    "CustomerVoice_Witch_02": {
+      "name": "CustomerVoice_Witch_02",
+      "assetId": "71226505632241",
+      "rbxassetid": "rbxassetid://71226505632241",
+      "file": "CustomerVoice_Witch_02.mp3",
+      "fileSize": 61890,
+      "sha256": "50d91ed05e78b9398d239768bb1961b7157d4c3dc96955c945237b6ee88b89ce",
+      "uploadedAt": "2026-12-24T06:39:13.590650+00:00",
+      "history": []
+    },
+    "CustomerVoice_Witch_03": {
+      "name": "CustomerVoice_Witch_03",
+      "assetId": "127316483906932",
+      "rbxassetid": "rbxassetid://127316483906932",
+      "file": "CustomerVoice_Witch_03.mp3",
+      "fileSize": 30322,
+      "sha256": "4d227971cd44ea05eafd1da534eadc1b6bcf9ae2b72477727af8210e720fc13d",
+      "uploadedAt": "2026-12-24T06:39:17.216519+00:00",
+      "history": []
+    },
+    "CustomerVoice_Witch_04": {
+      "name": "CustomerVoice_Witch_04",
+      "assetId": "85719690477875",
+      "rbxassetid": "rbxassetid://85719690477875",
+      "file": "CustomerVoice_Witch_04.mp3",
+      "fileSize": 29568,
+      "sha256": "b9d65eaa586292a59e22a0d257c1d9aa0e4b9482d131928e5b459213dfc2d02f",
+      "uploadedAt": "2026-12-24T06:39:20.843194+00:00",
+      "history": []
+    },
+    "CustomerVoice_Witch_05": {
+      "name": "CustomerVoice_Witch_05",
+      "assetId": "78952029709039",
+      "rbxassetid": "rbxassetid://78952029709039",
+      "file": "CustomerVoice_Witch_05.mp3",
+      "fileSize": 37516,
+      "sha256": "eea84f570a2b6f57cdcf115badeb836974afff2ded046d75f83e3bbe51657572",
+      "uploadedAt": "2026-12-24T06:39:22.716689+00:00",
+      "history": []
+    },
+    "CustomerVoice_Slime_01": {
+      "name": "CustomerVoice_Slime_01",
+      "assetId": "118426706883823",
+      "rbxassetid": "rbxassetid://118426706883823",
+      "file": "CustomerVoice_Slime_01.mp3",
+      "fileSize": 52695,
+      "sha256": "f8fbfb6e1814007081edca5cd9e97321da06179c94f26938347328575bcfb726",
+      "uploadedAt": "2026-12-24T06:39:24.647190+00:00",
+      "history": []
+    },
+    "CustomerVoice_Slime_02": {
+      "name": "CustomerVoice_Slime_02",
+      "assetId": "71841501458606",
+      "rbxassetid": "rbxassetid://71841501458606",
+      "file": "CustomerVoice_Slime_02.mp3",
+      "fileSize": 53949,
+      "sha256": "ecc5c57f4b0b05dc074c43f3f5955bd09c1768c983ccfab3ae2571ea9d938373",
+      "uploadedAt": "2026-12-24T06:39:28.335160+00:00",
+      "history": []
+    },
+    "CustomerVoice_Slime_03": {
+      "name": "CustomerVoice_Slime_03",
+      "assetId": "124228820496732",
+      "rbxassetid": "rbxassetid://124228820496732",
+      "file": "CustomerVoice_Slime_03.mp3",
+      "fileSize": 24136,
+      "sha256": "0a9e7d9f7d0585128572cb9a59f7b271baef1cf3eb8fc2cafaf2ab7deef5c6ae",
+      "uploadedAt": "2026-12-24T06:39:31.937582+00:00",
+      "history": []
+    },
+    "CustomerVoice_Slime_04": {
+      "name": "CustomerVoice_Slime_04",
+      "assetId": "111484373938103",
+      "rbxassetid": "rbxassetid://111484373938103",
+      "file": "CustomerVoice_Slime_04.mp3",
+      "fileSize": 24220,
+      "sha256": "83b26f99128af35450093fee6560fec0318b2788781133c3feacd77ac7a97967",
+      "uploadedAt": "2026-12-24T06:39:33.792850+00:00",
+      "history": []
+    },
+    "CustomerVoice_Slime_05": {
+      "name": "CustomerVoice_Slime_05",
+      "assetId": "113361048431595",
+      "rbxassetid": "rbxassetid://113361048431595",
+      "file": "CustomerVoice_Slime_05.mp3",
+      "fileSize": 18369,
+      "sha256": "dc01ed990c1508b0ebd33e186d271d49feb4aea99402e150df6b823130e7df4a",
+      "uploadedAt": "2026-12-24T06:39:37.423976+00:00",
+      "history": []
+    }
+  },
+  "updatedAt": "2026-12-24T06:39:37.424076+00:00"
+}

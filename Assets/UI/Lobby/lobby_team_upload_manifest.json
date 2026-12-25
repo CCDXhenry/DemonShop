@@ -1,0 +1,29 @@
+{
+  "chapter1_demon_shop": {
+    "sha256": "927fe25bcbe929927f05b368107459ffd41267db9e759e1798ff5913c4cd1fc7",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/5369a24d-19d7-4cb4-8d27-83ce528223ff",
+    "decalAssetId": "140286335673973",
+    "imageAssetId": "79972335116067",
+    "moderationState": "Approved"
+  },
+  "chapter2_locked_shadow": {
+    "sha256": "dc57ca36df93427a9e3ee788378853f112a98ed7b87090f13491fcbc76213d18",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/e559c5dc-b053-420b-9392-b65d20c6e329",
+    "decalAssetId": "93624665382083",
+    "imageAssetId": "109886135782263",
+    "moderationState": "Approved"
+  },
+  "chapter_lock_icon": {
+    "sha256": "9673d4172f9268221763a1bbe1523992aee9410b30bd93f3e88f04a4b434c2d0",
+    "groupId": "33977495",
+    "assetType": "Decal",
+    "operation": "operations/c6acd32c-5cbf-435f-9b88-5628b12439ba",
+    "decalAssetId": "78300283004570",
+    "imageAssetId": "84677193151617",
+    "moderationState": "Approved"
+  }
+}

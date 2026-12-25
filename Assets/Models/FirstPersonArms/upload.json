@@ -1,0 +1,32 @@
+{
+  "FirstPersonArms": {
+    "sha256": "d63520fd501fdc44eb5e2676ec3c4e42588c8986b1eafa0304255b9d77043db9",
+    "groupId": "33977495",
+    "operation": "operations/f4f4dad4-21fb-437b-8899-63f11457ac9f",
+    "result": {
+      "path": "operations/f4f4dad4-21fb-437b-8899-63f11457ac9f",
+      "operationId": "f4f4dad4-21fb-437b-8899-63f11457ac9f",
+      "done": true,
+      "response": {
+        "path": "assets/128078835337198",
+        "revisionId": "1",
+        "revisionCreateTime": "2026-12-24T09:06:05.930Z",
+        "assetId": "128078835337198",
+        "displayName": "DemonShop_FirstPersonArms_v1",
+        "description": "Stylized Roblox 2.0 faceted first-person arms with dual-neon bracer and 5-finger weapon grip hands",
+        "assetType": "Model",
+        "creationContext": {
+          "creator": {
+            "groupId": "33977495"
+          }
+        },
+        "moderationResult": {
+          "moderationState": "Approved"
+        },
+        "state": "Active",
+        "isPublished": true
+      }
+    },
+    "assetId": "128078835337198"
+  }
+}

@@ -11,7 +11,6 @@ local GameConfig = require(ReplicatedStorage.Scripts.Shared.GameConfig)
 local ThrowArc = require(ReplicatedStorage.Scripts.Shared.ThrowArc)
 local CageGeometry = require(ReplicatedStorage.Scripts.Shared.CageGeometry)
 local Ground = require(script.Parent.GroundAuthority)
-local PersonalRules = require(ReplicatedStorage.Scripts.Shared.PersonalUpgradeRules)
 local BodyPlacementMarkers = require(ReplicatedStorage.Scripts.Shared.BodyPlacementMarkers)
 local CarryLayoutRules = require(ReplicatedStorage.Scripts.Shared.CarryLayoutRules)
 local Carry = {}
@@ -234,15 +233,7 @@ function Carry.Detach(item: Types.Item, restoreTool: boolean?): ()
 	if contacts then contacts:Destroy() end
 	ClearRelease(item)
 	SetOwner(item.model, nil)
-	local owner = item.holder
 	item.holder = nil
-	-- 处理白膜时保留工具栏选择。其他搬运物仍沿用原来的武器恢复逻辑。
-	if item.kind == "Body" then return end
-	local humanoid = owner and owner.Character and owner.Character:FindFirstChildOfClass("Humanoid")
-	local backpack = owner and owner:FindFirstChild("Backpack")
-	local weapon = if backpack then PersonalRules.FindWeapon(backpack) else nil
-	local restore = if restoreTool == nil then true else restoreTool
-	if restore and humanoid and humanoid.Health > 0 and weapon then humanoid:EquipTool(weapon) end
 end
 function Carry.Static(item: Types.Item, pose: CFrame, restoreTool: boolean?): ()
 	Carry.Detach(item, restoreTool)

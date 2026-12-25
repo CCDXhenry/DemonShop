@@ -107,6 +107,39 @@ export type SettingInfo = {
 }
 export type DateTimeTable = DateTimeExtension.DateTimeTable
 
+-- 个人断线重连快照（账号存档可选字段，无待重连对局时为 nil）
+export type ReconnectSaveData = {
+	matchId: string, -- 所属对局唯一 ID（GUID）
+	roundId: string, -- 对局结算幂等 ID（与 settledRoundIds 对齐防重发钻）
+	accessCode: string, -- 原始 ReservedServerAccessCode（存活回连与销毁重建共用）
+	expiresAt: number, -- 个人重连截止 Unix 时间戳（秒，预写/离场时设为 now + 600）
+	coins: number, -- 局内金币（覆盖 SessionOnly 初始值）
+	levels: { [string]: number }, -- 个人商店升级等级（PersonalRules.Levels）
+	starterCoinsGranted: boolean, -- 是否已领开局启动资金（防重连重复发放）
+	upgradeStarterCoinsGranted: boolean, -- 是否已领局外升级启动资金（防重连重复发放）
+	leftDayIndex: number, -- 离场/预写时所在天数（用于大厅放弃/过期/原局已结束时幂等补发提前离场钻）
+	pendingTalismanOnLeave: boolean, -- 离场瞬间是否处于复活护符决策倒计时中（回连直接按个人战败结算防白嫖）
+	potions: { number }, -- 个人背包/手持药水紧凑数组（按品质 1/2/3 计数 [普通, 金色, 钻石]）
+}
+
+-- 大厅断线重连弹窗下发载荷（服务端 → 客户端）
+export type ReconnectOfferPayload = {
+	matchId: string, -- 待重连对局 ID
+	dayIndex: number, -- 展示天数（公共表有效时取 record.d，查表失败兜底取 leftDayIndex）
+	coins: number, -- 展示局内金币
+	expiresAt: number, -- 个人重连截止 Unix 时间戳（秒）
+	lookupFailed: boolean, -- 是否因公共表查表异常进入兜底重试态
+}
+
+-- 大厅断线重连操作结果载荷（服务端 → 客户端）
+export type ReconnectResultPayload = {
+	action: "Accept" | "Abandon" | "Expire" | "Retry", -- 触发的操作类型
+	ok: boolean, -- 是否成功
+	closeWindow: boolean, -- 客户端是否应关闭 ReconnectWindow
+	errorCode: string?, -- 失败错误码（如 "LookupFailed" / "TeleportFailed" / "Expired"）
+	diamondsAwarded: number?, -- 放弃或过期时本次补发的提前离场钻数量
+}
+
 --玩家配置信息
 export type PlayerConfigInfo = { [string]: string | number | boolean }
 export type PlayerSaveInfo = {
@@ -133,6 +166,8 @@ export type PlayerSaveInfo = {
 	diamondData: DiamondSaveData?,
 	--新手引导是否已完成（白膜手动全流程，可兼容旧档缺省，缺省视为 false）
 	manualTutorialCompleted: boolean?,
+	--断线重连个人快照（可选字段，无待重连对局时为 nil）
+	reconnectData: ReconnectSaveData?,
 }
 export type PlayerInfo = PlayerSaveInfo & {
 	--玩家信息是否发生变化
@@ -221,6 +256,7 @@ function GameConfig.CreateDefaultPlayerSaveInfo(now: number?): PlayerSaveInfo --
 		permanentData = GameConfig.CreateDefaultPermanentData(), -- 场外永久型道具默认账号数据
 		diamondData = GameConfig.CreateDefaultDiamondData(), -- 钻石与局外永久升级默认账号数据
 		manualTutorialCompleted = false, -- 新玩家默认未完成白膜手动全流程新手引导
+		reconnectData = nil, -- 新玩家默认无待重连对局快照
 	}
 end
 
@@ -328,10 +364,10 @@ local function MakeRuneTotemEffects(overrides: EffectOverrides?, defaultGuideCol
 			color = defaultGuideColor or Color3.fromRGB(96, 72, 128), -- 未激活图腾引导的颜色
 			opacity = 0.58, -- 未激活引导的不透明度，0～1
 		},
-		strokeFlash = custom.strokeFlash or { -- 玩家落笔时的闪烁效果
-			enabled = true, -- 是否启用落笔闪烁
-			intensity = 0.42, -- 落笔闪烁的强度，0～1
-			seconds = 0.22, -- 落笔闪烁持续时长，秒，0 时关闭
+		strokeFlash = custom.strokeFlash or { -- 玩家落笔时的炽热余晖冷却效果
+			enabled = true, -- 是否启用落笔炽热余晖
+			intensity = 0.75, -- 落笔炽热余晖的峰值强度，0～1
+			seconds = 0.35, -- 落笔炽热余晖的平滑冷却时长，秒，0 时关闭
 		},
 		completionFlash = custom.completionFlash or { -- 图腾覆盖达标时的闪烁效果
 			enabled = true, -- 是否启用达标闪烁
@@ -402,6 +438,7 @@ GameConfig.System = {
 	SettingRequestInterval = 0.12, -- 每玩家设置/资料请求最小间隔，秒
 	BGMTemplate = "BGMDay", -- SoundService 中的白天背景音乐模板，空字符串关闭背景音乐
 	NightBGMTemplate = "BGMNight", -- 夜间模板未填素材时沿用白天背景音乐
+	PaintBGMTemplate = "BGMPaint", -- 工作台白膜画符时的背景音乐模板，留空或模板 SoundId 为空时进入画符将淡出静音昼夜背景音乐
 	DebugAttackLog = false, -- 攻击链路双端诊断 print 开关，排查完毕后可设为 false
 }
 
@@ -465,6 +502,9 @@ GameConfig.Assets = {
 	Icons = {
 		Potion = "rbxassetid://129169793779408", -- 工具栏晶石槽图标（纯白灰阶可染色灵魂晶石图标）
 		ReviveTalisman = "rbxassetid://79775456444361", -- 工具栏与复活弹窗共用的替身护符专属图标
+		StarLit = "rbxassetid://137755596772492", -- 商店武器与背包星级进度条亮星图标
+		StarEmpty = "rbxassetid://77638980912432", -- 商店武器与背包星级进度条未点亮暗星槽位图标
+		StarSpark = "rbxassetid://116482421893470", -- 商店升星强反馈动效四散星芒粒子图标
 	},
 }
 
@@ -493,7 +533,9 @@ GameConfig.Player = {
 		StartingCoins = DEFAULT_STARTING_COINS, -- 本局化模式下每位玩家每局开局与重开的基础初始金币，非负整数（与永久道具/局外升级加成叠加；写库时仍固定归零）
 		MaximumCoins = 9007199254740000, -- 保持整数精确的金币上限
 	},
-	Sprint = { -- 玩家冲刺体力、状态同步与服务端移动校验参数
+	Sprint = { -- 玩家冲刺体力、基础速度、状态同步与服务端移动校验参数
+		walkSpeed = 16, -- 玩家基础步行速度，studs/s
+		sprintSpeed = 22, -- 玩家冲刺移动速度，studs/s
 		stamina = 100, -- 满体力值，点
 		drainPerSecond = 25, -- 冲刺时每秒消耗的体力点数
 		recoverPerSecond = 20, -- 允许恢复后每秒恢复的体力点数
@@ -520,6 +562,7 @@ GameConfig.Combat = {
 		SwingTrailSeconds = 0.22, -- 木棍挥击时棒尖拖尾开启时长，秒
 		HitboxHeight = 6, -- 近战挥击垂直高度容差，studs（避免跨楼层误击）
 		CloseHitRadius = 2.8, -- 近战贴脸全向保底命中半径，studs
+		HeadshotRayBuffer = 0.15, -- 近战准星射线未直接命中头部部件时的球体兜底缓冲半径，studs
 	},
 	Gun = {
 		BulletSpeed = 160, -- 子弹飞行速度，studs/s
@@ -566,6 +609,7 @@ GameConfig.Combat = {
 		EffectRingSegments = 16, -- 每组命中特效的扩散环分段数，段
 		EffectRadius = 1.25, -- 普通命中特效计算扩散范围的基准半径，studs
 		FinalEffectScale = 1.45, -- 击倒特效相对普通命中的半径倍率
+		FinalEmitScale = 1.5, -- 击倒或爆头命中时粒子受击特效的发射数量倍率
 		EffectThickness = 0.065, -- 放射线与扩散环的几何厚度，studs
 		RayLengthScale = 0.65, -- 放射线初始长度相对特效基准半径的倍率
 		RayStartRadius = 0.3, -- 放射线起始偏移相对特效基准半径的倍率
@@ -586,6 +630,36 @@ GameConfig.Combat = {
 		CameraRollScale = 0.5, -- 命中镜头抖动的横滚角相对俯仰角幅值的倍率
 		CameraFrequency = 32, -- 镜头抖动余弦曲线的角频率，弧度/秒
 		PushDistance = 1.03, -- 普通击退的最大水平路程（stud），沿用开放街道实测中值
+	},
+	Headshot = { -- 武器爆头/暴击判定与表现反馈参数
+		FallbackTopRatio = 0.25, -- 无独立 Head 部件怪物以模型顶部多少比例作为头部判定区（0～1）
+		ServerHeadRadiusTolerance = 3.2, -- 服务端校验白膜 NPC 头部命中的球形距离容差，studs
+		ServerMonsterHeadMargin = 2.2, -- 服务端校验恐怖怪物头部命中的 Y 轴下方容差，studs
+		HitmarkerColor = Color3.fromRGB(255, 52, 52), -- 爆头命中时准星 Hitmarker 的高亮红色
+		HitmarkerStartScale = 2.7, -- 爆头命中时准星 Hitmarker 弹跳动画起始缩放倍率
+		SoundPitch = 1.38, -- 爆头命中反馈音效相对基础命中音效的音调倍率（PlaybackSpeed）
+	},
+	DamagePopup = { -- 冒险岛风格伤害漂屏 UI 表现与对象池参数
+		MaxDisplayDistance = 90, -- 全局伤害漂屏最大显示距离，超过此距离不生成，studs
+		PoolSize = 48, -- 伤害漂屏对象池预克隆容量上限，个
+		DurationSeconds = 0.85, -- 单条伤害漂屏总存活时长，秒
+		PopInSeconds = 0.14, -- 伤害漂屏弹出放大回弹阶段时长，秒
+		FadeStartRatio = 0.58, -- 开始渐隐透明的生命周期比例（0～1）
+		FloatDistance = 62, -- 单条漂屏在生命周期内向上漂浮的设计像素距离，px（基于 1920×1080 画布）
+		StackOffsetY = 36, -- 同一目标连续受击时旧漂屏向上错层推高的步进像素，px
+		StackWindowSeconds = 0.45, -- 同一目标归入连击垂直堆叠的时间窗，秒
+		HorizontalJitter = 16, -- 新生成漂屏相对受击投影中心的水平随机抖动半径，px
+		NormalScale = 1.2, -- 普通伤害漂屏基准缩放倍率
+		HeadshotScale = 1.52, -- 爆头/暴击伤害漂屏放大倍率
+		DotScale = 0.82, -- 燃烧 DOT/连锁闪电等持续元素伤害漂屏缩放倍率
+		RemoteScale = 0.9, -- 非本地玩家来源伤害漂屏缩放倍率
+		RemoteTransparencyOffset = 0.2, -- 非本地玩家来源伤害漂屏额外透明度偏移（0～1）
+		MinDistanceScale = 0.78, -- 在最大显示距离处伤害漂屏的最小缩放下限（近大远小）
+		WorldOffsetY = 0.35, -- 伤害漂屏相对受击世界坐标的初始垂直上抬偏移，studs
+		SafeMinXRatio = 0.08, -- 伤害漂屏在 1920×1080 画布内的水平左边界安全比例（0～1）
+		SafeMaxXRatio = 0.92, -- 伤害漂屏在 1920×1080 画布内的水平右边界安全比例（0～1）
+		SafeMinYRatio = 0.15, -- 伤害漂屏在 1920×1080 画布内的垂直上边界安全比例（0～1）
+		SafeMaxYRatio = 0.78, -- 伤害漂屏在 1920×1080 画布内的垂直下边界安全比例（0～1），避开底部快捷栏
 	},
 }
 
@@ -626,6 +700,55 @@ GameConfig.Npc = {
 		FadeStart = 30, -- 开始淡出距离，默认 30 studs，非负
 		AmbientSeconds = 2.2, -- 日常显示秒数，默认 2.2，范围 1.8～2.5
 		EventSeconds = 1.4, -- 事件显示秒数，默认 1.4，范围 1～1.6
+	},
+	PaintSpeech = {
+		Enabled = true, -- 是否启用画符过程布偶说话气泡与低语音效反馈
+		SoundTemplateName = "PaintWhisper", -- 唯一音频来源模板名（对应 ReplicatedStorage.Sounds.Painting.PaintWhisper，资产 ID 与基准音量均以该实例为准）
+		BystanderBubbleRange = 28, -- 附近旁观队友可见画符气泡的最远距离，单位 studs
+		BystanderSoundRange = 14, -- 附近旁观队友可听到画符低语音效的最远距离，单位 studs
+		BubbleWorldOffset = Vector3.new(0, 1.55, 0), -- 气泡相对布偶 Head 的世界空间偏移，单位 studs（不随翻面倒置）
+		OperatorBubbleWorldOffset = Vector3.new(0, 0.82, -0.15), -- 画符操作者视角下气泡相对布偶 Head 的世界空间偏移，单位 studs（压低贴近额头上方，避开顶部提示文字）
+		OperatorBubbleScale = 0.72, -- 画符操作者视角下台词气泡的缩放倍率（适度缩小留出顶部提示空间）
+		RepeatCooldownSeconds = 3.5, -- 同阶段内持续涂画再次触发台词的冷却时长，单位秒
+		BystanderActiveWindowSeconds = 1.6, -- 旁观者端判定画符进度活跃增长的时间窗口，单位秒
+		BubbleHoldSeconds = 2.2, -- 常规台词气泡保持显示的时长，单位秒
+		SilentBubbleHoldSeconds = 2.6, -- 最终「......」无声气泡保持显示的时长，单位秒
+		FadeOutSeconds = 0.35, -- 气泡收尾淡出时长，单位秒
+		PopInSeconds = 0.12, -- 气泡弹出缩放过渡时长，单位秒
+		Stages = { -- 按画符进度（0～1）升序排列的 4 档渐弱说话配置
+			{
+				minProgress = 0, -- 阶段 1 起始进度（0%～33.3%，对应 Painting 表情）
+				volumeScale = 1.0, -- 音频音量倍率，0～1
+				playbackSpeed = 1.05, -- 音频播放速率/音高倍率，正数
+				baseFade = 0.0, -- 气泡基础透明衰减（0 最清晰，1 全透明）
+				silent = false, -- 是否进入无声封口阶段
+				textIds = { "PaintBubbleStage1_1", "PaintBubbleStage1_2", "PaintBubbleStage1_3", "PaintBubbleStage1_4" }, -- 阶段 1 候选台词 TextId 列表
+			},
+			{
+				minProgress = 1 / 3, -- 阶段 2 起始进度（33.3%～66.7%，对应 PaintingPanic 表情）
+				volumeScale = 0.68, -- 音量略降
+				playbackSpeed = 0.9, -- 音调略低
+				baseFade = 0.08, -- 气泡轻微变淡
+				silent = false, -- 尚未封口
+				textIds = { "PaintBubbleStage2_1", "PaintBubbleStage2_2", "PaintBubbleStage2_3", "PaintBubbleStage2_4" }, -- 阶段 2 候选台词 TextId 列表
+			},
+			{
+				minProgress = 2 / 3, -- 阶段 3 起始进度（66.7%～85%，对应 PaintingNumb 表情初段）
+				volumeScale = 0.32, -- 极低音量
+				playbackSpeed = 0.76, -- 更低沉虚弱
+				baseFade = 0.25, -- 气泡明显变淡
+				silent = false, -- 尚未封口
+				textIds = { "PaintBubbleStage3_1", "PaintBubbleStage3_2", "PaintBubbleStage3_3", "PaintBubbleStage3_4" }, -- 阶段 3 候选台词 TextId 列表
+			},
+			{
+				minProgress = 0.85, -- 阶段 4 起始进度（85%～100%，只冒「......」并彻底无声）
+				volumeScale = 0, -- 彻底静音
+				playbackSpeed = 0.7, -- 静音占位速率
+				baseFade = 0.42, -- 气泡偏淡虚弱
+				silent = true, -- 显示完本次「......」后本次画符彻底封口不再说话
+				textIds = { "PaintBubbleSilent" }, -- 阶段 4 无声省略号 TextId 列表
+			},
+		},
 	},
 	Behavior = {
 		IdleActionChance = 0.35, -- 普通节点动作概率，默认 0.35，范围 0～1
@@ -887,6 +1010,39 @@ GameConfig.Paint = {
 		CompleteTremorAmplitude = 0.045, -- 100% 仪式身体微颤幅度，studs
 		CompleteSigilSeconds = 0.45, -- 100% 仪式桌面法阵亮起时长，秒
 		CompleteBurstSeconds = 0.42, -- 100% 仪式胸口强光爆发时长，秒
+		StrokeGlow = { -- 当前落笔点亮新符文时的炽热余晖保底配置（避免旧 RuneStudioData 弱参数覆盖）
+			MinIntensity = 0.92, -- 落笔炽热余晖的最低峰值强度（0~1）
+			MinSeconds = 0.48, -- 落笔炽热余晖的最低平滑冷却时长，秒
+			SparkCount = 3, -- 笔尖点亮新符文时单次发射的 2D 锐利星芒数量（轻量防过曝）
+			MoteCount = 1, -- 笔尖点亮新符文时单次发射的 2D 柔光微尘数量
+		},
+		FlowGlow = { -- 画符过程中已激活区域的径向流光反馈配置
+			Enabled = true, -- 是否启用画符中已激活区域的持续流光特效
+			SweepSeconds = 1.6, -- 单次流光从胸口扩散至四肢的扫掠时长，秒
+			PauseSeconds = 0.4, -- 每次扫光结束后的呼吸停顿时长，秒（总周期 2.0 秒）
+			BandWidth = 0.16, -- 流光波带宽度占径向总距离的比例（0~1）
+			CoreRatio = 0.36, -- 高温亮芯占整个流光波带前段的比例（0~1）
+			CoreIntensity = 0.92, -- 高温亮芯向炽亮色混合的峰值强度（0~1）
+			TailIntensity = 0.85, -- 光尾向高饱和符文炽色混合的峰值强度（0~1）
+			Fps = 30, -- 流光动画刷新频率，帧/秒
+			MotesEnabled = true, -- 是否在流光波峰经过的已激活区域发射少量 2D 柔光微尘
+			MoteIntervalSeconds = 0.14, -- 2D 流光微尘发射最小间隔，秒
+		},
+		RegionComplete = { -- 5 大区（躯干/左臂/右臂/左腿/右腿）局部画满时的反馈表现配置
+			Enabled = true, -- 是否启用大区局部完成反馈表现
+			PulseSeconds = 0.95, -- 大区达标炽光脉冲的总持续时长（含起势、驻留与冷却），秒
+			PulseAttackSeconds = 0.14, -- 大区炽光脉冲起势亮起时长，秒
+			PulseHoldSeconds = 0.24, -- 大区炽光脉冲峰值驻留时长，秒
+			PulseIntensity = 1.0, -- 大区达标炽光脉冲的峰值强度（0~1）
+			BurstSeconds = 0.68, -- 大区中心 3D 扩散光环的持续时长，秒
+			BurstScale = 0.85, -- 大区 3D 光环相对 100% 整体完成爆发的尺寸倍率
+			BurstSparks = 16, -- 大区达标瞬间发射的 2D 辐射星芒粒子数量
+			HighlightSeconds = 0, -- 已移除发灰模型 Highlight 蒙版，由 2D 粒子爆发与贴图炽光脉冲承担表现（保留字段防外部引用报错）
+			SoundName = "PaintComplete", -- 大区局部完成音效在 ReplicatedStorage.Sounds 下的模板名
+			SoundVolumeMultiplier = 0.62, -- 大区局部完成音效的音量倍率（低于 100% 整体完成）
+			SoundPitchBase = 0.96, -- 第 1 个大区完成时的基础播放音高
+			SoundPitchStep = 0.08, -- 每多完成 1 个大区递增的播放音高步进（第 1~5 区：0.96~1.28）
+		},
 		-- 图腾 ID 与烘焙位图的键一致；启用开关只影响新批次随机抽取。
 		Totems = { -- 画符图腾目录及手动模式的选择规则
 			randomEnabled = true, -- 手动画符首次开画从启用的图腾随机抽取；关闭时使用默认图腾
@@ -1377,8 +1533,8 @@ GameConfig.Horror = {
 		FailSkullIcon = "rbxassetid://136989248123003", -- 全员阵亡结算页顶部挑眉得意恶魔骷髅图标资源 ID（上传后回填 rbxassetid://）
 	},
 	SoulSearch = {
-		BaseChance = 0.05, -- 进入第 7 天后，单具白膜完成祭坛转化/自动炼化时找到灵魂的基础概率（0~1）
-		StepChance = 0.02, -- 每次转化未找到灵魂后累加的概率步长（手动祭坛与自动炼化台共享计数，0~1）
+		BaseChance = 0.01, -- 进入第 7 天后，单具白膜完成祭坛转化/自动炼化时找到灵魂的基础概率（0~1）
+		StepChance = 0.001, -- 每次转化未找到灵魂后累加的概率步长（手动祭坛与自动炼化台共享计数，0~1）
 		MaxChance = 1.0, -- 祭坛寻找灵魂的单次判定概率上限（0~1）
 	},
 }
@@ -1491,6 +1647,7 @@ GameConfig.WindowId = {
 	PermanentShop = "PermanentShop", -- 跨场景永久道具商城与装备库弹窗标识
 	PermanentUpgrade = "PermanentUpgrade", -- 大厅钻石永久升级弹窗标识
 	Settlement = "Settlement", -- 局内胜利与失败团队结算弹窗标识
+	Reconnect = "Reconnect", -- 大厅断线重连提示弹窗标识
 }
 
 -- 大厅组队区域状态枚举（通过 TeamArea Model 的 State 属性同步给客户端）
@@ -1549,6 +1706,10 @@ export type GameTeleportData = {
 	startPlayerCount: number, -- 本次发车队伍预期进入游戏服的玩家总人数，人
 	teamLeaderUserId: number?, -- 队长 UserId（仅用于追踪与扩展）
 	teamMemberUserIds: { number }?, -- 队员 UserId 列表（仅用于追踪与扩展）
+	matchId: string?, -- 本局断线重连唯一对局 ID（由大厅生成，游戏服与公共表共用）
+	roundId: string?, -- 本局结算幂等 ID（由大厅统一生成，与 settledRoundIds 对齐）
+	accessCode: string?, -- 本局私服 ReservedServerAccessCode（供游戏服玩家离场时写入个人 reconnectData）
+	isReconnect: boolean?, -- 是否为断线重连传送（true 时游戏服跳过等待门禁与开场演出并恢复快照）
 }
 
 -- ============================================================================
@@ -1585,9 +1746,9 @@ export type PermanentBrushSkinConfig = {
 	id: string, -- 皮肤唯一编码（"Default" | "BloodMoon" | "MasterAbyss"）
 	effectModelName: string, -- ReplicatedStorage.Models.Effects 下的 3D 悬浮画笔模板名
 	accentColor: Color3, -- 装备库卡片高亮颜色
-	paintRadiusScale: number, -- 白膜画符笔迹半径倍率（乘以 Paint.Brush.Radius，并同步缩放白膜 3D 笔刷模型，默认 1.0）
+	paintRadiusScale: number, -- 白膜画符笔迹半径倍率（乘以 Paint.Brush.Radius，仅影响判定半径与范围光圈，不缩放 3D 笔刷模型，默认 1.0）
 	paintSpeedScale: number, -- 白膜画符落笔最大移动速度倍率（乘以 Paint.Brush.DrawMaxSpeedPixels，默认 1.0）
-	ritualRadiusScale: number, -- 夜间法阵擦除判定半径倍率（乘以 Horror.WallRitual.BrushRadiusUV，并同步缩放法阵 3D 笔刷模型，默认 1.0）
+	ritualRadiusScale: number, -- 夜间法阵擦除判定半径倍率（乘以 Horror.WallRitual.BrushRadiusUV，仅影响判定半径与范围光圈，不缩放 3D 笔刷模型，默认 1.0）
 	ritualSpeedScale: number, -- 夜间法阵擦除最大移动速度倍率（乘以 Horror.WallRitual.EraseSpeedScale，默认 1.0）
 	batchBonus: number, -- 手动画符台额外并发连画白膜槽位加成（整数，单位：具，受 MasterBrushMaxSlots 上限约束，默认 0）
 }
@@ -1812,6 +1973,73 @@ GameConfig.Customer = {
 	CoinVisualMax = 8, -- 单次交易最多抛出的金币视觉数量，枚
 	PayoutDelaySeconds = 1.05, -- 服务端从交易发起到金币抵达玩家并入账的延迟时长，秒
 	LeaveDelaySeconds = 1.05, -- 客人等待接收晶石并抛出金币后再转身离场的停留时长，秒
+	VoiceDelaySeconds = 0.45, -- 晶石到手/抛钞票瞬间触发语音与气泡的延迟时长，秒
+	VoiceLeavePadSeconds = 0.20, -- 语音播完后客人在原地额外停留再转身离场的缓冲时长，秒
+	BubbleTemplateName = "CustomerSpeechBubble", -- 客人头顶暗色气泡模板名（位于 ReplicatedStorage.UI）
+	BubbleFadeInSeconds = 0.14, -- 气泡弹出缩放与淡入时长，秒
+	BubbleFadeOutSeconds = 0.35, -- 语音播完后气泡淡出时长，秒
+	BubbleHeadClearance = 1.6, -- 气泡锚点相对客人模型包围盒顶部的额外抬高偏移，studs
+	VoiceGroupByTemplate = {
+		Customer_01 = "Witch", -- 黑袍木偶头 → 女巫声线
+		Customer_02 = "ImpAcolyte", -- 红皮红角 → 小恶魔信徒声线
+		Customer_03 = "GluttonyDuke", -- 粗壮红皮 → 深渊暴食公爵声线
+		Customer_04 = "HellMerchant", -- 灰白金肩章 → 地狱大魔商声线
+		Customer_05 = "Slime", -- 纯白眼罩蝴蝶结 → 史莱姆声线
+		Customer_06 = "ImpAcolyte", -- 顽皮角尾巴披风 → 小恶魔信徒声线（共用）
+		Customer_07 = "AbyssalBeast", -- 纯黑将军南瓜肩饰 → 深渊怪物声线
+		Customer_08 = "SkeletonTrader", -- 兜帽角冠圆眼镜 → 骷髅商人声线
+	} :: { [string]: string }, -- 客人模型模板到成交语音声线组的映射表
+	VoiceLines = {
+		ImpAcolyte = {
+			{ soundName = "CustomerVoice_ImpAcolyte_01", text = "Zikki-zak, zibará!", duration = 2.88 }, -- 小恶魔信徒第 1 句（前版原声，秒）
+			{ soundName = "CustomerVoice_ImpAcolyte_02", text = "Tikki, tikki… zava!", duration = 2.56 }, -- 小恶魔信徒第 2 句（前版原声，秒）
+			{ soundName = "CustomerVoice_ImpAcolyte_03", text = "Kipi na… zikkira?", duration = 2.16 }, -- 小恶魔信徒第 3 句（新增原声，秒）
+			{ soundName = "CustomerVoice_ImpAcolyte_04", text = "Rakka tiki, véy!", duration = 2.48 }, -- 小恶魔信徒第 4 句（新增原声，秒）
+			{ soundName = "CustomerVoice_ImpAcolyte_05", text = "Pika zu, makiri!", duration = 2.88 }, -- 小恶魔信徒第 5 句（新增原声，秒）
+		}, -- 小恶魔信徒声线组
+		HellMerchant = {
+			{ soundName = "CustomerVoice_HellMerchant_01", text = "Vel korum, varesh.", duration = 2.24 }, -- 地狱大魔商第 1 句（前版原声，秒）
+			{ soundName = "CustomerVoice_HellMerchant_02", text = "Tor velan, kor varesh.", duration = 2.64 }, -- 地狱大魔商第 2 句（前版原声，秒）
+			{ soundName = "CustomerVoice_HellMerchant_03", text = "Dren varo, kel?", duration = 2.00 }, -- 地狱大魔商第 3 句（新增原声，秒）
+			{ soundName = "CustomerVoice_HellMerchant_04", text = "Ah, zel korvain.", duration = 2.32 }, -- 地狱大魔商第 4 句（新增原声，秒）
+			{ soundName = "CustomerVoice_HellMerchant_05", text = "Mor vek, talorin.", duration = 2.16 }, -- 地狱大魔商第 5 句（新增原声，秒）
+		}, -- 地狱大魔商声线组
+		GluttonyDuke = {
+			{ soundName = "CustomerVoice_GluttonyDuke_01", text = "Mmm… Gromba nolúk!", duration = 3.84 }, -- 深渊暴食公爵第 1 句（前版原声，秒）
+			{ soundName = "CustomerVoice_GluttonyDuke_02", text = "Mmm… grumba, makka rum!", duration = 4.64 }, -- 深渊暴食公爵第 2 句（前版原声，秒）
+			{ soundName = "CustomerVoice_GluttonyDuke_03", text = "Brakka… nommu?", duration = 2.00 }, -- 深渊暴食公爵第 3 句（新增原声，秒）
+			{ soundName = "CustomerVoice_GluttonyDuke_04", text = "Gorram, balúka!", duration = 2.32 }, -- 深渊暴食公爵第 4 句（新增原声，秒）
+			{ soundName = "CustomerVoice_GluttonyDuke_05", text = "Dumma rok, grann!", duration = 1.84 }, -- 深渊暴食公爵第 5 句（新增原声，秒）
+		}, -- 深渊暴食公爵声线组
+		SkeletonTrader = {
+			{ soundName = "CustomerVoice_SkeletonTrader_01", text = "Krekka tekka, morr!", duration = 3.20 }, -- 骷髅商人第 1 句（前版原声，秒）
+			{ soundName = "CustomerVoice_SkeletonTrader_02", text = "Tik tak, kreshka tal!", duration = 2.56 }, -- 骷髅商人第 2 句（前版原声，秒）
+			{ soundName = "CustomerVoice_SkeletonTrader_03", text = "Klek, klek… varka?", duration = 2.88 }, -- 骷髅商人第 3 句（新增原声，秒）
+			{ soundName = "CustomerVoice_SkeletonTrader_04", text = "Rikka tok, zerr!", duration = 2.80 }, -- 骷髅商人第 4 句（新增原声，秒）
+			{ soundName = "CustomerVoice_SkeletonTrader_05", text = "Skratta, vek tor.", duration = 2.56 }, -- 骷髅商人第 5 句（新增原声，秒）
+		}, -- 骷髅商人声线组
+		AbyssalBeast = {
+			{ soundName = "CustomerVoice_AbyssalBeast_01", text = "Vohra… neth'ul.", duration = 2.88 }, -- 深渊怪物第 1 句（前版原声，秒）
+			{ soundName = "CustomerVoice_AbyssalBeast_02", text = "Neth vala… zoruun.", duration = 2.80 }, -- 深渊怪物第 2 句（前版原声，秒）
+			{ soundName = "CustomerVoice_AbyssalBeast_03", text = "Kharum… veshal.", duration = 2.40 }, -- 深渊怪物第 3 句（新增原声，秒）
+			{ soundName = "CustomerVoice_AbyssalBeast_04", text = "Vohra… veshal.", duration = 2.33 }, -- 深渊怪物第 4 句（同角色剪辑，秒）
+			{ soundName = "CustomerVoice_AbyssalBeast_05", text = "Zoruun… Kharum.", duration = 2.44 }, -- 深渊怪物第 5 句（同角色剪辑，秒）
+		}, -- 深渊怪物声线组
+		Witch = {
+			{ soundName = "CustomerVoice_Witch_01", text = "Sssilava, kesh mirri.", duration = 3.60 }, -- 女巫第 1 句（前版原声，秒）
+			{ soundName = "CustomerVoice_Witch_02", text = "Sira vela, shaa mirri.", duration = 2.72 }, -- 女巫第 2 句（前版原声，秒）
+			{ soundName = "CustomerVoice_Witch_03", text = "Sira vela… kesh mirri.", duration = 2.48 }, -- 女巫第 3 句（同角色剪辑，秒）
+			{ soundName = "CustomerVoice_Witch_04", text = "Sssilava… shaa mirri.", duration = 2.39 }, -- 女巫第 4 句（同角色剪辑，秒）
+			{ soundName = "CustomerVoice_Witch_05", text = "Kesh mirri… Sssilava.", duration = 3.17 }, -- 女巫第 5 句（同角色剪辑，秒）
+		}, -- 女巫声线组
+		Slime = {
+			{ soundName = "CustomerVoice_Slime_01", text = "Bulu-bulu… plípa!", duration = 2.16 }, -- 史莱姆第 1 句（前版原声，秒）
+			{ soundName = "CustomerVoice_Slime_02", text = "Blumi bluma, plip plop!", duration = 2.24 }, -- 史莱姆第 2 句（前版原声，秒）
+			{ soundName = "CustomerVoice_Slime_03", text = "Bulu-bulu, plip plop!", duration = 2.13 }, -- 史莱姆第 3 句（同角色剪辑，秒）
+			{ soundName = "CustomerVoice_Slime_04", text = "Plípa! Blumi bluma!", duration = 2.01 }, -- 史莱姆第 4 句（同角色剪辑，秒）
+			{ soundName = "CustomerVoice_Slime_05", text = "Plip, plip, plípa!", duration = 1.64 }, -- 史莱姆第 5 句（同角色剪辑，秒）
+		}, -- 史莱姆声线组
+	} :: { [string]: { { soundName: string, text: string, duration: number } } }, -- 7 类客人成交虚构语台词与时长清单
 }
 
 -- ============================================================================
@@ -2101,5 +2329,24 @@ function GameConfig.IsValidStorePageId(pageId: unknown): boolean
 	end
 	return false
 end
+
+-- 断线重连系统全局配置（纯 DataStore 双表 + 复用原始 ReservedServerAccessCode）
+GameConfig.Reconnect = {
+	StoreName = "MatchReconnectStore", -- 独立房间公共表 DataStore 名称
+	PersonalWindowSeconds = 600, -- 玩家个人断线重连有效窗口时长，秒（10 分钟）
+	ActiveRoomTtlSeconds = 3600, -- 对局进行中公共表记录逻辑保底有效时长，秒（1 小时，防长局误过期）
+	ClosingRoomTtlSeconds = 600, -- 关服 BindToClose 落盘时收紧的公共表有效时长，秒（10 分钟）
+	MinWriteIntervalSeconds = 6, -- 同一 matchId 写入 MatchReconnectStore 的最小节流间隔，秒
+	DawnBlockedRebuildBufferSeconds = 20, -- 关服处于 DawnBlocked 阶段时重建回退至黑夜末尾的缓冲时长，秒
+	QualityBucketCount = 3, -- 紧凑品质计数数组固定长度（1=普通、2=金色、3=钻石）
+	MaxQualityCount = 10000, -- 单个品质计数允许的最大合法上限（防异常脏数据）
+	MaxIdLength = 64, -- matchId / roundId 字符串最大长度（字符）
+	MaxAccessCodeLength = 512, -- ReservedServerAccessCode 字符串最大长度（字符）
+	MaxLevelEntries = 32, -- 个人升级等级表允许的最大条目数
+	MaxLevelValue = 100, -- 单项个人升级等级允许的最大合法值
+	SessionBusyRetryDelays = table.freeze({ 1.0, 1.5, 2.0, 2.5 }), -- 存档租约 sessionBusy 退避重试等待间隔序列，秒
+	StudioMockEnabled = false, -- Studio 本地离线调试开关（开启后大厅可模拟触发 ReconnectWindow 弹窗）
+	PendingCheckAttributeName = "PendingReconnectCheck", -- 大厅同步查表期间挂载到 Player 的锁态属性名
+}
 
 return GameConfig

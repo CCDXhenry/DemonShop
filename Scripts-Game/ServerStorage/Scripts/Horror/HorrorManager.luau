@@ -43,6 +43,10 @@ export type Host = {
 	returnPlayerToLobby: ((player: Player) -> ())?,
 	resetSession: () -> (),
 	resetSessionCoins: () -> (),
+	onMilestoneChanged: (() -> ())?,
+	onMatchSettled: (() -> ())?,
+	onPersonalDefeat: ((player: Player) -> ())?,
+	onRoundReset: (() -> ())?,
 	analytics: {
 		recordGameStart: (roundKey: string, activePlayers: { Player }) -> (),
 		recordWaveStartAll: (dayIndex: number, activePlayers: { Player }) -> (),
@@ -465,6 +469,9 @@ local function TriggerPersonalDefeat(self: Manager, player: Player, now: number)
 			PersistPlayerSettlementDiamonds(self, player, diamondEntry)
 		end)
 	end
+	if self.host.onPersonalDefeat then
+		self.host.onPersonalDefeat(player)
+	end
 end
 
 local function TriggerSettlement(self: Manager, outcome: SettlementRules.SettlementOutcome, now: number): boolean
@@ -536,6 +543,9 @@ local function TriggerSettlement(self: Manager, outcome: SettlementRules.Settlem
 		self.scope:Spawn(function(): ()
 			PersistPlayerSettlementDiamonds(self, item.player, item.entry)
 		end)
+	end
+	if self.host.onMatchSettled then
+		self.host.onMatchSettled()
 	end
 	return true
 end
@@ -642,6 +652,9 @@ function HorrorManager.new(host: Host): Manager
 				local _, producedCount = host.getRoundMetrics()
 				host.analytics.recordNightStart(dayIndex, host.getActivePlayers(), producedCount)
 			end
+			if host.onMilestoneChanged then
+				host.onMilestoneChanged()
+			end
 		end,
 		onEnterDay = function(dayIndex: number, now: number): ()
 			NightFilm.Stop(false)
@@ -651,11 +664,16 @@ function HorrorManager.new(host: Host): Manager
 			self.wasActiveCrisis = false
 			if dayIndex > HorrorRules.SurvivalDays and self.settlement == nil then
 				TriggerSettlement(self, "Victory", now)
-			elseif host.analytics and dayIndex > 1 and dayIndex <= HorrorRules.SurvivalDays then
-				local active = host.getActivePlayers()
-				local _, producedCount = host.getRoundMetrics()
-				host.analytics.recordWaveEnd(dayIndex - 1, active, 2, producedCount)
-				host.analytics.recordWaveStartAll(dayIndex, active)
+			else
+				if host.analytics and dayIndex > 1 and dayIndex <= HorrorRules.SurvivalDays then
+					local active = host.getActivePlayers()
+					local _, producedCount = host.getRoundMetrics()
+					host.analytics.recordWaveEnd(dayIndex - 1, active, 2, producedCount)
+					host.analytics.recordWaveStartAll(dayIndex, active)
+				end
+				if host.onMilestoneChanged then
+					host.onMilestoneChanged()
+				end
 			end
 		end,
 		onEnterDawnBlocked = function(_dayIndex: number, _reasons: { HorrorTypes.BlockReason }, _now: number): ()
@@ -694,6 +712,9 @@ function HorrorManager.new(host: Host): Manager
 			table.clear(self.playerSettlements)
 			host.resetSession()
 			host.resetSessionCoins()
+			if host.onRoundReset then
+				host.onRoundReset()
+			end
 			if host.analytics then
 				local active = host.getActivePlayers()
 				if #active > 0 then
@@ -1007,9 +1028,9 @@ function HorrorManager.AddPlayer(self: Manager, player: Player): ()
 	})
 end
 
-function HorrorManager.RemovePlayer(self: Manager, player: Player): ()
+function HorrorManager.RemovePlayer(self: Manager, player: Player, skipEarlyLeaveSettlement: boolean?): ()
 	local uid = player.UserId
-	if self.settlement == nil and self.playerSettlements[uid] == nil then
+	if skipEarlyLeaveSettlement ~= true and self.settlement == nil and self.playerSettlements[uid] == nil then
 		SettleEarlyLeaveForPlayer(self, player)
 	end
 	self.playerSettlements[uid] = nil
@@ -1049,12 +1070,12 @@ function HorrorManager.IsPlayerWallLocked(self: Manager, player: Player): boolea
 	return self.ritual:IsPlayerLocked(player)
 end
 
-function HorrorManager.GetCombatTarget(self: Manager, id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number? }?
+function HorrorManager.GetCombatTarget(self: Manager, id: string): { position: Vector3, alive: boolean, radius: number?, halfHeight: number?, headY: number?, allowHeadshot: boolean? }?
 	return self.monsterCore:GetCombatTarget(id)
 end
 
-function HorrorManager.DamageCombatTarget(self: Manager, player: Player?, id: string, damage: number, hitPos: Vector3, weaponLevel: number): boolean
-	return self.monsterCore:DamageCombatTarget(player, id, damage, hitPos, weaponLevel)
+function HorrorManager.DamageCombatTarget(self: Manager, player: Player?, id: string, damage: number, hitPos: Vector3, weaponLevel: number, isHeadshot: boolean?, damageSource: string?): boolean
+	return self.monsterCore:DamageCombatTarget(player, id, damage, hitPos, weaponLevel, isHeadshot, damageSource)
 end
 
 function HorrorManager.ApplyFreezeToCombatTarget(self: Manager, id: string, duration: number, slowFactor: number): boolean
@@ -1065,8 +1086,8 @@ function HorrorManager.GetCombatTargetsInRadius(self: Manager, center: Vector3, 
 	return self.monsterCore:GetCombatTargetsInRadius(center, radius, heightTol)
 end
 
-function HorrorManager.ApplyMeleeHit(self: Manager, player: Player, id: string, damage: number, maxRange: number, origin: Vector3): boolean
-	return self.monsterCore:ApplyMeleeHit(player, id, damage, maxRange, origin)
+function HorrorManager.ApplyMeleeHit(self: Manager, player: Player, id: string, damage: number, maxRange: number, origin: Vector3, isHeadshot: boolean?, damageSource: string?, requestedHitPos: Vector3?): boolean
+	return self.monsterCore:ApplyMeleeHit(player, id, damage, maxRange, origin, isHeadshot, damageSource, requestedHitPos)
 end
 
 function HorrorManager.StartClock(self: Manager): ()
@@ -1078,6 +1099,44 @@ end
 
 function HorrorManager.GetCurrentRoundKey(self: Manager): string
 	return self.currentRoundKey
+end
+
+function HorrorManager.SetRoundKey(self: Manager, roundKey: string): ()
+	if type(roundKey) == "string" and #roundKey > 0 then
+		self.currentRoundKey = roundKey
+	end
+end
+
+function HorrorManager.RestoreClockState(
+	self: Manager,
+	dayIndex: number,
+	phase: "Day" | "Night",
+	remainingSeconds: number
+): ()
+	if self.host.analytics then
+		self.host.analytics.recordGameStart(self.currentRoundKey, self.host.getActivePlayers())
+	end
+	self.clock:RestoreState(dayIndex, phase, remainingSeconds, workspace:GetServerTimeNow())
+end
+
+function HorrorManager.GetClockSnapshot(self: Manager): (number, string, number)
+	return self.clock.dayIndex, self.clock.phase, self.clock:GetRemainingSeconds(workspace:GetServerTimeNow())
+end
+
+function HorrorManager.HasPendingTalisman(self: Manager, player: Player): boolean
+	return self.clock:HasPendingTalisman(player)
+end
+
+function HorrorManager.IsSettled(self: Manager): boolean
+	return self.settlement ~= nil
+end
+
+function HorrorManager.IsPersonalDefeated(self: Manager, player: Player): boolean
+	return self.playerSettlements[player.UserId] ~= nil
+end
+
+function HorrorManager.ForcePersonalDefeat(self: Manager, player: Player): ()
+	TriggerPersonalDefeat(self, player, workspace:GetServerTimeNow())
 end
 
 function HorrorManager.GetCurrentDayIndex(self: Manager): number
