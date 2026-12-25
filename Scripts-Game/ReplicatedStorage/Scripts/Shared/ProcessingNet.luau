@@ -1,6 +1,8 @@
 -- 加工网络封装：可靠动作请求、状态通知及边界类型校验
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Types = require(script.Parent.GameTypes)
 local Surface = require(script.Parent.PaintSurface)
 local VisualRules = require(script.Parent.VisualRules)
@@ -12,6 +14,37 @@ local folder = ReplicatedStorage:WaitForChild("RemoteEvents")
 local requestEvent = folder:WaitForChild("GameRequest") :: RemoteEvent
 local notifyEvent = folder:WaitForChild("GameNotify") :: RemoteEvent
 local Net = {}
+local readyPlayers: { [Player]: boolean } = {}
+
+if RunService:IsServer() then
+	Players.PlayerRemoving:Connect(function(player: Player): ()
+		readyPlayers[player] = nil
+	end)
+end
+
+-- 仅在服务端维护客户端就绪门禁，避免向尚未挂接监听的客户端推送或积压
+function Net.MarkClientReady(player: Player): ()
+	if not RunService:IsServer() then
+		return
+	end
+	if player.Parent == Players then
+		readyPlayers[player] = true
+	end
+end
+
+function Net.ClearClientReady(player: Player): ()
+	if not RunService:IsServer() then
+		return
+	end
+	readyPlayers[player] = nil
+end
+
+function Net.IsClientReady(player: Player): boolean
+	if not RunService:IsServer() then
+		return false
+	end
+	return readyPlayers[player] == true and player.Parent == Players
+end
 local function ValidOrientation(value: unknown): boolean
 	if value == nil then return true end
 	if typeof(value) ~= "CFrame" or value.Position.Magnitude > 0.00001 then return false end
@@ -333,15 +366,25 @@ end
 function Net.ConnectRequest(callback: (Player, Types.Request) -> ()): RBXScriptConnection
 	return requestEvent.OnServerEvent:Connect(function(player: Player, value: unknown): ()
 		if Net.Validate(value) then
+			Net.MarkClientReady(player)
 			callback(player, value :: Types.Request)
 		end
 	end)
 end
 function Net.FireNotify(player: Player, notice: Types.Notice): ()
+	if not Net.IsClientReady(player) then
+		return
+	end
 	notifyEvent:FireClient(player, notice)
 end
 function Net.Broadcast(notice: Types.Notice): ()
-	notifyEvent:FireAllClients(notice)
+	for player in readyPlayers do
+		if player.Parent == Players then
+			notifyEvent:FireClient(player, notice)
+		else
+			readyPlayers[player] = nil
+		end
+	end
 end
 function Net.ConnectNotify(callback: (Types.Notice) -> ()): RBXScriptConnection
 	return notifyEvent.OnClientEvent:Connect(callback)

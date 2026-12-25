@@ -1,5 +1,6 @@
 -- 特殊恐怖事件独立网络通道：封装 HorrorRequest / HorrorNotify 校验与可靠收发
 --!strict
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Config = require(script.Parent.GameConfig)
@@ -10,6 +11,13 @@ local HorrorNet = {}
 local requestEvent: RemoteEvent? = nil
 local notifyEvent: RemoteEvent? = nil
 local poseEvent: UnreliableRemoteEvent? = nil
+local readyPlayers: { [Player]: boolean } = {}
+
+if RunService:IsServer() then
+	Players.PlayerRemoving:Connect(function(player: Player): ()
+		readyPlayers[player] = nil
+	end)
+end
 
 local ALLOWED_DEBUG_CMDS: { [string]: boolean } = {
 	day = true,
@@ -212,6 +220,30 @@ function HorrorNet.ValidateRequest(value: unknown): boolean
 	return false
 end
 
+-- 仅在服务端维护客户端就绪门禁，避免向尚未挂接监听的客户端推送或丢包
+function HorrorNet.MarkClientReady(player: Player): ()
+	if not RunService:IsServer() then
+		return
+	end
+	if player.Parent == Players then
+		readyPlayers[player] = true
+	end
+end
+
+function HorrorNet.ClearClientReady(player: Player): ()
+	if not RunService:IsServer() then
+		return
+	end
+	readyPlayers[player] = nil
+end
+
+function HorrorNet.IsClientReady(player: Player): boolean
+	if not RunService:IsServer() then
+		return false
+	end
+	return readyPlayers[player] == true and player.Parent == Players
+end
+
 function HorrorNet.FireRequest(request: HorrorTypes.HorrorRequest): ()
 	local req, _ = EnsureRemotes()
 	if req then
@@ -226,12 +258,16 @@ function HorrorNet.ConnectRequest(callback: (Player, HorrorTypes.HorrorRequest) 
 	end
 	return req.OnServerEvent:Connect(function(player: Player, value: unknown): ()
 		if HorrorNet.ValidateRequest(value) then
+			HorrorNet.MarkClientReady(player)
 			callback(player, value :: HorrorTypes.HorrorRequest)
 		end
 	end)
 end
 
 function HorrorNet.FireNotify(player: Player, notice: HorrorTypes.HorrorNotify): ()
+	if not HorrorNet.IsClientReady(player) then
+		return
+	end
 	local _, ntf = EnsureRemotes()
 	if ntf then
 		ntf:FireClient(player, notice)
@@ -240,8 +276,15 @@ end
 
 function HorrorNet.Broadcast(notice: HorrorTypes.HorrorNotify): ()
 	local _, ntf = EnsureRemotes()
-	if ntf then
-		ntf:FireAllClients(notice)
+	if not ntf then
+		return
+	end
+	for player in readyPlayers do
+		if player.Parent == Players then
+			ntf:FireClient(player, notice)
+		else
+			readyPlayers[player] = nil
+		end
 	end
 end
 
@@ -250,8 +293,10 @@ function HorrorNet.BroadcastExcept(excluded: Player, notice: HorrorTypes.HorrorN
 	if not ntf then
 		return
 	end
-	for _, player in game:GetService("Players"):GetPlayers() do
-		if player ~= excluded then
+	for player in readyPlayers do
+		if player.Parent ~= Players then
+			readyPlayers[player] = nil
+		elseif player ~= excluded then
 			ntf:FireClient(player, notice)
 		end
 	end
@@ -267,8 +312,15 @@ end
 
 function HorrorNet.BroadcastMonsterPoses(poses: { HorrorTypes.MonsterPosePacket }): ()
 	local pose = EnsurePoseRemote()
-	if pose and #poses > 0 then
-		pose:FireAllClients(poses)
+	if not pose or #poses == 0 then
+		return
+	end
+	for player in readyPlayers do
+		if player.Parent == Players then
+			pose:FireClient(player, poses)
+		else
+			readyPlayers[player] = nil
+		end
 	end
 end
 
